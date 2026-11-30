@@ -3,8 +3,8 @@
 
 mod capture;
 mod commands;
-mod db;
 mod credential_vault;
+mod db;
 mod gallery_delete;
 mod logging;
 #[cfg(target_os = "macos")]

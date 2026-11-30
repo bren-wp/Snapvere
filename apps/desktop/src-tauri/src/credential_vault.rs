@@ -31,7 +31,7 @@ mod platform {
     }
 
     #[link(name = "crypt32")]
-    extern "system" {
+    unsafe extern "system" {
         fn CryptProtectData(
             input: *const Blob,
             description: *const u16,
@@ -53,7 +53,7 @@ mod platform {
     }
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn LocalFree(memory: *mut c_void) -> *mut c_void;
     }
 
