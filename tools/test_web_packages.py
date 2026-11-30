@@ -207,6 +207,26 @@ def main(directory):
             assert request(api+"/"+committed["url"].rsplit("/",1)[1]+"/media")[2]==payload
             assert json.loads(request(api+"/recover","POST",auth,b"")[2])==committed
             assert request(resume+"finish","POST",auth,b"")[0]==409
+            # Model the prepared publication at the journal/rename boundary.
+            grant_hash=hashlib.sha256(extra_grants[0].encode()).hexdigest()
+            published=private/hashlib.sha256(committed["url"].rsplit("/",1)[1].encode()).hexdigest()
+            prepared=private/("publication-"+grant_hash)
+            published.rename(prepared)
+            journal=private/("used-"+grant_hash)
+            original_journal=journal.read_bytes()
+            tampered=json.loads(original_journal)
+            tampered["meta"]["expiresAt"]+=1
+            journal.write_text(json.dumps(tampered))
+            assert request(resume+"finish","POST",auth,b"")[0]==409
+            journal.write_bytes(original_journal)
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==len(payload)
+            corrupt=payload[:-1]+b"z"
+            (prepared/"media").write_bytes(corrupt)
+            assert request(resume+"finish","POST",auth,b"")[0]==409
+            assert (prepared/"media").read_bytes()==corrupt
+            (prepared/"media").write_bytes(payload)
+            code,_,body=request(resume+"finish","POST",auth,b"")
+            assert code==201 and json.loads(body)==committed
             bad_auth={"Authorization":"Bearer "+extra_grants[1]}
             assert request(resume+"begin","POST",{**spec,**bad_auth,"X-Share-SHA256":"0"*64},b"")[0]==200
             for offset in range(0,len(payload),262144):
@@ -226,6 +246,8 @@ def main(directory):
             assert request(resume+"abort","POST",auth,b"")[0]==409
             assert request(resume+"abort","POST",{"Authorization":"Bearer "+grant},b"")[0]==409
             assert request(api+"/"+committed["url"].rsplit("/",1)[1]+"/media")[2]==payload
+            assert request(api+"/"+committed["url"].rsplit("/",1)[1],"DELETE",{"Authorization":"Bearer "+committed["revocation"]})[0]==204
+            assert request(resume+"finish","POST",auth,b"")[0]==409
         finally:
             stop(proc)
         proc, base = start(update, os.environ)

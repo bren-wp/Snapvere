@@ -3,7 +3,7 @@
 // The host serializes direct and resumable writes using the same grant lock.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const BLOCK=262144, LIMIT=64*1024*1024, DIGEST=/^[a-f0-9]{64}$/;
@@ -103,6 +103,37 @@ async function body(req,length){
  if(!req.complete||offset!==length)throw Error("Incomplete chunk");
  return bytes;
 }
+// A prepared publication is bound to the exact grant, destination and
+// complete media receipt. The consumed marker survives publication/revocation.
+const publicationMAC=(key,deadline,destination,meta)=>createHmac("sha256",key).update("snapvere-publication-node-v1:"+JSON.stringify([deadline,destination,meta])).digest("hex");
+async function preparedPublication({marker,pending,key,deadline,grantHash,destination,revocation,mime,now}){
+ const info=await lstat(marker);
+ if(!info.isDirectory()||info.isSymbolicLink())throw Error("Invalid publication marker");
+ const names=await readdir(marker);
+ if(names.length!==1||names[0]!=="publication.json")throw Error("No prepared publication");
+ const envelope=JSON.parse(await bounded(join(marker,"publication.json"),4096)),meta=envelope?.meta;
+ if(!meta||envelope.deadline!==deadline||meta.grant!==grantHash||meta.revoke!==hash(revocation)||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>LIMIT||!DIGEST.test(meta.sha256)||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now()||meta.expiresAt>deadline+604800000||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(publicationMAC(key,deadline,destination,meta),"hex")))throw Error("Invalid publication receipt");
+ const dir=await lstat(pending);
+ if(!dir.isDirectory()||dir.isSymbolicLink()||(await readdir(pending)).sort().join(",")!=="media,meta.json")throw Error("Invalid prepared media");
+ if(!(await bounded(join(pending,"meta.json"),4096)).equals(Buffer.from(JSON.stringify(meta))))throw Error("Publication metadata mismatch");
+ const path=join(pending,"media"),before=await lstat(path);
+ if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1||before.size!==meta.size)throw Error("Invalid prepared media");
+ const fd=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0));
+ try{
+  const first=await fd.stat();
+  if(!first.isFile()||first.nlink!==1||first.dev!==before.dev||first.ino!==before.ino||first.size!==meta.size)throw Error("Changed prepared media");
+  const digest=createHash("sha256"),block=Buffer.alloc(65536);let pos=0;
+  while(pos<meta.size){
+   const {bytesRead}=await fd.read(block,0,Math.min(block.length,meta.size-pos),pos);
+   if(!bytesRead)throw Error("Incomplete prepared media");
+   digest.update(block.subarray(0,bytesRead));pos+=bytesRead;
+  }
+  await fd.sync();
+  const after=await fd.stat();
+  if(after.size!==first.size||after.nlink!==1||after.mtimeMs!==first.mtimeMs||after.ctimeMs!==first.ctimeMs||digest.digest("hex")!==meta.sha256)throw Error("Prepared media digest mismatch");
+ }finally{await fd.close();}
+ return meta;
+}
 function numeric(value,pattern){
  return typeof value==="string"&&pattern.test(value)?Number(value):NaN;
 }
@@ -110,7 +141,7 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
  const send=(status,value)=>json(res,status,value),conflict=()=>send(409,{error:"Upload state conflict"});
  const grantHash=hash(grant),deadline=Number(grant.slice(0,13)),dir=join(root,"resume-"+grantHash);
  const marker=join(used,grantHash),aborted=join(marker,"aborted");
- const {token,revocation}=grantCapabilities(key,grant),published=join(root,hash(token));
+ const {token,revocation}=grantCapabilities(key,grant),destination=hash(token),published=join(root,destination),prepared=join(root,"publication-"+grantHash);
  const status=(m,offset)=>send(200,{offset,size:m.size,blockSize:BLOCK});
  if(!grantValid(key,grant,now()))return send(401,{error:"Valid upload code required"});
  if(req.headers["transfer-encoding"]||(action!=="chunk"&&Number(req.headers["content-length"]||0)!==0))return send(400,{error:"Invalid body"});
@@ -129,7 +160,25 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   if(m){await discard(dir,m);await syncDirectory(root);}
   res.writeHead(204);return res.end();
  }
- if(await present(marker))return conflict();
+ if(await present(marker)){
+  // Never recreate a missing prepared directory: it may have already been
+  // published and revoked. Only the original valid grant can finish it.
+  if(!["begin","status","finish"].includes(action)||!await present(prepared))return conflict();
+  let meta;
+  try{meta=await preparedPublication({marker,pending:prepared,key,deadline,grantHash,destination,revocation,mime,now});}catch{return conflict();}
+  if(action==="begin"){
+   if(req.headers["x-share-type"]!==meta.type||req.headers["x-share-size"]!==String(meta.size)||req.headers["x-share-sha256"]!==meta.sha256)return conflict();
+   // TTL remains bound to the original authenticated manifest, not renewed.
+   if(!await present(dir))return conflict();
+   const original=await manifest(dir,key,mime,grantHash,deadline);
+   if(req.headers["x-share-ttl"]!==String(original.ttl)||original.sha256!==meta.sha256||original.size!==meta.size||original.type!==meta.type)return conflict();
+  }
+  if(action!=="finish")return status(meta,meta.size);
+  if(!grantValid(key,grant,now())||meta.expiresAt<=now()||await present(published))return conflict();
+  await syncDirectory(prepared);await rename(prepared,published);await syncDirectory(root);
+  try{const original=await manifest(dir,key,mime,grantHash,deadline);await discard(dir,original);await syncDirectory(root);}catch{/* preserve remaining evidence */}
+  return send(201,{url:"https://snpv.re/"+token,expiresAt:meta.expiresAt,revocation});
+ }
  if(action==="begin"){
   const type=req.headers["x-share-type"],size=numeric(req.headers["x-share-size"],/^[0-9]{1,8}$/),ttl=numeric(req.headers["x-share-ttl"],/^[0-9]{4,6}$/),sha256=req.headers["x-share-sha256"];
   if(!Object.hasOwn(mime,type)||!Number.isSafeInteger(size)||size<1||size>LIMIT||![3600,86400,604800].includes(ttl)||typeof sha256!=="string"||!DIGEST.test(sha256))return send(400,{error:"Invalid upload specification"});
@@ -183,7 +232,8 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
  if(!await reserve(m.size))return send(507,{error:"Storage unavailable"});
  let pending;
  try{
-  pending=await mkdtemp(join(root,"pending-"));
+  if(await present(prepared))return conflict();
+  await mkdir(prepared,{mode:0o700});pending=prepared;await syncDirectory(root);
   const file=await open(join(pending,"media"),"wx",0o600),digest=createHash("sha256");
   let head=Buffer.alloc(0),tail=Buffer.alloc(0);
   try{
@@ -206,9 +256,14 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   if(actual!==m.sha256||!mime[m.type](head,tail,m.size))return send(415,{error:"Invalid media"});
   if(!grantValid(key,grant,now()))return send(401,{error:"Upload code expired"});
   const expiresAt=now()+m.ttl*1000;
-  await writeNew(join(pending,"meta.json"),JSON.stringify({type:m.type,size:m.size,expiresAt,sha256:actual,grant:grantHash,revoke:hash(revocation)}));
+  const meta={type:m.type,size:m.size,expiresAt,sha256:actual,grant:grantHash,revoke:hash(revocation)};
+  await writeNew(join(pending,"meta.json"),JSON.stringify(meta));
   await syncDirectory(pending);
   await mkdir(marker,{mode:0o700});await syncDirectory(used);
+  await writeNew(join(marker,"publication.json"),JSON.stringify({deadline,meta,mac:publicationMAC(key,deadline,destination,meta)}));
+  await syncDirectory(marker);
+  await preparedPublication({marker,pending,key,deadline,grantHash,destination,revocation,mime,now});
+  if(!grantValid(key,grant,now())||expiresAt<=now())return conflict();
   if(await present(published))return conflict();
   await rename(pending,published);pending=null;await syncDirectory(root);
   // A lost response is recoverable through the existing /recover endpoint.
@@ -217,7 +272,7 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   return send(201,{url:"https://snpv.re/"+token,expiresAt,revocation});
  }finally{
   try{
-   if(pending){
+   if(pending&&!await present(marker)){
     for(const name of ["media","meta.json"]){
      const path=join(pending,name);
      if(await present(path)){const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1)throw Error("Unexpected staging file");await rm(path);}

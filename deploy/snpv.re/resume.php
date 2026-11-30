@@ -91,6 +91,37 @@ function resume_cleanup(string $root,string $key,int $now): void {
         if ($m&&$m['grant']===$match[1]&&$m['deadline']<=$now&&resume_remove($entry->getPathname(),$m)) $removed++;
     }
 }
+// Prepared publication receipt is also the consumed-grant tombstone.
+function publication_mac(string $key,int $deadline,string $destination,array $meta): string {
+    return hash_hmac('sha256','snapvere-publication-php-v1:'.json_encode([$deadline,$destination,$meta],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
+}
+function publication_verify(string $pending,string $used,string $key,int $deadline,string $destination,string $grantHash,string $revocation): ?array {
+    $raw=resume_read_file($used,4096);if ($raw===null) return null;
+    $receipt=json_decode($raw,true,8);$meta=$receipt['meta']??null;
+    if (!is_array($meta)||($receipt['deadline']??null)!==$deadline||($meta['grant']??null)!==$grantHash||($meta['revoke']??null)!==hash('sha256',$revocation)
+        ||!is_string($meta['type']??null)||!isset(share_types()[$meta['type']])||!is_int($meta['size']??null)||$meta['size']<1||$meta['size']>MAX_SHARE
+        ||!is_string($meta['sha256']??null)||!preg_match('/\A[0-9a-f]{64}\z/',$meta['sha256'])||!is_int($meta['expiresAt']??null)||$meta['expiresAt']<=milliseconds()||$meta['expiresAt']>$deadline+604800000
+        ||!is_string($receipt['mac']??null)||!hash_equals(publication_mac($key,$deadline,$destination,$meta),$receipt['mac'])) return null;
+    if (is_link($pending)||!is_dir($pending)||scandir($pending)!==['.','..','media','meta.json']) return null;
+    if (resume_read_file($pending.'/meta.json',4096)!==json_encode($meta,JSON_THROW_ON_ERROR)) return null;
+    $path=$pending.'/media';clearstatcache(true,$path);$before=@lstat($path);
+    if (!$before||($before['mode']&0170000)!==0100000||$before['nlink']!==1||$before['size']!==$meta['size']) return null;
+    $fp=@fopen($path,'rb');if (!$fp) return null;
+    try {
+        $info=fstat($fp);
+        if (!$info||$info['dev']!==$before['dev']||$info['ino']!==$before['ino']||$info['nlink']!==1||$info['size']!==$meta['size']) return null;
+        $digest=hash_init('sha256');$pos=0;
+        while ($pos<$meta['size']) {
+            $bytes=fread($fp,min(65536,$meta['size']-$pos));
+            if ($bytes===false||$bytes==='') return null;
+            hash_update($digest,$bytes);$pos+=strlen($bytes);
+        }
+        if (!fsync($fp)) return null;
+        $after=fstat($fp);
+        if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||!hash_equals($meta['sha256'],hash_final($digest))) return null;
+        return $meta;
+    } finally {fclose($fp);}
+}
 function resume_empty_body(): bool {
     return (int)($_SERVER['CONTENT_LENGTH']??0)===0&&!isset($_SERVER['HTTP_TRANSFER_ENCODING']);
 }
@@ -108,7 +139,8 @@ function resume_dispatch(string $action,string $method): never {
     $hash=hash('sha256',$grant);
     $dir=$root.'/resume-'.$hash;$used=$root.'/used-'.$hash;
     [$token,$revocation]=capabilities($key,$grant);
-    $published=$root.'/'.hash('sha256',$token);
+    $destination=hash('sha256',$token);$published=$root.'/'.$destination;
+    $prepared=$root.'/publication-'.$hash;$deadline=(int)substr($grant,0,13);
     $lock=fopen($root.'/lock','c');
     if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
     try {
@@ -129,7 +161,23 @@ function resume_dispatch(string $action,string $method): never {
             if ($exists&&!resume_remove($dir,$m)) fail_share(503);
             http_response_code(204);exit;
         }
-        if (file_exists($used)||is_link($used)) fail_share(409);
+        if (file_exists($used)||is_link($used)) {
+            if (!in_array($action,['begin','status','finish'],true)||!is_dir($prepared)||is_link($prepared)) fail_share(409);
+            $meta=publication_verify($prepared,$used,$key,$deadline,$destination,$hash,$revocation);
+            if (!$meta) fail_share(409);
+            if ($action==='begin') {
+                $spec=resume_spec();$original=resume_manifest($dir,$key);
+                if (!$original||$original['grant']!==$hash||$original['deadline']!==$deadline) fail_share(409);
+                foreach ($spec as $k=>$v) if ($original[$k]!==$v||($k!=='ttl'&&$meta[$k]!==$v)) fail_share(409);
+            }
+            if ($action!=='finish') share_json(200,['offset'=>$meta['size'],'size'=>$meta['size'],'blockSize'=>RESUME_BLOCK]);
+            if (!grant_ok($key,$grant)||$meta['expiresAt']<=milliseconds()) fail_share(409);
+            clearstatcache(true,$published);
+            if (file_exists($published)||is_link($published)||!rename($prepared,$published)) fail_share(409);
+            $original=resume_manifest($dir,$key);
+            if ($original&&$original['grant']===$hash&&$original['deadline']===$deadline) resume_remove($dir,$original);
+            share_json(201,['url'=>'https://snpv.re/'.$token,'expiresAt'=>$meta['expiresAt'],'revocation'=>$revocation]);
+        }
         if ($action==='begin') {
             $spec=resume_spec();
             // An older unfinished upload can be authenticated only after the
@@ -191,7 +239,8 @@ function resume_dispatch(string $action,string $method): never {
         }
         if ($action!=='finish'||$offset!==$m['size']) fail_share(409);
         if (storage_bytes($root)+$m['size']+4096>QUOTA||disk_free_space($root)<$m['size']+67108864) fail_share(507);
-        $pending=$root.'/pending-'.bin2hex(random_bytes(16));
+        if (file_exists($prepared)||is_link($prepared)) fail_share(409);
+        $pending=$prepared;
         if (!mkdir($pending,0700)) throw new RuntimeException();
         try {
             $fp=fopen($pending.'/media','xb');if (!$fp) throw new RuntimeException();
@@ -213,13 +262,15 @@ function resume_dispatch(string $action,string $method): never {
             $expiry=milliseconds()+$m['ttl']*1000;
             $meta=['type'=>$m['type'],'size'=>$m['size'],'expiresAt'=>$expiry,'sha256'=>$actual,'grant'=>$hash,'revoke'=>hash('sha256',$revocation)];
             write_new($pending.'/meta.json',json_encode($meta,JSON_THROW_ON_ERROR));
-            write_new($used,(string)milliseconds());
-            if (!rename($pending,$published)) throw new RuntimeException();
+            write_new($used,json_encode(['deadline'=>$deadline,'meta'=>$meta,'mac'=>publication_mac($key,$deadline,$destination,$meta)],JSON_THROW_ON_ERROR));
+            if (!publication_verify($pending,$used,$key,$deadline,$destination,$hash,$revocation)||!grant_ok($key,$grant)) fail_share(409);
+            clearstatcache(true,$published);
+            if (file_exists($published)||is_link($published)||!rename($pending,$published)) throw new RuntimeException();
             $pending=null;
             // Publication is already committed; recover endpoint remains
             // authoritative if cleanup or the response is interrupted.
             resume_remove($dir,$m);
             share_json(201,['url'=>'https://snpv.re/'.$token,'expiresAt'=>$expiry,'revocation'=>$revocation]);
-        } finally {if ($pending!==null) remove_pending($pending);}
+        } finally {if ($pending!==null&&!file_exists($used)&&!is_link($used)) remove_pending($pending);}
     } finally {flock($lock,LOCK_UN);fclose($lock);}
 }
