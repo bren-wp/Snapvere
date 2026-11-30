@@ -315,6 +315,7 @@ impl Db {
 
     /// The same paginated SQL result set powers All, Images, Videos and text search.
     /// Category fragments are selected from fixed literals, never user-supplied SQL.
+    #[cfg(test)]
     pub fn gallery_page(
         &self,
         query: &str,
@@ -852,12 +853,20 @@ mod gallery_tests {
             db.insert(&shot(id, 100))?;
         }
         let first = db.gallery_page_after("", "all", 2, 0, None)?;
-        assert_eq!(first.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["d", "c"]);
+        assert_eq!(
+            first.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["d", "c"]
+        );
         db.insert(&shot("new", 200))?;
         db.conn.execute("DELETE FROM screenshots WHERE id = 'c'", [])?;
         let next = db.gallery_page_after("", "all", 2, 0, Some((100, "c")))?;
-        assert_eq!(next.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
-        assert!(db.gallery_page_after("", "all", 2, 0, Some((100, "a")))?.is_empty());
+        assert_eq!(
+            next.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert!(db
+            .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
+            .is_empty());
         Ok(())
     }
 
