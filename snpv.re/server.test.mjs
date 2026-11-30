@@ -113,3 +113,27 @@ test("public short links validate, preview, authenticate and revoke without redi
   assert.equal((await fetch(api+"/"+second.url.split("/").pop())).status,404);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
 });
+
+test("issuance budget survives restart and refuses a tampered ledger",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-rate-")),key="test-only-secret-12345678901234567890";let clock=1700000000000,server,base;
+ const start=async()=>{
+  server=await createShareServer({storage,key,now:()=>clock});
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  base="http://127.0.0.1:"+server.address().port;
+ };
+ const stop=async()=>{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}};
+ const grant=()=>fetch(base+"/api/v1/shares/grant",{method:"POST",headers:{Origin:"http://tauri.localhost"}});
+ try{
+  await start();
+  for(let i=0;i<4;i++)assert.equal((await grant()).status,201);
+  await stop();await start();
+  assert.equal((await grant()).status,429);
+  clock+=3600000;
+  assert.equal((await grant()).status,201);
+  const ledger=join(storage,"rate-v1.json"),raw=await readFile(ledger,"utf8");
+  await writeFile(ledger,raw.replace('"total":1','"total":0'));
+  assert.equal((await grant()).status,500);
+  await writeFile(ledger,raw);
+  assert.equal((await grant()).status,201);
+ }finally{await stop();await rm(storage,{recursive:true,force:true});}
+});

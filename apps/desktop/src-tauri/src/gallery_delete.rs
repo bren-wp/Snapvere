@@ -311,11 +311,7 @@ fn leaf_metadata_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<Strin
 
 /// New intents bind the native identity to the exact streamed content.
 /// Existing v3 intents remain readable; never reinterpret them as v4.
-fn leaf_stamp(
-    file: &fs::File,
-    metadata: &fs::Metadata,
-    expected: Option<&str>,
-) -> Result<String> {
+fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata, expected: Option<&str>) -> Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Seek, SeekFrom};
 

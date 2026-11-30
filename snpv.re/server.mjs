@@ -206,14 +206,56 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  if(!usedInfo.isDirectory()||usedInfo.isSymbolicLink()||(process.platform!=="win32"&&(usedInfo.mode&0o077)))throw Error("Invalid private grant storage");
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
  let uploads=0,reads=0,reserved=0;
- let grantHour=-1,grantTotal=0;const grantClients=new Map();
- function admitClient(address){
-  const hour=Math.floor(now()/3600000);
-  if(hour!==grantHour){grantHour=hour;grantTotal=0;grantClients.clear();}
+ // Persist issuance before responding. One service process per private store
+ // is required; the queue serializes grant and short-link admissions.
+ const ratePath=join(root,"rate-v1.json");
+ const rateMAC=state=>createHmac("sha256",key).update("snapvere-rate-v1:"+JSON.stringify(state)).digest("hex");
+ let rateQueue=Promise.resolve();
+ async function admitClient(address){
   if(!address)return false;
-  const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
-  if(grantTotal>=60||(grantClients.get(client)||0)>=4)return false;
-  grantTotal++;grantClients.set(client,(grantClients.get(client)||0)+1);return true;
+  const previous=rateQueue;let unlock;
+  rateQueue=new Promise(resolve=>{unlock=resolve;});
+  await previous;
+  try{
+   const hour=Math.floor(now()/3600000);
+   let state={hour,total:0,clients:{}};
+   let info;
+   try{info=await lstat(ratePath);}catch(error){if(error.code!=="ENOENT")throw error;}
+   if(info){
+    if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size<1||info.size>16384)throw Error("Invalid issuance ledger");
+    const fd=await open(ratePath,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+    let envelope;
+    try{
+     const before=await fd.stat();
+     if(!before.isFile()||before.nlink!==1||before.dev!==info.dev||before.ino!==info.ino||before.size!==info.size)throw Error("Changed issuance ledger");
+     const buffer=Buffer.alloc(16385);let length=0;
+     while(length<buffer.length){
+      const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+      if(!bytesRead)break;
+      length+=bytesRead;
+     }
+     const after=await fd.stat();
+     if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed issuance ledger");
+     envelope=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+    }finally{await fd.close();}
+    const old=envelope?.state,mac=envelope?.mac;
+    if(!old||!Number.isSafeInteger(old.hour)||old.hour>hour||!Number.isSafeInteger(old.total)||old.total<0||old.total>60||!old.clients||Array.isArray(old.clients)||typeof old.clients!=="object"||typeof mac!=="string"||!shareDirRE.test(mac)||!timingSafeEqual(Buffer.from(mac,"hex"),Buffer.from(rateMAC(old),"hex")))throw Error("Invalid issuance ledger");
+    const counts=Object.entries(old.clients);
+    if(counts.length>60||counts.some(([id,count])=>!shareDirRE.test(id)||!Number.isInteger(count)||count<1||count>4)||counts.reduce((sum,[,count])=>sum+count,0)!==old.total)throw Error("Invalid issuance counts");
+    if(old.hour===hour)state=old;
+   }
+   const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
+   if(state.total>=60||(state.clients[client]||0)>=4)return false;
+   state.total++;state.clients[client]=(state.clients[client]||0)+1;
+   const tmp=join(root,"rate-"+randomBytes(16).toString("hex")+".tmp");
+   await writeFile(tmp,JSON.stringify({state,mac:rateMAC(state)}),{flag:"wx",mode:0o600,flush:true});
+   await rename(tmp,ratePath);
+   if(process.platform!=="win32"){
+    const directory=await open(root,fsConstants.O_RDONLY|(fsConstants.O_DIRECTORY||0));
+    try{await directory.sync();}finally{await directory.close();}
+   }
+   return true;
+  }finally{unlock();}
  }
  // Serialize admission; in-flight bytes may be counted twice, deliberately
  // preferring rejection over exceeding the budget.
@@ -270,7 +312,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(!req.complete||length!==size)return json(res,400,{error:"Invalid link request"});
     let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid link request"});}
     if(!data||Object.keys(data).length!==1||!validDestination(data.url))return json(res,400,{error:"Enter a public HTTP or HTTPS URL"});
-    if(!admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
+    if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     if(!await reserve(4096))return json(res,507,{error:"Link storage unavailable"});
     try{
      const id=randomBytes(32).toString("base64url"),revocation=randomBytes(32).toString("base64url");
@@ -293,7 +335,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    }
    if(req.method==="POST"&&path==="/api/v1/shares/grant"){
     if(!origins.has(origin)||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,400,{error:"Invalid grant request"});
-    if(!admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
+    if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     return json(res,201,{grant:createGrant(key,now()+3600000)});
    }
    if(req.method==="POST"&&path==="/api/v1/shares/recover"){
