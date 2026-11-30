@@ -232,7 +232,10 @@ impl Db {
         Ok(())
     }
 
-    pub fn pending_media_after(&self, after: &str) -> anyhow::Result<Vec<(String, String, String)>> {
+    pub fn pending_media_after(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, snapshot, digest FROM pending_media WHERE id > ?1 ORDER BY id LIMIT 64",
         )?;
@@ -763,7 +766,8 @@ mod gallery_tests {
         assert!(tagged > committed);
         db.add_tag("first", "test")?;
         assert_eq!(db.gallery_revision()?, tagged);
-        db.conn.execute("DELETE FROM screenshots WHERE id = 'first'", [])?;
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'first'", [])?;
         assert!(db.gallery_revision()? > tagged);
         Ok(())
     }
@@ -858,7 +862,8 @@ mod gallery_tests {
             ["d", "c"]
         );
         db.insert(&shot("new", 200))?;
-        db.conn.execute("DELETE FROM screenshots WHERE id = 'c'", [])?;
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'c'", [])?;
         let next = db.gallery_page_after("", "all", 2, 0, Some((100, "c")))?;
         assert_eq!(
             next.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),

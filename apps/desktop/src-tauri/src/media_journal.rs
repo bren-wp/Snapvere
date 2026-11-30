@@ -25,7 +25,9 @@ pub(crate) fn digest_file(path: &Path, expected: u64) -> Result<(File, String), 
     let mut remaining = expected;
     while remaining > 0 {
         let length = remaining.min(buffer.len() as u64) as usize;
-        let count = file.read(&mut buffer[..length]).map_err(|e| e.to_string())?;
+        let count = file
+            .read(&mut buffer[..length])
+            .map_err(|e| e.to_string())?;
         if count == 0 {
             return Err("Media truncated during verification".into());
         }
@@ -65,7 +67,9 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
     let path = Path::new(&shot.file_path);
     anyhow::ensure!(
         path.is_absolute()
-            && !path.components().any(|part| matches!(part, std::path::Component::ParentDir)),
+            && !path
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir)),
         "Invalid media journal path"
     );
     let (_file, actual) = digest_file(path, shot.size_bytes).map_err(anyhow::Error::msg)?;
