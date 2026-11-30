@@ -298,4 +298,4 @@ function boot() {
   $("cancel").onclick=()=>{failed=true;stop();if(objectUrl)URL.revokeObjectURL(objectUrl);location.replace(location.origin+"/direct");};
   window.addEventListener("pagehide",()=>{failed=true;stop();if(objectUrl)URL.revokeObjectURL(objectUrl);});
 }
-if(typeof document!=="undefined"&&document.getElementById("direct-status"))boot();
+if(typeof document!=="undefined"&&document.getElementById("snapvere-direct-page"))boot();

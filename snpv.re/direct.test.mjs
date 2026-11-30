@@ -50,3 +50,17 @@ test("volatile signaling is bounded, single-answer and expires without persisten
  assert.equal(store.dispatch({action:"create",room:other,box})[0],201);
  assert.equal(store.dispatch({action:"answer",room:other,box:"A".repeat(100001)})[0],400);
 });
+
+
+test("shared module import does not initialize browser UI from an unrelated status element",async()=>{
+ const previous=Object.getOwnPropertyDescriptor(globalThis,"document");
+ const requested=[];
+ Object.defineProperty(globalThis,"document",{configurable:true,value:{getElementById(id){requested.push(id);return id==="direct-status"?{}:null;}}});
+ try{
+  const module=await import("./direct.mjs?desktop-import-regression");
+  assert.equal(typeof module.signalRequest,"function");
+  assert.deepEqual(requested,["snapvere-direct-page"]);
+ }finally{
+  if(previous)Object.defineProperty(globalThis,"document",previous);else delete globalThis.document;
+ }
+});
