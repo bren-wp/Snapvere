@@ -57,7 +57,7 @@ for path in CODE:
         # Only the reviewed update and explicit share operations may use the network.
         official_feed = (
             path == DESKTOP / "lib/updateFeed.ts"
-            and line.strip().startswith("const response = await fetch(UPDATE_FEED_URL,")
+            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {"}
         )
         explicit_share = (
             path == DESKTOP / "lib/shareCapture.ts"

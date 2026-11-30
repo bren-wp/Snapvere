@@ -2336,6 +2336,73 @@ pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Resu
     show_capture_folder(&app)
 }
 
+/// Save an explicitly selected update package without executing it.
+#[tauri::command]
+pub async fn begin_update_download(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    name: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["settings"])?;
+    if !installed_update_eligible(&app) {
+        return Err("Installed update package unavailable".into());
+    }
+    crate::update_download::validate(&name, size, &sha256)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere")
+            .set_file_name(name.clone())
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let path = selected.into_path().map_err(estr)?;
+        crate::update_download::begin(&path, &name, size, &sha256).map(Some)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn write_update_download(
+    window: tauri::WebviewWindow,
+    token: String,
+    offset: u64,
+    block: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::update_download::write(&token, offset, &block)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn finish_update_download(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    tauri::async_runtime::spawn_blocking(move || crate::update_download::finish(&token))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    crate::update_download::abort(&token)
+}
+
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */
 #[tauri::command]
 pub fn open_data_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {

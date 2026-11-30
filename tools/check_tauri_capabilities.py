@@ -122,6 +122,10 @@ protected_ipc = {
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
     "open_data_folder": ["settings"],
+    "begin_update_download": ["settings"],
+    "write_update_download": ["settings"],
+    "finish_update_download": ["settings"],
+    "abort_update_download": ["settings"],
 }
 assert registered == set(protected_ipc), (
     f"IPC authorization matrix drift: missing={registered - set(protected_ipc)}, "

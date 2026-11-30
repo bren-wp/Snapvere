@@ -1,10 +1,8 @@
 // Snapvere by Brendigo
 /**
- * Public, privacy-preserving update *notification* for the Tauri/Rust edition.
- * No installers are downloaded or executed by the WebView. The only update
- * request is a user-triggered or explicitly opted-in GET for the release
- * catalog at update.snapvere.com; startup is offline by default. Manual
- * downloads are opened by Settings in the default browser.
+ * Privacy-preserving release checks and explicitly requested signed-catalog
+ * package downloads. No installer is automatically executed. Startup is offline
+ * by default; a native save session verifies the downloaded size and SHA-256.
  */
 export const UPDATE_FEED_URL = "https://update.snapvere.com/stable.json";
 export const OFFICIAL_DOWNLOAD_URL = "https://snapvere.com/download/tauri/";
@@ -194,4 +192,63 @@ export function shouldShowReleaseNotice(
 /** Update checks are strictly opt-in, even for missing/invalid legacy preferences. */
 export function autoUpdateChecksEnabled(value: string | null): boolean {
   return value === "true";
+}
+
+
+export type UpdateDownloadSink = Readonly<{
+  write:(offset:number,base64:string)=>Promise<void>;
+  finish:()=>Promise<void>;
+  abort:()=>Promise<void>;
+}>;
+const DOWNLOAD_BLOCK = 65536;
+function base64Block(bytes:Uint8Array):string {
+  let text="";
+  for(const byte of bytes)text+=String.fromCharCode(byte);
+  return btoa(text);
+}
+/** Caller must select a freshly authenticated catalog entry. Native sink
+ * independently verifies exact length and digest before saving. */
+export async function downloadUpdatePackage(version:string, target:UpdateTarget, entry:UpdatePackage,
+    currentVersion:string, signal:AbortSignal, sink:UpdateDownloadSink,
+    onProgress:(received:number,total:number)=>void):Promise<void>{
+  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
+  let committed=false;
+  try{
+    if(entry.from!==currentVersion||entry.kind!=="delta"||!Number.isSafeInteger(entry.size)||
+       entry.size<1||entry.size>536870912||!/^[a-f0-9]{64}$/.test(entry.sha256))throw new Error("Invalid update entry");
+    const url=updateDownloadUrl(version,entry.name,target,currentVersion);
+    signal.throwIfAborted();
+    const response = await fetch(url, {
+      method:"GET",credentials:"omit",redirect:"error",cache:"no-store",
+      referrerPolicy:"no-referrer",signal,
+      headers:{Accept:"application/octet-stream"},
+    });
+    if(!response.ok||response.status!==200||
+       response.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase()!=="application/octet-stream"||
+       response.headers.get("content-length")!==String(entry.size)||
+       response.headers.get("content-encoding")!==null||!response.body){
+      await response.body?.cancel().catch(()=>{});
+      throw new Error("Invalid update response");
+    }
+    reader=response.body.getReader();
+    let received=0;
+    for(;;){
+      signal.throwIfAborted();
+      const {value,done}=await reader.read();
+      if(done)break;
+      if(value.byteLength>entry.size-received)throw new Error("Oversized update");
+      for(let offset=0;offset<value.byteLength;offset+=DOWNLOAD_BLOCK){
+        signal.throwIfAborted();
+        const block=value.subarray(offset,Math.min(value.byteLength,offset+DOWNLOAD_BLOCK));
+        await sink.write(received,base64Block(block));
+        received+=block.byteLength;onProgress(received,entry.size);
+      }
+    }
+    signal.throwIfAborted();
+    if(received!==entry.size)throw new Error("Incomplete update");
+    await sink.finish();committed=true;
+  }finally{
+    if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}
+    if(!committed)await sink.abort().catch(()=>{});
+  }
 }
