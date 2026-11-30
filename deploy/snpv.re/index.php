@@ -7,11 +7,11 @@ require __DIR__.'/service.php';
 share_headers();
 $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
 $method=$_SERVER['REQUEST_METHOD']??'GET';
-if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:l/)?[A-Za-z0-9_-]{43}\z~',(string)$path))) {
+if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:[A-Za-z0-9_-]{43}|l/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))\z~',(string)$path))) {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__.'/viewer.html'); exit;
 }
-if (is_string($path) && preg_match('~\A/api/v1/links(?:/([A-Za-z0-9_-]{43}))?\z~',$path,$short)) {
+if (is_string($path) && preg_match('~\A/api/v1/links(?:/([A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))?\z~',$path,$short)) {
     if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);
     try { short_dispatch($method,$short[1]??''); } catch (Throwable $e) { fail_share(503); }
 }
@@ -20,7 +20,7 @@ if (is_string($path) && preg_match('~\\A/api/v1/shares/resume/(begin|status|chun
     require __DIR__.'/resume.php';
     try {resume_dispatch($resume[1],$method);} catch (Throwable $e) {fail_share(503);}
 }
-if (!is_string($path) || !preg_match('~\A/api/v1/shares(?:/(grant|recover|[A-Za-z0-9_-]{43})(/media)?)?\z~',$path,$match)) fail_share(404);
+if (!is_string($path) || !preg_match('~\A/api/v1/shares(?:/(grant|recover|[A-Za-z0-9_-]{43})(/(?:media|download))?)?\z~',$path,$match)) fail_share(404);
 if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);
 $id=$match[1]??''; $media=isset($match[2]);
 if ($method==='OPTIONS') {
@@ -92,5 +92,5 @@ try {
     }
     if ($method!=='GET'||$m['expiresAt']<=milliseconds()) fail_share(404);
     if (!$media) share_json(200,array_intersect_key($m,array_flip(['type','size','expiresAt','sha256'])));
-    serve_media($dir,$m);
+    serve_media($dir,$m,($match[2]??'')==='/download');
 } catch (Throwable $e) { if (!headers_sent()) fail_share(503); }

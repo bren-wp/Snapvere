@@ -33,6 +33,7 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
   assert.equal(meta.sha256,createHash("sha256").update(png).digest("hex"));
   assert.equal(meta.grant,undefined);
   assert.equal(meta.revocation,undefined);
+  const download=await fetch(endpoint+"/download");assert.equal(download.status,200);assert.equal(download.headers.get("content-disposition"),"attachment; filename=Snapvere.png");assert.deepEqual(Buffer.from(await download.arrayBuffer()),png);
   const media=await fetch(endpoint+"/media",{headers:{Range:"bytes=0-7"}});assert.equal(media.status,206);assert.deepEqual(Buffer.from(await media.arrayBuffer()),png.subarray(0,8));
   assert.equal(media.headers.get("cache-control"),"no-store");
   // A replaced leaf must never serve an unrelated same-sized file.
@@ -49,6 +50,7 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
   const mediaPath=join(storage,createHash("sha256").update(share.url.split("/").pop()).digest("hex"),"media");
   await writeFile(mediaPath,Buffer.alloc(png.length,23));
   assert.equal((await fetch(endpoint+"/media")).status,404);
+  assert.equal((await fetch(endpoint+"/download")).status,404);
   assert.equal((await fetch(endpoint+"/media",{headers:{Range:"bytes=0-7"}})).status,404);
   await writeFile(mediaPath,png);
   assert.deepEqual(Buffer.from(await (await fetch(endpoint+"/media")).arrayBuffer()),png);
@@ -118,6 +120,7 @@ test("public short links validate, preview, authenticate and revoke without redi
   for(const url of ["javascript:alert(1)","https://user@github.com","http://127.0.0.1","https://foo.local","https://github.com\\@evil.org"])assert.equal((await post(url)).status,400);
   const response=await post("https://github.com/bren-wp/Snapvere?x=1#readme");assert.equal(response.status,201);
   const receipt=await response.json(),id=receipt.url.split("/").pop();
+  assert.equal(id.length,22);assert.equal(receipt.revocation.length,43);
   const endpoint=api+"/"+id,path=join(storage,"short-"+createHash("sha256").update(id).digest("hex"));
   assert.deepEqual(await (await fetch(endpoint)).json(),{destination:"https://github.com/bren-wp/Snapvere?x=1#readme",expiresAt:receipt.expiresAt});
   const preview=await fetch(base+"/l/"+id,{redirect:"manual"});assert.equal(preview.status,200);assert.equal(preview.headers.get("location"),null);

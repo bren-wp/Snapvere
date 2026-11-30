@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
+const shortTokenRE = /^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;
 const ttlSet = new Set([3600,86400,604800]);
 const directLimit = 16*1024*1024;
 const limit = 64*1024*1024;
@@ -335,7 +336,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     return unavailable(res);
    }
    if(req.method==="GET"&&assets.has(path)){const [file,type]=assets.get(path);const data=await readFile(file);res.writeHead(200,{"Content-Type":type});return res.end(data);}
-   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1))||(path.startsWith("/l/")&&tokenRE.test(path.slice(3))))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
+   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1))||(path.startsWith("/l/")&&shortTokenRE.test(path.slice(3))))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
    if(req.method==="POST"&&path==="/api/v1/links"){
     const size=Number(req.headers["content-length"]);
     if(origin!=="https://snpv.re"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>4096)return json(res,400,{error:"Invalid link request"});
@@ -347,14 +348,14 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     if(!await reserve(4096))return json(res,507,{error:"Link storage unavailable"});
     try{
-     const id=randomBytes(32).toString("base64url"),revocation=randomBytes(32).toString("base64url");
+     const id=randomBytes(16).toString("base64url"),revocation=randomBytes(32).toString("base64url");
      const expiresAt=now()+shortTTL,revoke=hash(revocation);
      const record={url:data.url,expiresAt,revoke,mac:shortMAC(key,hash(id),data.url,expiresAt,revoke)};
      await writeFile(join(root,"short-"+hash(id)),JSON.stringify(record),{flag:"wx",mode:0o600,flush:true});
      return json(res,201,{url:"https://snpv.re/l/"+id,expiresAt,revocation});
     }finally{reserved-=8192;}
    }
-   const shortMatch=/^\/api\/v1\/links\/([A-Za-z0-9_-]{43})$/.exec(path);
+   const shortMatch=/^\/api\/v1\/links\/([A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.exec(path);
    if(shortMatch){
     const id=shortMatch[1],record=await shortRecord(root,key,id);
     if(req.method==="GET"&&record.expiresAt>now())return json(res,200,{destination:record.url,expiresAt:record.expiresAt});
@@ -432,7 +433,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
      finally{if(admitted)release(size);activeGrants.delete(id);uploads--;}
     }
    }
-   const match=/^\/api\/v1\/shares\/([A-Za-z0-9_-]{43})(\/media)?$/.exec(path);
+   const match=/^\/api\/v1\/shares\/([A-Za-z0-9_-]{43})(\/(?:media|download))?$/.exec(path);
    if(!match)return unavailable(res);
    const [,token,media]=match,dir=join(root,hash(token));
    const meta=await verifiedMetadata(dir);
@@ -493,7 +494,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(selectedLength!==length||staged.size!==length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
     await fd.close();fd=undefined;
     if(res.destroyed)return;
-    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
+    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":length,"Content-Disposition":(media==="/download"?"attachment":"inline")+"; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
     res.setTimeout(30000,()=>res.destroy());
     await pipeline(spool.createReadStream({start:0,end:length-1,highWaterMark:downloadBlock,autoClose:false}),res);
    }finally{

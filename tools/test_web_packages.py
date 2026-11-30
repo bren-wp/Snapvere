@@ -82,6 +82,7 @@ def main(directory):
             assert code == 201
             receipt = json.loads(body)
             token = receipt["url"].rsplit("/", 1)[1]
+            assert len(token)==22 and len(receipt["revocation"])==43
             endpoint = api + "/" + token
             assert json.loads(request(endpoint)[2]) == {"destination": destination, "expiresAt": receipt["expiresAt"]}
             code, response_headers, _ = request(base + "/l/" + token)
@@ -147,11 +148,14 @@ def main(directory):
             assert json.loads(request(api + "/recover", "POST", {"Authorization": "Bearer " + grant}, b"")[2]) == result
             assert json.loads(request(endpoint)[2])["sha256"] == hashlib.sha256(png).hexdigest()
             assert request(endpoint + "/media")[2] == png
+            code, headers_download, body = request(endpoint + "/download")
+            assert code==200 and body==png and headers_download.get("Content-Disposition")=="attachment; filename=Snapvere.png"
             code, _, body = request(endpoint + "/media", headers={"Range": "bytes=0-7"})
             assert code == 206 and body == png[:8]
             media_path = private / hashlib.sha256(result["url"].rsplit("/", 1)[1].encode()).hexdigest() / "media"
             media_path.write_bytes(b"x" * len(png))
             assert request(endpoint + "/media")[0] == 404
+            assert request(endpoint + "/download")[0] == 404
             assert request(endpoint + "/media", headers={"Range": "bytes=0-7"})[0] == 404
             media_path.write_bytes(png)
             assert request(endpoint + "/media")[2] == png

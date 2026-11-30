@@ -176,7 +176,7 @@ function stage_media(string $path,int $size,string $type): ?string {
         if (!fflush($out)||!fsync($out)) throw new RuntimeException(); return hash_final($hash);
     } finally { fclose($in); fclose($out); }
 }
-function serve_media(string $dir,array $m): never {
+function serve_media(string $dir,array $m,bool $download=false): never {
     $p=$dir.'/media'; $before=lstat($p); $fp=fopen($p,'rb'); if (!$before||!$fp||is_link($p)) fail_share(404);
     $info=fstat($fp); if (!$info||($info['mode']&0170000)!==0100000||$info['nlink']!==1||$info['ino']!==$before['ino']||$info['dev']!==$before['dev']||$info['size']!==$m['size']) fail_share(404);
     $size=$m['size']; $start=0; $end=$size-1; $range=$_SERVER['HTTP_RANGE']??'';
@@ -206,7 +206,7 @@ function serve_media(string $dir,array $m): never {
     if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$written!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
     if (!fflush($selected)||!rewind($selected)) { fclose($selected); fail_share(503); }
     if ($range!=='') { http_response_code(206); header("Content-Range: bytes $start-$end/$size"); }
-    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
+    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: '.($download?'attachment':'inline').'; filename=Snapvere.'.share_types()[$m['type']]);
     while (!feof($selected)&&!connection_aborted()) {
         $part=fread($selected,65536);
         if ($part===false||$part==='') break;
@@ -262,7 +262,7 @@ function short_dispatch(string $method,string $token): never {
         if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
         try {
             if (storage_bytes($root)+8192>QUOTA||disk_free_space($root)<67117056) fail_share(507);
-            $id=b64u(random_bytes(32)); $revocation=b64u(random_bytes(32));
+            $id=b64u(random_bytes(16)); $revocation=b64u(random_bytes(32));
             $expires=milliseconds()+86400000; $revoke=hash('sha256',$revocation);
             $record=['url'=>$data['url'],'expiresAt'=>$expires,'revoke'=>$revoke,'mac'=>short_mac($key,hash('sha256',$id),$data['url'],$expires,$revoke)];
             write_new($root.'/short-'.hash('sha256',$id),json_encode($record,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
