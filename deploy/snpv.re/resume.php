@@ -16,7 +16,7 @@ function resume_spec(): array {
         !preg_match('/\A[0-9a-f]{64}\z/',$digest)) fail_share(400);
     return ['type'=>$type,'size'=>(int)$size,'ttl'=>(int)$ttl,'sha256'=>$digest];
 }
-function resume_read_file(string $path,int $limit): ?string {
+function resume_read_file(string $path,int $limit,bool $synchronize=false): ?string {
     clearstatcache(true,$path);
     $i=@lstat($path);
     if (!$i || ($i['mode']&0170000)!==0100000 || $i['nlink']!==1 || $i['size']>$limit) return null;
@@ -25,6 +25,7 @@ function resume_read_file(string $path,int $limit): ?string {
         $j=fstat($fp);
         if (!$j || $i['dev']!==$j['dev'] || $i['ino']!==$j['ino'] || $i['size']!==$j['size']) return null;
         $data=stream_get_contents($fp,$limit+1);
+        if ($synchronize&&!fsync($fp)) return null;
         $after=fstat($fp);
         return is_string($data)&&strlen($data)===$i['size']&&$after&&$after['size']===$j['size']&&$after['nlink']===1&&$after['mtime']===$j['mtime']&&$after['ctime']===$j['ctime']?$data:null;
     } finally { fclose($fp); }
@@ -177,11 +178,8 @@ function resume_dispatch(string $action,string $method): never {
             }
             $tmp=$dir.'/'.resume_staged_name(intdiv($start,RESUME_BLOCK));
             if (file_exists($tmp)||is_link($tmp)) {
-                $saved=resume_read_file($tmp,$length);
+                $saved=resume_read_file($tmp,$length,true);
                 if ($saved===null||strlen($saved)!==$length||!hash_equals($saved,$bytes)) fail_share(409);
-                $fp=@fopen($tmp,'rb');
-                if (!$fp) fail_share(503);
-                try {if (!fsync($fp)) fail_share(503);} finally {fclose($fp);}
             } else {
                 if (storage_bytes($root)+$length>QUOTA||disk_free_space($root)<$length+67108864) fail_share(507);
                 write_new($tmp,$bytes);

@@ -18,7 +18,7 @@ export async function syncDirectory(path){
  const fd=await open(path,constants.O_RDONLY|(constants.O_DIRECTORY||0)|(constants.O_NOFOLLOW||0));
  try{await fd.sync();}finally{await fd.close();}
 }
-async function bounded(path,limit){
+async function bounded(path,limit,synchronize=false){
  const before=await lstat(path);
  if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1||before.size>limit)throw Error("Invalid resume file");
  const fd=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0));
@@ -30,6 +30,7 @@ async function bounded(path,limit){
    const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
    if(!bytesRead)break;length+=bytesRead;
   }
+  if(synchronize)await fd.sync();
   const after=await fd.stat();
   if(length!==info.size||after.size!==info.size||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||after.nlink!==1)throw Error("Changed resume file");
   return buffer.subarray(0,length);
@@ -162,14 +163,8 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   if(await present(temp)){
    // The original, authenticated grant holder must retransmit the identical
    // full block. Never infer commitment from staging or overwrite a mismatch.
-   const saved=await bounded(temp,length);
+   const saved=await bounded(temp,length,true);
    if(saved.length!==length||!saved.equals(bytes))return conflict();
-   const fd=await open(temp,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0));
-   try{
-    const info=await fd.stat();
-    if(!info.isFile()||info.nlink!==1||info.size!==length)return conflict();
-    await fd.sync();
-   }finally{await fd.close();}
    if(!grantValid(key,grant,now()))return send(401,{error:"Upload code expired"});
    if(await present(path))return conflict();
    await rename(temp,path);await syncDirectory(dir);
