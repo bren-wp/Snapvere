@@ -3,11 +3,6 @@ const SHARE_ENDPOINT = "https://snpv.re/api/v1/shares";
 const MAX_SHARE_RESPONSE_BYTES = 4096;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const grantPattern = /^\d{13}\.[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/;
-const mime: Record<string, string> = { png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", webp:"image/webp", gif:"image/gif", mp4:"video/mp4" };
-export function shareMime(format: string) {
-  const key = format.toLowerCase();
-  return Object.prototype.hasOwnProperty.call(mime, key) ? mime[key] : undefined;
-}
 export function shareToken(url: string): string {
   const link = new URL(url);
   if (link.origin !== "https://snpv.re" || link.username || link.password || link.search || link.hash || !tokenPattern.test(link.pathname.slice(1))) throw new Error("Invalid share URL");
@@ -56,28 +51,6 @@ async function readShareJson(response: Response): Promise<unknown> {
   if (data === null || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid sharing response");
   return data;
 }
-export async function requestShareGrant(signal: AbortSignal): Promise<string> {
-  const response = await fetch(SHARE_ENDPOINT + "/grant", {
-    method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
-    referrerPolicy: "no-referrer", signal,
-  });
-  if (response.status !== 201) throw new Error("Share service unavailable");
-  const data = await readShareJson(response) as { grant?: unknown };
-  if (typeof data.grant !== "string" || !grantPattern.test(data.grant)) throw new Error("Invalid grant");
-  return data.grant;
-}
-export async function uploadCapture(bytes: ArrayBuffer, format: string, grant: string, ttl: number, signal: AbortSignal) {
-  const type = shareMime(format);
-  if (!type || bytes.byteLength < 1 || bytes.byteLength > 16 * 1024 * 1024 || !grantPattern.test(grant) || ![3600,86400,604800].includes(ttl)) throw new Error("Invalid share request");
-  const response = await fetch(SHARE_ENDPOINT, {
-    method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
-    referrerPolicy: "no-referrer", signal,
-    headers: { Authorization: "Bearer " + grant, "Content-Type": type, "X-Share-TTL": String(ttl) },
-    body: bytes,
-  });
-  if (response.status !== 201) throw new Error("Share rejected");
-  return parseShareResponse(response);
-}
 export async function recoverCapture(grant: string, signal: AbortSignal) {
   if (!grantPattern.test(grant)) throw new Error("Invalid upload code");
   const response = await fetch(SHARE_ENDPOINT + "/recover", {
@@ -88,132 +61,15 @@ export async function recoverCapture(grant: string, signal: AbortSignal) {
   if (response.status !== 200) throw new Error("No recoverable share");
   return parseShareResponse(response);
 }
-/**
- * A lost upload acknowledgement may hide a committed link. Recover with the
- * same one-use grant, never resend media or issue a second grant. Respect
- * cancellation and retain the original failure if recovery is unavailable.
- */
-export async function uploadOrRecoverCapture(bytes: ArrayBuffer, format: string, grant: string, ttl: number, signal: AbortSignal) {
-  try {
-    return await uploadCapture(bytes, format, grant, ttl, signal);
-  } catch (originalError) {
-    if (signal.aborted || !shareMime(format) || !grantPattern.test(grant) ||
-        bytes.byteLength < 1 || bytes.byteLength > 16 * 1024 * 1024 ||
-        ![3600,86400,604800].includes(ttl)) throw originalError;
-    try {
-      return await recoverCapture(grant, signal);
-    } catch {
-      throw originalError;
-    }
-  }
-}
-const RESUME_BLOCK = 262144;
-type ResumeAction = "begin" | "status" | "chunk" | "finish" | "abort";
-async function resumeRequest(action: ResumeAction, grant: string, signal: AbortSignal, headers: Record<string,string> = {}, body?: ArrayBuffer): Promise<Response> {
+/** Legacy hosted transfers are read/revoke/abort only. Never upload media. */
+export async function abortResumableCapture(grant:string,signal:AbortSignal){
   if (!grantPattern.test(grant)) throw new Error("Invalid upload code");
   signal.throwIfAborted();
-  const response = await fetch(SHARE_ENDPOINT + "/resume/" + action, {
+  const response=await fetch(SHARE_ENDPOINT + "/resume/abort", {
     method:"POST", credentials:"omit", redirect:"error", cache:"no-store",
     referrerPolicy:"no-referrer", signal,
-    headers:{...headers,Authorization:"Bearer "+grant}, body,
+    headers:{Authorization:"Bearer "+grant},
   });
-  return response;
-}
-class ResumeHttpError extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super("Resume request rejected");
-    this.status = status;
-  }
-}
-function retryableResumeError(error: unknown): boolean {
-  return error instanceof TypeError ||
-    (error instanceof ResumeHttpError && [408, 429, 502, 503, 504].includes(error.status));
-}
-async function resumeOffset(response: Response, size: number): Promise<number> {
-  if (response.status !== 200) {
-    await response.body?.cancel().catch(() => {});
-    throw new ResumeHttpError(response.status);
-  }
-  const data = await readShareJson(response) as {offset?:unknown;size?:unknown;blockSize?:unknown};
-  if (data.size!==size || data.blockSize!==RESUME_BLOCK || typeof data.offset!=="number" ||
-      !Number.isSafeInteger(data.offset) || data.offset<0 || data.offset>size ||
-      (data.offset!==size && data.offset%RESUME_BLOCK!==0)) throw new Error("Invalid upload offset");
-  return data.offset;
-}
-/** Only the explicit, confirmed snapshot is transmitted. Re-entering with
- * the same grant and identical content resumes at the committed offset. */
-export async function uploadResumableCapture(bytes:ArrayBuffer,format:string,grant:string,ttl:number,signal:AbortSignal,onProgress:(offset:number,total:number)=>void) {
-  signal.throwIfAborted();
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
-  return uploadResumableSource({size:bytes.byteLength,sha256:digest,read:async(offset,length)=>bytes.slice(offset,offset+length)},format,grant,ttl,signal,onProgress);
-}
-export type ShareChunkSource = Readonly<{size:number;sha256:string;read:(offset:number,length:number)=>Promise<ArrayBuffer>}>;
-export async function uploadResumableSource(source:ShareChunkSource,format:string,grant:string,ttl:number,signal:AbortSignal,onProgress:(offset:number,total:number)=>void) {
-  const type=shareMime(format),size=source.size,digest=source.sha256;
-  if (!type||!Number.isSafeInteger(size)||size<1||size>64*1024*1024||!grantPattern.test(grant)||![3600,86400,604800].includes(ttl)||!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Invalid share request");
-  signal.throwIfAborted();
-  const begin=await resumeRequest("begin",grant,signal,{"X-Share-Type":type,"X-Share-Size":String(size),"X-Share-TTL":String(ttl),"X-Share-SHA256":digest});
-  if(begin.status===409) return recoverCapture(grant,signal);
-  let offset=await resumeOffset(begin,size);
-  onProgress(offset,size);
-  while(offset<size){
-    signal.throwIfAborted();
-    const end=Math.min(size,offset+RESUME_BLOCK);
-    const block=await source.read(offset,end-offset);
-    signal.throwIfAborted();
-    if(!(block instanceof ArrayBuffer)||block.byteLength!==end-offset)throw new Error("Invalid confirmed chunk");
-    let next:number;
-    const sendBlock=async()=>resumeOffset(await resumeRequest("chunk",grant,signal,{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},block),size);
-    try{
-      next=await sendBlock();
-    }catch(error){
-      signal.throwIfAborted();
-      // A lost response can conceal either a committed block or an
-      // uncommitted staged block. Query the original grant before retrying.
-      next=await resumeOffset(await resumeRequest("status",grant,signal),size);
-      if(next===offset&&retryableResumeError(error)){
-        signal.throwIfAborted();
-        // Exactly one replay of the same confirmed bytes, never a new grant.
-        // A second lost acknowledgement is checked, not replayed again.
-        try{next=await sendBlock();}
-        catch(retryError){
-          signal.throwIfAborted();
-          next=await resumeOffset(await resumeRequest("status",grant,signal),size);
-          if(next!==end)throw retryError;
-        }
-      }else if(next!==end)throw error;
-    }
-    if(next!==end)throw new Error("Unexpected upload offset");
-    offset=next;onProgress(offset,size);
-  }
-  const finishOnce=async()=>{
-    const finish=await resumeRequest("finish",grant,signal);
-    if(finish.status!==201){
-      await finish.body?.cancel().catch(()=>{});
-      throw new ResumeHttpError(finish.status);
-    }
-    return parseShareResponse(finish);
-  };
-  try{return await finishOnce();}
-  catch(error){
-    signal.throwIfAborted();
-    // Prefer recovering an already published link without transmitting media.
-    try{return await recoverCapture(grant,signal);}catch{signal.throwIfAborted();}
-    if(!retryableResumeError(error))throw error;
-    // The authenticated prepared-publication journal can complete a final
-    // rename on retry. Only a fully acknowledged upload may request it again.
-    const committed=await resumeOffset(await resumeRequest("status",grant,signal),size);
-    if(committed!==size)throw error;
-    try{return await finishOnce();}
-    catch(retryError){
-      signal.throwIfAborted();
-      try{return await recoverCapture(grant,signal);}catch{throw retryError;}
-    }
-  }
-}
-export async function abortResumableCapture(grant:string,signal:AbortSignal){
-  const response=await resumeRequest("abort",grant,signal);
   if(response.status!==204)throw new Error("Abort not confirmed");
 }
 

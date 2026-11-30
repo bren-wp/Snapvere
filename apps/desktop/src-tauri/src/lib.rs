@@ -167,7 +167,6 @@ pub fn run() {
             commands::restore_latest_quarantined_capture,
             commands::add_tag,
             commands::open_media,
-            commands::open_direct_share,
             commands::reveal_media,
             commands::copy_media_image,
             commands::copy_media_path,

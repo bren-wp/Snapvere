@@ -116,19 +116,14 @@ def run():
                                   <p id="direct-status"></p><script type="module" src="/fixture-boot.mjs"></script>
                                 """, headers={"Content-Security-Policy":"default-src 'self'; script-src 'self'; connect-src 'self' https://snpv.re"})
                                 return
-                            if desktop and req.url == "https://snpv.re"+SIGNAL_PATH:
-                                if req.method == "OPTIONS":
-                                    route.fulfill(status=204,headers={"Access-Control-Allow-Origin":base,
-                                        "Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"content-type"})
-                                    return
-                                assert req.method == "POST"
-                                data=json.loads(req.post_data)
-                                assert set(data)<={"action","room","box"} and len(req.post_data)<=101000
-                                signals.append(data["action"])
-                                response=route.fetch(url=base+SIGNAL_PATH,
-                                    headers=dict(req.headers,origin="http://tauri.localhost"),max_redirects=0)
-                                route.fulfill(response=response,headers=dict(response.headers,
-                                    **{"access-control-allow-origin":base}))
+                            if desktop and req.url == base+"/direct.mjs":
+                                # Only the test's transport URL changes. All
+                                # signaling crypto and desktop sender logic is real.
+                                module=(ROOT/"snpv.re/direct.mjs").read_text(encoding="utf-8")
+                                old='desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"'
+                                assert module.count(old)==1
+                                route.fulfill(status=200,content_type="text/javascript",
+                                              body=module.replace(old,'"/api/v1/direct-signal"'))
                                 return
                             if not req.url.startswith(base+"/"):
                                 route.abort()
@@ -142,7 +137,7 @@ def run():
                                 signals.append(data["action"])
                                 # Test-only localhost Origin translation. The
                                 # actual server validates production Origin.
-                                headers = dict(req.headers, origin="https://snpv.re")
+                                headers = dict(req.headers, origin="http://tauri.localhost" if desktop else "https://snpv.re")
                                 response = route.fetch(headers=headers, max_redirects=0)
                                 route.fulfill(response=response)
                             else:
@@ -169,7 +164,13 @@ def run():
                         a.goto(base+("/fixture-sender" if desktop else "/direct"))
                         a.locator("#source").set_input_files(source)
                         a.locator("#offer").click()
-                        a.locator("#pairing").wait_for(timeout=45000)
+                        try:
+                            a.locator("#pairing").wait_for(timeout=45000)
+                        except Exception:
+                            phase=a.locator("#direct-status").inner_text()
+                            if desktop:
+                                assert phase!="failed", "Desktop sender failed before invitation"
+                            raise
                         link = a.locator("#code").input_value()
                         assert link.startswith(("https://snpv.re" if desktop else base)+"/direct#") and len(link.rsplit("#",1)[1]) == 64
                         b.goto(base+"/direct#"+link.rsplit("#",1)[1])

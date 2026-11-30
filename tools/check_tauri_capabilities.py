@@ -110,7 +110,6 @@ protected_ipc = {
     "restore_latest_quarantined_capture": ["home"],
     "add_tag": ["home"],
     "open_media": ["home"],
-    "open_direct_share": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],
     "begin_share_media": ["home"],

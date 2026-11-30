@@ -48,9 +48,7 @@ for path in CODE:
             continue
         # Raw external endpoints in native code are unusual for an offline
         # capture app; public site analytics is separately reviewed below.
-        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not (
-            path == NATIVE / "src/commands.rs" and line.strip() == '.open_url("https://snpv.re/direct", None::<&str>)'
-        ):
+        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line):
             raise AssertionError(
                 f"Native external endpoint requires review: {path}:{number}: {line.strip()}"
             )
@@ -62,11 +60,9 @@ for path in CODE:
         explicit_share = (
             path == DESKTOP / "lib/shareCapture.ts"
             and line.strip() in {
-                "const response = await fetch(SHARE_ENDPOINT, {",
                 'const response = await fetch(SHARE_ENDPOINT + "/" + token, {',
                 'const response = await fetch(SHARE_ENDPOINT + "/recover", {',
-                'const response = await fetch(SHARE_ENDPOINT + "/grant", {',
-                'const response = await fetch(SHARE_ENDPOINT + "/resume/" + action, {',
+                'const response=await fetch(SHARE_ENDPOINT + "/resume/abort", {',
             }
         )
         if pattern.search(line) and not (official_feed or explicit_share):
@@ -118,3 +114,12 @@ assert "body:JSON.stringify(payload)" in direct_protocol
 assert "credentials:\"omit\"" in direct_protocol and "redirect:\"error\"" in direct_protocol
 assert "channel.send(block)" in direct_sender and "source.read(base)" in direct_sender
 print("Direct media sender: fixed encrypted signaling endpoint and peer data channel reviewed")
+
+# Test-only legacy hosted upload helpers must not re-enter desktop production.
+retired = re.compile(r"\b(?:requestShareGrant|uploadCapture|uploadOrRecoverCapture|uploadResumableCapture|uploadResumableSource|ShareChunkSource|openDirectShare|open_direct_share)\b")
+for path in CODE:
+    if "target" in path.parts or "node_modules" in path.parts:
+        continue
+    assert not retired.search(path.read_text(encoding="utf-8")), f"Retired hosted upload path: {path}"
+assert "body:" not in share, "Legacy desktop management must never send media bodies"
+print("Retired desktop hosted upload and browser-launch paths absent")
