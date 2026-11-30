@@ -8,7 +8,7 @@ import {createHash,createHmac} from "node:crypto";
 import {createShareServer,createGrant,purgeExpired,purgeExpiredAuxiliary} from "./server.mjs";
 test("one-use upload, private retrieval, range, revocation and expiry",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-share-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
- const server=await createShareServer({storage,key,now:()=>clock});
+ const server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const base="http://127.0.0.1:"+server.address().port;
  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64");
@@ -95,7 +95,7 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
 test("storage quota rejects uploads without spending the code or changing existing files",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-quota-")),key="test-only-secret-12345678901234567890";const clock=1700000000000;
  const filler=join(storage,"existing");await writeFile(filler,Buffer.alloc(4096,7));
- const server=await createShareServer({storage,key,now:()=>clock,quotaBytes:8192});
+ const server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock,quotaBytes:8192});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const endpoint="http://127.0.0.1:"+server.address().port+"/api/v1/shares";
  const body=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64"),grant=createGrant(key,clock+3600000);
@@ -122,7 +122,7 @@ test("storage quota rejects uploads without spending the code or changing existi
 
 test("public short links validate, preview, authenticate and revoke without redirecting",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-short-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
- const server=await createShareServer({storage,key,now:()=>clock});
+ const server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const base="http://127.0.0.1:"+server.address().port,api=base+"/api/v1/links";
  const post=(url,options={})=>fetch(api,{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url,...options})});
@@ -157,7 +157,7 @@ test("public short links validate, preview, authenticate and revoke without redi
 test("issuance budget survives restart and refuses a tampered ledger",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-rate-")),key="test-only-secret-12345678901234567890";let clock=1700000000000,server,base;
  const start=async()=>{
-  server=await createShareServer({storage,key,now:()=>clock});
+  server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock});
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
   base="http://127.0.0.1:"+server.address().port;
  };
@@ -181,7 +181,7 @@ test("issuance budget survives restart and refuses a tampered ledger",async()=>{
 test("resumable sharing survives restart, rejects replay conflicts and recovers publication",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-resume-")),key="test-only-secret-12345678901234567890";const clock=1700000000000;
  let server,base;
- const start=async()=>{server=await createShareServer({storage,key,now:()=>clock});await new Promise(r=>server.listen(0,"127.0.0.1",r));base="http://127.0.0.1:"+server.address().port+"/api/v1/shares";};
+ const start=async()=>{server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock});await new Promise(r=>server.listen(0,"127.0.0.1",r));base="http://127.0.0.1:"+server.address().port+"/api/v1/shares";};
  const stop=async()=>{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}};
  const grant=createGrant(key,clock+3600000);
  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64"),payload=Buffer.concat([png,Buffer.alloc(17*1024*1024,7)]);
@@ -258,7 +258,7 @@ test("resumable sharing survives restart, rejects replay conflicts and recovers 
 
 test("offline retention removes only authenticated expired checkpoints and short links",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-retention-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
- const server=await createShareServer({storage,key,now:()=>clock});
+ const server=await createShareServer({legacyUploads:true,storage,key,now:()=>clock});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const base="http://127.0.0.1:"+server.address().port;
  const short=async()=>await (await fetch(base+"/api/v1/links",{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url:"https://github.com/"})})).json();
@@ -283,4 +283,18 @@ test("offline retention removes only authenticated expired checkpoints and short
   assert.equal(await readFile(join(transferPath(fresh),"unexpected"),"utf8"),"keep");
   assert.ok((await stat(secondPath)).isFile());
  }finally{if(!stopped){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(storage,{recursive:true,force:true});}
+});
+
+test("production direct mode never creates new hosted media",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-direct-")),key="test-only-secret-12345678901234567890";
+ const server=await createShareServer({storage,key});
+ try{
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const base="http://127.0.0.1:"+server.address().port;
+  assert.match(await (await fetch(base+"/direct")).text(),/Direct transfer/);
+  assert.equal((await fetch(base+"/direct.mjs")).status,200);
+  const before=(await readdir(storage)).sort();
+  for(const path of ["","/grant","/resume/begin","/resume/chunk","/resume/finish"]){assert.equal((await fetch(base+"/api/v1/shares"+path,{method:"POST",headers:{Origin:"http://tauri.localhost"}})).status,410);}
+  assert.deepEqual((await readdir(storage)).sort(),before);
+ }finally{await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
 });

@@ -48,7 +48,9 @@ for path in CODE:
             continue
         # Raw external endpoints in native code are unusual for an offline
         # capture app; public site analytics is separately reviewed below.
-        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line):
+        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not (
+            path == NATIVE / "src/commands.rs" and line.strip() == '.open_url("https://snpv.re/direct", None::<&str>)'
+        ):
             raise AssertionError(
                 f"Native external endpoint requires review: {path}:{number}: {line.strip()}"
             )

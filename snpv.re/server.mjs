@@ -33,6 +33,9 @@ const assets = new Map([
  ["/favicon.svg",[join(site,"favicon.svg"),"image/svg+xml"]],
  ["/share.css",[join(here,"share.css"),"text/css"]],
  ["/share.js",[join(here,"share.js"),"text/javascript"]],
+ ["/direct",[join(here,"direct.html"),"text/html; charset=utf-8"]],
+ ["/direct.mjs",[join(here,"direct.mjs"),"text/javascript"]],
+ ["/direct.css",[join(here,"direct.css"),"text/css"]],
  ["/robots.txt",[join(here,"robots.txt"),"text/plain"]],
 ]);
 const security = {"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow, noarchive","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Strict-Transport-Security":"max-age=31536000","Permissions-Policy":"camera=(), microphone=(), geolocation=()","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
@@ -227,7 +230,7 @@ async function storedBytes(root){
  }
  await visit(root,0);return bytes;
 }
-export async function createShareServer({storage,key,now=Date.now,quotaBytes=defaultQuota}){
+export async function createShareServer({storage,key,now=Date.now,quotaBytes=defaultQuota,legacyUploads=false}){
  if(!storage||!key||Buffer.byteLength(key)<32)throw Error("Private storage and signing secret required");
  const root=await storageRoot(storage);
  const used=join(root,"used");await mkdir(used,{recursive:true,mode:0o700});
@@ -371,6 +374,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     return unavailable(res);
    }
    if(req.method==="POST"&&path==="/api/v1/shares/grant"){
+    if(!legacyUploads)return json(res,410,{error:"Use direct transfer without server storage"});
     if(!origins.has(origin)||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,400,{error:"Invalid grant request"});
     if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     return json(res,201,{grant:createGrant(key,now()+3600000)});
@@ -390,6 +394,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    const resumeMatch=/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.exec(path);
    if(resumeMatch){
     if(req.method!=="POST")return json(res,405,{error:"Invalid method"});
+    if(!legacyUploads&&!["status","abort"].includes(resumeMatch[1]))return json(res,410,{error:"Use direct transfer without server storage"});
     const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
     if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
     const id=hash(grant);
@@ -399,6 +404,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     finally{activeGrants.delete(id);uploads--;}
    }
    if(req.method==="POST"&&path==="/api/v1/shares"){
+    if(!legacyUploads)return json(res,410,{error:"Use direct transfer without server storage"});
     const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
     if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
     const type=req.headers["content-type"],size=Number(req.headers["content-length"]),ttl=Number(req.headers["x-share-ttl"]);

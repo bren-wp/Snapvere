@@ -1919,6 +1919,15 @@ pub fn open_media(window: tauri::WebviewWindow, app: AppHandle, id: String) -> R
         .map_err(estr)
 }
 
+/// Open the fixed direct-transfer page without handing it any local path or media.
+#[tauri::command]
+pub fn open_direct_share(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    app.opener()
+        .open_url("https://snpv.re/direct", None::<&str>)
+        .map_err(estr)
+}
+
 /// Pokaži datoteku u Exploreru (označenu).
 #[tauri::command]
 pub fn reveal_media(

@@ -69,7 +69,19 @@ def main(directory):
         update = tmp / "update"
         extract(directory, "snpv.re-English.zip", share)
         extract(directory, "update.snapvere.com-English.zip", update)
-        env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"))
+        env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"), SNAPVERE_TEST_LEGACY_UPLOADS="1")
+        production_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "direct-only"), SNAPVERE_TEST_LEGACY_UPLOADS="0")
+        proc, base = start(share, production_env, "index.php")
+        try:
+            code, headers, body = request(base+"/direct")
+            assert code==200 and b"Direct transfer" in body and "no-store" in headers.get("Cache-Control","")
+            assert request(base+"/direct.mjs")[0]==200
+            assert request(base+"/direct.css")[0]==200
+            for suffix in ("","/grant","/resume/begin","/resume/chunk","/resume/finish"):
+                assert request(base+"/api/v1/shares"+suffix,"POST",{"Origin":"http://tauri.localhost"},b"")[0]==410
+            assert not (tmp/"direct-only").exists()
+        finally:
+            stop(proc)
         assert not (share / "setup.php").exists()
         short_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "private-short"))
         proc, base = start(share, short_env, "index.php")
