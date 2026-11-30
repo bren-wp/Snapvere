@@ -1,0 +1,7 @@
+# Encrypted recovery generation catalog (reference)
+
+The offline Node.js reference in `tools/recovery_catalog.mjs` uses AES-256-GCM for every file and manifest, SHA-256 integrity, separate derived HMAC-SHA-256 anchor authentication, an operator-supplied 32-byte key, and an external append-only generation chain. An exclusive writer lock and durable file/directory synchronization protect generation publication. Missing or extra generations, tampered data, invalid anchors and wrong keys fail closed. Restore authenticates all files before writing to a new owner-private directory; the completion marker is written last. No active application file is replaced.
+
+Scope: POSIX owner-private directories and trusted noncooperating-writer exclusion, 16 MiB per file, 64 MiB total, 64 files and 1,024 generations. Inputs are immutable caller-supplied buffers, not a live SQLite snapshot. No automatic backup, production key storage, distributed locking, native activation, cross-volume crash acceptance, or protection against simultaneous rollback of both protected stores is claimed. Preserve interrupted or orphaned generations and the authority; operator reconciliation is required. Do not deploy this reference into a public web root or use it as an installed-application updater.
+
+Automated reference tests: `node --test tools/tests/recovery_catalog.test.mjs`. Native integration requires streamed large-media support, verified SQLite snapshot acquisition, OS key storage, an independently provisioned authority, an explicit recovery UI, migration and power-loss acceptance.
