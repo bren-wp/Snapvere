@@ -36,6 +36,7 @@ jobs:
           php -l deploy/snpv.re/index.php
           php -l deploy/snpv.re/service.php
           php -l deploy/snpv.re/resume.php
+          php -l deploy/snpv.re/maintenance.php
 
           python tools/test_update_site.py
           unzip -t web-packages/snpv.re-English.zip

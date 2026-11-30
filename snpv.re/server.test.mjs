@@ -125,12 +125,14 @@ test("public short links validate, preview, authenticate and revoke without redi
  const server=await createShareServer({storage,key,now:()=>clock});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const base="http://127.0.0.1:"+server.address().port,api=base+"/api/v1/links";
- const post=url=>fetch(api,{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url})});
+ const post=(url,options={})=>fetch(api,{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url,...options})});
  try{
   for(const url of ["javascript:alert(1)","https://user@github.com","http://127.0.0.1","https://foo.local","https://github.com\\@evil.org"])assert.equal((await post(url)).status,400);
-  const response=await post("https://github.com/bren-wp/Snapvere?x=1#readme");assert.equal(response.status,201);
+  for(const ttl of [0,null,"3600",86401])assert.equal((await post("https://github.com/",{ttl})).status,400);
+  const response=await post("https://github.com/bren-wp/Snapvere?x=1#readme",{ttl:3600});assert.equal(response.status,201);
   const receipt=await response.json(),id=receipt.url.split("/").pop();
   assert.equal(id.length,22);assert.equal(receipt.revocation.length,43);
+  assert.equal(receipt.expiresAt,clock+3600000);
   const endpoint=api+"/"+id,path=join(storage,"short-"+createHash("sha256").update(id).digest("hex"));
   assert.deepEqual(await (await fetch(endpoint)).json(),{destination:"https://github.com/bren-wp/Snapvere?x=1#readme",expiresAt:receipt.expiresAt});
   const preview=await fetch(base+"/l/"+id,{redirect:"manual"});assert.equal(preview.status,200);assert.equal(preview.headers.get("location"),null);

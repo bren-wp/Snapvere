@@ -42,7 +42,7 @@ if(shortPath){
 shortForm.addEventListener("submit",async e=>{
  e.preventDefault();const button=shortForm.querySelector("button");button.disabled=true;
  try{
-  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value})});
+  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value,ttl:Number(document.getElementById("short-ttl").value)})});
   if(!response.ok)throw Error(response.status===429?"Hourly limit reached. Try again later.":"Enter a valid public HTTP or HTTPS URL.");
   const receipt=await response.json(),url=new URL(receipt.url);
   if(url.origin!=="https://snpv.re"||!/^\/l\/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(url.pathname)||!tokenRE.test(receipt.revocation)||!Number.isSafeInteger(receipt.expiresAt))throw Error("Could not create link.");

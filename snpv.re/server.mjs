@@ -53,7 +53,7 @@ function grantCapabilities(key,grant){
  return {token:derive("view"),revocation:derive("revoke")};
 }
 // Public short links never trigger server-side URL fetching or automatic redirects.
-const shortTTL=86400000;
+const shortTTLs=new Set([3600,86400,604800]);
 function validDestination(value){
  if(typeof value!=="string"||value.length>2048||! /^[\x21-\x7e]+$/.test(value)||/[\\<>"\x60]/.test(value))return false;
  const match=/^https?:\/\/([A-Za-z0-9.-]+)(?:[/?#]|$)/.exec(value);
@@ -345,14 +345,17 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{error:"Invalid link request"});chunks.push(chunk);}
     if(!req.complete||length!==size)return json(res,400,{error:"Invalid link request"});
     let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid link request"});}
-    if(!data||Object.keys(data).length!==1||!validDestination(data.url))return json(res,400,{error:"Enter a public HTTP or HTTPS URL"});
+    if(!data||typeof data!=="object"||Array.isArray(data)||!Object.hasOwn(data,"url")||Object.keys(data).some(k=>k!=="url"&&k!=="ttl")||!validDestination(data.url))return json(res,400,{error:"Enter a public HTTP or HTTPS URL"});
+    const ttl=Object.hasOwn(data,"ttl")?data.ttl:86400;
+    if(!shortTTLs.has(ttl))return json(res,400,{error:"Invalid link expiry"});
     if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     if(!await reserve(4096))return json(res,507,{error:"Link storage unavailable"});
     try{
      const id=randomBytes(16).toString("base64url"),revocation=randomBytes(32).toString("base64url");
-     const expiresAt=now()+shortTTL,revoke=hash(revocation);
+     const expiresAt=now()+ttl*1000,revoke=hash(revocation);
      const record={url:data.url,expiresAt,revoke,mac:shortMAC(key,hash(id),data.url,expiresAt,revoke)};
      await writeFile(join(root,"short-"+hash(id)),JSON.stringify(record),{flag:"wx",mode:0o600,flush:true});
+     await syncDirectory(root);
      return json(res,201,{url:"https://snpv.re/l/"+id,expiresAt,revocation});
     }finally{reserved-=8192;}
    }
@@ -363,7 +366,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(req.method==="DELETE"){
      const auth=req.headers.authorization;
      if(!auth?.startsWith("Bearer ")||!tokenRE.test(auth.slice(7))||!timingSafeEqual(Buffer.from(hash(auth.slice(7)),"hex"),Buffer.from(record.revoke,"hex")))return unavailable(res);
-     await rm(join(root,"short-"+hash(id)));res.writeHead(204);return res.end();
+     await rm(join(root,"short-"+hash(id)));await syncDirectory(root);res.writeHead(204);return res.end();
     }
     return unavailable(res);
    }

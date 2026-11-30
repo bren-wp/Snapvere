@@ -81,15 +81,16 @@ function resume_remove(string $dir,array $m): bool {
     }
     return unlink($dir.'/upload.json') && unlink($dir.'/upload.mac') && rmdir($dir);
 }
-function resume_cleanup(string $root,string $key,int $now): void {
-    $removed=0;
+function resume_cleanup(string $root,string $key,int $now): int {
+    $removed=0;$scanned=0;
     foreach (new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS) as $entry) {
-        if ($removed>=8) break;
+        if (++$scanned>100000||$removed>=8) break;
         $name=$entry->getFilename();
         if ($entry->isLink()||!$entry->isDir()||!preg_match('/\Aresume-([0-9a-f]{64})\z/',$name,$match)) continue;
         $m=resume_manifest($entry->getPathname(),$key);
         if ($m&&$m['grant']===$match[1]&&$m['deadline']<=$now&&resume_remove($entry->getPathname(),$m)) $removed++;
     }
+    return $removed;
 }
 // Prepared publication receipt is also the consumed-grant tombstone.
 function publication_mac(string $key,int $deadline,string $destination,array $meta): string {

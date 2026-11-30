@@ -79,11 +79,15 @@ def main(directory):
             for invalid in ("javascript:alert(1)", "http://127.0.0.1", "https://user@github.com"):
                 assert request(api, "POST", headers, json.dumps({"url": invalid}).encode())[0] == 400
             destination = "https://github.com/bren-wp/Snapvere?x=1#readme"
-            code, _, body = request(api, "POST", headers, json.dumps({"url": destination}).encode())
+            for ttl in (0,None,"3600",86401):
+                assert request(api,"POST",headers,json.dumps({"url":destination,"ttl":ttl}).encode())[0]==400
+            started=int(time.time()*1000)
+            code, _, body = request(api, "POST", headers, json.dumps({"url": destination,"ttl":3600}).encode())
             assert code == 201
             receipt = json.loads(body)
             token = receipt["url"].rsplit("/", 1)[1]
             assert len(token)==22 and len(receipt["revocation"])==43
+            assert started+3600000<=receipt["expiresAt"]<=int(time.time()*1000)+3600000
             endpoint = api + "/" + token
             assert json.loads(request(endpoint)[2]) == {"destination": destination, "expiresAt": receipt["expiresAt"]}
             code, response_headers, _ = request(base + "/l/" + token)
@@ -104,6 +108,7 @@ def main(directory):
             assert request(base + "/l/" + legacy)[0] == 200
             assert json.loads(request(api + "/" + legacy)[2])["destination"] == destination
             assert request(api + "/" + legacy, "DELETE", {"Authorization": "Bearer " + legacy_secret})[0] == 204
+            assert request(base+"/maintenance.php")[0]==404
         finally:
             stop(proc)
         proc, base = start(share, env, "index.php")
@@ -150,6 +155,12 @@ def main(directory):
             assert (malformed/"meta.json").read_text()=="invalid"
             assert current_marker.read_text()==str(now)
             assert (private/"key").read_bytes() == original_key
+            # Scheduled maintenance needs no HTTP request or upload grant.
+            scheduled=fixture_share("9",now-1000)
+            maintenance=subprocess.run(["php",str(share/"maintenance.php")],env=env,capture_output=True,check=True)
+            assert json.loads(maintenance.stdout)["expiredRecordsRemoved"]>=1
+            assert not scheduled.exists() and active.exists() and unknown.exists() and malformed.exists()
+            assert (private/"key").read_bytes()==original_key
             png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=")
             headers = {"Authorization": "Bearer " + grant, "Content-Type": "image/png", "X-Share-TTL": "3600"}
             assert request(api, "POST", {**headers, "Authorization": "Bearer bad"}, png)[0] == 401

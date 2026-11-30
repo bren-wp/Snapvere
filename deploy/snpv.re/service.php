@@ -135,7 +135,7 @@ function storage_bytes(string $root): int {
 // Called only under the exclusive storage lock. Never recursively delete an
 // unrecognized directory or remove an unexpired or malformed share. A reader
 // with an already-open handle may finish after expiry or revocation.
-function maintain_expired(string $root,int $now): void {
+function maintain_expired(string $root,int $now): int {
     $removed=0; $scanned=0;
     $entries=new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS);
     foreach ($entries as $entry) {
@@ -165,6 +165,7 @@ function maintain_expired(string $root,int $now): void {
             if (unlink($path)) $removed++;
         }
     }
+    return $removed;
 }
 function remove_pending(string $dir): void {
     if (is_link($dir)||!is_dir($dir)) return;
@@ -272,7 +273,9 @@ function short_dispatch(string $method,string $token): never {
         $raw=file_get_contents('php://input',false,null,0,4097);
         if (!is_string($raw)||strlen($raw)!==(int)$size) fail_share(400);
         $data=json_decode($raw,true,8);
-        if (!is_array($data)||count($data)!==1||!short_destination($data['url']??null)) fail_share(400);
+        if (!is_array($data)||array_diff(array_keys($data),['url','ttl'])||!short_destination($data['url']??null)) fail_share(400);
+        $ttl=array_key_exists('ttl',$data)?$data['ttl']:86400;
+        if (!in_array($ttl,[3600,86400,604800],true)) fail_share(400);
         [$root,$key]=initialize_storage();
         // Reuse the same durable anonymous issuance budget as media shares.
         issue_grant($root,$key);
@@ -281,7 +284,7 @@ function short_dispatch(string $method,string $token): never {
         try {
             if (storage_bytes($root)+8192>QUOTA||disk_free_space($root)<67117056) fail_share(507);
             $id=b64u(random_bytes(16)); $revocation=b64u(random_bytes(32));
-            $expires=milliseconds()+86400000; $revoke=hash('sha256',$revocation);
+            $expires=milliseconds()+$ttl*1000; $revoke=hash('sha256',$revocation);
             $record=['url'=>$data['url'],'expiresAt'=>$expires,'revoke'=>$revoke,'mac'=>short_mac($key,hash('sha256',$id),$data['url'],$expires,$revoke)];
             write_new($root.'/short-'.hash('sha256',$id),json_encode($record,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
             share_json(201,['url'=>'https://snpv.re/l/'.$id,'expiresAt'=>$expires,'revocation'=>$revocation]);
