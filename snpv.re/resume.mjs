@@ -40,7 +40,7 @@ async function manifest(dir,key,mime,grantHash,deadline){
  const info=await lstat(dir);
  if(!info.isDirectory()||info.isSymbolicLink())throw Error("Invalid resume directory");
  const raw=await bounded(join(dir,"upload.json"),2048),envelope=JSON.parse(raw),m=envelope?.manifest;
- if(!m||m.grant!==grantHash||m.deadline!==deadline||!Object.hasOwn(mime,m.type)||!Number.isSafeInteger(m.size)||m.size<1||m.size>LIMIT||![3600,86400,604800].includes(m.ttl)||typeof m.sha256!=="string"||!DIGEST.test(m.sha256)||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(signature(key,m),"hex")))throw Error("Invalid resume manifest");
+ if(!m||m.grant!==grantHash||!Number.isSafeInteger(m.deadline)||m.deadline<1||(deadline!==undefined&&m.deadline!==deadline)||!Object.hasOwn(mime,m.type)||!Number.isSafeInteger(m.size)||m.size<1||m.size>LIMIT||![3600,86400,604800].includes(m.ttl)||typeof m.sha256!=="string"||!DIGEST.test(m.sha256)||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(signature(key,m),"hex")))throw Error("Invalid resume manifest");
  return m;
 }
 async function offsetOf(dir,m){
@@ -59,6 +59,28 @@ async function discard(dir,m){
  const offset=await offsetOf(dir,m);
  for(let i=0;i<Math.ceil(offset/BLOCK);i++)await rm(join(dir,chunkName(i)));
  await rm(join(dir,"upload.json"));await rmdir(dir);
+}
+// Offline maintenance only: never race an active server for the same store.
+// Retire only authenticated, expired and structurally complete checkpoints.
+export async function purgeExpiredTransfers(root,key,mime,now){
+ let removed=0,preserved=0,scanned=0;
+ for(const entry of await readdir(root,{withFileTypes:true})){
+  if(++scanned>100000||removed>=32)break;
+  const match=/^resume-([a-f0-9]{64})$/.exec(entry.name);
+  if(!match)continue;
+  const dir=join(root,entry.name);
+  try{
+   if(!entry.isDirectory()||entry.isSymbolicLink())throw Error("Invalid transfer");
+   const m=await manifest(dir,key,mime,match[1],undefined);
+   if(m.deadline>now)continue;
+   await offsetOf(dir,m);
+   const retired=join(root,"retired-resume-"+randomBytes(16).toString("hex"));
+   await rename(dir,retired);await syncDirectory(root);
+   await discard(retired,m);await syncDirectory(root);
+   removed++;
+  }catch{preserved++;}
+ }
+ return {removed,preserved};
 }
 async function body(req,length){
  const bytes=Buffer.alloc(length);let offset=0;

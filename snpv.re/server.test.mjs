@@ -5,7 +5,7 @@ import {mkdtemp,rm,mkdir,writeFile,readFile,stat,readdir,symlink,rename} from "n
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
-import {createShareServer,createGrant,purgeExpired} from "./server.mjs";
+import {createShareServer,createGrant,purgeExpired,purgeExpiredAuxiliary} from "./server.mjs";
 test("one-use upload, private retrieval, range, revocation and expiry",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-share-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
  const server=await createShareServer({storage,key,now:()=>clock});
@@ -181,4 +181,33 @@ test("resumable sharing survives restart, rejects replay conflicts and recovers 
   assert.equal((await request("abort",{},undefined,another)).status,204);
   assert.equal((await request("begin",spec,undefined,another)).status,409);
  }finally{await stop();await rm(storage,{recursive:true,force:true});}
+});
+
+test("offline retention removes only authenticated expired checkpoints and short links",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-retention-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
+ const server=await createShareServer({storage,key,now:()=>clock});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port;
+ const short=async()=>await (await fetch(base+"/api/v1/links",{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url:"https://github.com/"})})).json();
+ const begin=async grant=>fetch(base+"/api/v1/shares/resume/begin",{method:"POST",headers:{Authorization:"Bearer "+grant,"X-Share-Type":"image/png","X-Share-Size":"8","X-Share-TTL":"3600","X-Share-SHA256":"a".repeat(64)}});
+ let stopped=false;
+ try{
+  const first=await short(),second=await short();
+  const linkPath=receipt=>join(storage,"short-"+createHash("sha256").update(receipt.url.split("/").pop()).digest("hex"));
+  const firstPath=linkPath(first),secondPath=linkPath(second);
+  const old=createGrant(key,clock+3600000),fresh=createGrant(key,clock+3600000);
+  assert.equal((await begin(old)).status,200);assert.equal((await begin(fresh)).status,200);
+  const transferPath=grant=>join(storage,"resume-"+createHash("sha256").update(grant).digest("hex"));
+  await writeFile(secondPath,(await readFile(secondPath,"utf8")).replace("github.com","example.com"));
+  await writeFile(join(transferPath(fresh),"unexpected"),"keep");
+  server.closeAllConnections();await new Promise(r=>server.close(r));stopped=true;
+  const before=await purgeExpiredAuxiliary(storage,key,clock);
+  assert.equal(before.transfers.removed,0);assert.equal(before.links.removed,0);
+  const after=await purgeExpiredAuxiliary(storage,key,clock+86400001);
+  assert.deepEqual(after,{transfers:{removed:1,preserved:1},links:{removed:1,preserved:1}});
+  await assert.rejects(stat(firstPath),{code:"ENOENT"});
+  await assert.rejects(stat(transferPath(old)),{code:"ENOENT"});
+  assert.equal(await readFile(join(transferPath(fresh),"unexpected"),"utf8"),"keep");
+  assert.ok((await stat(secondPath)).isFile());
+ }finally{if(!stopped){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(storage,{recursive:true,force:true});}
 });

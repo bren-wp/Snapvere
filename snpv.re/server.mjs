@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handleResume, present, syncDirectory } from "./resume.mjs";
+import { handleResume, present, syncDirectory, purgeExpiredTransfers } from "./resume.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
@@ -60,7 +60,11 @@ function validDestination(value){
 }
 const shortMAC=(key,id,url,expiresAt,revoke)=>createHmac("sha256",key).update("snapvere-short-v1:"+id+":"+JSON.stringify([url,expiresAt,revoke])).digest("hex");
 async function shortRecord(root,key,id){
- const path=join(root,"short-"+hash(id)),info=await lstat(path);
+ return shortRecordByHash(root,key,hash(id));
+}
+async function shortRecordByHash(root,key,idHash){
+ if(!shareDirRE.test(idHash))throw Error("Invalid short link identity");
+ const path=join(root,"short-"+idHash),info=await lstat(path);
  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size<1||info.size>4096)throw Error("Invalid short link");
  const fd=await open(path,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
  try{
@@ -76,7 +80,7 @@ async function shortRecord(root,key,id){
   if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed short link");
   const record=JSON.parse(buffer.subarray(0,length).toString("utf8"));
   if(!record||!validDestination(record.url)||!Number.isSafeInteger(record.expiresAt)||record.expiresAt<1||!["revoke","mac"].every(k=>typeof record[k]==="string"&&shareDirRE.test(record[k])))throw Error("Invalid short link");
-  if(!timingSafeEqual(Buffer.from(record.mac,"hex"),Buffer.from(shortMAC(key,hash(id),record.url,record.expiresAt,record.revoke),"hex")))throw Error("Invalid short link signature");
+  if(!timingSafeEqual(Buffer.from(record.mac,"hex"),Buffer.from(shortMAC(key,idHash,record.url,record.expiresAt,record.revoke),"hex")))throw Error("Invalid short link signature");
   return record;
  }finally{await fd.close();}
 }
@@ -152,6 +156,25 @@ export async function purgeExpired(storage,now=Date.now()){
   }catch{preserved++;}
  }
  return {removed,preserved};
+}
+// Offline maintenance with the original signing key. An invalid or unknown
+// record is retained for operator review, never interpreted as expired.
+export async function purgeExpiredAuxiliary(storage,key,now=Date.now()){
+ if(!key||Buffer.byteLength(key)<32||!Number.isSafeInteger(now))throw Error("Original signing key and valid clock required");
+ const root=await storageRoot(storage);
+ const transfers=await purgeExpiredTransfers(root,key,mime,now);
+ let removed=0,preserved=0,scanned=0;
+ for(const entry of await readdir(root,{withFileTypes:true})){
+  if(++scanned>100000||removed>=32)break;
+  const match=/^short-([a-f0-9]{64})$/.exec(entry.name);
+  if(!match)continue;
+  try{
+   const record=await shortRecordByHash(root,key,match[1]);
+   if(record.expiresAt>now)continue;
+   await rm(join(root,entry.name));await syncDirectory(root);removed++;
+  }catch{preserved++;}
+ }
+ return {transfers,links:{removed,preserved}};
 }
 // Stream into an exclusive staging file with bounded memory and hash
 // the exact bytes written. Never publish a partial request.
@@ -452,7 +475,11 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const key=process.env.SNAPVERE_SHARE_KEY;
  if(!key||Buffer.byteLength(key)<32)throw Error("Strong signing secret required");
  if(process.argv[2]==="grant"){process.stdout.write(createGrant(key,Date.now()+3600000)+"\n");}
- else if(process.argv[2]==="purge-expired"){process.stdout.write(JSON.stringify(await purgeExpired(process.env.SNAPVERE_SHARE_STORAGE))+"\n");}
+ else if(process.argv[2]==="purge-expired"){
+  const now=Date.now(),storage=process.env.SNAPVERE_SHARE_STORAGE;
+  const shares=await purgeExpired(storage,now),auxiliary=await purgeExpiredAuxiliary(storage,key,now);
+  process.stdout.write(JSON.stringify({shares,...auxiliary})+"\n");
+ }
  else if(!process.argv[2]){const server=await createShareServer({storage:process.env.SNAPVERE_SHARE_STORAGE,key,quotaBytes:Number(process.env.SNAPVERE_SHARE_QUOTA_BYTES||defaultQuota)});server.listen(Number(process.env.PORT||8080),"127.0.0.1");}
  else throw Error("Unknown command");
 }

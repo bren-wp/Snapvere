@@ -133,6 +133,9 @@ function maintain_expired(string $root,int $now): void {
             if (!rename($path,$retired)) continue;
             remove_pending($retired);
             $removed++;
+        } elseif ($entry->isFile() && preg_match('/\Ashort-([0-9a-f]{64})\z/',$name,$short)) {
+            $record=short_record_by_hash($root,share_key($root),$short[1]);
+            if ($record && $record['expiresAt']<=$now && unlink($path)) $removed++;
         } elseif ($entry->isFile() && preg_match('/\Aused-[0-9a-f]{64}\z/',$name)) {
             $info=lstat($path);
             if (!$info||$info['nlink']!==1||!in_array($info['size'],[13,19],true)) continue;
@@ -212,7 +215,11 @@ function short_mac(string $key,string $id,string $url,int $expires,string $revok
     return hash_hmac('sha256','snapvere-short-v1:'.$id.':'.json_encode([$url,$expires,$revoke],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
 }
 function short_record(string $root,string $key,string $token): ?array {
-    $id=hash('sha256',$token); $path=$root.'/short-'.$id;
+    return short_record_by_hash($root,$key,hash('sha256',$token));
+}
+function short_record_by_hash(string $root,string $key,string $id): ?array {
+    if (!preg_match('/\A[0-9a-f]{64}\z/',$id)) return null;
+    $path=$root.'/short-'.$id;
     if (is_link($path)||!is_file($path)) return null;
     $before=lstat($path); if (!$before||$before['nlink']!==1||$before['size']<1||$before['size']>4096) return null;
     $fp=fopen($path,'rb'); if (!$fp) return null;
