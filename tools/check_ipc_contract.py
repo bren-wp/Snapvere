@@ -15,6 +15,8 @@ calls = set(re.findall(r'invoke(?:<[^>]*>)?\(\s*"([^"]+)"', frontend))
 assert len(calls) >= 30, f"Unexpectedly small IPC contract: {len(calls)}"
 missing = sorted(calls - handlers)
 assert not missing, f"Frontend calls unregistered Rust commands: {missing}"
+unwrapped = sorted(handlers - calls)
+assert not unwrapped, f"Registered Rust commands without a typed frontend wrapper: {unwrapped}"
 for source in list(SRC.rglob("*.ts")) + list(SRC.rglob("*.tsx")):
     if source.name == "ipc.ts":
         continue

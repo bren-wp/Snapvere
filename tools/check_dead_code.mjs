@@ -19,6 +19,12 @@ function walk(dir) {
 }
 const all = walk(src).filter((p) => /\.(tsx?|jsx?)$/.test(p) && !p.endsWith(".d.ts"));
 const allSet = new Set(all);
+const sharedRoot = path.resolve(project, "../../snpv.re");
+const shared = [path.join(sharedRoot, "direct.mjs")];
+for (const file of shared) {
+  if (!fs.statSync(file).isFile()) throw new Error("Missing shared production module");
+  allSet.add(file);
+}
 // Tests cannot justify shipping a module that the app never imports.
 // Only the production Vite/Tauri frontend entrypoint proves runtime reachability.
 const entrypoints = [path.join(src, "main.tsx")];
@@ -33,7 +39,7 @@ function visit(file) {
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return;
     const root = spec.startsWith("@/") ? path.join(src, spec.slice(2)) : path.resolve(path.dirname(file), spec);
     const options = [root, root + ".ts", root + ".tsx", root + ".js", root + ".jsx",
-      path.join(root, "index.ts"), path.join(root, "index.tsx")];
+      root + ".mjs", path.join(root, "index.ts"), path.join(root, "index.tsx")];
     const target = options.find((x) => allSet.has(x));
     if (target) visit(target);
   }
@@ -51,10 +57,10 @@ function visit(file) {
   scan(source);
 }
 for (const p of entrypoints) visit(p);
-const orphaned = all.filter((p) => !reachable.has(p)).map((p) => path.relative(project, p));
+const orphaned = [...all, ...shared].filter((p) => !reachable.has(p)).map((p) => path.relative(project, p));
 if (orphaned.length) {
   console.error("Unused production TS modules (delete or wire them into the app):\n" + orphaned.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log("Production dead-code graph OK: " + all.length + " TS/TSX modules reachable from main.tsx (tests excluded)");
+  console.log("Production dead-code graph OK: " + all.length + " TS/TSX modules and " + shared.length + " shared JS module reachable from main.tsx (tests excluded)");
 }
