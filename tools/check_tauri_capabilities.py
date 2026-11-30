@@ -104,6 +104,7 @@ protected_ipc = {
     "capture_fullscreen": ["home"],
     "import_clipboard_image": ["home"],
     "save_edited_image": ["overlay", "editor"],
+    "get_gallery_revision": ["home"],
     "list_screenshots": ["home"],
     "search_screenshots": ["home"],
     "delete_screenshot": ["home"],

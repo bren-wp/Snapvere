@@ -161,6 +161,7 @@ pub fn run() {
             commands::get_crop_preview_packet,
             commands::acknowledge_crop_preview,
             commands::resume_crop_preview,
+            commands::get_gallery_revision,
             commands::list_screenshots,
             commands::search_screenshots,
             commands::delete_screenshot,

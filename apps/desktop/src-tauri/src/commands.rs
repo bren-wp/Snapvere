@@ -1875,6 +1875,23 @@ pub fn close_rec_hud(
 
 // ──────────────────────────────── galerija ────────────────────────────────
 
+/// Home can reconcile a missed event without fetching the entire gallery.
+#[tauri::command]
+pub async fn get_gallery_revision(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let revision = lock(&state.db).gallery_revision().map_err(estr)?;
+        // A decimal string avoids precision loss at the JavaScript boundary.
+        Ok(revision.to_string())
+    })
+    .await
+    .map_err(estr)?
+}
+
 #[tauri::command]
 pub fn list_screenshots(
     window: tauri::WebviewWindow,

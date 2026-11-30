@@ -132,6 +132,7 @@ export const ipc = {
     invoke<Screenshot>("import_clipboard_image"),
 
   // ── galerija ──
+  getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind }),
   searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos") =>

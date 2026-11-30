@@ -85,6 +85,7 @@ export default function Home() {
   const [viewId, setViewId] = useState<string | null>(null);
   const [shareCapture, setShareCapture] = useState<Screenshot | null>(null);
   const galleryRequest = useRef(0);
+  const loadedRevision = useRef<string | null>(null);
   const pagingBusy = useRef(false);
   const pagingToken = useRef(0);
   const pageOffset = useRef(0);
@@ -127,11 +128,15 @@ export default function Home() {
     setLoading(true);
     setGalleryError(false);
     try {
+      // Read before the page: a concurrent commit can cause a harmless extra
+      // refresh, but a post-page revision read could hide a missed change.
+      const revision = await ipc.getGalleryRevision().catch(() => null);
       const res = currentQuery.trim()
         ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter)
         : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter);
       if (request === galleryRequest.current) {
         const { page, hasMore: more } = splitGalleryPage(res, PAGE_SIZE);
+        loadedRevision.current = revision;
         pageOffset.current = page.length;
         loadedItems.current = page;
         setItems(page);
@@ -221,7 +226,35 @@ export default function Home() {
     return () => void un.then((f) => f());
   }, [load]);
 
-  // Snimanje i tray-capture zavrsavaju izvan ovog prozora — event je jedini signal.
+  // Events are the fast path. Reconcile against a durable DB token even
+  // when no focus change or event occurs. Only fetch pages on a changed token.
+  useEffect(() => {
+    if (loading || loadingMore) return;
+    let active = true;
+    let checking = false;
+    const reconcile = async () => {
+      if (!active || checking) return;
+      checking = true;
+      const request = galleryRequest.current;
+      try {
+        const revision = await ipc.getGalleryRevision();
+        if (active && request === galleryRequest.current && revision !== loadedRevision.current) {
+          void load();
+        }
+      } catch {
+        // A temporary IPC/DB error is retried on the next interval.
+      } finally {
+        checking = false;
+      }
+    };
+    const interval = window.setInterval(() => void reconcile(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [load, loading, loadingMore]);
+
+  // Capture and recording events provide low-latency updates across windows.
   useEffect(() => {
     const subs = [
       listen<RecordDone>("snapvere:rec-done", (e) => {

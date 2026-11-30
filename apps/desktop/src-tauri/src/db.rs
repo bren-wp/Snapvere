@@ -139,10 +139,60 @@ impl Db {
                  id TEXT PRIMARY KEY NOT NULL REFERENCES pending_deletions(id) ON DELETE RESTRICT,
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
              );
+             CREATE TABLE IF NOT EXISTS gallery_revision (
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                 revision INTEGER NOT NULL CHECK (typeof(revision) = 'integer' AND revision >= 0)
+             );
+             INSERT OR IGNORE INTO gallery_revision(singleton, revision) VALUES (1, 0);
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_insert
+                 AFTER INSERT ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_update
+                 AFTER UPDATE ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_delete
+                 AFTER DELETE ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_insert
+                 AFTER INSERT ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_update
+                 AFTER UPDATE ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_delete
+                 AFTER DELETE ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_insert
+                 AFTER INSERT ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_update
+                 AFTER UPDATE ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_delete
+                 AFTER DELETE ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
              PRAGMA user_version = 3;
              COMMIT;",
         )?;
         Ok(())
+    }
+
+    /// Durable change token, advanced by SQLite in the same transaction as media changes.
+    pub fn gallery_revision(&self) -> anyhow::Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT revision FROM gallery_revision WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// Ubaci novi zapis screenshota.
@@ -574,6 +624,51 @@ mod gallery_tests {
             tags: Vec::new(),
         }
     }
+    #[test]
+    fn gallery_revision_tracks_commits_and_ignores_rollbacks() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let initial = db.gallery_revision()?;
+        db.insert(&shot("first", 100))?;
+        let committed = db.gallery_revision()?;
+        assert!(committed > initial);
+        assert!(db.insert(&shot("first", 100)).is_err());
+        assert_eq!(db.gallery_revision()?, committed);
+        db.conn.execute_batch("BEGIN IMMEDIATE")?;
+        db.insert(&shot("rolled-back", 200))?;
+        assert!(db.gallery_revision()? > committed);
+        db.conn.execute_batch("ROLLBACK")?;
+        assert_eq!(db.gallery_revision()?, committed);
+        assert!(db.get("rolled-back")?.is_none());
+        db.add_tag("first", "test")?;
+        let tagged = db.gallery_revision()?;
+        assert!(tagged > committed);
+        db.add_tag("first", "test")?;
+        assert_eq!(db.gallery_revision()?, tagged);
+        db.conn.execute("DELETE FROM screenshots WHERE id = 'first'", [])?;
+        assert!(db.gallery_revision()? > tagged);
+        Ok(())
+    }
+
+    #[test]
+    fn gallery_revision_survives_database_reopen() -> anyhow::Result<()> {
+        let folder =
+            std::env::temp_dir().join(format!("snapvere-revision-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder)?;
+        let path = folder.join("gallery.sqlite");
+        let revision = {
+            let db = Db::open(&path)?;
+            db.insert(&shot("persisted", 100))?;
+            db.gallery_revision()?
+        };
+        {
+            let db = Db::open(&path)?;
+            assert_eq!(db.gallery_revision()?, revision);
+            assert!(db.get("persisted")?.is_some());
+        }
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
     #[test]
     fn list_search_pagination_and_tag_loading() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
