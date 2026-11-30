@@ -52,7 +52,7 @@ fn verified_media_file(path: &Path, expected_size: u64) -> Result<fs::File, Stri
 }
 
 pub(super) const MAX_CLIPBOARD_FILE_BYTES: u64 = 200 * 1024 * 1024;
-const MAX_SHARE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SHARE_BYTES: u64 = 64 * 1024 * 1024;
 const SHARE_BLOCK: usize = 262_144;
 const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
@@ -349,7 +349,7 @@ mod tests {
     fn confirmed_session_returns_only_aligned_verified_chunks() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("capture.mp4");
-        let bytes = vec![42_u8; SHARE_BLOCK + 7];
+        let bytes = vec![42_u8; 17 * 1024 * 1024 + 7];
         fs::write(&path, &bytes).unwrap();
         let source = ShareSource::open(&path, bytes.len() as u64).unwrap();
         let (mut session, info) = ConfirmedShare::new(path, source).unwrap();
@@ -357,8 +357,8 @@ mod tests {
         assert_eq!(info.sha256.len(), 64);
         assert_eq!(session.read_chunk(0).unwrap(), bytes[..SHARE_BLOCK]);
         assert_eq!(
-            session.read_chunk(SHARE_BLOCK as u64).unwrap(),
-            bytes[SHARE_BLOCK..]
+            session.read_chunk(17 * 1024 * 1024).unwrap(),
+            bytes[17 * 1024 * 1024..]
         );
         assert!(session.read_chunk(1).is_err());
         assert!(session.read_chunk(bytes.len() as u64).is_err());

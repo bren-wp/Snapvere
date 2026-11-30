@@ -1,7 +1,8 @@
 <?php
 // Snapvere by Brendigo
 declare(strict_types=1);
-const MAX_SHARE=16777216;
+const MAX_DIRECT_SHARE=16777216;
+const MAX_SHARE=67108864;
 const QUOTA=2147483648;
 function milliseconds(): int { return (int)floor(microtime(true)*1000); }
 function b64u(string $v): string { return rtrim(strtr(base64_encode($v),'+/','-_'),'='); }
@@ -186,20 +187,32 @@ function serve_media(string $dir,array $m): never {
     }
     // Hash the full opened file, collecting only the requested byte range.
     // Send no media headers or body until those exact bytes are verified.
-    $hash=hash_init('sha256'); $selected=''; $pos=0;
+    $selected=tmpfile();
+    if (!$selected) { fclose($fp); fail_share(503); }
+    $hash=hash_init('sha256'); $written=0; $pos=0;
     while ($pos<$size) {
         $b=fread($fp,min(65536,$size-$pos));
         if ($b===false||$b==='') { fclose($fp); fail_share(404); }
         $count=strlen($b); hash_update($hash,$b);
         $from=max($start,$pos); $to=min($end+1,$pos+$count);
-        if ($from<$to) $selected.=substr($b,$from-$pos,$to-$from);
+        if ($from<$to) {
+            $part=substr($b,$from-$pos,$to-$from);
+            if (fwrite($selected,$part)!==strlen($part)) { fclose($fp); fclose($selected); fail_share(503); }
+            $written+=strlen($part);
+        }
         $pos+=$count;
     }
     $after=fstat($fp); fclose($fp);
-    if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||strlen($selected)!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
+    if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$written!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
+    if (!fflush($selected)||!rewind($selected)) { fclose($selected); fail_share(503); }
     if ($range!=='') { http_response_code(206); header("Content-Range: bytes $start-$end/$size"); }
-    header('Content-Type: '.$m['type']); header('Content-Length: '.strlen($selected)); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
-    echo $selected; exit;
+    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
+    while (!feof($selected)&&!connection_aborted()) {
+        $part=fread($selected,65536);
+        if ($part===false||$part==='') break;
+        echo $part;
+    }
+    fclose($selected); exit;
 }
 
 /** Short links use a separate authenticated record namespace; no remote fetch. */

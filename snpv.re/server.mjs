@@ -6,11 +6,14 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, r
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleResume, present, syncDirectory, purgeExpiredTransfers } from "./resume.mjs";
+import { finished } from "node:stream/promises";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
 const ttlSet = new Set([3600,86400,604800]);
-const limit = 16*1024*1024;
+const directLimit = 16*1024*1024;
+const limit = 64*1024*1024;
+const readBudget = 64*1024*1024;
 const defaultQuota = 2*1024*1024*1024;
 const diskHeadroom = 64*1024*1024;
 const hash = v => createHash("sha256").update(v).digest("hex");
@@ -228,7 +231,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  const usedInfo=await lstat(used);
  if(!usedInfo.isDirectory()||usedInfo.isSymbolicLink()||(process.platform!=="win32"&&(usedInfo.mode&0o077)))throw Error("Invalid private grant storage");
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
- let uploads=0,reads=0,reserved=0;
+ let uploads=0,reads=0,reserved=0,readBytes=0;
  const activeGrants=new Set();
  const release=size=>{reserved-=size+4096;};
  // Persist issuance before responding. One service process per private store
@@ -393,7 +396,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
     if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
     const type=req.headers["content-type"],size=Number(req.headers["content-length"]),ttl=Number(req.headers["x-share-ttl"]);
-    if(!Object.hasOwn(mime,type)||!ttlSet.has(ttl)||!Number.isSafeInteger(size)||size<1||size>limit)return json(res,400,{error:"Invalid type, size or expiry"});
+    if(!Object.hasOwn(mime,type)||!ttlSet.has(ttl)||!Number.isSafeInteger(size)||size<1||size>directLimit)return json(res,400,{error:"Invalid type, size or expiry"});
     const id=hash(grant);
     if(activeGrants.has(id)||uploads>=2)return json(res,503,{error:"Try again"});
     activeGrants.add(id);uploads++;let pending,admitted=false;
@@ -440,7 +443,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    if(req.method!=="GET"||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now())return unavailable(res);
    if(!media)return json(res,200,{type:meta.type,size:meta.size,expiresAt:meta.expiresAt,...(typeof meta.sha256==="string"&&shareDirRE.test(meta.sha256)?{sha256:meta.sha256}:{})});
    if(reads>=16)return json(res,503,{error:"Try again"});
-   reads++;let fd;
+   reads++;let fd,held=0;
    try{
     const path=join(dir,"media");
     const before=await lstat(path);
@@ -452,8 +455,11 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(!r){res.writeHead(416,{"Content-Range":"bytes */"+meta.size});return res.end();}
     const [start,end]=r,partial=Boolean(req.headers.range);
     // Verify the exact bytes that will be served, not just the pathname and
-    // length. Buffer only the requested range (bounded by the 16 MiB limit).
-    const digest=createHash("sha256"),selected=Buffer.alloc(end-start+1),block=Buffer.alloc(65536);
+    // length. Cap aggregate response buffers even during slow downloads.
+    const length=end-start+1;
+    if(readBytes+length>readBudget)return json(res,503,{error:"Try again"});
+    held=length;readBytes+=held;
+    const digest=createHash("sha256"),selected=Buffer.alloc(length),block=Buffer.alloc(65536);
     let pos=0,selectedLength=0;
     while(pos<meta.size){
      const {bytesRead}=await fd.read(block,0,Math.min(block.length,meta.size-pos),pos);
@@ -466,8 +472,9 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     const after=await fd.stat();
     if(selectedLength!==selected.length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
     res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":selected.length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
-    res.end(selected);
-   }finally{reads--;if(fd)await fd.close();}
+    const sent=finished(res,{cleanup:true});
+    res.end(selected);await sent;
+   }finally{reads--;readBytes-=held;if(fd)await fd.close();}
   }catch(e){if(res.headersSent)res.destroy();else json(res,e.code==="ENOENT"?404:500,{error:"Request unavailable"});}
  });server.maxConnections=128;return server;
 }

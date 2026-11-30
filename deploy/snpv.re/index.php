@@ -50,7 +50,7 @@ try {
         $type=$_SERVER['CONTENT_TYPE']??'';
         $length=$_SERVER['CONTENT_LENGTH']??'';
         $ttl=$_SERVER['HTTP_X_SHARE_TTL']??'';
-        if (!isset(share_types()[$type]) || !preg_match('/\A[0-9]{1,8}\z/',(string)$length) || (int)$length<1 || (int)$length>MAX_SHARE || !in_array($ttl,['3600','86400','604800'],true)) fail_share(400);
+        if (!isset(share_types()[$type]) || !preg_match('/\A[0-9]{1,8}\z/',(string)$length) || (int)$length<1 || (int)$length>MAX_DIRECT_SHARE || !in_array($ttl,['3600','86400','604800'],true)) fail_share(400);
         $size=(int)$length;
         $lock=fopen($root.'/lock','c');
         if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);

@@ -33,7 +33,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const [revoked,setRevoked]=useState(false);
  const [recovered,setRecovered]=useState(false);
  const [result,setResult]=useState<Awaited<ReturnType<typeof uploadResumableSource>>|null>(null);
- const supported=Boolean(shareMime(shot.format)) && shot.sizeBytes>0 && shot.sizeBytes <= 16*1024*1024;
+ const supported=Boolean(shareMime(shot.format)) && shot.sizeBytes>0 && shot.sizeBytes <= 64*1024*1024;
  useEffect(()=>{dialog.current?.showModal();return()=>controller.current?.abort();},[]);
  async function submit(resume=false){
   if(controller.current||checkpointBusy||vaultBusy||!supported||(resume&&!pendingGrant)||(!resume&&pendingGrant)||(mustSaveCheckpoint&&checkpointPassword.length<12))return;

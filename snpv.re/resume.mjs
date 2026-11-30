@@ -6,7 +6,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const BLOCK=262144, LIMIT=16*1024*1024, DIGEST=/^[a-f0-9]{64}$/;
+const BLOCK=262144, LIMIT=64*1024*1024, DIGEST=/^[a-f0-9]{64}$/;
 const hash=value=>createHash("sha256").update(value).digest("hex");
 const chunkName=index=>"chunk-"+String(index).padStart(4,"0");
 const writeNew=(path,data)=>writeFile(path,data,{flag:"wx",mode:0o600,flush:true});
@@ -49,8 +49,10 @@ async function offsetOf(dir,m){
  for(let i=0;i<names.length;i++){
   if(names[i]!==chunkName(i)||offset>=m.size)throw Error("Unexpected resume content");
   const count=Math.min(BLOCK,m.size-offset);
-  const bytes=await bounded(join(dir,names[i]),count);
-  if(bytes.length!==count)throw Error("Incomplete resume chunk");
+  // Shape-only offset scan; replay compares exact bytes and finish
+  // reopens and hashes every block before publishing.
+  const info=await lstat(join(dir,names[i]));
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size!==count)throw Error("Incomplete resume chunk");
   offset+=count;
  }
  return offset;

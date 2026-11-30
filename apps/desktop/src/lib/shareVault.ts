@@ -110,7 +110,7 @@ function validateCheckpoint(raw:unknown): TransferCheckpoint {
   if(Object.keys(r).length!==6||typeof r.captureId!=="string"||r.captureId.length<1||r.captureId.length>128||
      !/^[A-Za-z0-9_-]+$/.test(r.captureId)||typeof r.format!=="string"||
      !["png","jpg","jpeg","webp","gif","mp4"].includes(r.format)||
-     typeof r.size!=="number"||!Number.isSafeInteger(r.size)||r.size<1||r.size>16*1024*1024||
+     typeof r.size!=="number"||!Number.isSafeInteger(r.size)||r.size<1||r.size>64*1024*1024||
      typeof r.sha256!=="string"||!/^[0-9a-f]{64}$/.test(r.sha256)||
      typeof r.grant!=="string"||!/^\d{13}\.[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/.test(r.grant)||
      typeof r.ttl!=="number"||![3600,86400,604800].includes(r.ttl)) throw new Error("Invalid transfer checkpoint");

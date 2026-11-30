@@ -57,8 +57,10 @@ function resume_offset(string $dir,array $m): ?int {
         if (in_array($name,['.','..','upload.json','upload.mac'],true)) continue;
         if ($name!==resume_chunk_name($index)||$gap||$offset>=$m['size']) return null;
         $expected=min(RESUME_BLOCK,$m['size']-$offset);
-        $data=resume_read_file($dir.'/'.$name,$expected);
-        if ($data===null||strlen($data)!==$expected) return null;
+        // Offset is structural; duplicate chunks and finish verify content.
+        clearstatcache(true,$dir.'/'.$name);
+        $info=@lstat($dir.'/'.$name);
+        if (!$info||($info['mode']&0170000)!==0100000||$info['nlink']!==1||$info['size']!==$expected) return null;
         $offset+=$expected; $index++;
     }
     return $offset;

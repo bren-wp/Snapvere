@@ -160,7 +160,7 @@ def main(directory):
             assert request(endpoint)[0] == 404
             assert request(api + "/recover", "POST", {"Authorization": "Bearer " + grant}, b"")[0] == 404
             # Resume one logical upload after a simulated lost chunk acknowledgement.
-            payload=png+b"x"*262144
+            payload=png+b"x"*(17*1024*1024)
             auth={"Authorization":"Bearer "+extra_grants[0]}
             spec={**auth,"X-Share-Type":"image/png","X-Share-Size":str(len(payload)),
                   "X-Share-SHA256":hashlib.sha256(payload).hexdigest(),"X-Share-TTL":"3600"}
@@ -169,7 +169,7 @@ def main(directory):
             assert request(api,"POST",{**headers,**auth},png)[0]==409
             def chunk(offset,body):
                 return request(resume+"chunk","POST",{**auth,"Content-Type":"application/octet-stream","X-Share-Offset":str(offset)},body)
-            assert chunk(262144,payload[262144:])[0]==409
+            assert chunk(262144,payload[262144:524288])[0]==409
             assert request(resume+"finish","POST",auth,b"")[0]==409
             assert chunk(0,payload[:262144])[0]==200
             assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
@@ -191,7 +191,8 @@ def main(directory):
             assert chunk(0,payload[:262144])[0]==200
             assert chunk(0,b"z"*262144)[0]==409
             assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
-            assert chunk(262144,payload[262144:])[0]==200
+            for offset in range(262144,len(payload),262144):
+                assert chunk(offset,payload[offset:offset+262144])[0]==200
             code,_,body=request(resume+"finish","POST",auth,b"")
             assert code==201
             committed=json.loads(body)
