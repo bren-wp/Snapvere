@@ -34,7 +34,8 @@ def start(root, env, router=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    command = ["php", "-S", f"127.0.0.1:{port}", "-t", str(root)]
+    command = ["php", "-d", "apc.enable_cli="+("1" if env.get("SNAPVERE_REQUIRE_APCU")=="1" else "0"),
+               "-S", f"127.0.0.1:{port}", "-t", str(root)]
     if router:
         command.append(str(root / router))
     proc = subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -90,6 +91,8 @@ def main(directory):
                 assert code==204 and cors.get("Access-Control-Allow-Origin")==origin and cors.get("Access-Control-Allow-Methods")=="POST"
             availability=signal("offer")[0]
             assert availability in (404,503)
+            if production_env.get("SNAPVERE_REQUIRE_APCU")=="1":
+                assert availability==404, "Required APCu signaling backend unavailable"
             if availability==404:
                 assert signal("create","O"*80)[0]==201
                 assert json.loads(signal("offer")[2])=={"box":"O"*80}
@@ -110,6 +113,17 @@ def main(directory):
                 print("APCu unavailable in PHP test server; fail-closed verified, live APCu acceptance required.")
             for suffix in ("","/grant","/resume/begin","/resume/chunk","/resume/finish"):
                 assert request(base+"/api/v1/shares"+suffix,"POST",{"Origin":"http://tauri.localhost"},b"")[0]==410
+            assert not (tmp/"direct-only").exists()
+        finally:
+            stop(proc)
+        # Independently exercise fail-closed when the RAM backend is absent.
+        disabled_env = dict(production_env, SNAPVERE_REQUIRE_APCU="0")
+        proc, base = start(share, disabled_env, "index.php")
+        try:
+            code, _, _ = request(base+"/api/v1/direct-signal","POST",
+                                 {"Origin":"https://snpv.re","Content-Type":"application/json"},
+                                 json.dumps({"action":"offer","room":"a"*64}).encode())
+            assert code==503, "Signaling must not fall back to disk without APCu"
             assert not (tmp/"direct-only").exists()
         finally:
             stop(proc)

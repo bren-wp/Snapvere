@@ -6,7 +6,8 @@ declare(strict_types=1);
 // APCu must be shared by the serving workers. Bucket collisions are conservative.
 function direct_signal_counter(string $key,int $limit,int $ttl): bool {
     if (apcu_add($key,1,$ttl)) return true;
-    $value=apcu_inc($key,1,$ok);
+    // Supply TTL even if the entry expired between add and increment.
+    $value=apcu_inc($key,1,$ok,$ttl);
     return $ok&&is_int($value)&&$value<=$limit;
 }
 function direct_signal_admit(bool $create=false): void {
