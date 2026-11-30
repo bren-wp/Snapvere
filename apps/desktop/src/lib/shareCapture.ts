@@ -130,10 +130,15 @@ async function resumeOffset(response: Response, size: number): Promise<number> {
 /** Only the explicit, confirmed snapshot is transmitted. Re-entering with
  * the same grant and identical content resumes at the committed offset. */
 export async function uploadResumableCapture(bytes:ArrayBuffer,format:string,grant:string,ttl:number,signal:AbortSignal,onProgress:(offset:number,total:number)=>void) {
-  const type=shareMime(format),size=bytes.byteLength;
-  if (!type||size<1||size>16*1024*1024||!grantPattern.test(grant)||![3600,86400,604800].includes(ttl)) throw new Error("Invalid share request");
   signal.throwIfAborted();
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+  return uploadResumableSource({size:bytes.byteLength,sha256:digest,read:async(offset,length)=>bytes.slice(offset,offset+length)},format,grant,ttl,signal,onProgress);
+}
+export type ShareChunkSource = Readonly<{size:number;sha256:string;read:(offset:number,length:number)=>Promise<ArrayBuffer>}>;
+export async function uploadResumableSource(source:ShareChunkSource,format:string,grant:string,ttl:number,signal:AbortSignal,onProgress:(offset:number,total:number)=>void) {
+  const type=shareMime(format),size=source.size,digest=source.sha256;
+  if (!type||!Number.isSafeInteger(size)||size<1||size>16*1024*1024||!grantPattern.test(grant)||![3600,86400,604800].includes(ttl)||!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Invalid share request");
+  signal.throwIfAborted();
   const begin=await resumeRequest("begin",grant,signal,{"X-Share-Type":type,"X-Share-Size":String(size),"X-Share-TTL":String(ttl),"X-Share-SHA256":digest});
   if(begin.status===409) return recoverCapture(grant,signal);
   let offset=await resumeOffset(begin,size);
@@ -141,9 +146,12 @@ export async function uploadResumableCapture(bytes:ArrayBuffer,format:string,gra
   while(offset<size){
     signal.throwIfAborted();
     const end=Math.min(size,offset+RESUME_BLOCK);
+    const block=await source.read(offset,end-offset);
+    signal.throwIfAborted();
+    if(!(block instanceof ArrayBuffer)||block.byteLength!==end-offset)throw new Error("Invalid confirmed chunk");
     let next:number;
     try{
-      next=await resumeOffset(await resumeRequest("chunk",grant,signal,{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},bytes.slice(offset,end)),size);
+      next=await resumeOffset(await resumeRequest("chunk",grant,signal,{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},block),size);
     }catch(error){
       signal.throwIfAborted();
       // A committed chunk may have lost its response. Query without sending

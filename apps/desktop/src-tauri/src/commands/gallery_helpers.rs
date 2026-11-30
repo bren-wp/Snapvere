@@ -53,6 +53,124 @@ fn verified_media_file(path: &Path, expected_size: u64) -> Result<fs::File, Stri
 
 pub(super) const MAX_CLIPBOARD_FILE_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_SHARE_BYTES: u64 = 16 * 1024 * 1024;
+const SHARE_BLOCK: usize = 262_144;
+const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareSessionInfo {
+    pub token: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+struct ConfirmedShare {
+    token: String,
+    path: PathBuf,
+    source: ShareSource,
+    chunks: Vec<[u8; 32]>,
+    expires: std::time::Instant,
+}
+
+static CONFIRMED_SHARE: std::sync::Mutex<Option<ConfirmedShare>> = std::sync::Mutex::new(None);
+
+pub(super) fn begin_confirmed_share(
+    path: PathBuf,
+    source: ShareSource,
+) -> Result<ShareSessionInfo, String> {
+    let (session, info) = ConfirmedShare::new(path, source)?;
+    *lock(&CONFIRMED_SHARE) = Some(session);
+    Ok(info)
+}
+
+pub(super) fn read_confirmed_chunk(token: &str, offset: u64) -> Result<Vec<u8>, String> {
+    let mut slot = lock(&CONFIRMED_SHARE);
+    let session = slot.as_mut().ok_or("Share session unavailable")?;
+    if session.token != token {
+        return Err("Share session unavailable".into());
+    }
+    if std::time::Instant::now() >= session.expires {
+        *slot = None;
+        return Err("Share session expired".into());
+    }
+    let result = session.read_chunk(offset);
+    if result.is_err() {
+        *slot = None;
+    }
+    result
+}
+
+pub(super) fn close_confirmed_share(token: &str) {
+    let mut slot = lock(&CONFIRMED_SHARE);
+    if slot.as_ref().is_some_and(|session| session.token == token) {
+        *slot = None;
+    }
+}
+
+impl ConfirmedShare {
+    fn new(path: PathBuf, mut source: ShareSource) -> Result<(Self, ShareSessionInfo), String> {
+        use sha2::{Digest, Sha256};
+        use std::io::{Read, Seek, SeekFrom};
+
+        source.verify_path(&path)?;
+        if source.size == 0 {
+            return Err("Empty capture".into());
+        }
+        let mut whole = Sha256::new();
+        let mut chunks = Vec::new();
+        let mut remaining = source.size;
+        let mut buffer = vec![0_u8; SHARE_BLOCK];
+        while remaining != 0 {
+            let count = remaining.min(SHARE_BLOCK as u64) as usize;
+            source.file.read_exact(&mut buffer[..count]).map_err(estr)?;
+            whole.update(&buffer[..count]);
+            chunks.push(Sha256::digest(&buffer[..count]).into());
+            remaining -= count as u64;
+        }
+        let mut extra = [0_u8; 1];
+        if source.file.read(&mut extra).map_err(estr)? != 0 {
+            return Err("Share source changed size".into());
+        }
+        source.verify_path(&path)?;
+        source.file.seek(SeekFrom::Start(0)).map_err(estr)?;
+        let token = Uuid::new_v4().simple().to_string();
+        let info = ShareSessionInfo {
+            token: token.clone(),
+            size: source.size,
+            sha256: format!("{:x}", whole.finalize()),
+        };
+        Ok((
+            Self {
+                token,
+                path,
+                source,
+                chunks,
+                expires: std::time::Instant::now() + SESSION_TTL,
+            },
+            info,
+        ))
+    }
+
+    fn read_chunk(&mut self, offset: u64) -> Result<Vec<u8>, String> {
+        use sha2::{Digest, Sha256};
+        use std::io::{Read, Seek, SeekFrom};
+
+        if !offset.is_multiple_of(SHARE_BLOCK as u64) || offset >= self.source.size {
+            return Err("Invalid share chunk offset".into());
+        }
+        self.source.verify_path(&self.path)?;
+        let count = (self.source.size - offset).min(SHARE_BLOCK as u64) as usize;
+        let mut bytes = vec![0_u8; count];
+        self.source.file.seek(SeekFrom::Start(offset)).map_err(estr)?;
+        self.source.file.read_exact(&mut bytes).map_err(estr)?;
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        if self.chunks.get((offset / SHARE_BLOCK as u64) as usize) != Some(&digest) {
+            return Err("Share content changed after confirmation".into());
+        }
+        self.source.verify_path(&self.path)?;
+        Ok(bytes)
+    }
+}
 
 /// Retain a read handle across native consent and recheck the selected path.
 /// This is a bounded snapshot, not a persisted capture-authenticity proof.
@@ -108,6 +226,7 @@ impl ShareSource {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn read_confirmed(mut self, path: &Path) -> Result<Vec<u8>, String> {
         use std::io::Read;
 
@@ -224,6 +343,38 @@ mod tests {
         assert!(source.read_confirmed(&path).is_err());
         assert_eq!(fs::read(&saved).unwrap(), b"original");
         assert_eq!(fs::read(&path).unwrap(), b"replaced");
+    }
+
+    #[test]
+    fn confirmed_session_returns_only_aligned_verified_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.mp4");
+        let bytes = vec![42_u8; SHARE_BLOCK + 7];
+        fs::write(&path, &bytes).unwrap();
+        let source = ShareSource::open(&path, bytes.len() as u64).unwrap();
+        let (mut session, info) = ConfirmedShare::new(path, source).unwrap();
+        assert_eq!(info.size, bytes.len() as u64);
+        assert_eq!(info.sha256.len(), 64);
+        assert_eq!(session.read_chunk(0).unwrap(), bytes[..SHARE_BLOCK]);
+        assert_eq!(
+            session.read_chunk(SHARE_BLOCK as u64).unwrap(),
+            bytes[SHARE_BLOCK..]
+        );
+        assert!(session.read_chunk(1).is_err());
+        assert!(session.read_chunk(bytes.len() as u64).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn confirmed_session_rejects_mutated_source_before_chunk_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.mp4");
+        fs::write(&path, b"original").unwrap();
+        let source = ShareSource::open(&path, 8).unwrap();
+        let (mut session, _) = ConfirmedShare::new(path.clone(), source).unwrap();
+        fs::write(&path, b"modified").unwrap();
+        assert!(session.read_chunk(0).is_err());
+        assert_eq!(fs::read(path).unwrap(), b"modified");
     }
 
     #[test]
