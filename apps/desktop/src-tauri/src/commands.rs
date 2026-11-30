@@ -497,23 +497,44 @@ fn save_to_gallery(
         tags: Vec::new(),
     };
 
-    if let Err(error) = lock(&state.db).insert(&shot) {
-        // Clean up only newly generated media; never touch existing user files.
+    commit_gallery_registration(
+        &shot,
+        || lock(&state.db).insert(&shot),
+        || notify_gallery_registration(app, &shot),
+    )?;
+    Ok(shot)
+}
+
+/// Registration is complete only after SQLite accepts the row. A failed
+/// index write must not destroy an already persisted user media file.
+fn commit_gallery_registration(
+    shot: &Screenshot,
+    insert: impl FnOnce() -> anyhow::Result<()>,
+    on_commit: impl FnOnce(),
+) -> Result<(), String> {
+    if let Err(error) = insert() {
+        // Thumbnails are disposable; the original is not.
         if let Some(thumb) = &shot.thumb_path {
             if let Err(cleanup) = fs::remove_file(thumb) {
                 log(&format!("orphan thumbnail cleanup {thumb}: {cleanup}"));
             }
         }
-        if let Err(cleanup) = fs::remove_file(&path) {
-            log(&format!(
-                "orphan capture cleanup {}: {cleanup}",
-                path.display()
-            ));
-        }
-        return Err(format!("Could not index capture in gallery: {error}"));
+        return Err(format!(
+            "Could not index media: {error}. Original file retained at {}",
+            shot.file_path
+        ));
     }
-    allow_media_dirs(app, std::slice::from_ref(&shot));
-    Ok(shot)
+    on_commit();
+    Ok(())
+}
+
+fn notify_gallery_registration(app: &AppHandle, shot: &Screenshot) {
+    allow_media_dirs(app, std::slice::from_ref(shot));
+    // All capture, editor, clipboard and recording paths use this notification
+    // after the database write, regardless of which window initiated them.
+    if let Err(error) = app.emit("snapvere:shot-saved", shot) {
+        log(&format!("Gallery notification failed: {error}"));
+    }
 }
 
 /// Upiši u galeriju datoteku koja je VEĆ na disku (snimka videa). Thumbnail se
@@ -559,19 +580,11 @@ pub(crate) fn register_media(
     };
 
     let state = app.state::<AppState>();
-    if let Err(error) = lock(&state.db).insert(&shot) {
-        // Keep the original recording on disk even if gallery indexing fails.
-        if let Some(thumb) = &shot.thumb_path {
-            if let Err(cleanup) = fs::remove_file(thumb) {
-                log(&format!("orphan thumbnail cleanup {thumb}: {cleanup}"));
-            }
-        }
-        return Err(format!(
-            "Could not index recording: {error}. Original file retained at {}",
-            path.display()
-        ));
-    }
-    allow_media_dirs(app, std::slice::from_ref(&shot));
+    commit_gallery_registration(
+        &shot,
+        || lock(&state.db).insert(&shot),
+        || notify_gallery_registration(app, &shot),
+    )?;
     Ok(shot)
 }
 
@@ -1252,9 +1265,7 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
                 )
             });
             match res {
-                Ok(shot) => {
-                    let _ = app.emit("snapvere:shot-saved", shot);
-                }
+                Ok(_) => {}
                 Err(e) => {
                     log(&format!("Capture failed locally: {e}"));
                     let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
@@ -2454,6 +2465,41 @@ mod export_safety_tests {
         assert_eq!(fs::read(&path).expect("read persisted capture"), bytes);
         assert!(write_new_capture(&path, b"other bytes").is_err());
         assert_eq!(fs::read(&path).expect("read unchanged capture"), bytes);
+        fs::remove_file(&path).expect("cleanup");
+    }
+
+    #[test]
+    fn failed_gallery_registration_preserves_media_without_notifying() {
+        let path = std::env::temp_dir().join(format!("snapvere-unindexed-{}.png", Uuid::new_v4()));
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = capture::encode(&img, ImageFormat::Png, 100).expect("encode capture");
+        write_new_capture(&path, &bytes).expect("persist capture");
+        let shot = Screenshot {
+            id: Uuid::new_v4().to_string(),
+            file_path: path.to_string_lossy().into_owned(),
+            thumb_path: None,
+            name: "Test capture".into(),
+            format: "png".into(),
+            width: 2,
+            height: 2,
+            size_bytes: bytes.len() as u64,
+            source: CaptureSource::Region.as_str().to_string(),
+            created_at: 0,
+            is_uploaded: false,
+            tags: Vec::new(),
+        };
+        let notified = std::cell::Cell::new(false);
+        let result = commit_gallery_registration(
+            &shot,
+            || anyhow::bail!("injected indexing failure"),
+            || notified.set(true),
+        );
+        assert!(result.is_err());
+        assert!(!notified.get());
+        assert_eq!(fs::read(&path).expect("retained capture"), bytes);
+        commit_gallery_registration(&shot, || Ok(()), || notified.set(true))
+            .expect("successful registration");
+        assert!(notified.get());
         fs::remove_file(&path).expect("cleanup");
     }
 
