@@ -15,6 +15,15 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SIGNAL_PATH = "/api/v1/direct-signal"
+DESKTOP_MODULE = ROOT / "apps/desktop/src/lib/directShare.ts"
+
+
+def desktop_sender_module():
+    return subprocess.check_output(["node", "--input-type=module", "-e",
+        'import {stripTypeScriptTypes} from "node:module";'
+        'import {readFileSync} from "node:fs";'
+        'process.stdout.write(stripTypeScriptTypes(readFileSync(process.argv[1],"utf8")))',
+        str(DESKTOP_MODULE)], text=True).replace("../../../../snpv.re/direct.mjs", "/direct.mjs")
 
 
 def inventory(root):
@@ -52,8 +61,11 @@ def run():
             before = inventory(storage)
             browser = playwright.chromium.launch(headless=True)
             try:
-                for size, streamed in ((2*1024**2+5, False), (17*1024**2+31, True)):
-                    source = work / ("streamed.bin" if streamed else "download.bin")
+                desktop_module = desktop_sender_module()
+                for size, streamed, desktop in ((2*1024**2+5, False, False),
+                                                 (17*1024**2+31, True, False),
+                                                 (65*1024**2+31, True, True)):
+                    source = work / ("desktop-source.bin" if desktop else "streamed.bin" if streamed else "download.bin")
                     with source.open("wb") as file:
                         remaining = size
                         block = bytes(range(256))*256
@@ -61,13 +73,63 @@ def run():
                             part = block[:min(remaining, len(block))]
                             file.write(part)
                             remaining -= len(part)
-                    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                    with source.open("rb") as original:
+                        digest = hashlib.file_digest(original, "sha256").hexdigest()
                     sender = browser.new_context(accept_downloads=True)
                     receiver = browser.new_context(accept_downloads=True)
                     signals = []
                     try:
                         def route_request(route):
                             req = route.request
+                            if desktop and req.url == base+"/fixture-sender.mjs":
+                                route.fulfill(status=200, content_type="text/javascript", body=desktop_module)
+                                return
+                            if desktop and req.url == base+"/fixture-boot.mjs":
+                                route.fulfill(status=200, content_type="text/javascript", body="""
+                                  import {startDirectShare} from "/fixture-sender.mjs";
+                                  const input=document.querySelector("#source");
+                                  document.querySelector("#offer").onclick=async()=>{
+                                    const file=input.files[0],controller=new AbortController();
+                                    try{
+                                      const link=await startDirectShare({
+                                        name:file.name,size:file.size,
+                                        read:async(offset)=>{
+                                          window.nativeReads.push(offset);
+                                          return file.slice(offset,offset+262144).arrayBuffer();
+                                        },
+                                        close:async()=>{window.nativeClosed++;}
+                                      },false,controller.signal,event=>{
+                                        document.querySelector("#direct-status").textContent=event.phase;
+                                      });
+                                      document.querySelector("#code").value=link;
+                                      document.querySelector("#pairing").hidden=false;
+                                    }catch{document.querySelector("#direct-status").textContent="failed";}
+                                  };
+                                  window.nativeReads=[];window.nativeClosed=0;
+                                """)
+                                return
+                            if desktop and req.url == base+"/fixture-sender":
+                                route.fulfill(status=200,content_type="text/html",body="""<!doctype html>
+                                  <meta charset="utf-8"><input id="source" type="file">
+                                  <button id="offer">Create private invitation</button>
+                                  <div id="pairing" hidden><textarea id="code"></textarea></div>
+                                  <p id="direct-status"></p><script type="module" src="/fixture-boot.mjs"></script>
+                                """, headers={"Content-Security-Policy":"default-src 'self'; script-src 'self'; connect-src 'self' https://snpv.re"})
+                                return
+                            if desktop and req.url == "https://snpv.re"+SIGNAL_PATH:
+                                if req.method == "OPTIONS":
+                                    route.fulfill(status=204,headers={"Access-Control-Allow-Origin":base,
+                                        "Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"content-type"})
+                                    return
+                                assert req.method == "POST"
+                                data=json.loads(req.post_data)
+                                assert set(data)<={"action","room","box"} and len(req.post_data)<=101000
+                                signals.append(data["action"])
+                                response=route.fetch(url=base+SIGNAL_PATH,
+                                    headers=dict(req.headers,origin="http://tauri.localhost"),max_redirects=0)
+                                route.fulfill(response=response,headers=dict(response.headers,
+                                    **{"access-control-allow-origin":base}))
+                                return
                             if not req.url.startswith(base+"/"):
                                 route.abort()
                                 return
@@ -104,13 +166,13 @@ def run():
                                   configurable:true,value:undefined});
                             """)
                         a, b = sender.new_page(), receiver.new_page()
-                        a.goto(base+"/direct")
+                        a.goto(base+("/fixture-sender" if desktop else "/direct"))
                         a.locator("#source").set_input_files(source)
                         a.locator("#offer").click()
                         a.locator("#pairing").wait_for(timeout=45000)
                         link = a.locator("#code").input_value()
-                        assert link.startswith(base+"/direct#") and len(link.rsplit("#",1)[1]) == 64
-                        b.goto(link)
+                        assert link.startswith(("https://snpv.re" if desktop else base)+"/direct#") and len(link.rsplit("#",1)[1]) == 64
+                        b.goto(base+"/direct#"+link.rsplit("#",1)[1])
                         assert "#" not in b.url
                         b.locator("#answer").click()
                         b.locator("#save").wait_for(timeout=45000)
@@ -134,10 +196,14 @@ def run():
                             received = Path(downloaded.value.path())
                             assert received.stat().st_size == size
                             assert hashlib.sha256(received.read_bytes()).hexdigest() == digest
-                        a.get_by_text("Transfer complete. Recipient confirmed all bytes.", exact=True).wait_for(timeout=15000)
+                        a.get_by_text("complete" if desktop else "Transfer complete. Recipient confirmed all bytes.", exact=True).wait_for(timeout=15000)
+                        if desktop:
+                            native_reads=a.evaluate("window.nativeReads")
+                            assert native_reads==list(range(0,size,262144))
+                            assert a.evaluate("window.nativeClosed")==1
                         assert {"create","offer","answer","poll"} <= set(signals)
                         assert inventory(storage) == before
-                        print(f"PASS: single URL, {size} bytes, exact SHA-256, unchanged server store")
+                        print(f"PASS: {'desktop protocol' if desktop else 'browser'} sender, single URL, {size} bytes, exact SHA-256, unchanged server store")
                     finally:
                         sender.close()
                         receiver.close()

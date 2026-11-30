@@ -4,12 +4,14 @@ on:
     branches: [main]
     paths:
       - 'snpv.re/**'
+      - 'apps/desktop/src/lib/directShare.ts'
       - 'tools/test_direct_browser.py'
       - '.github/workflows/direct-browser.yml'
   push:
     branches: [main]
     paths:
       - 'snpv.re/**'
+      - 'apps/desktop/src/lib/directShare.ts'
       - 'tools/test_direct_browser.py'
       - '.github/workflows/direct-browser.yml'
   workflow_dispatch:
