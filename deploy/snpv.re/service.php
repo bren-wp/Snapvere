@@ -187,3 +187,72 @@ function serve_media(string $dir,array $m): never {
     while ($left>0&&!feof($fp)&&!connection_aborted()) { $b=fread($fp,min(65536,$left)); if ($b===false||$b==='') break; echo $b; $left-=strlen($b); }
     fclose($fp); exit;
 }
+
+/** Short links use a separate authenticated record namespace; no remote fetch. */
+function short_destination(mixed $value): bool {
+    if (!is_string($value)||strlen($value)>2048||!preg_match('/\A[\x21-\x7e]+\z/',$value)||strpbrk($value,"\\<>\"\x60")!==false) return false;
+    if (!preg_match('~\Ahttps?://([A-Za-z0-9.-]+)(?:[/?#]|\z)~',$value,$m)) return false;
+    $host=strtolower($m[1]); $parts=explode('.',$host); $tld=end($parts);
+    if (strlen($host)>253||count($parts)<2||!preg_match('/\A[a-z]{2,63}\z/',$tld)||in_array($tld,['local','localhost','internal','test','invalid','example','onion'],true)) return false;
+    foreach ($parts as $part) if (!preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/',$part)) return false;
+    return true;
+}
+function short_mac(string $key,string $id,string $url,int $expires,string $revoke): string {
+    return hash_hmac('sha256','snapvere-short-v1:'.$id.':'.json_encode([$url,$expires,$revoke],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
+}
+function short_record(string $root,string $key,string $token): ?array {
+    $id=hash('sha256',$token); $path=$root.'/short-'.$id;
+    if (is_link($path)||!is_file($path)) return null;
+    $before=lstat($path); if (!$before||$before['nlink']!==1||$before['size']<1||$before['size']>4096) return null;
+    $fp=fopen($path,'rb'); if (!$fp) return null;
+    try {
+        $info=fstat($fp); if (!$info||$info['dev']!==$before['dev']||$info['ino']!==$before['ino']||$info['nlink']!==1||$info['size']!==$before['size']) return null;
+        $raw=stream_get_contents($fp,4097); $after=fstat($fp);
+        if (!is_string($raw)||strlen($raw)!==$info['size']||!$after||$after['size']!==$info['size']||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$after['nlink']!==1) return null;
+    } finally { fclose($fp); }
+    $m=json_decode($raw,true,8);
+    if (!is_array($m)||!short_destination($m['url']??null)||!is_int($m['expiresAt']??null)||$m['expiresAt']<1) return null;
+    foreach (['mac','revoke'] as $k) if (!is_string($m[$k]??null)||!preg_match('/\A[0-9a-f]{64}\z/',$m[$k])) return null;
+    if (!hash_equals(short_mac($key,$id,$m['url'],$m['expiresAt'],$m['revoke']),$m['mac'])) return null;
+    return $m;
+}
+function short_dispatch(string $method,string $token): never {
+    if ($method==='POST'&&$token==='') {
+        $size=$_SERVER['CONTENT_LENGTH']??'';
+        if (($_SERVER['HTTP_ORIGIN']??'')!=='https://snpv.re'||($_SERVER['CONTENT_TYPE']??'')!=='application/json'||isset($_SERVER['HTTP_TRANSFER_ENCODING'])||!preg_match('/\A[0-9]{1,4}\z/',(string)$size)||(int)$size<1||(int)$size>4096) fail_share(400);
+        $raw=file_get_contents('php://input',false,null,0,4097);
+        if (!is_string($raw)||strlen($raw)!==(int)$size) fail_share(400);
+        $data=json_decode($raw,true,8);
+        if (!is_array($data)||count($data)!==1||!short_destination($data['url']??null)) fail_share(400);
+        [$root,$key]=initialize_storage();
+        // Reuse the same durable anonymous issuance budget as media shares.
+        issue_grant($root,$key);
+        $lock=fopen($root.'/lock','c');
+        if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
+        try {
+            if (storage_bytes($root)+8192>QUOTA||disk_free_space($root)<67117056) fail_share(507);
+            $id=b64u(random_bytes(32)); $revocation=b64u(random_bytes(32));
+            $expires=milliseconds()+86400000; $revoke=hash('sha256',$revocation);
+            $record=['url'=>$data['url'],'expiresAt'=>$expires,'revoke'=>$revoke,'mac'=>short_mac($key,hash('sha256',$id),$data['url'],$expires,$revoke)];
+            write_new($root.'/short-'.hash('sha256',$id),json_encode($record,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+            share_json(201,['url'=>'https://snpv.re/l/'.$id,'expiresAt'=>$expires,'revocation'=>$revocation]);
+        } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+    if ($token==='') fail_share(404);
+    $root=share_storage(); $key=share_key($root);
+    $record=short_record($root,$key,$token);
+    if (!$record) fail_share(404);
+    if ($method==='GET'&&$record['expiresAt']>milliseconds()) share_json(200,['destination'=>$record['url'],'expiresAt'=>$record['expiresAt']]);
+    if ($method==='DELETE') {
+        $secret=share_bearer();
+        if (!preg_match('/\A[A-Za-z0-9_-]{43}\z/',$secret)||!hash_equals($record['revoke'],hash('sha256',$secret))) fail_share(404);
+        $lock=fopen($root.'/lock','c'); if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
+        try {
+            $record=short_record($root,$key,$token);
+            if (!$record||!hash_equals($record['revoke'],hash('sha256',$secret))) fail_share(404);
+            if (!unlink($root.'/short-'.hash('sha256',$token))) throw new RuntimeException();
+            http_response_code(204); exit;
+        } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+    fail_share(404);
+}

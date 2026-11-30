@@ -47,6 +47,39 @@ function grantCapabilities(key,grant){
  const derive=purpose=>createHmac("sha256",key).update("snapvere-share-v1:"+purpose+":").update(grant).digest("base64url");
  return {token:derive("view"),revocation:derive("revoke")};
 }
+// Public short links never trigger server-side URL fetching or automatic redirects.
+const shortTTL=86400000;
+function validDestination(value){
+ if(typeof value!=="string"||value.length>2048||! /^[\x21-\x7e]+$/.test(value)||/[\\<>"\x60]/.test(value))return false;
+ const match=/^https?:\/\/([A-Za-z0-9.-]+)(?:[/?#]|$)/.exec(value);
+ if(!match)return false;
+ const host=match[1].toLowerCase(),parts=host.split(".");
+ return host.length<=253&&parts.length>=2&&/^[a-z]{2,63}$/.test(parts.at(-1))&&
+  !["local","localhost","internal","test","invalid","example","onion"].includes(parts.at(-1))&&
+  parts.every(part=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
+}
+const shortMAC=(key,id,url,expiresAt,revoke)=>createHmac("sha256",key).update("snapvere-short-v1:"+id+":"+JSON.stringify([url,expiresAt,revoke])).digest("hex");
+async function shortRecord(root,key,id){
+ const path=join(root,"short-"+hash(id)),info=await lstat(path);
+ if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size<1||info.size>4096)throw Error("Invalid short link");
+ const fd=await open(path,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+ try{
+  const before=await fd.stat();
+  if(!before.isFile()||before.nlink!==1||before.dev!==info.dev||before.ino!==info.ino||before.size!==info.size)throw Error("Invalid short link");
+  const buffer=Buffer.alloc(4097);let length=0;
+  while(length<buffer.length){
+   const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+   if(!bytesRead)break;
+   length+=bytesRead;
+  }
+  const after=await fd.stat();
+  if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed short link");
+  const record=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+  if(!record||!validDestination(record.url)||!Number.isSafeInteger(record.expiresAt)||record.expiresAt<1||!["revoke","mac"].every(k=>typeof record[k]==="string"&&shareDirRE.test(record[k])))throw Error("Invalid short link");
+  if(!timingSafeEqual(Buffer.from(record.mac,"hex"),Buffer.from(shortMAC(key,hash(id),record.url,record.expiresAt,record.revoke),"hex")))throw Error("Invalid short link signature");
+  return record;
+ }finally{await fd.close();}
+}
 function range(value,size){
  if(!value)return [0,size-1];
  const m=/^bytes=(\d*)-(\d*)$/.exec(value);
@@ -174,6 +207,14 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
  let uploads=0,reads=0,reserved=0;
  let grantHour=-1,grantTotal=0;const grantClients=new Map();
+ function admitClient(address){
+  const hour=Math.floor(now()/3600000);
+  if(hour!==grantHour){grantHour=hour;grantTotal=0;grantClients.clear();}
+  if(!address)return false;
+  const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
+  if(grantTotal>=60||(grantClients.get(client)||0)>=4)return false;
+  grantTotal++;grantClients.set(client,(grantClients.get(client)||0)+1);return true;
+ }
  // Serialize admission; in-flight bytes may be counted twice, deliberately
  // preferring rejection over exceeding the budget.
  let admission=Promise.resolve();
@@ -220,16 +261,39 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     return unavailable(res);
    }
    if(req.method==="GET"&&assets.has(path)){const [file,type]=assets.get(path);const data=await readFile(file);res.writeHead(200,{"Content-Type":type});return res.end(data);}
-   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1)))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
+   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1))||(path.startsWith("/l/")&&tokenRE.test(path.slice(3))))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
+   if(req.method==="POST"&&path==="/api/v1/links"){
+    const size=Number(req.headers["content-length"]);
+    if(origin!=="https://snpv.re"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>4096)return json(res,400,{error:"Invalid link request"});
+    let chunks=[],length=0;
+    for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{error:"Invalid link request"});chunks.push(chunk);}
+    if(!req.complete||length!==size)return json(res,400,{error:"Invalid link request"});
+    let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid link request"});}
+    if(!data||Object.keys(data).length!==1||!validDestination(data.url))return json(res,400,{error:"Enter a public HTTP or HTTPS URL"});
+    if(!admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
+    if(!await reserve(4096))return json(res,507,{error:"Link storage unavailable"});
+    try{
+     const id=randomBytes(32).toString("base64url"),revocation=randomBytes(32).toString("base64url");
+     const expiresAt=now()+shortTTL,revoke=hash(revocation);
+     const record={url:data.url,expiresAt,revoke,mac:shortMAC(key,hash(id),data.url,expiresAt,revoke)};
+     await writeFile(join(root,"short-"+hash(id)),JSON.stringify(record),{flag:"wx",mode:0o600,flush:true});
+     return json(res,201,{url:"https://snpv.re/l/"+id,expiresAt,revocation});
+    }finally{reserved-=8192;}
+   }
+   const shortMatch=/^\/api\/v1\/links\/([A-Za-z0-9_-]{43})$/.exec(path);
+   if(shortMatch){
+    const id=shortMatch[1],record=await shortRecord(root,key,id);
+    if(req.method==="GET"&&record.expiresAt>now())return json(res,200,{destination:record.url,expiresAt:record.expiresAt});
+    if(req.method==="DELETE"){
+     const auth=req.headers.authorization;
+     if(!auth?.startsWith("Bearer ")||!tokenRE.test(auth.slice(7))||!timingSafeEqual(Buffer.from(hash(auth.slice(7)),"hex"),Buffer.from(record.revoke,"hex")))return unavailable(res);
+     await rm(join(root,"short-"+hash(id)));res.writeHead(204);return res.end();
+    }
+    return unavailable(res);
+   }
    if(req.method==="POST"&&path==="/api/v1/shares/grant"){
     if(!origins.has(origin)||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,400,{error:"Invalid grant request"});
-    const hour=Math.floor(now()/3600000);
-    if(hour!==grantHour){grantHour=hour;grantTotal=0;grantClients.clear();}
-    const address=req.socket.remoteAddress;
-    if(!address)return unavailable(res);
-    const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
-    if(grantTotal>=60||(grantClients.get(client)||0)>=4){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
-    grantTotal++;grantClients.set(client,(grantClients.get(client)||0)+1);
+    if(!admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     return json(res,201,{grant:createGrant(key,now()+3600000)});
    }
    if(req.method==="POST"&&path==="/api/v1/shares/recover"){

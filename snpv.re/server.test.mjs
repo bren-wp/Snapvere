@@ -89,3 +89,27 @@ test("storage quota rejects uploads without spending the code or changing existi
   assert.match((await accepted.json()).url,/^https:\/\/snpv\.re\//);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
 });
+
+test("public short links validate, preview, authenticate and revoke without redirecting",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-short-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
+ const server=await createShareServer({storage,key,now:()=>clock});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,api=base+"/api/v1/links";
+ const post=url=>fetch(api,{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url})});
+ try{
+  for(const url of ["javascript:alert(1)","https://user@github.com","http://127.0.0.1","https://foo.local","https://github.com\\@evil.org"])assert.equal((await post(url)).status,400);
+  const response=await post("https://github.com/bren-wp/Snapvere?x=1#readme");assert.equal(response.status,201);
+  const receipt=await response.json(),id=receipt.url.split("/").pop();
+  const endpoint=api+"/"+id,path=join(storage,"short-"+createHash("sha256").update(id).digest("hex"));
+  assert.deepEqual(await (await fetch(endpoint)).json(),{destination:"https://github.com/bren-wp/Snapvere?x=1#readme",expiresAt:receipt.expiresAt});
+  const preview=await fetch(base+"/l/"+id,{redirect:"manual"});assert.equal(preview.status,200);assert.equal(preview.headers.get("location"),null);
+  const record=await readFile(path,"utf8");await writeFile(path,record.replace("github.com","example.com"));
+  assert.notEqual((await fetch(endpoint)).status,200);await writeFile(path,record);
+  assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer invalid"}})).status,404);
+  assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}})).status,204);
+  assert.equal((await fetch(endpoint)).status,404);
+  const second=await (await post("https://example.com/path")).json();
+  clock+=86400001;
+  assert.equal((await fetch(api+"/"+second.url.split("/").pop())).status,404);
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
+});

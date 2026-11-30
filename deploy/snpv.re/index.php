@@ -7,9 +7,13 @@ require __DIR__.'/service.php';
 share_headers();
 $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
 $method=$_SERVER['REQUEST_METHOD']??'GET';
-if ($method==='GET' && ($path==='/' || preg_match('~\A/[A-Za-z0-9_-]{43}\z~',(string)$path))) {
+if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:l/)?[A-Za-z0-9_-]{43}\z~',(string)$path))) {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__.'/viewer.html'); exit;
+}
+if (is_string($path) && preg_match('~\A/api/v1/links(?:/([A-Za-z0-9_-]{43}))?\z~',$path,$short)) {
+    if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);
+    try { short_dispatch($method,$short[1]??''); } catch (Throwable $e) { fail_share(503); }
 }
 if (is_string($path) && preg_match('~\\A/api/v1/shares/resume/(begin|status|chunk|finish|abort)\\z~',$path,$resume)) {
     if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);

@@ -70,6 +70,27 @@ def main(directory):
         extract(directory, "update.snapvere.com-English.zip", update)
         env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"))
         assert not (share / "setup.php").exists()
+        short_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "private-short"))
+        proc, base = start(share, short_env, "index.php")
+        try:
+            api = base + "/api/v1/links"
+            headers = {"Origin": "https://snpv.re", "Content-Type": "application/json"}
+            for invalid in ("javascript:alert(1)", "http://127.0.0.1", "https://user@github.com"):
+                assert request(api, "POST", headers, json.dumps({"url": invalid}).encode())[0] == 400
+            destination = "https://github.com/bren-wp/Snapvere?x=1#readme"
+            code, _, body = request(api, "POST", headers, json.dumps({"url": destination}).encode())
+            assert code == 201
+            receipt = json.loads(body)
+            token = receipt["url"].rsplit("/", 1)[1]
+            endpoint = api + "/" + token
+            assert json.loads(request(endpoint)[2]) == {"destination": destination, "expiresAt": receipt["expiresAt"]}
+            code, response_headers, _ = request(base + "/l/" + token)
+            assert code == 200 and response_headers.get("Location") is None
+            assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
+            assert request(endpoint, "DELETE", {"Authorization": "Bearer " + receipt["revocation"]})[0] == 204
+            assert request(endpoint)[0] == 404
+        finally:
+            stop(proc)
         proc, base = start(share, env, "index.php")
         try:
             api = base + "/api/v1/shares"
