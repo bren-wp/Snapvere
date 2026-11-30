@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleResume, present, syncDirectory, purgeExpiredTransfers, signShareMetadata, verifyShareMetadata } from "./resume.mjs";
 import { pipeline } from "node:stream/promises";
+import { createSignalStore } from "./direct-signal.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
@@ -314,6 +315,8 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    reserved+=needed;return true;
   }finally{unlock();}
  }
+ const signals=createSignalStore(now);
+ const signalCleanup=setInterval(()=>signals.prune(),30000);signalCleanup.unref();
  const server=createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
   for(const [k,v] of Object.entries(security))res.setHeader(k,v);
   const origin=req.headers.origin;
@@ -321,6 +324,15 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
   try{
    const path=req.url;
    if(!path||!path.startsWith("/")||path.includes("?")||path.includes("#"))return unavailable(res);
+   if(path==="/api/v1/direct-signal"){
+    const size=Number(req.headers["content-length"]);
+    if(req.method!=="POST"||origin!=="https://snpv.re"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>101000)return json(res,400,{});
+    const chunks=[];let length=0;
+    for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{});chunks.push(chunk);}
+    if(!req.complete||length!==size)return json(res,400,{});
+    let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{});}
+    const [code,body]=signals.dispatch(data);return json(res,code,body);
+   }
    if(req.method==="OPTIONS"&&origins.has(origin)){
     if(/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.test(path)&&req.headers["access-control-request-method"]==="POST"){
      res.writeHead(204,{"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"authorization, content-type, x-share-type, x-share-size, x-share-sha256, x-share-ttl, x-share-offset"});return res.end();
@@ -518,7 +530,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     }
    }
   }catch(e){if(res.headersSent)res.destroy();else json(res,e.code==="ENOENT"?404:500,{error:"Request unavailable"});}
- });server.maxConnections=128;return server;
+ });server.on("close",()=>clearInterval(signalCleanup));server.maxConnections=128;return server;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const key=process.env.SNAPVERE_SHARE_KEY;

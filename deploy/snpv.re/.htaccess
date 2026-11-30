@@ -2,7 +2,7 @@ DirectoryIndex index.php
 Options -Indexes
 RewriteEngine On
 RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-RewriteRule ^(?:direct|direct\.mjs|direct\.css|api/v1/(?:shares|links)(?:/.*)?|[A-Za-z0-9_-]{43}|l/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))$ index.php [L]
-<FilesMatch "^(service\.php|resume\.php|maintenance\.php|setup\.php|viewer\.html|direct\.html|README\.txt)$">
+RewriteRule ^(?:direct|direct\.mjs|direct\.css|api/v1/direct-signal|api/v1/(?:shares|links)(?:/.*)?|[A-Za-z0-9_-]{43}|l/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))$ index.php [L]
+<FilesMatch "^(service\.php|direct-signal\.php|resume\.php|maintenance\.php|setup\.php|viewer\.html|direct\.html|README\.txt)$">
   Require all denied
 </FilesMatch>

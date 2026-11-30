@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-// Direct WebRTC transfer: no upload API, persistence or signaling service.
+// Direct WebRTC transfer: no media upload or persistent signaling.
 export const BLOCK = 32768, WINDOW = 16, MAX_SIZE = 8 * 1024 ** 3, SMALL_LIMIT = 16 * 1024 ** 2;
 const MAX_CODE = 65536;
 const ID = /^[a-f0-9]{32}$/;
@@ -38,6 +38,41 @@ export function nextOffset(offset, size, bytes) {
     bytes === Math.min(BLOCK, size-offset), "Invalid transfer block");
   return offset+bytes;
 }
+const SECRET=/^[a-f0-9]{64}$/;
+function hex(bytes){return Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");}
+export async function signalIdentity(secret){
+  ensure(typeof secret==="string"&&SECRET.test(secret),"Invalid private link");
+  const raw=Uint8Array.from(secret.match(/../g),s=>parseInt(s,16));
+  const room=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",raw)));
+  const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+  raw.fill(0);
+  return {room,key};
+}
+export async function sealPair(identity,role,pair){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const additionalData=new TextEncoder().encode("snapvere-direct-v1:"+identity.room+":"+role);
+  const bytes=new TextEncoder().encode(pair);
+  ensure(bytes.length<=70000,"Pairing code too large");
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData},identity.key,bytes));
+  let raw="";for(const b of iv)raw+=String.fromCharCode(b);for(const b of encrypted)raw+=String.fromCharCode(b);
+  return btoa(raw).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+export async function openPair(identity,role,box){
+  ensure(typeof box==="string"&&box.length>=40&&box.length<=100000&&/^[A-Za-z0-9_-]+$/.test(box),"Invalid signaling data");
+  const raw=Uint8Array.from(atob(box.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+  const additionalData=new TextEncoder().encode("snapvere-direct-v1:"+identity.room+":"+role);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:raw.subarray(0,12),additionalData},identity.key,raw.subarray(12));
+  return new TextDecoder("utf-8",{fatal:true}).decode(plain);
+}
+async function signalRequest(identity,action,box){
+  const payload={room:identity.room,action};
+  if(box!==undefined)payload.box=box;
+  const response=await fetch("/api/v1/direct-signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
+  ensure(response.ok,"Private link expired or connection service unavailable");
+  const raw=await response.text();
+  ensure(raw.length<=101000,"Invalid signaling response");
+  return JSON.parse(raw);
+}
 function newId() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join(""); }
 async function gathering(pc) {
   if (pc.iceGatheringState === "complete") return;
@@ -63,13 +98,13 @@ function boot() {
   };
   let pc, channel, session, file, invitation, offered, writer, blobParts=[], objectUrl, failed=false, complete=false;
   let sent=0, acked=0, received=0, written=0, queued=0, pumping=false, ready=false, doneSent=false, receivingDone=false;
-  let queue=Promise.resolve(), idleTimer;
+  let queue=Promise.resolve(), idleTimer, identity, linkSecret, pollTimer;
   function refresh() {
     clearTimeout(idleTimer);
     idleTimer=setTimeout(()=>fail("Transfer timed out. Create a new invitation."),120000);
   }
   function stop() {
-    clearTimeout(idleTimer);
+    clearTimeout(idleTimer);clearTimeout(pollTimer);
     if(channel)channel.close();
     if(pc)pc.close();
     if(writer&&!complete)void writer.abort().catch(()=>{});
@@ -78,7 +113,7 @@ function boot() {
   function fail(message) {
     if(failed||complete)return;
     failed=true;status(message);stop();
-    for(const id of ["offer","answer","connect","save"])$(id).disabled=true;
+    for(const id of ["offer","answer","save"])$(id).disabled=true;
   }
   function send(value) {
     ensure(!failed&&channel?.readyState==="open","Peer disconnected");
@@ -181,12 +216,11 @@ function boot() {
   }
   try {
     if(location.hash) {
-      invitation=decodePair(location.hash.slice(1),"offer");
-      session=invitation.id;
-      // Do not keep the received SDP in the browser's visible history.
+      linkSecret=location.hash.slice(1);
+      ensure(SECRET.test(linkSecret),"Invalid private link");
       history.replaceState(null,"",location.pathname);
       $("mode").textContent="Receive a file";
-      $("description").textContent="Create an answer, send it back privately, then choose a local destination when the sender connects.";
+      $("description").textContent="Connect to the sender, then choose a local destination. The sender must still be online.";
       show("send-controls",false);show("receive-controls");
     }
   }catch{fail("Invalid invitation. Ask the sender for a fresh invitation.");}
@@ -198,29 +232,43 @@ function boot() {
       safeName(file.name);session=newId();createPeer($("stun").checked);
       attach(pc.createDataChannel("snapvere-direct-v1",{ordered:true}),true);
       status("Discovering a direct connection…");await pc.setLocalDescription(await pc.createOffer());await gathering(pc);
-      displayCode(location.origin+"/direct#"+encodePair({v:1,id:session,type:"offer",sdp:pc.localDescription.sdp}),"Private invitation link");
-      show("accept-controls");status("Send the invitation privately. Keep this tab open.");
+      linkSecret=hex(crypto.getRandomValues(new Uint8Array(32)));identity=await signalIdentity(linkSecret);
+      const offer=encodePair({v:1,id:session,type:"offer",sdp:pc.localDescription.sdp});
+      await signalRequest(identity,"create",await sealPair(identity,"offer",offer));
+      displayCode(location.origin+"/direct#"+linkSecret,"Private sharing link");
+      linkSecret=undefined;
+      status("Send this link privately. Keep this tab open. The connection invitation expires in ten minutes.");
+      const deadline=Date.now()+600000;
+      async function poll(){
+        if(failed||complete)return;
+        if(Date.now()>=deadline){fail("Private link expired. Create a new link.");return;}
+        try{
+          const answer=await signalRequest(identity,"poll");
+          if(failed||complete)return;
+          if(answer.box===null){pollTimer=setTimeout(()=>void poll(),2000);return;}
+          const pair=decodePair(await openPair(identity,"answer",answer.box),"answer",session);
+          await pc.setRemoteDescription({type:"answer",sdp:pair.sdp});
+          status("Connecting to recipient…");refresh();
+        }catch{fail("Private link expired or connection failed. Create a new link.");}
+      }
+      void poll();
     }catch(error){fail(error instanceof Error?error.message:"Could not create invitation");}
   };
   $("answer").onclick=async()=>{
     $("answer").disabled=true;
     try {
-      ensure(invitation,"No invitation");createPeer($("receive-stun").checked);
+      ensure(linkSecret,"No invitation");identity=await signalIdentity(linkSecret);linkSecret=undefined;
+      const offer=await signalRequest(identity,"offer");
+      invitation=decodePair(await openPair(identity,"offer",offer.box),"offer");
+      session=invitation.id;createPeer($("receive-stun").checked);
       pc.ondatachannel=event=>{try{attach(event.channel,false);}catch{fail("Unexpected data channel");}};
       status("Discovering a direct connection…");
       await pc.setRemoteDescription({type:"offer",sdp:invitation.sdp});
       await pc.setLocalDescription(await pc.createAnswer());await gathering(pc);
-      displayCode(encodePair({v:1,id:session,type:"answer",sdp:pc.localDescription.sdp}),"Private answer code");
-      status("Send this answer privately to the sender. Keep this tab open.");refresh();
+      const answer=encodePair({v:1,id:session,type:"answer",sdp:pc.localDescription.sdp});
+      await signalRequest(identity,"answer",await sealPair(identity,"answer",answer));
+      status("Connecting to the sender. Keep this tab open.");refresh();
     }catch{fail("Could not create answer. Try a fresh invitation.");}
-  };
-  $("connect").onclick=async()=>{
-    $("connect").disabled=true;
-    try {
-      const answer=decodePair($("answer-code").value.trim(),"answer",session);
-      await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
-      $("answer-code").value="";status("Connecting to recipient…");refresh();
-    }catch{fail("Invalid answer or direct connection unavailable.");}
   };
   $("save").onclick=async()=>{
     $("save").disabled=true;

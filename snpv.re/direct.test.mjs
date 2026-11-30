@@ -1,7 +1,8 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import {BLOCK, WINDOW, MAX_SIZE, safeName, encodePair, decodePair, validateOffer, nextOffset} from "./direct.mjs";
+import {BLOCK, WINDOW, MAX_SIZE, safeName, encodePair, decodePair, validateOffer, nextOffset, signalIdentity, sealPair, openPair} from "./direct.mjs";
+import {createSignalStore,SIGNAL_TTL} from "./direct-signal.mjs";
 const id="a".repeat(32),sdp="v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 AA:BB\r\n";
 test("pairing binds role and session and rejects media tracks and malformed codes",()=>{
  const value={v:1,id,type:"offer",sdp};
@@ -23,4 +24,29 @@ test("8 GiB byte arithmetic, bounded window and exact final block",()=>{
 test("safe local filename cannot specify a path or device name",()=>{
  assert.equal(safeName("../a/b.png"),"_a_b.png");
  for(const name of ["","..","CON","LPT1.txt","x".repeat(241)])assert.throws(()=>safeName(name));
+});
+
+test("single link encrypts both pairing roles and room key never equals secret",async()=>{
+ const secret="ab".repeat(32),identity=await signalIdentity(secret);
+ assert.notEqual(identity.room,secret);
+ const pair=encodePair({v:1,id,type:"offer",sdp});
+ const box=await sealPair(identity,"offer",pair);
+ assert.ok(!box.includes(pair));
+ assert.equal(await openPair(identity,"offer",box),pair);
+ await assert.rejects(openPair(identity,"answer",box));
+ await assert.rejects(openPair(await signalIdentity("cd".repeat(32)),"offer",box));
+});
+test("volatile signaling is bounded, single-answer and expires without persistence",()=>{
+ let now=1000;const store=createSignalStore(()=>now,1),room="a".repeat(64),other="b".repeat(64),box="X".repeat(50);
+ assert.equal(store.dispatch({action:"create",room,box})[0],201);
+ assert.equal(store.dispatch({action:"create",room:other,box})[0],503);
+ assert.deepEqual(store.dispatch({action:"offer",room}),[200,{box}]);
+ assert.deepEqual(store.dispatch({action:"poll",room}),[200,{box:null}]);
+ assert.equal(store.dispatch({action:"answer",room,box})[0],201);
+ assert.equal(store.dispatch({action:"answer",room,box})[0],409);
+ assert.deepEqual(store.dispatch({action:"poll",room}),[200,{box}]);
+ now+=SIGNAL_TTL;
+ assert.equal(store.dispatch({action:"offer",room})[0],404);
+ assert.equal(store.dispatch({action:"create",room:other,box})[0],201);
+ assert.equal(store.dispatch({action:"answer",room:other,box:"A".repeat(100001)})[0],400);
 });

@@ -81,6 +81,7 @@ def readonly():
     for route in ("/grant", "", "/resume/begin", "/resume/chunk", "/resume/finish"):
         request("Hosted media creation disabled", SHARES+route, 410, method="POST",
                 headers={"Origin": ORIGIN}, data=b"")
+    request("Volatile signaling available", "/api/v1/direct-signal", 404, method="POST", headers={"Origin": BASE,"Content-Type":"application/json"}, data=json.dumps({"action":"offer","room":secrets.token_hex(32)}).encode())
     request("Unknown media", SHARES + "/" + secrets.token_urlsafe(32), 404)
     request("Private maintenance route", "/maintenance.php", 404)
     print("PASS: public viewer, direct-transfer assets, disabled hosted uploads, private maintenance")
