@@ -173,6 +173,21 @@ def main(directory):
             assert request(resume+"finish","POST",auth,b"")[0]==409
             assert chunk(0,payload[:262144])[0]==200
             assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
+            upload_dir=private/("resume-"+hashlib.sha256(extra_grants[0].encode()).hexdigest())
+            manifest=upload_dir/"upload.json"
+            original_manifest=manifest.read_bytes()
+            manifest.write_bytes(original_manifest.replace(b'"ttl":3600',b'"ttl":86400'))
+            assert request(resume+"status","POST",auth,b"")[0]==404
+            assert request(resume+"begin","POST",spec,b"")[0]==409
+            manifest.write_bytes(original_manifest)
+            # A pre-authentication checkpoint requires explicit same-spec begin.
+            (upload_dir/"upload.mac").unlink()
+            assert request(resume+"status","POST",auth,b"")[0]==404
+            assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
+            assert request(resume+"begin","POST",spec,b"")[0]==200
+            assert (upload_dir/"upload.mac").is_file()
+            assert manifest.read_bytes()==original_manifest
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
             assert chunk(0,payload[:262144])[0]==200
             assert chunk(0,b"z"*262144)[0]==409
             assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409

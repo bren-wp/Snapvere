@@ -28,10 +28,18 @@ function resume_read_file(string $path,int $limit): ?string {
         return is_string($data)&&strlen($data)===$i['size']?$data:null;
     } finally { fclose($fp); }
 }
-function resume_manifest(string $dir): ?array {
+function resume_manifest_mac(string $key,string $raw): string {
+    return hash_hmac('sha256','snapvere-resume-php-v1:'.$raw,$key);
+}
+function resume_manifest(string $dir,string $key,bool $allowLegacy=false): ?array {
     if (is_link($dir)||!is_dir($dir)) return null;
     $raw=resume_read_file($dir.'/upload.json',2048);
     if ($raw===null) return null;
+    $macPath=$dir.'/upload.mac';
+    if (file_exists($macPath)||is_link($macPath)) {
+        $mac=resume_read_file($macPath,64);
+        if ($mac===null||!hash_equals(resume_manifest_mac($key,$raw),$mac)) return null;
+    } elseif (!$allowLegacy) return null;
     $m=json_decode($raw,true,8);
     if (!is_array($m)||count($m)!==6||!is_string($m['type']??null)||!isset(share_types()[$m['type']])
         ||!is_int($m['size']??null)||$m['size']<1||$m['size']>MAX_SHARE
@@ -46,7 +54,7 @@ function resume_offset(string $dir,array $m): ?int {
     $names=scandir($dir); if ($names===false) return null;
     $offset=0; $index=0; $gap=false;
     foreach ($names as $name) {
-        if (in_array($name,['.','..','upload.json'],true)) continue;
+        if (in_array($name,['.','..','upload.json','upload.mac'],true)) continue;
         if ($name!==resume_chunk_name($index)||$gap||$offset>=$m['size']) return null;
         $expected=min(RESUME_BLOCK,$m['size']-$offset);
         $data=resume_read_file($dir.'/'.$name,$expected);
@@ -60,15 +68,15 @@ function resume_remove(string $dir,array $m): bool {
     foreach (scandir($dir)?:[] as $name) {
         if (preg_match('/\Achunk-[0-9]{4}\z/',$name) && !unlink($dir.'/'.$name)) return false;
     }
-    return unlink($dir.'/upload.json') && rmdir($dir);
+    return unlink($dir.'/upload.json') && unlink($dir.'/upload.mac') && rmdir($dir);
 }
-function resume_cleanup(string $root,int $now): void {
+function resume_cleanup(string $root,string $key,int $now): void {
     $removed=0;
     foreach (new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS) as $entry) {
         if ($removed>=8) break;
         $name=$entry->getFilename();
         if ($entry->isLink()||!$entry->isDir()||!preg_match('/\Aresume-([0-9a-f]{64})\z/',$name,$match)) continue;
-        $m=resume_manifest($entry->getPathname());
+        $m=resume_manifest($entry->getPathname(),$key);
         if ($m&&$m['grant']===$match[1]&&$m['deadline']<=$now&&resume_remove($entry->getPathname(),$m)) $removed++;
     }
 }
@@ -104,7 +112,7 @@ function resume_dispatch(string $action,string $method): never {
                 if ($marker===null||!preg_match('/\Aabort:[0-9]{13}\z/',$marker)) fail_share(409);
             }
             $exists=file_exists($dir)||is_link($dir);
-            $m=$exists?resume_manifest($dir):null;
+            $m=$exists?resume_manifest($dir,$key):null;
             if ($exists&&(!$m||$m['grant']!==$hash||$m['deadline']!==(int)substr($grant,0,13)||resume_offset($dir,$m)===null)) fail_share(409);
             if ($marker===null) write_new($used,'abort:'.milliseconds());
             if ($exists&&!resume_remove($dir,$m)) fail_share(503);
@@ -113,19 +121,31 @@ function resume_dispatch(string $action,string $method): never {
         if (file_exists($used)||is_link($used)) fail_share(409);
         if ($action==='begin') {
             $spec=resume_spec();
-            $existing=resume_manifest($dir);
+            // An older unfinished upload can be authenticated only after the
+            // original grant holder explicitly re-confirms the identical spec.
+            // Keep the original manifest and chunks; never adopt a bad MAC.
+            $existing=resume_manifest($dir,$key,true);
             if ($existing!==null) {
                 foreach ($spec as $k=>$v) if ($existing[$k]!==$v) fail_share(409);
+                if ($existing['grant']!==$hash||$existing['deadline']!==(int)substr($grant,0,13)||resume_offset($dir,$existing)===null) fail_share(409);
+                $macPath=$dir.'/upload.mac';
+                if (!file_exists($macPath)&&!is_link($macPath)) {
+                    $raw=resume_read_file($dir.'/upload.json',2048);
+                    if ($raw===null||json_decode($raw,true,8)!==$existing) fail_share(409);
+                    write_new($macPath,resume_manifest_mac($key,$raw));
+                }
             } else {
                 if (file_exists($dir)||is_link($dir)) fail_share(409);
                 maintain_expired($root,milliseconds());
-                resume_cleanup($root,milliseconds());
+                resume_cleanup($root,$key,milliseconds());
                 if (storage_bytes($root)+$spec['size']+4096>QUOTA || disk_free_space($root)<$spec['size']+67108864) fail_share(507);
                 if (!mkdir($dir,0700)) throw new RuntimeException();
-                write_new($dir.'/upload.json',json_encode($spec+['grant'=>$hash,'deadline'=>(int)substr($grant,0,13)],JSON_THROW_ON_ERROR));
+                $raw=json_encode($spec+['grant'=>$hash,'deadline'=>(int)substr($grant,0,13)],JSON_THROW_ON_ERROR);
+                write_new($dir.'/upload.json',$raw);
+                write_new($dir.'/upload.mac',resume_manifest_mac($key,$raw));
             }
         }
-        $m=resume_manifest($dir);
+        $m=resume_manifest($dir,$key);
         if (!$m||$m['grant']!==$hash||$m['deadline']!==(int)substr($grant,0,13)) fail_share(404);
         $offset=resume_offset($dir,$m);
         if ($offset===null) fail_share(409);
