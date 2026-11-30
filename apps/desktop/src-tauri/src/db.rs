@@ -45,6 +45,7 @@ impl Db {
         let db = Self { conn };
         db.migrate()?;
         crate::gallery_delete::recover(&db)?;
+        crate::media_journal::recover(&db)?;
         Ok(db)
     }
 
@@ -180,6 +181,12 @@ impl Db {
                  AFTER DELETE ON tags BEGIN
                      UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
                  END;
+             CREATE TABLE IF NOT EXISTS pending_media (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
+                 digest TEXT NOT NULL CHECK (length(digest) = 64)
+             );
+             CREATE INDEX IF NOT EXISTS idx_screenshots_file_path ON screenshots(file_path);
              PRAGMA user_version = 3;
              COMMIT;",
         )?;
@@ -193,6 +200,82 @@ impl Db {
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Persist the exact intended media metadata before registration.
+    pub fn begin_media_intent(&self, shot: &Screenshot, digest: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO pending_media(id, snapshot, digest) VALUES (?1, ?2, ?3)",
+            params![shot.id, serde_json::to_string(shot)?, digest],
+        )?;
+        Ok(())
+    }
+
+    pub fn cancel_media_intent(&self, id: &str) -> anyhow::Result<()> {
+        self.conn
+            .execute("DELETE FROM pending_media WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn pending_media_after(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, snapshot, digest FROM pending_media WHERE id > ?1 ORDER BY id LIMIT 64",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn media_by_path(&self, path: &str) -> anyhow::Result<Option<Screenshot>> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM screenshots WHERE file_path = ?1 ORDER BY id LIMIT 1",
+                params![path],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get(&id),
+            None => Ok(None),
+        }
+    }
+
+    /// The gallery row and journal retirement commit together. Existing user
+    /// metadata is never overwritten by a retry.
+    pub fn finish_media_intent(&self, shot: &Screenshot) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some(existing) = self.get(&shot.id)? {
+            anyhow::ensure!(
+                existing.file_path == shot.file_path && existing.size_bytes == shot.size_bytes,
+                "Conflicting media identity"
+            );
+        } else {
+            anyhow::ensure!(
+                self.media_by_path(&shot.file_path)?.is_none(),
+                "Media path already registered"
+            );
+            let pending: String = tx.query_row(
+                "SELECT snapshot FROM pending_media WHERE id = ?1",
+                params![shot.id],
+                |row| row.get(0),
+            )?;
+            let intended: Screenshot = serde_json::from_str(&pending)?;
+            anyhow::ensure!(
+                intended.id == shot.id
+                    && intended.file_path == shot.file_path
+                    && intended.size_bytes == shot.size_bytes,
+                "Media intent mismatch"
+            );
+            self.insert(shot)?;
+        }
+        tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Ubaci novi zapis screenshota.
@@ -666,6 +749,27 @@ mod gallery_tests {
             assert!(db.get("persisted")?.is_some());
         }
         std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn media_intent_commit_is_idempotent_and_retires_journal() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("journal-media", 100);
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        assert_eq!(db.pending_media_after("")?.len(), 1);
+        assert!(db.get(&media.id)?.is_none());
+        db.finish_media_intent(&media)?;
+        let revision = db.gallery_revision()?;
+        db.finish_media_intent(&media)?;
+        assert_eq!(db.gallery_revision()?, revision);
+        assert!(db.pending_media_after("")?.is_empty());
+        assert_eq!(db.gallery_page("", "all", 10, 0)?.len(), 1);
+        let mut conflict = media.clone();
+        conflict.id = "different-id".into();
+        db.begin_media_intent(&conflict, &"a".repeat(64))?;
+        assert!(db.finish_media_intent(&conflict).is_err());
+        assert_eq!(db.pending_media_after("")?.len(), 1);
         Ok(())
     }
 

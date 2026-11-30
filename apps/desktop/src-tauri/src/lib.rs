@@ -6,6 +6,7 @@ mod commands;
 mod credential_vault;
 mod db;
 mod gallery_delete;
+mod media_journal;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_permissions;

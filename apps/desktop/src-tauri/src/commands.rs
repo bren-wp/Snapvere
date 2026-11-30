@@ -478,14 +478,10 @@ fn save_to_gallery(
     let name = format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S"));
     // Stable display name, unique on-disk filename: never overwrite captures in the same second.
     let path = dir.join(format!("{name}-{id}.{}", format.ext()));
-    write_new_capture(&path, &bytes)?;
-
-    let thumb_path = write_thumbnail(app, &id, img);
-
-    let shot = Screenshot {
+    let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
-        thumb_path,
+        thumb_path: None,
         name,
         format: format.ext().to_string(),
         width: img.width(),
@@ -497,9 +493,24 @@ fn save_to_gallery(
         tags: Vec::new(),
     };
 
+    let digest = crate::media_journal::digest_bytes(&bytes);
+    lock(&state.db)
+        .begin_media_intent(&shot, &digest)
+        .map_err(estr)?;
+    if let Err(error) = write_new_capture(&path, &bytes) {
+        if let Err(cleanup) = lock(&state.db).cancel_media_intent(&shot.id) {
+            log(&format!("Media intent cleanup failed: {cleanup}"));
+        }
+        return Err(error);
+    }
+    let (_file, actual) = crate::media_journal::digest_file(&path, shot.size_bytes)?;
+    if actual != digest {
+        return Err("Persisted capture integrity mismatch; original retained".into());
+    }
+    shot.thumb_path = write_thumbnail(app, &shot.id, img);
     commit_gallery_registration(
         &shot,
-        || lock(&state.db).insert(&shot),
+        || lock(&state.db).finish_media_intent(&shot),
         || notify_gallery_registration(app, &shot),
     )?;
     Ok(shot)
@@ -556,18 +567,25 @@ pub(crate) fn register_media(
         return Err("The recording file is missing, truncated, or not a regular file".into());
     }
     let size_bytes = metadata.len();
+    let path_text = path.to_string_lossy().into_owned();
+    let state = app.state::<AppState>();
+    if let Some(existing) = lock(&state.db).media_by_path(&path_text).map_err(estr)? {
+        if existing.size_bytes != size_bytes {
+            return Err("Registered recording size changed".into());
+        }
+        return Ok(existing);
+    }
+    let (_file, digest) = crate::media_journal::digest_file(path, size_bytes)?;
     let id = Uuid::new_v4().to_string();
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
 
-    let thumb_path = thumb.and_then(|img| write_thumbnail(app, &id, img));
-
-    let shot = Screenshot {
+    let mut shot = Screenshot {
         id,
-        file_path: path.to_string_lossy().into_owned(),
-        thumb_path,
+        file_path: path_text,
+        thumb_path: None,
         name,
         format: ext.to_string(),
         width,
@@ -579,10 +597,20 @@ pub(crate) fn register_media(
         tags: Vec::new(),
     };
 
-    let state = app.state::<AppState>();
+    {
+        let db = lock(&state.db);
+        if let Some(existing) = db.media_by_path(&shot.file_path).map_err(estr)? {
+            if existing.size_bytes != size_bytes {
+                return Err("Registered recording size changed".into());
+            }
+            return Ok(existing);
+        }
+        db.begin_media_intent(&shot, &digest).map_err(estr)?;
+    }
+    shot.thumb_path = thumb.and_then(|img| write_thumbnail(app, &shot.id, img));
     commit_gallery_registration(
         &shot,
-        || lock(&state.db).insert(&shot),
+        || lock(&state.db).finish_media_intent(&shot),
         || notify_gallery_registration(app, &shot),
     )?;
     Ok(shot)
