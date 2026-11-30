@@ -35,7 +35,9 @@ impl PinnedDirectory {
             return Err("Gallery rename requires pinned sibling paths".into());
         }
         let source = source.file_name().ok_or("Missing source filename")?;
-        let destination = destination.file_name().ok_or("Missing destination filename")?;
+        let destination = destination
+            .file_name()
+            .ok_or("Missing destination filename")?;
         renameat_with(
             &self._directory,
             source,
