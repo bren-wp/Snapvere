@@ -50,6 +50,12 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
   const denied=await fetch(endpoint,{method:"OPTIONS",headers:{Origin:"https://other.invalid","Access-Control-Request-Method":"DELETE"}});
   assert.equal(denied.status,404);assert.equal(denied.headers.get("access-control-allow-origin"),null);
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer invalid"}})).status,404);
+  const shareFolder=join(storage,createHash("sha256").update(share.url.split("/").pop()).digest("hex"));
+  const unexpected=join(shareFolder,"unrecognized");
+  await writeFile(unexpected,"preserve");
+  assert.notEqual((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+share.revocation}})).status,204);
+  assert.equal(await readFile(unexpected,"utf8"),"preserve");
+  await rm(unexpected);
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+share.revocation}})).status,204);
   assert.equal((await fetch(endpoint)).status,404);
   assert.equal((await recover(grant)).status,404);

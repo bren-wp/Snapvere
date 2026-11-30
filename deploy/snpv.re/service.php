@@ -110,7 +110,7 @@ function metadata(string $dir): ?array {
 function storage_bytes(string $root): int {
     $bytes=0; $count=0;
     $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
-    foreach ($it as $entry) { if (++$count>100000||$it->getDepth()>3||$entry->isLink()) throw new RuntimeException(); if ($entry->isFile()) $bytes+=$entry->getSize(); elseif (!$entry->isDir()) throw new RuntimeException(); }
+    foreach ($it as $entry) { if (++$count>100000||$it->getDepth()>3||$entry->isLink()) throw new RuntimeException(); if ($entry->isFile()) { $info=lstat($entry->getPathname()); if (!$info||$info['nlink']!==1) throw new RuntimeException(); $bytes+=$info['size']; } elseif (!$entry->isDir()) throw new RuntimeException(); }
     return $bytes;
 }
 // Called only under the exclusive storage lock. Never recursively delete an

@@ -33,6 +33,11 @@ fn intent(shot: &Screenshot) -> Result<PendingDeletion> {
     if let Some(ref thumb) = thumbnail {
         ensure!(thumb != &file, "Gallery media and thumbnail paths overlap");
     }
+    let file_identity = capture_identity(&file)?;
+    ensure!(
+        !file_identity.ends_with("|missing"),
+        "Original capture unavailable; preserve gallery record"
+    );
     Ok(PendingDeletion {
         id: shot.id.clone(),
         file_path: shot.file_path.clone(),
@@ -46,7 +51,7 @@ fn intent(shot: &Screenshot) -> Result<PendingDeletion> {
             .transpose()?
             .map(|path| path.to_string_lossy().into_owned()),
         committed: false,
-        file_identity: Some(capture_identity(&file)?),
+        file_identity: Some(file_identity),
         thumb_identity: thumbnail.as_deref().map(capture_identity).transpose()?,
     })
 }
@@ -1312,6 +1317,24 @@ mod tests {
         assert_eq!(fs::read(&shot.file_path)?, b"original");
         assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
         assert!(db.pending_deletions()?.is_empty());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn unavailable_original_preserves_gallery_record() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let original = folder.join("offline.png");
+        fs::rename(&shot.file_path, &original)?;
+        assert!(delete(&mut db, &shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.pending_deletions()?.is_empty());
+        assert_eq!(fs::read(&original)?, b"original");
+        assert_eq!(
+            fs::read(shot.thumb_path.as_deref().unwrap())?,
+            b"thumbnail"
+        );
         drop(db);
         fs::remove_dir_all(folder)?;
         Ok(())

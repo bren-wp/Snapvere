@@ -5,6 +5,7 @@ from pathlib import Path
 import random
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from delta_patch import BLOCK, build
 from signed_delta import key_fingerprint, openssl, sign
@@ -80,6 +81,21 @@ class TransactionTest(unittest.TestCase):
             rollback(self.workspace)
         self.assertEqual(self.live.read_bytes(), self.updated)
         self.assertEqual(backup.read_bytes(), b"bad backup")
+
+    def test_prepare_rejects_corrupted_published_backup(self):
+        from update_transaction import copy_exact
+
+        def corrupt(source, output, size, digest):
+            copy_exact(source, output, size, digest)
+            output.write_bytes(b"corrupted recovery copy")
+
+        with patch("update_transaction.copy_exact", side_effect=corrupt):
+            with self.assertRaises(ValueError):
+                self.prepare()
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.assertFalse((self.workspace / TRANSACTION / "journal.json").exists())
+        self.assertEqual((self.workspace / TRANSACTION / BACKUP).read_bytes(),
+                         b"corrupted recovery copy")
 
     def test_bad_signature_preserves_live_and_interrupted_state(self):
         self.signature.write_bytes(b"X" * 64)

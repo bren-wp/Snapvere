@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { constants as fsConstants } from "node:fs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
@@ -69,10 +69,40 @@ async function verifiedMetadata(dir){
  const info=await lstat(dir);
  if(!info.isDirectory()||info.isSymbolicLink())throw Error("Invalid share directory");
  const metaPath=join(dir,"meta.json"),mi=await lstat(metaPath);
- if(!mi.isFile()||mi.isSymbolicLink()||mi.size>4096)throw Error("Invalid share metadata");
- const meta=JSON.parse(await readFile(metaPath,"utf8"));
- if(!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||typeof meta.revoke!=="string"||!shareDirRE.test(meta.revoke))throw Error("Invalid share metadata");
+ if(!mi.isFile()||mi.isSymbolicLink()||mi.nlink!==1||mi.size<1||mi.size>4096)throw Error("Invalid share metadata");
+ const fd=await open(metaPath,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+ let meta;
+ try{
+  const before=await fd.stat();
+  if(!before.isFile()||before.nlink!==1||before.dev!==mi.dev||before.ino!==mi.ino||before.size!==mi.size)throw Error("Invalid share metadata");
+  const buffer=Buffer.alloc(4097);let length=0;
+  while(length<buffer.length){
+   const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+   if(!bytesRead)break;
+   length+=bytesRead;
+  }
+  const after=await fd.stat();
+  if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed share metadata");
+  meta=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+ }finally{await fd.close();}
+ if(!meta||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<1||!["sha256","grant","revoke"].every(k=>typeof meta[k]==="string"&&shareDirRE.test(meta[k])))throw Error("Invalid share metadata");
  return meta;
+}
+// Withdraw the public capability first. Never recursively remove unknown
+// content. A failed cleanup leaves a retired directory for operator review.
+async function retireShare(root,dir,meta){
+ const names=await readdir(dir);
+ if(names.length!==2||!names.includes("media")||!names.includes("meta.json"))throw Error("Unexpected share content");
+ const media=await lstat(join(dir,"media"));
+ if(!media.isFile()||media.isSymbolicLink()||media.nlink!==1||media.size!==meta.size)throw Error("Invalid media");
+ const retired=join(root,"retired-"+randomBytes(16).toString("hex"));
+ await rename(dir,retired);
+ for(const name of ["media","meta.json"]){
+  const path=join(retired,name),info=await lstat(path);
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1)throw Error("Unexpected retired content");
+  await rm(path);
+ }
+ await rmdir(retired);
 }
 // Only recognized, expired server-owned copies may be removed. Unknown,
 // incomplete or malformed records are preserved for explicit operator review.
@@ -85,11 +115,7 @@ export async function purgeExpired(storage,now=Date.now()){
    if(!entry.isDirectory()||entry.isSymbolicLink())throw Error("Invalid directory");
    const meta=await verifiedMetadata(dir);
    if(meta.expiresAt>now)continue;
-   const files=await readdir(dir);
-   if(files.length!==2||!files.includes("media")||!files.includes("meta.json"))throw Error("Unexpected content");
-   const media=await lstat(join(dir,"media"));
-   if(!media.isFile()||media.isSymbolicLink()||media.size!==meta.size)throw Error("Invalid media");
-   await rm(dir,{recursive:true,force:false});removed++;
+   await retireShare(root,dir,meta);removed++;
   }catch{preserved++;}
  }
  return {removed,preserved};
@@ -261,7 +287,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    if(req.method==="DELETE"&&!media){
     const secret=req.headers.authorization?.slice(7)||"";
     if(!req.headers.authorization?.startsWith("Bearer ")||!tokenRE.test(secret)||typeof meta.revoke!=="string"||! /^[0-9a-f]{64}$/.test(meta.revoke)||!timingSafeEqual(Buffer.from(hash(secret),"hex"),Buffer.from(meta.revoke,"hex")))return unavailable(res);
-    await rm(dir,{recursive:true,force:true});res.writeHead(204);return res.end();
+    await retireShare(root,dir,meta);res.writeHead(204);return res.end();
    }
    if(req.method!=="GET"||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now())return unavailable(res);
    if(!media)return json(res,200,{type:meta.type,size:meta.size,expiresAt:meta.expiresAt,...(typeof meta.sha256==="string"&&shareDirRE.test(meta.sha256)?{sha256:meta.sha256}:{})});

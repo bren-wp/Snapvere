@@ -131,6 +131,13 @@ def prepare(workspace, patch, descriptor, signature, public_key, pin, target, fr
         for name in (CANDIDATE, BACKUP):
             with open_source(tx / name) as f:
                 os.fsync(f.fileno())
+        # Reopen the published files before recording a prepared transaction.
+        # A successfully copied but corrupted or substituted file is not proof
+        # of an independently recoverable generation.
+        if (not matches(tx / BACKUP, h["base_size"], h["base_sha256"])
+                or not matches(tx / CANDIDATE, h["new_size"], h["new_sha256"])
+                or not matches(live, h["base_size"], h["base_sha256"])):
+            raise ValueError("Prepared recovery generation failed verification")
         receipt = {"schema": "snapvere-workspace-transaction-v1", "delta": h, "mode": mode}
         stage(tx / JOURNAL, lambda out: out.write(canonical(receipt)))
         sync_dir(tx)
