@@ -1936,14 +1936,22 @@ pub fn list_screenshots(
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
+    before_created_at: Option<i64>,
+    before_id: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
+    let cursor = match (before_created_at, before_id.as_deref()) {
+        (None, None) => None,
+        (Some(time), Some(id)) if !id.is_empty() && id.len() <= 128 => Some((time, id)),
+        _ => return Err("Invalid gallery cursor".into()),
+    };
     let items = lock(&state.db)
-        .gallery_page(
+        .gallery_page_after(
             "",
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(200),
             offset.unwrap_or(0),
+            cursor,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
@@ -1959,14 +1967,22 @@ pub fn search_screenshots(
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
+    before_created_at: Option<i64>,
+    before_id: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
+    let cursor = match (before_created_at, before_id.as_deref()) {
+        (None, None) => None,
+        (Some(time), Some(id)) if !id.is_empty() && id.len() <= 128 => Some((time, id)),
+        _ => return Err("Invalid gallery cursor".into()),
+    };
     let items = lock(&state.db)
-        .gallery_page(
+        .gallery_page_after(
             query.trim(),
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(120),
             offset.unwrap_or(0),
+            cursor,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);

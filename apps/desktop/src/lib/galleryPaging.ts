@@ -21,20 +21,16 @@ export function createGallerySelectionStore() {
   };
 }
 
-/** Keep pagination aligned when a loaded capture is deleted.
- * OFFSET counts rows previously fetched, not the number of pages displayed.
- * Deleting a visible row shifts every older row one position toward the front.
- */
-export function offsetAfterDeletingLoadedCapture<T extends { id: string }>(
-  loaded: readonly T[],
-  deletedId: string,
-  previousOffset: number,
-): number {
-  return Math.max(0, previousOffset - (loaded.some((item) => item.id === deletedId) ? 1 : 0));
+/** Cursor is the last returned row, not the look-ahead or visible count. */
+export function galleryCursor<T extends { id: string; createdAt: number }>(
+  page: readonly T[],
+): { id: string; createdAt: number } | undefined {
+  const last = page[page.length - 1];
+  return last ? { id: last.id, createdAt: last.createdAt } : undefined;
 }
 
 /** Fetch one extra SQL row to determine whether another page really exists.
- * The look-ahead row is never rendered or included in the next OFFSET.
+ * The look-ahead row is never rendered or used as the next cursor.
  */
 export function splitGalleryPage<T>(fetched: readonly T[], pageSize: number): {
   page: T[];

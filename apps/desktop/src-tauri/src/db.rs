@@ -322,6 +322,17 @@ impl Db {
         limit: u32,
         offset: u32,
     ) -> anyhow::Result<Vec<Screenshot>> {
+        self.gallery_page_after(query, category, limit, offset, None)
+    }
+
+    pub fn gallery_page_after(
+        &self,
+        query: &str,
+        category: &str,
+        limit: u32,
+        offset: u32,
+        cursor: Option<(i64, &str)>,
+    ) -> anyhow::Result<Vec<Screenshot>> {
         anyhow::ensure!(
             query.chars().count() <= 128,
             "Search query exceeds 128 characters"
@@ -343,6 +354,11 @@ impl Db {
         } else {
             format!("%{escaped}%")
         };
+        let cursor_sql = if cursor.is_some() {
+            "AND (s.created_at, s.id) < (?4, ?5)"
+        } else {
+            ""
+        };
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
                       s.height, s.size_bytes, s.source, s.created_at, s.is_uploaded
@@ -354,11 +370,18 @@ impl Db {
                           JOIN tags t ON t.id = st.tag_id
                           WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
                       ))
+                 {cursor_sql}
                ORDER BY s.created_at DESC, s.id DESC
                LIMIT ?2 OFFSET ?3"#
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?;
+        let rows = match cursor {
+            Some((created_at, id)) => stmt.query_map(
+                params![pattern, limit.min(500), 0, created_at, id],
+                Self::map_row,
+            )?,
+            None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
+        };
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);
@@ -819,6 +842,22 @@ mod gallery_tests {
             assert!(changed_path.exists());
         }
         std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn cursor_survives_insert_and_boundary_deletion_with_timestamp_ties() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for id in ["a", "b", "c", "d"] {
+            db.insert(&shot(id, 100))?;
+        }
+        let first = db.gallery_page_after("", "all", 2, 0, None)?;
+        assert_eq!(first.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["d", "c"]);
+        db.insert(&shot("new", 200))?;
+        db.conn.execute("DELETE FROM screenshots WHERE id = 'c'", [])?;
+        let next = db.gallery_page_after("", "all", 2, 0, Some((100, "c")))?;
+        assert_eq!(next.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert!(db.gallery_page_after("", "all", 2, 0, Some((100, "a")))?.is_empty());
         Ok(())
     }
 

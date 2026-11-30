@@ -22,7 +22,7 @@ import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
   mergeUniqueById,
-  offsetAfterDeletingLoadedCapture,
+  galleryCursor,
   splitGalleryPage,
 } from "../lib/galleryPaging";
 import type { GalleryFilter } from "../lib/galleryPaging";
@@ -88,7 +88,7 @@ export default function Home() {
   const loadedRevision = useRef<string | null>(null);
   const pagingBusy = useRef(false);
   const pagingToken = useRef(0);
-  const pageOffset = useRef(0);
+  const pageCursor = useRef<ReturnType<typeof galleryCursor>>(undefined);
   const loadedItems = useRef<Screenshot[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
 
@@ -116,7 +116,7 @@ export default function Home() {
     setItems([]);
     setLoading(true);
     setHasMore(false);
-    pageOffset.current = 0;
+    pageCursor.current = undefined;
   };
 
   const load = useCallback(async () => {
@@ -137,7 +137,7 @@ export default function Home() {
       if (request === galleryRequest.current) {
         const { page, hasMore: more } = splitGalleryPage(res, PAGE_SIZE);
         loadedRevision.current = revision;
-        pageOffset.current = page.length;
+        pageCursor.current = galleryCursor(page);
         loadedItems.current = page;
         setItems(page);
         setHasMore(more);
@@ -158,16 +158,20 @@ export default function Home() {
     pagingBusy.current = true;
     const pageToken = ++pagingToken.current;
     const request = galleryRequest.current;
-    const offset = pageOffset.current;
+    const cursor = pageCursor.current;
+    if (!cursor) {
+      pagingBusy.current = false;
+      return;
+    }
     const { query: currentQuery, filter: currentFilter } = activeSelection.snapshot();
     setLoadingMore(true);
     try {
       const res = currentQuery.trim()
-        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, offset, currentFilter)
-        : await ipc.listScreenshots(PAGE_SIZE + 1, offset, currentFilter);
+        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter, cursor)
+        : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter, cursor);
       if (request !== galleryRequest.current) return;
       const { page, hasMore: more } = splitGalleryPage(res, PAGE_SIZE);
-      pageOffset.current = offset + page.length;
+      if (page.length > 0) pageCursor.current = galleryCursor(page);
       const merged = mergeUniqueById(loadedItems.current, page);
       loadedItems.current = merged;
       setItems(merged);
@@ -329,14 +333,10 @@ export default function Home() {
       setProSelected((prev) => { const next = new Set(prev); next.delete(s.id); return next; });
       const currentlyLoaded = loadedItems.current;
       if (currentlyLoaded.some((item) => item.id === s.id)) {
-        // Discard in-flight pages; their SQL offsets predate the deletion.
+        // In-flight pages may still contain the deleted row. The keyset
+        // boundary itself remains valid even when that row is deleted.
         galleryRequest.current += 1;
         invalidatePaging();
-        pageOffset.current = offsetAfterDeletingLoadedCapture(
-          currentlyLoaded,
-          s.id,
-          pageOffset.current,
-        );
         const remaining = currentlyLoaded.filter((item) => item.id !== s.id);
         loadedItems.current = remaining;
         setItems(remaining);
@@ -597,7 +597,7 @@ export default function Home() {
                 setItems([]);
                 setLoading(true);
                 setHasMore(false);
-                pageOffset.current = 0;
+                pageCursor.current = undefined;
               }}
               placeholder={t("Search names and tags…")}
               maxLength={128}
@@ -621,7 +621,7 @@ export default function Home() {
                   setItems([]);
                   setLoading(true);
                   setHasMore(false);
-                  pageOffset.current = 0;
+                  pageCursor.current = undefined;
                 }}
                 aria-pressed={filter === f}
                 className={`snapvere-gallery-filter ${filter === f ? "is-active" : ""}`}

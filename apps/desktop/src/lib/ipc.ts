@@ -133,10 +133,10 @@ export const ipc = {
 
   // ── galerija ──
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
-  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos") =>
-    invoke<Screenshot[]>("list_screenshots", { limit, offset, kind }),
-  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos") =>
-    invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind }),
+  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos", cursor?: { createdAt: number; id: string }) =>
+    invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, beforeCreatedAt: cursor?.createdAt, beforeId: cursor?.id }),
+  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos", cursor?: { createdAt: number; id: string }) =>
+    invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind, beforeCreatedAt: cursor?.createdAt, beforeId: cursor?.id }),
   deleteScreenshot: (id: string) =>
     invoke<boolean>("delete_screenshot", { id }),
   restoreLatestQuarantinedCapture: () =>
