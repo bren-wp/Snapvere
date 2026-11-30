@@ -64,10 +64,10 @@ export async function openPair(identity,role,box){
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:raw.subarray(0,12),additionalData},identity.key,raw.subarray(12));
   return new TextDecoder("utf-8",{fatal:true}).decode(plain);
 }
-async function signalRequest(identity,action,box){
+export async function signalRequest(identity,action,box,desktop=false,signal){
   const payload={room:identity.room,action};
   if(box!==undefined)payload.box=box;
-  const response=await fetch("/api/v1/direct-signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
+  const response=await fetch(desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)});
   ensure(response.ok,"Private link expired or connection service unavailable");
   ensure(response.headers.get("content-type")?.split(";",1)[0].trim()==="application/json"&&response.body,"Invalid signaling response");
   const reader=response.body.getReader(),buffer=new Uint8Array(101000);
@@ -298,4 +298,4 @@ function boot() {
   $("cancel").onclick=()=>{failed=true;stop();if(objectUrl)URL.revokeObjectURL(objectUrl);location.replace(location.origin+"/direct");};
   window.addEventListener("pagehide",()=>{failed=true;stop();if(objectUrl)URL.revokeObjectURL(objectUrl);});
 }
-if(typeof document!=="undefined")boot();
+if(typeof document!=="undefined"&&document.getElementById("direct-status"))boot();

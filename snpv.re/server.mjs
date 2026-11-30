@@ -325,8 +325,11 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    const path=req.url;
    if(!path||!path.startsWith("/")||path.includes("?")||path.includes("#"))return unavailable(res);
    if(path==="/api/v1/direct-signal"){
+    if(req.method==="OPTIONS"&&origins.has(origin)&&req.headers["access-control-request-method"]==="POST"){
+     res.writeHead(204,{"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"content-type"});return res.end();
+    }
     const size=Number(req.headers["content-length"]);
-    if(req.method!=="POST"||origin!=="https://snpv.re"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>101000)return json(res,400,{});
+    if(req.method!=="POST"||!(origin==="https://snpv.re"||origins.has(origin))||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>101000)return json(res,400,{});
     const chunks=[];let length=0;
     for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{});chunks.push(chunk);}
     if(!req.complete||length!==size)return json(res,400,{});

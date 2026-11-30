@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import { ipc } from "../lib/ipc";
+import { startDirectShare, type DirectEvent } from "../lib/directShare";
 import { recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareRecoveryCopy, shareResumeCopy, abortResumableCapture } from "../lib/shareCapture";
 import type { Screenshot } from "../lib/types";
 import ShareVaultPanel from "./ShareVaultPanel";
@@ -81,12 +82,152 @@ const directCopy:Record<string,readonly [string,string,string,string]>={
   ]
 };
 
+const nativeCopy:Record<string,readonly [string,string,string,string,string,string,string,string,string]>={
+  "en": [
+    "Create private link",
+    "Internet discovery (Google STUN; shares network addresses)",
+    "Keep this dialog open. The file is sent directly, not stored on the server.",
+    "Preparing…",
+    "Waiting for recipient",
+    "Connected",
+    "Sending",
+    "Transfer complete",
+    "Connection failed or cancelled"
+  ],
+  "hr": [
+    "Stvori privatnu poveznicu",
+    "Internetsko otkrivanje (Google STUN; dijeli mrežne adrese)",
+    "Ostavite ovaj dijalog otvoren. Datoteka se šalje izravno, bez pohrane na serveru.",
+    "Priprema…",
+    "Čekanje primatelja",
+    "Povezano",
+    "Slanje",
+    "Prijenos završen",
+    "Veza nije uspjela ili je prekinuta"
+  ],
+  "de": [
+    "Privaten Link erstellen",
+    "Interneterkennung (Google STUN; Netzwerkadressen)",
+    "Dialog offen lassen. Direkte Übertragung ohne Serverspeicherung.",
+    "Vorbereitung…",
+    "Warten auf Empfänger",
+    "Verbunden",
+    "Senden",
+    "Übertragung abgeschlossen",
+    "Verbindung fehlgeschlagen oder abgebrochen"
+  ],
+  "es": [
+    "Crear enlace privado",
+    "Descubrimiento de Internet (Google STUN; direcciones de red)",
+    "Mantén este diálogo abierto. Envío directo sin almacenamiento en servidor.",
+    "Preparando…",
+    "Esperando destinatario",
+    "Conectado",
+    "Enviando",
+    "Transferencia completa",
+    "Conexión fallida o cancelada"
+  ],
+  "fr": [
+    "Créer un lien privé",
+    "Découverte Internet (Google STUN ; adresses réseau)",
+    "Gardez cette fenêtre ouverte. Transfert direct sans stockage serveur.",
+    "Préparation…",
+    "Attente du destinataire",
+    "Connecté",
+    "Envoi",
+    "Transfert terminé",
+    "Connexion échouée ou annulée"
+  ],
+  "it": [
+    "Crea link privato",
+    "Ricerca Internet (Google STUN; indirizzi di rete)",
+    "Lascia aperta la finestra. Invio diretto senza archiviazione server.",
+    "Preparazione…",
+    "In attesa del destinatario",
+    "Connesso",
+    "Invio",
+    "Trasferimento completato",
+    "Connessione fallita o annullata"
+  ],
+  "pt": [
+    "Criar ligação privada",
+    "Descoberta na Internet (Google STUN; endereços de rede)",
+    "Mantenha esta janela aberta. Envio direto sem armazenamento no servidor.",
+    "A preparar…",
+    "A aguardar destinatário",
+    "Ligado",
+    "A enviar",
+    "Transferência concluída",
+    "Ligação falhou ou foi cancelada"
+  ],
+  "nl": [
+    "Privélink maken",
+    "Internetdetectie (Google STUN; netwerkadressen)",
+    "Houd dit venster open. Directe overdracht zonder serveropslag.",
+    "Voorbereiden…",
+    "Wachten op ontvanger",
+    "Verbonden",
+    "Verzenden",
+    "Overdracht voltooid",
+    "Verbinding mislukt of geannuleerd"
+  ],
+  "pl": [
+    "Utwórz prywatny link",
+    "Wykrywanie internetowe (Google STUN; adresy sieciowe)",
+    "Pozostaw to okno otwarte. Transfer bez zapisu na serwerze.",
+    "Przygotowanie…",
+    "Oczekiwanie na odbiorcę",
+    "Połączono",
+    "Wysyłanie",
+    "Transfer zakończony",
+    "Połączenie nieudane lub anulowane"
+  ],
+  "cs": [
+    "Vytvořit soukromý odkaz",
+    "Internetové vyhledávání (Google STUN; síťové adresy)",
+    "Nechte okno otevřené. Přímý přenos bez ukládání na server.",
+    "Příprava…",
+    "Čekání na příjemce",
+    "Připojeno",
+    "Odesílání",
+    "Přenos dokončen",
+    "Připojení selhalo nebo bylo zrušeno"
+  ],
+  "sk": [
+    "Vytvoriť súkromný odkaz",
+    "Internetové vyhľadávanie (Google STUN; sieťové adresy)",
+    "Nechajte okno otvorené. Priamy prenos bez ukladania na server.",
+    "Príprava…",
+    "Čakanie na príjemcu",
+    "Pripojené",
+    "Odosielanie",
+    "Prenos dokončený",
+    "Pripojenie zlyhalo alebo bolo zrušené"
+  ],
+  "sl": [
+    "Ustvari zasebno povezavo",
+    "Internetno odkrivanje (Google STUN; omrežni naslovi)",
+    "Okno naj ostane odprto. Neposredni prenos brez strežniške hrambe.",
+    "Priprava…",
+    "Čakanje na prejemnika",
+    "Povezano",
+    "Pošiljanje",
+    "Prenos končan",
+    "Povezava ni uspela ali je bila preklicana"
+  ]
+};
+
 export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screenshot;language:string;onClose:()=>void}) {
  const t=shareCopy(language);
  const actions=shareActionCopy(language);
  const recovery=shareRecoveryCopy(language);
  const resumable=shareResumeCopy(language);
- const [directTitle,revealTitle,directHelp,legacyTitle]=directCopy[language]??directCopy.en;
+ const [,, ,legacyTitle]=directCopy[language]??directCopy.en;
+ const [createLink,discovery,keepOpen,preparing,waiting,connected,sending,finished,failed]=nativeCopy[language]??nativeCopy.en;
+ const directAbort=useRef<AbortController|null>(null);
+ const [directBusy,setDirectBusy]=useState(false),[stun,setStun]=useState(false),[directLink,setDirectLink]=useState("");
+ const [directEvent,setDirectEvent]=useState<DirectEvent|null>(null);
+ const [directCopied,setDirectCopied]=useState(false);
  const [pendingGrant,setPendingGrant]=useState("");
  const [checkpointPassword,setCheckpointPassword]=useState("");
  const [checkpointBusy,setCheckpointBusy]=useState(false);
@@ -102,7 +243,22 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const [revoked,setRevoked]=useState(false);
  const [recovered,setRecovered]=useState(false);
  const [result,setResult]=useState<Awaited<ReturnType<typeof recoverCapture>>|null>(null);
- useEffect(()=>{dialog.current?.showModal();return()=>controller.current?.abort();},[]);
+ useEffect(()=>{dialog.current?.showModal();return()=>{controller.current?.abort();directAbort.current?.abort();};},[]);
+ async function direct(){
+  if(directAbort.current||busy||checkpointBusy||vaultBusy)return;
+  const abort=new AbortController();directAbort.current=abort;setDirectBusy(true);setDirectLink("");setDirectEvent(null);setDirectCopied(false);
+  let token:string|undefined;
+  try{
+   const session=await ipc.beginShareMedia(shot.id);token=session.token;abort.signal.throwIfAborted();
+   if(session.size!==shot.sizeBytes)throw new Error("Source changed");
+   const name=shot.filePath.split(/[\\\\/]/).pop()||shot.name;
+   const link=await startDirectShare({name,size:session.size,read:offset=>ipc.readShareChunk(session.token,offset),close:()=>ipc.closeShareMedia(session.token)},stun,abort.signal,event=>{
+    setDirectEvent(event);
+    if(event.phase==="complete"||event.phase==="failed"){directAbort.current=null;setDirectBusy(false);if(event.phase==="failed")setDirectLink("");}
+   });
+   if(!abort.signal.aborted&&directAbort.current===abort)setDirectLink(link);
+  }catch{if(token)await ipc.closeShareMedia(token).catch(()=>{});setDirectEvent({phase:"failed",sent:0,total:shot.sizeBytes});setDirectBusy(false);directAbort.current=null;}
+ }
  async function discard(){
   if(controller.current||checkpointBusy||vaultBusy||!pendingGrant)return;
   const abort=new AbortController();controller.current=abort;setBusy(true);setError(false);setNotice("");
@@ -133,12 +289,18 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   }catch{setNotice(actions.revokeFailed);}
   finally{clearTimeout(timeout);controller.current=null;setBusy(false);setConfirmRevoke(false);}
  }
- return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy)onClose();}} className="fixed inset-0 m-auto w-[min(94vw,480px)] max-h-[90vh] overflow-auto rounded-2xl border border-border bg-elevated p-6 text-text shadow-card backdrop:bg-black/65">
+ return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} className="fixed inset-0 m-auto w-[min(94vw,480px)] max-h-[90vh] overflow-auto rounded-2xl border border-border bg-elevated p-6 text-text shadow-card backdrop:bg-black/65">
   <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19}/>{t.title}</h2>
   {!recovered&&<p className="mb-3 truncate text-sm font-medium">{shot.name}</p>}
   {recovered&&<p className="mb-3 text-sm text-muted">{recovery.explanation}</p>}
-  <p className="mb-4 text-sm text-muted">{directHelp}</p>
-  <div className="mb-4 flex flex-wrap gap-2"><button type="button" disabled={busy||checkpointBusy||vaultBusy} className="snapvere-btn-primary rounded-full px-4 py-2 text-sm" onClick={()=>void ipc.openDirectShare().catch(()=>setError(true))}>{directTitle}</button><button type="button" disabled={busy||checkpointBusy||vaultBusy} className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>void ipc.revealMedia(shot.id).catch(()=>setError(true))}>{revealTitle}</button></div>
+  <p className="mb-3 text-sm text-muted">{keepOpen}</p>
+  <label className="mb-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={stun} disabled={directBusy} onChange={e=>setStun(e.target.checked)}/>{discovery}</label>
+  <div className="mb-4 space-y-3"><button type="button" disabled={directBusy||busy||checkpointBusy||vaultBusy||shot.sizeBytes<1||shot.sizeBytes>8*1024**3} className="snapvere-btn-primary rounded-full px-4 py-2 text-sm disabled:opacity-50" onClick={()=>void direct()}>{createLink}</button>
+   {directLink&&<><label className="block text-sm">{t.link}<input readOnly value={directLink} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label><button type="button" className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>void navigator.clipboard.writeText(directLink).then(()=>setDirectCopied(true)).catch(()=>setError(true))}>{directCopied?t.copied:t.copy}</button></>}
+   {(directBusy||directEvent)&&<p role="status" className="text-sm text-muted">{directEvent?({waiting,connected,sending,complete:finished,failed})[directEvent.phase]:preparing}</p>}
+   {directEvent?.phase==="sending"&&<progress className="w-full" aria-label={sending} value={directEvent.sent} max={directEvent.total}/>}
+   {directBusy&&<button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm" onClick={()=>directAbort.current?.abort()}>{actions.cancel}</button>}
+  </div>
   <h3 className="mb-2 text-sm font-medium">{legacyTitle}</h3>
   {result ? <div className="space-y-3">
    <label className="block text-sm">{t.link}<input readOnly value={result.url} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
@@ -162,6 +324,6 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   {notice&&<p role="status" className="mt-3 text-sm text-muted">{notice}</p>}
   {busy&&!result&&<button type="button" onClick={()=>controller.current?.abort()} className="snapvere-btn-secondary mt-3 rounded-full px-4 py-2 text-sm">{actions.cancel}</button>}
   {error&&<p role="alert" className="mt-3 text-sm text-danger">{recovery.failed}</p>}
-  <button type="button" disabled={busy||checkpointBusy||vaultBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
+  <button type="button" disabled={busy||checkpointBusy||vaultBusy||directBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
  </dialog>;
 }

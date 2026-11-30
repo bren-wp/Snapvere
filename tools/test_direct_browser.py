@@ -107,9 +107,7 @@ def run():
                         a.goto(base+"/direct")
                         a.locator("#source").set_input_files(source)
                         a.locator("#offer").click()
-                        a.wait_for_function(
-                            "document.querySelector('#code').value.includes('/direct#')",
-                            timeout=45000)
+                        a.locator("#pairing").wait_for(timeout=45000)
                         link = a.locator("#code").input_value()
                         assert link.startswith(base+"/direct#") and len(link.rsplit("#",1)[1]) == 64
                         b.goto(link)
@@ -120,9 +118,7 @@ def run():
                         assert b.locator("#progress").is_hidden()
                         b.locator("#save").click()
                         if streamed:
-                            b.wait_for_function(
-                                "document.querySelector('#direct-status').textContent === 'File saved successfully.'",
-                                timeout=120000)
+                            b.get_by_text("File saved successfully.", exact=True).wait_for(timeout=120000)
                             result = b.evaluate("""async()=>{
                                 const root=await navigator.storage.getDirectory();
                                 const handle=await root.getFileHandle("received.bin");
@@ -138,9 +134,7 @@ def run():
                             received = Path(downloaded.value.path())
                             assert received.stat().st_size == size
                             assert hashlib.sha256(received.read_bytes()).hexdigest() == digest
-                        a.wait_for_function(
-                            "document.querySelector('#direct-status').textContent.includes('Recipient confirmed all bytes')",
-                            timeout=15000)
+                        a.get_by_text("Transfer complete. Recipient confirmed all bytes.", exact=True).wait_for(timeout=15000)
                         assert {"create","offer","answer","poll"} <= set(signals)
                         assert inventory(storage) == before
                         print(f"PASS: single URL, {size} bytes, exact SHA-256, unchanged server store")

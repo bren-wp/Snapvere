@@ -3,7 +3,10 @@
 declare(strict_types=1);
 // APCu only: never fall back to files, database, session storage or logging.
 function direct_signal(string $method): never {
-    if ($method!=='POST'||($_SERVER['HTTP_ORIGIN']??'')!=='https://snpv.re'||
+    if ($method==='OPTIONS'&&share_origin()&&($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']??'')==='POST') {
+        header('Access-Control-Allow-Methods: POST');header('Access-Control-Allow-Headers: content-type');http_response_code(204);exit;
+    }
+    if ($method!=='POST'||!(($_SERVER['HTTP_ORIGIN']??'')==='https://snpv.re'||share_origin())||
         ($_SERVER['CONTENT_TYPE']??'')!=='application/json'||
         parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_QUERY)!==null||
         isset($_SERVER['HTTP_TRANSFER_ENCODING'])) fail_share(400);
