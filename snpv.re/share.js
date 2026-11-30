@@ -14,7 +14,16 @@ async function requestLink(path,options={}){
 }
 
 const form=document.getElementById("open-link"),status=document.getElementById("status");
-form.addEventListener("submit",e=>{e.preventDefault();try{const link=linkIdentity(document.getElementById("link").value);location.assign(link.path);}catch{status.textContent="Enter a valid Snapvere link.";}});
+form.addEventListener("submit",e=>{
+ e.preventDefault();
+ try{
+  const value=document.getElementById("link").value.trim(),url=new URL(value);
+  if(url.origin==="https://snpv.re"&&!url.username&&!url.password&&!url.search&&url.pathname==="/direct"&&/^#[a-f0-9]{64}$/.test(url.hash)){
+   location.assign("/direct"+url.hash);return;
+  }
+  location.assign(linkIdentity(value).path);
+ }catch{status.textContent="Enter a valid Snapvere link.";}
+});
 async function display(){const token=location.pathname.slice(1);if(!tokenRE.test(token))return;form.hidden=true;status.textContent="Opening shared media…";try{const endpoint="/api/v1/shares/"+token;const response=await requestLink(endpoint);if(!response.ok)throw Error();const meta=await response.json();if(!Number.isSafeInteger(meta.size)||meta.size<1||!Number.isSafeInteger(meta.expiresAt))throw Error();const video=meta.type==="video/mp4";if(!video&&!["image/png","image/jpeg","image/gif","image/webp"].includes(meta.type))throw Error();const el=document.createElement(video?"video":"img");if(video){el.controls=true;el.playsInline=true;el.preload="metadata";}else el.alt="Shared Snapvere capture";el.addEventListener("error",()=>{document.getElementById("media").hidden=true;document.getElementById("actions").hidden=true;status.textContent="This shared media is unavailable.";});el.src=endpoint+"/media";const media=document.getElementById("media");media.replaceChildren(el);media.hidden=false;document.getElementById("expiry").textContent="Available until "+new Date(meta.expiresAt).toLocaleString();document.getElementById("open-media").href=el.src;document.getElementById("download-media").href=endpoint+"/download";document.getElementById("actions").hidden=false;status.textContent="";}catch{status.textContent="This link is invalid, expired or no longer available.";}}
 void display();
 

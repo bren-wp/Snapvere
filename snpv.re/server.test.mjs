@@ -294,6 +294,16 @@ test("production direct mode never creates new hosted media",async()=>{
   assert.match(await (await fetch(base+"/direct")).text(),/Direct transfer/);
   assert.equal((await fetch(base+"/direct.mjs")).status,200);
   const before=(await readdir(storage)).sort();
+  const room="a".repeat(64),offer="O".repeat(80),answer="A".repeat(80);
+  const signal=(action,box,origin="https://snpv.re")=>fetch(base+"/api/v1/direct-signal",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({action,room,...(box===undefined?{}:{box})})});
+  assert.equal((await signal("create",offer,"https://example.com")).status,400);
+  assert.equal((await signal("offer")).status,404);
+  assert.equal((await signal("create",offer)).status,201);
+  assert.deepEqual(await (await signal("offer")).json(),{box:offer});
+  assert.deepEqual(await (await signal("poll")).json(),{box:null});
+  assert.equal((await signal("answer",answer)).status,201);
+  assert.deepEqual(await (await signal("poll")).json(),{box:answer});
+  assert.equal((await signal("answer",answer)).status,409);
   for(const path of ["","/grant","/resume/begin","/resume/chunk","/resume/finish"]){assert.equal((await fetch(base+"/api/v1/shares"+path,{method:"POST",headers:{Origin:"http://tauri.localhost"}})).status,410);}
   assert.deepEqual((await readdir(storage)).sort(),before);
  }finally{await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}

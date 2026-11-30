@@ -69,9 +69,18 @@ async function signalRequest(identity,action,box){
   if(box!==undefined)payload.box=box;
   const response=await fetch("/api/v1/direct-signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
   ensure(response.ok,"Private link expired or connection service unavailable");
-  const raw=await response.text();
-  ensure(raw.length<=101000,"Invalid signaling response");
-  return JSON.parse(raw);
+  ensure(response.headers.get("content-type")?.split(";",1)[0].trim()==="application/json"&&response.body,"Invalid signaling response");
+  const reader=response.body.getReader(),buffer=new Uint8Array(101000);
+  let length=0;
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      ensure(value.byteLength<=buffer.length-length,"Invalid signaling response");
+      buffer.set(value,length);length+=value.byteLength;
+    }
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
 }
 function newId() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join(""); }
 async function gathering(pc) {

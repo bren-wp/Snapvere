@@ -77,6 +77,26 @@ def main(directory):
             assert code==200 and b"Direct transfer" in body and "no-store" in headers.get("Cache-Control","")
             assert request(base+"/direct.mjs")[0]==200
             assert request(base+"/direct.css")[0]==200
+            headers={"Origin":"https://snpv.re","Content-Type":"application/json"}
+            room="a"*64
+            def signal(action, box=None):
+                data={"action":action,"room":room}
+                if box is not None:
+                    data["box"]=box
+                return request(base+"/api/v1/direct-signal","POST",headers,json.dumps(data).encode())
+            assert signal("create","bad")[0]==400
+            availability=signal("offer")[0]
+            assert availability in (404,503)
+            if availability==404:
+                assert signal("create","O"*80)[0]==201
+                assert json.loads(signal("offer")[2])=={"box":"O"*80}
+                assert json.loads(signal("poll")[2])=={"box":None}
+                assert signal("answer","A"*80)[0]==201
+                assert signal("answer","A"*80)[0]==409
+                assert json.loads(signal("poll")[2])=={"box":"A"*80}
+            else:
+                assert signal("create","O"*80)[0]==503
+                print("APCu unavailable in PHP test server; fail-closed verified, live APCu acceptance required.")
             for suffix in ("","/grant","/resume/begin","/resume/chunk","/resume/finish"):
                 assert request(base+"/api/v1/shares"+suffix,"POST",{"Origin":"http://tauri.localhost"},b"")[0]==410
             assert not (tmp/"direct-only").exists()
