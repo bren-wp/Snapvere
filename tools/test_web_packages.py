@@ -191,7 +191,15 @@ def main(directory):
             assert chunk(0,payload[:262144])[0]==200
             assert chunk(0,b"z"*262144)[0]==409
             assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
-            for offset in range(262144,len(payload),262144):
+            # Simulate a fully written but uncommitted block after interruption.
+            staging=upload_dir/"staged-chunk-0001"
+            staging.write_bytes(payload[262144:524288])
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
+            assert chunk(262144,b"z"*262144)[0]==409
+            assert staging.read_bytes()==payload[262144:524288]
+            assert chunk(262144,payload[262144:524288])[0]==200
+            assert not staging.exists()
+            for offset in range(524288,len(payload),262144):
                 assert chunk(offset,payload[offset:offset+262144])[0]==200
             code,_,body=request(resume+"finish","POST",auth,b"")
             assert code==201

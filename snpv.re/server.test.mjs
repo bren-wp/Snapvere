@@ -162,12 +162,19 @@ test("resumable sharing survives restart, rejects replay conflicts and recovers 
   assert.equal((await request("finish")).status,409);
   assert.equal((await chunk(262144,payload.subarray(262144,524288))).status,409);
   assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
-  await stop();await start();
+  await stop();
+  const staging=join(storage,"resume-"+createHash("sha256").update(grant).digest("hex"),"staged-chunk-0001");
+  await writeFile(staging,payload.subarray(262144,524288),{mode:0o600});
+  await start();
   assert.equal((await (await request("status")).json()).offset,262144);
+  assert.equal((await chunk(262144,Buffer.alloc(262144))).status,409);
+  assert.deepEqual(await readFile(staging),payload.subarray(262144,524288));
   assert.equal((await request("begin",{...spec,"X-Share-TTL":"86400"})).status,409);
   assert.equal((await chunk(0,Buffer.alloc(262144))).status,409);
   assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
-  for(let offset=262144;offset<payload.length;offset+=262144){
+  assert.equal((await chunk(262144,payload.subarray(262144,524288))).status,200);
+  await assert.rejects(stat(staging),{code:"ENOENT"});
+  for(let offset=524288;offset<payload.length;offset+=262144){
    assert.equal((await chunk(offset,payload.subarray(offset,offset+262144))).status,200);
   }
   const finish=await request("finish");assert.equal(finish.status,201);

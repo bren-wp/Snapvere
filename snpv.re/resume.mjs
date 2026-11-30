@@ -43,8 +43,11 @@ async function manifest(dir,key,mime,grantHash,deadline){
  if(!m||m.grant!==grantHash||!Number.isSafeInteger(m.deadline)||m.deadline<1||(deadline!==undefined&&m.deadline!==deadline)||!Object.hasOwn(mime,m.type)||!Number.isSafeInteger(m.size)||m.size<1||m.size>LIMIT||![3600,86400,604800].includes(m.ttl)||typeof m.sha256!=="string"||!DIGEST.test(m.sha256)||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(signature(key,m),"hex")))throw Error("Invalid resume manifest");
  return m;
 }
-async function offsetOf(dir,m){
- const names=(await readdir(dir)).filter(n=>n!=="upload.json").sort();
+const stagedName=index=>"staged-"+chunkName(index);
+async function offsetOf(dir,m,allowStaged=false){
+ const all=(await readdir(dir)).filter(n=>n!=="upload.json").sort();
+ const staged=all.filter(n=>n.startsWith("staged-"));
+ const names=all.filter(n=>!n.startsWith("staged-"));
  let offset=0;
  for(let i=0;i<names.length;i++){
   if(names[i]!==chunkName(i)||offset>=m.size)throw Error("Unexpected resume content");
@@ -54,6 +57,12 @@ async function offsetOf(dir,m){
   const info=await lstat(join(dir,names[i]));
   if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size!==count)throw Error("Incomplete resume chunk");
   offset+=count;
+ }
+ if(staged.length){
+  // An uncommitted block is never counted in the acknowledged offset.
+  if(!allowStaged||staged.length!==1||offset>=m.size||staged[0]!==stagedName(names.length))throw Error("Unexpected staged chunk");
+  const info=await lstat(join(dir,staged[0]));
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size!==Math.min(BLOCK,m.size-offset))throw Error("Incomplete staged chunk; preserve for review");
  }
  return offset;
 }
@@ -137,7 +146,7 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   }
  }
  if(!await present(dir))return send(404,{error:"Upload unavailable"});
- const m=await manifest(dir,key,mime,grantHash,deadline),offset=await offsetOf(dir,m);
+ const m=await manifest(dir,key,mime,grantHash,deadline),offset=await offsetOf(dir,m,["begin","status","chunk"].includes(action));
  if(action==="begin"||action==="status")return status(m,offset);
  if(action==="chunk"){
   const start=numeric(req.headers["x-share-offset"],/^[0-9]{1,8}$/),length=numeric(req.headers["content-length"],/^[0-9]{1,6}$/);
@@ -149,10 +158,27 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
    if(!(await bounded(path,length)).equals(bytes))return conflict();
    return status(m,offset);
   }
+  const temp=join(dir,stagedName(start/BLOCK));
+  if(await present(temp)){
+   // The original, authenticated grant holder must retransmit the identical
+   // full block. Never infer commitment from staging or overwrite a mismatch.
+   const saved=await bounded(temp,length);
+   if(saved.length!==length||!saved.equals(bytes))return conflict();
+   const fd=await open(temp,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0));
+   try{
+    const info=await fd.stat();
+    if(!info.isFile()||info.nlink!==1||info.size!==length)return conflict();
+    await fd.sync();
+   }finally{await fd.close();}
+   if(!grantValid(key,grant,now()))return send(401,{error:"Upload code expired"});
+   if(await present(path))return conflict();
+   await rename(temp,path);await syncDirectory(dir);
+   return status(m,offset+length);
+  }
   if(!await reserve(length))return send(507,{error:"Storage unavailable"});
   try{
-   const temp=join(dir,"temporary-"+randomBytes(16).toString("hex"));
    await writeNew(temp,bytes);
+   if(!grantValid(key,grant,now()))return send(401,{error:"Upload code expired"});
    if(await present(path))return conflict();
    await rename(temp,path);await syncDirectory(dir);
    return status(m,offset+length);

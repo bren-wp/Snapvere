@@ -25,7 +25,8 @@ function resume_read_file(string $path,int $limit): ?string {
         $j=fstat($fp);
         if (!$j || $i['dev']!==$j['dev'] || $i['ino']!==$j['ino'] || $i['size']!==$j['size']) return null;
         $data=stream_get_contents($fp,$limit+1);
-        return is_string($data)&&strlen($data)===$i['size']?$data:null;
+        $after=fstat($fp);
+        return is_string($data)&&strlen($data)===$i['size']&&$after&&$after['size']===$j['size']&&$after['nlink']===1&&$after['mtime']===$j['mtime']&&$after['ctime']===$j['ctime']?$data:null;
     } finally { fclose($fp); }
 }
 function resume_manifest_mac(string $key,string $raw): string {
@@ -50,11 +51,13 @@ function resume_manifest(string $dir,string $key,bool $allowLegacy=false): ?arra
     return $m;
 }
 function resume_chunk_name(int $index): string {return sprintf('chunk-%04d',$index);}
-function resume_offset(string $dir,array $m): ?int {
+function resume_staged_name(int $index): string {return 'staged-'.resume_chunk_name($index);}
+function resume_offset(string $dir,array $m,bool $allowStaged=false): ?int {
     $names=scandir($dir); if ($names===false) return null;
-    $offset=0; $index=0; $gap=false;
+    $offset=0; $index=0; $gap=false; $staged=[];
     foreach ($names as $name) {
         if (in_array($name,['.','..','upload.json','upload.mac'],true)) continue;
+        if (str_starts_with($name,'staged-')) {$staged[]=$name;continue;}
         if ($name!==resume_chunk_name($index)||$gap||$offset>=$m['size']) return null;
         $expected=min(RESUME_BLOCK,$m['size']-$offset);
         // Offset is structural; duplicate chunks and finish verify content.
@@ -62,6 +65,11 @@ function resume_offset(string $dir,array $m): ?int {
         $info=@lstat($dir.'/'.$name);
         if (!$info||($info['mode']&0170000)!==0100000||$info['nlink']!==1||$info['size']!==$expected) return null;
         $offset+=$expected; $index++;
+    }
+    if ($staged) {
+        if (!$allowStaged||count($staged)!==1||$offset>=$m['size']||$staged[0]!==resume_staged_name($index)) return null;
+        $path=$dir.'/'.$staged[0];clearstatcache(true,$path);$info=@lstat($path);
+        if (!$info||($info['mode']&0170000)!==0100000||$info['nlink']!==1||$info['size']!==min(RESUME_BLOCK,$m['size']-$offset)) return null;
     }
     return $offset;
 }
@@ -129,7 +137,7 @@ function resume_dispatch(string $action,string $method): never {
             $existing=resume_manifest($dir,$key,true);
             if ($existing!==null) {
                 foreach ($spec as $k=>$v) if ($existing[$k]!==$v) fail_share(409);
-                if ($existing['grant']!==$hash||$existing['deadline']!==(int)substr($grant,0,13)||resume_offset($dir,$existing)===null) fail_share(409);
+                if ($existing['grant']!==$hash||$existing['deadline']!==(int)substr($grant,0,13)||resume_offset($dir,$existing,true)===null) fail_share(409);
                 $macPath=$dir.'/upload.mac';
                 if (!file_exists($macPath)&&!is_link($macPath)) {
                     $raw=resume_read_file($dir.'/upload.json',2048);
@@ -149,7 +157,7 @@ function resume_dispatch(string $action,string $method): never {
         }
         $m=resume_manifest($dir,$key);
         if (!$m||$m['grant']!==$hash||$m['deadline']!==(int)substr($grant,0,13)) fail_share(404);
-        $offset=resume_offset($dir,$m);
+        $offset=resume_offset($dir,$m,in_array($action,['begin','status','chunk'],true));
         if ($offset===null) fail_share(409);
         if ($action==='begin'||$action==='status') share_json(200,['offset'=>$offset,'size'=>$m['size'],'blockSize'=>RESUME_BLOCK]);
         if ($action==='chunk') {
@@ -167,11 +175,19 @@ function resume_dispatch(string $action,string $method): never {
                 if ($saved===null||!hash_equals($saved,$bytes)) fail_share(409);
                 share_json(200,['offset'=>$offset,'size'=>$m['size'],'blockSize'=>RESUME_BLOCK]);
             }
-            if (storage_bytes($root)+$length>QUOTA||disk_free_space($root)<$length+67108864) fail_share(507);
-            // Write privately and fsync before publishing the complete chunk.
-            // Crash remnants are preserved and cause fail-closed recovery.
-            $tmp=$dir.'/temporary-'.bin2hex(random_bytes(12));
-            write_new($tmp,$bytes);
+            $tmp=$dir.'/'.resume_staged_name(intdiv($start,RESUME_BLOCK));
+            if (file_exists($tmp)||is_link($tmp)) {
+                $saved=resume_read_file($tmp,$length);
+                if ($saved===null||strlen($saved)!==$length||!hash_equals($saved,$bytes)) fail_share(409);
+                $fp=@fopen($tmp,'rb');
+                if (!$fp) fail_share(503);
+                try {if (!fsync($fp)) fail_share(503);} finally {fclose($fp);}
+            } else {
+                if (storage_bytes($root)+$length>QUOTA||disk_free_space($root)<$length+67108864) fail_share(507);
+                write_new($tmp,$bytes);
+            }
+            if (!grant_ok($key,$grant)) fail_share(401);
+            clearstatcache(true,$name);
             if (file_exists($name)||is_link($name)||!rename($tmp,$name)) fail_share(409);
             share_json(200,['offset'=>$offset+$length,'size'=>$m['size'],'blockSize'=>RESUME_BLOCK]);
         }
