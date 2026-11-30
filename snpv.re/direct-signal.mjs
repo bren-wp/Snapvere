@@ -1,6 +1,35 @@
 // Snapvere by Brendigo
 // Only opaque encrypted connection descriptions. No file data or disk I/O.
+import {createHash,randomBytes} from "node:crypto";
+import {isIP} from "node:net";
 export const SIGNAL_TTL=600000, SIGNAL_CAPACITY=128, SIGNAL_MAX=100000;
+
+// Fixed memory bounds: global and 256 address buckets per window.
+// Hash collisions share the limit, never create additional entries.
+// No raw address or rate counter is persisted.
+export function createSignalAdmission(now=Date.now){
+ const salt=randomBytes(32);
+ const requests=new Uint16Array(256),creates=new Uint16Array(256);
+ let minute=-1,epoch=-1,total=0,totalCreates=0;
+ function admit(address,create=false){
+  if(typeof address!=="string"||!isIP(address))return false;
+  const time=now();
+  if(!Number.isSafeInteger(time)||time<0)return false;
+  const bucket=createHash("sha256").update(salt).update(address).digest()[0];
+  const window=Math.floor(time/(create?600000:60000));
+  if(create){
+   if(window<epoch)return false;
+   if(window!==epoch){epoch=window;creates.fill(0);totalCreates=0;}
+   if(totalCreates>=128||creates[bucket]>=8)return false;
+   creates[bucket]++;totalCreates++;return true;
+  }
+  if(window<minute)return false;
+  if(window!==minute){minute=window;requests.fill(0);total=0;}
+  if(total>=3000||requests[bucket]>=120)return false;
+  requests[bucket]++;total++;return true;
+ }
+ return {admit};
+}
 const ROOM=/^[0-9a-f]{64}$/;
 const BOX=/^[A-Za-z0-9_-]+$/;
 export function createSignalStore(now=Date.now,capacity=SIGNAL_CAPACITY){

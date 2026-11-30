@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleResume, present, syncDirectory, purgeExpiredTransfers, signShareMetadata, verifyShareMetadata } from "./resume.mjs";
 import { pipeline } from "node:stream/promises";
-import { createSignalStore } from "./direct-signal.mjs";
+import { createSignalStore, createSignalAdmission } from "./direct-signal.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
@@ -315,7 +315,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    reserved+=needed;return true;
   }finally{unlock();}
  }
- const signals=createSignalStore(now);
+ const signals=createSignalStore(now),signalAdmission=createSignalAdmission(now);
  const signalCleanup=setInterval(()=>signals.prune(),30000);signalCleanup.unref();
  const server=createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
   for(const [k,v] of Object.entries(security))res.setHeader(k,v);
@@ -330,10 +330,12 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     }
     const size=Number(req.headers["content-length"]);
     if(req.method!=="POST"||!(origin==="https://snpv.re"||origins.has(origin))||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>101000)return json(res,400,{});
+    if(!signalAdmission.admit(req.socket.remoteAddress)){res.setHeader("Retry-After","60");return json(res,429,{});}
     const chunks=[];let length=0;
     for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{});chunks.push(chunk);}
     if(!req.complete||length!==size)return json(res,400,{});
     let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{});}
+    if(data?.action==="create"&&!signalAdmission.admit(req.socket.remoteAddress,true)){res.setHeader("Retry-After","600");return json(res,429,{});}
     const [code,body]=signals.dispatch(data);return json(res,code,body);
    }
    if(req.method==="OPTIONS"&&origins.has(origin)){

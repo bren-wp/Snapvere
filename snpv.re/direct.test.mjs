@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {BLOCK, WINDOW, MAX_SIZE, safeName, encodePair, decodePair, validateOffer, nextOffset, signalIdentity, sealPair, openPair} from "./direct.mjs";
-import {createSignalStore,SIGNAL_TTL} from "./direct-signal.mjs";
+import {createSignalStore,createSignalAdmission,SIGNAL_TTL} from "./direct-signal.mjs";
 const id="a".repeat(32),sdp="v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 AA:BB\r\n";
 test("pairing binds role and session and rejects media tracks and malformed codes",()=>{
  const value={v:1,id,type:"offer",sdp};
@@ -63,4 +63,17 @@ test("shared module import does not initialize browser UI from an unrelated stat
  }finally{
   if(previous)Object.defineProperty(globalThis,"document",previous);else delete globalThis.document;
  }
+});
+
+
+test("RAM signaling admission bounds requests and creations independently and rejects clock rollback",()=>{
+ let now=600000;const gate=createSignalAdmission(()=>now),address="127.0.0.1";
+ assert.equal(gate.admit("spoofed"),false);
+ for(let i=0;i<8;i++)assert.equal(gate.admit(address,true),true);
+ assert.equal(gate.admit(address,true),false);
+ for(let i=0;i<120;i++)assert.equal(gate.admit(address),true);
+ assert.equal(gate.admit(address),false);
+ now+=60000;assert.equal(gate.admit(address),true);assert.equal(gate.admit(address,true),false);
+ now+=540000;assert.equal(gate.admit(address,true),true);
+ now-=600000;assert.equal(gate.admit(address),false);assert.equal(gate.admit(address,true),false);
 });

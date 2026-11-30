@@ -2,6 +2,27 @@
 // Snapvere by Brendigo
 declare(strict_types=1);
 // APCu only: never fall back to files, database, session storage or logging.
+// Atomic bounded counters; no database, file, raw IP or proxy-header trust.
+// APCu must be shared by the serving workers. Bucket collisions are conservative.
+function direct_signal_counter(string $key,int $limit,int $ttl): bool {
+    if (apcu_add($key,1,$ttl)) return true;
+    $value=apcu_inc($key,1,$ok);
+    return $ok&&is_int($value)&&$value<=$limit;
+}
+function direct_signal_admit(bool $create=false): void {
+    $address=$_SERVER['REMOTE_ADDR']??'';
+    if (!is_string($address)||!filter_var($address,FILTER_VALIDATE_IP)) fail_share(400);
+    $duration=$create?600:60;
+    $now=time();$window=intdiv($now,$duration);
+    $ttl=$duration-($now%$duration);
+    // Fixed slots per window. Hash value is used only as a bucket index.
+    $prefix='snapvere-direct-rate-v1:'.hash('sha256',__DIR__).':'.$duration.':'.$window.':';
+    $bucket=hexdec(substr(hash('sha256',$address),0,2));
+    if (!direct_signal_counter($prefix.'global',$create?128:3000,$ttl)||
+        !direct_signal_counter($prefix.$bucket,$create?8:120,$ttl)) {
+        header('Retry-After: '.$ttl);fail_share(429);
+    }
+}
 function direct_signal(string $method): never {
     if ($method==='OPTIONS'&&share_origin()&&($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD']??'')==='POST') {
         header('Access-Control-Allow-Methods: POST');header('Access-Control-Allow-Headers: content-type');http_response_code(204);exit;
@@ -21,6 +42,8 @@ function direct_signal(string $method): never {
     if (!in_array($action,['create','offer','answer','poll'],true)||count($d)!==($write?3:2)||
         ($write&&(!is_string($box)||strlen($box)<40||strlen($box)>100000||!preg_match('/\A[A-Za-z0-9_-]+\z/',$box)))) fail_share(400);
     if (!function_exists('apcu_enabled')||!apcu_enabled()) fail_share(503);
+    direct_signal_admit();
+    if ($action==='create') direct_signal_admit(true);
     // Fixed 128 slots, independent namespace per document root.
     $slot='snapvere-direct-v1:'.hash('sha256',__DIR__).':'.(hexdec(substr($room,0,2))%128);
     $now=time();$existing=apcu_fetch($slot,$found);

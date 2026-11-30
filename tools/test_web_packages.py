@@ -97,6 +97,14 @@ def main(directory):
                 assert signal("answer","A"*80)[0]==201
                 assert signal("answer","A"*80)[0]==409
                 assert json.loads(signal("poll")[2])=={"box":"A"*80}
+                # Same socket address, different rooms. Forwarded headers do not
+                # override the trusted connection address. Use distinct slots.
+                for i in range(1,8):
+                    room=f"{i:02x}"+"b"*62
+                    headers["X-Forwarded-For"]=f"192.0.2.{i}"
+                    assert signal("create","O"*80)[0]==201
+                room="08"+"b"*62
+                assert signal("create","O"*80)[0]==429
             else:
                 assert signal("create","O"*80)[0]==503
                 print("APCu unavailable in PHP test server; fail-closed verified, live APCu acceptance required.")

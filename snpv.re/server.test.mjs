@@ -314,3 +314,18 @@ test("production direct mode never creates new hosted media",async()=>{
   assert.deepEqual((await readdir(storage)).sort(),before);
  }finally{await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
 });
+
+
+test("direct signaling throttles new rooms without touching disk",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-signal-rate-")),key="test-only-secret-12345678901234567890";
+ const server=await createShareServer({storage,key,now:()=>600000});
+ try{
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const base="http://127.0.0.1:"+server.address().port;
+  const before=(await readdir(storage)).sort();
+  const issue=i=>fetch(base+"/api/v1/direct-signal",{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json","X-Forwarded-For":"192.0.2."+i},body:JSON.stringify({action:"create",room:i.toString(16).padStart(64,"0"),box:"X".repeat(80)})});
+  for(let i=1;i<=8;i++)assert.equal((await issue(i)).status,201);
+  const denied=await issue(9);assert.equal(denied.status,429);assert.equal(denied.headers.get("retry-after"),"600");
+  assert.deepEqual((await readdir(storage)).sort(),before);
+ }finally{await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
+});
