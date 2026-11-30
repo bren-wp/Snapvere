@@ -114,13 +114,13 @@ fn rename_verified_noreplace(
     // Keep the original inode alive until the operation and its checks finish.
     // Linux has no identity-conditional rename; this detects but cannot
     // prevent an adversarial pathname replacement between check and rename.
-    let (file, identity) = open_leaf(source, false)?;
+    let (file, identity) = open_leaf_for(source, false, Some(expected))?;
     ensure!(identity == expected, "Gallery media identity changed");
     directory
         .rename_sibling_noreplace(source, destination)
         .map_err(anyhow::Error::msg)?;
     ensure!(
-        leaf_stamp(&file, &file.metadata()?)? == expected,
+        leaf_stamp(&file, &file.metadata()?, Some(expected))? == expected,
         "Gallery media changed during rename"
     );
     verify_leaf(destination, expected)
@@ -146,7 +146,7 @@ fn rename_verified_noreplace(
             && source.parent() == destination.parent(),
         "Gallery rename requires absolute sibling paths"
     );
-    let (file, identity) = open_leaf(source, true)?;
+    let (file, identity) = open_leaf_for(source, true, Some(expected))?;
     ensure!(
         expected != "missing" && identity == expected,
         "Gallery media identity changed"
@@ -221,6 +221,14 @@ fn pinned_path(directory: &PinnedDirectory, path: &Path) -> Result<PathBuf> {
 }
 
 fn open_leaf(path: &Path, delete_access: bool) -> Result<(fs::File, String)> {
+    open_leaf_for(path, delete_access, None)
+}
+
+fn open_leaf_for(
+    path: &Path,
+    delete_access: bool,
+    expected: Option<&str>,
+) -> Result<(fs::File, String)> {
     let before = fs::symlink_metadata(path)?;
     ensure!(
         before.is_file(),
@@ -273,14 +281,12 @@ fn open_leaf(path: &Path, delete_access: bool) -> Result<(fs::File, String)> {
             "Redirected or multiply linked gallery file"
         );
     }
-    let identity = leaf_stamp(&file, &metadata)?;
+    let identity = leaf_stamp(&file, &metadata, expected)?;
     Ok((file, identity))
 }
 
-/// A versioned journal fingerprint is stronger than an inode/file ID alone.
-/// It is not a content hash and cannot certify identity against a same-user
-/// attacker who can manipulate metadata. Rename does not change file mtime.
-fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
+/// Legacy metadata fingerprint, kept readable for existing recovery journals.
+fn leaf_metadata_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn timestamp(value: SystemTime) -> String {
@@ -301,6 +307,51 @@ fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
         .map(timestamp)
         .unwrap_or_else(|_| "unavailable".to_owned());
     Ok(format!("v3:{id}:{}:{modified}:{created}", metadata.len()))
+}
+
+/// New intents bind the native identity to the exact streamed content.
+/// Existing v3 intents remain readable; never reinterpret them as v4.
+fn leaf_stamp(
+    file: &fs::File,
+    metadata: &fs::Metadata,
+    expected: Option<&str>,
+) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+
+    let stamp = leaf_metadata_stamp(file, metadata)?;
+    if expected.is_some_and(|value| value.starts_with("v3:")) {
+        return Ok(stamp);
+    }
+    let mut reader = file;
+    reader.seek(SeekFrom::Start(0))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut remaining = metadata.len();
+    while remaining > 0 {
+        let count = remaining.min(buffer.len() as u64) as usize;
+        reader.read_exact(&mut buffer[..count])?;
+        hasher.update(&buffer[..count]);
+        remaining -= count as u64;
+    }
+    ensure!(reader.read(&mut buffer[..1])? == 0, "Gallery media grew");
+    let after = file.metadata()?;
+    ensure!(
+        leaf_metadata_stamp(file, &after)? == stamp,
+        "Gallery media changed during hashing"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            after.nlink() == 1
+                && metadata.ctime() == after.ctime()
+                && metadata.ctime_nsec() == after.ctime_nsec(),
+            "Gallery media changed during hashing"
+        );
+    }
+    reader.seek(SeekFrom::Start(0))?;
+    Ok(format!("v4:{}:{:x}", &stamp[3..], hasher.finalize()))
 }
 
 fn leaf_identity(path: &Path) -> Result<String> {
@@ -328,7 +379,7 @@ fn checked_leaf<'a>(directory: &PinnedDirectory, identity: Option<&'a str>) -> R
         "Gallery directory identity changed"
     );
     ensure!(
-        leaf == "missing" || leaf.starts_with("v3:"),
+        leaf == "missing" || leaf.starts_with("v3:") || leaf.starts_with("v4:"),
         "Deletion journal uses an older identity format; preserve media for recovery"
     );
     Ok(leaf)
@@ -336,7 +387,7 @@ fn checked_leaf<'a>(directory: &PinnedDirectory, identity: Option<&'a str>) -> R
 
 fn verify_leaf(path: &Path, expected: &str) -> Result<()> {
     ensure!(
-        expected != "missing" && leaf_identity(path)? == expected,
+        expected != "missing" && open_leaf_for(path, false, Some(expected))?.1 == expected,
         "Gallery media identity changed"
     );
     Ok(())
@@ -392,7 +443,7 @@ fn remove_verified(path: &Path, expected: &str) -> Result<()> {
         FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
     };
 
-    let (file, identity) = open_leaf(path, true)?;
+    let (file, identity) = open_leaf_for(path, true, Some(expected))?;
     ensure!(identity == expected, "Gallery media identity changed");
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: the verified File owns the live DELETE-capable handle;
@@ -879,6 +930,68 @@ mod tests {
             fs::read(&shot.file_path)?,
             b"modified original with different length"
         );
+        assert!(!Path::new(&job.staged_file_path).exists());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.pending_delete(&shot.id)?.is_some());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn shared_registered_media_prevents_gallery_deletion() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let job = intent(&shot)?;
+        let mut other = db.get(&shot.id)?.context("Missing fixture")?;
+        other.id = Uuid::new_v4().to_string();
+        db.insert(&other)?;
+        assert!(delete(&mut db, &shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.get(&other.id)?.is_some());
+        assert!(db.pending_deletions()?.is_empty());
+        assert_eq!(fs::read(&shot.file_path)?, b"original");
+        assert!(!Path::new(&job.staged_file_path).exists());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn shared_path_added_after_preparation_blocks_commit() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let job = intent(&shot)?;
+        db.prepare_delete(&job)?;
+        let mut other = db.get(&shot.id)?.context("Missing fixture")?;
+        other.id = Uuid::new_v4().to_string();
+        other.file_path = job.staged_file_path.clone();
+        db.insert(&other)?;
+        assert!(db.commit_delete(&shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.get(&other.id)?.is_some());
+        assert!(
+            !db.pending_delete(&shot.id)?
+                .context("Missing journal")?
+                .committed
+        );
+        assert_eq!(fs::read(&shot.file_path)?, b"original");
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn same_length_content_change_with_restored_mtime_blocks_staging() -> Result<()> {
+        let (folder, db, shot) = fixture()?;
+        let modified = fs::metadata(&shot.file_path)?.modified()?;
+        let job = intent(&shot)?;
+        db.prepare_delete(&job)?;
+        fs::write(&shot.file_path, b"tampered")?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&shot.file_path)?
+            .set_modified(modified)?;
+        assert!(stage_files(&job).is_err());
+        assert_eq!(fs::read(&shot.file_path)?, b"tampered");
         assert!(!Path::new(&job.staged_file_path).exists());
         assert!(db.get(&shot.id)?.is_some());
         assert!(db.pending_delete(&shot.id)?.is_some());
