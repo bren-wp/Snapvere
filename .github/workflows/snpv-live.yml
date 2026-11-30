@@ -1,0 +1,31 @@
+name: snpv.re live HTTPS acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/test_snpv_live.py'
+      - '.github/workflows/snpv-live.yml'
+  workflow_dispatch:
+    inputs:
+      exercise:
+        description: Create and revoke one disposable PNG share and one short link
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: snpv-live-acceptance
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check public production routes and desktop CORS
+        run: python tools/test_snpv_live.py
+      - name: Explicit disposable media and URL lifecycle acceptance
+        if: github.event_name == 'workflow_dispatch' && inputs.exercise
+        run: python tools/test_snpv_live.py --exercise
