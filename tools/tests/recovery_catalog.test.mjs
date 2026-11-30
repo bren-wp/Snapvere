@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createGeneration, listGenerations, restoreGeneration } from "../recovery_catalog.mjs";
+import { createGeneration, createGenerationFromPaths, listGenerations, restoreGeneration } from "../recovery_catalog.mjs";
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),"snapvere-catalog-"));
@@ -58,4 +58,37 @@ test("unsafe names, duplicate names and authority overlap are rejected",posix,as
  await assert.rejects(createGeneration({...f,files:[{name:"File",data:Buffer.alloc(1)},{name:"file",data:Buffer.alloc(1)}]}),/Invalid recovery entry/);
  await assert.rejects(createGeneration({...f,authority:f.store,files:[{name:"file",data:Buffer.alloc(1)}]}),/outside recovery store/);
  assert.deepEqual(await readdir(f.store),[]);
+});
+
+test("streamed generations preserve v1 compatibility and restore files above the old limit",posix,async t=>{
+ const f=await fixture(t),source=join(f.root,"snapshot.bin"),data=randomBytes(17*1024*1024+31);
+ await writeFile(source,data,{mode:0o600});
+ const legacy=await createGeneration({...f,files:[{name:"legacy.txt",data:Buffer.from("keep")}]});
+ const streamed=await createGenerationFromPaths({...f,files:[{name:"capture.mp4",path:source}]});
+ assert.deepEqual(await listGenerations(f),[legacy,streamed]);
+ const output=join(f.root,"stream-output");
+ await restoreGeneration({...f,id:streamed.id,destination:output});
+ assert.deepEqual(await readFile(join(output,"capture.mp4")),data);
+ assert.equal(JSON.parse(await readFile(join(output,".restore-complete"),"utf8")).id,streamed.id);
+ await restoreGeneration({...f,id:legacy.id,destination:join(f.root,"legacy-output")});
+ assert.equal(await readFile(join(f.root,"legacy-output","legacy.txt"),"utf8"),"keep");
+});
+test("tampered streaming frame never authorizes restored generation",posix,async t=>{
+ const f=await fixture(t),source=join(f.root,"snapshot.bin");
+ await writeFile(source,randomBytes(1024*1024+7),{mode:0o600});
+ const entry=await createGenerationFromPaths({...f,files:[{name:"capture.mp4",path:source}]});
+ const blob=join(f.store,entry.id,"000.enc"),bytes=await readFile(blob);
+ bytes[bytes.length-1]^=1;await writeFile(blob,bytes);
+ const output=join(f.root,"tampered-output");
+ await assert.rejects(restoreGeneration({...f,id:entry.id,destination:output}));
+ assert.equal((await readdir(f.root)).includes("tampered-output"),false);
+ assert.ok((await readdir(f.store)).includes(entry.id));
+});
+test("zero length streaming file is authenticated and restored",posix,async t=>{
+ const f=await fixture(t),source=join(f.root,"empty");
+ await writeFile(source,Buffer.alloc(0),{mode:0o600});
+ const entry=await createGenerationFromPaths({...f,files:[{name:"empty",path:source}]});
+ const output=join(f.root,"empty-output");
+ await restoreGeneration({...f,id:entry.id,destination:output});
+ assert.equal((await readFile(join(output,"empty"))).length,0);
 });
