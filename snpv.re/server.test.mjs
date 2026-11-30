@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm,mkdir,writeFile,readFile,stat,readdir,symlink,rename} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {createHash} from "node:crypto";
+import {createHash,createHmac} from "node:crypto";
 import {createShareServer,createGrant,purgeExpired,purgeExpiredAuxiliary} from "./server.mjs";
 test("one-use upload, private retrieval, range, revocation and expiry",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-share-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
@@ -129,6 +129,13 @@ test("public short links validate, preview, authenticate and revoke without redi
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer invalid"}})).status,404);
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}})).status,204);
   assert.equal((await fetch(endpoint)).status,404);
+  const legacy="L".repeat(43),legacySecret="R".repeat(43),legacyId=createHash("sha256").update(legacy).digest("hex"),legacyRevoke=createHash("sha256").update(legacySecret).digest("hex");
+  const legacyUrl="https://github.com/",legacyExpiry=clock+86400000;
+  const legacyMAC=createHmac("sha256",key).update("snapvere-short-v1:"+legacyId+":"+JSON.stringify([legacyUrl,legacyExpiry,legacyRevoke])).digest("hex");
+  await writeFile(join(storage,"short-"+legacyId),JSON.stringify({url:legacyUrl,expiresAt:legacyExpiry,revoke:legacyRevoke,mac:legacyMAC}),{mode:0o600});
+  assert.equal((await fetch(base+"/l/"+legacy)).status,200);
+  assert.deepEqual(await (await fetch(api+"/"+legacy)).json(),{destination:legacyUrl,expiresAt:legacyExpiry});
+  assert.equal((await fetch(api+"/"+legacy,{method:"DELETE",headers:{Authorization:"Bearer "+legacySecret}})).status,204);
   const second=await (await post("https://example.com/path")).json();
   clock+=86400001;
   assert.equal((await fetch(api+"/"+second.url.split("/").pop())).status,404);

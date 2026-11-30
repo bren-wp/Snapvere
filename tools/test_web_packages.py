@@ -3,6 +3,7 @@
 """Local HTTP acceptance for both extracted root-level deployment archives."""
 import base64
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -90,6 +91,19 @@ def main(directory):
             assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
             assert request(endpoint, "DELETE", {"Authorization": "Bearer " + receipt["revocation"]})[0] == 204
             assert request(endpoint)[0] == 404
+            # A pre-upgrade 43-character link remains usable and revocable.
+            legacy = "L" * 43
+            legacy_secret = "R" * 43
+            legacy_id = hashlib.sha256(legacy.encode()).hexdigest()
+            legacy_revoke = hashlib.sha256(legacy_secret.encode()).hexdigest()
+            expiry = receipt["expiresAt"]
+            payload = json.dumps([destination, expiry, legacy_revoke], separators=(",", ":"), ensure_ascii=False)
+            key = (tmp / "private-short" / "key").read_bytes()
+            mac = hmac.new(key, ("snapvere-short-v1:" + legacy_id + ":" + payload).encode(), hashlib.sha256).hexdigest()
+            (tmp / "private-short" / ("short-" + legacy_id)).write_text(json.dumps({"url": destination, "expiresAt": expiry, "revoke": legacy_revoke, "mac": mac}))
+            assert request(base + "/l/" + legacy)[0] == 200
+            assert json.loads(request(api + "/" + legacy)[2])["destination"] == destination
+            assert request(api + "/" + legacy, "DELETE", {"Authorization": "Bearer " + legacy_secret})[0] == 204
         finally:
             stop(proc)
         proc, base = start(share, env, "index.php")
