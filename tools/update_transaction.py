@@ -9,6 +9,7 @@ must exclude noncooperating writers and protect the parent directory.
 """
 import contextlib
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -112,9 +113,31 @@ def copy_exact(source, output, size, digest):
         stage(output, write)
 
 
-def prepare(workspace, patch, descriptor, signature, public_key, pin, target, from_version, to_version):
+def recovery_authority(root, authority, recovery_key):
+    """External operator-provisioned authority, never inside the workspace."""
+    if not isinstance(recovery_key, bytes) or len(recovery_key) != 32:
+        raise ValueError("An independent 32-byte recovery key is required")
+    directory = private_dir(authority)
+    if directory == root or directory in root.parents or root in directory.parents:
+        raise ValueError("Recovery authority must be separate from the workspace")
+    binding = hashlib.sha256(os.fsencode(root)).hexdigest()
+    return directory, directory / (binding + ".generation"), binding
+
+
+def authenticated_receipt(receipt, binding, key):
+    payload = canonical(receipt)
+    mac = hmac.new(key, b"Snapvere recovery receipt v2\n" + binding.encode("ascii") + b"\n" + payload,
+                   hashlib.sha256).hexdigest()
+    return canonical({"receipt": receipt, "mac": mac})
+
+
+def prepare(workspace, patch, descriptor, signature, public_key, pin, target, from_version, to_version,
+            *, authority, recovery_key):
     """Durably prepare signed candidate and independent previous-version copy."""
     with locked(workspace) as root:
+        directory, anchor, binding = recovery_authority(root, authority, recovery_key)
+        if os.path.lexists(anchor):
+            raise FileExistsError("Independent recovery generation already exists")
         live = root / LIVE
         before, _ = identity(live)
         mode = stat.S_IMODE(before.st_mode)
@@ -138,27 +161,44 @@ def prepare(workspace, patch, descriptor, signature, public_key, pin, target, fr
                 or not matches(tx / CANDIDATE, h["new_size"], h["new_sha256"])
                 or not matches(live, h["base_size"], h["base_sha256"])):
             raise ValueError("Prepared recovery generation failed verification")
-        receipt = {"schema": "snapvere-workspace-transaction-v1", "delta": h, "mode": mode}
-        stage(tx / JOURNAL, lambda out: out.write(canonical(receipt)))
+        receipt = {"schema": "snapvere-workspace-transaction-v2", "delta": h, "mode": mode,
+                   "generation": os.urandom(16).hex()}
+        raw = authenticated_receipt(receipt, binding, recovery_key)
+        stage(tx / JOURNAL, lambda out: out.write(raw))
         sync_dir(tx)
         sync_dir(root)
+        # The independent anchor is published last, exclusively. A crash
+        # before this step leaves evidence but cannot authorize activation.
+        stage(anchor, lambda out: out.write(hashlib.sha256(raw).hexdigest().encode("ascii")))
+        sync_dir(directory)
         return h
 
 
-def read_transaction(root):
+def read_transaction(root, authority, recovery_key):
     tx = private_dir(root / TRANSACTION)
+    _, anchor, binding = recovery_authority(root, authority, recovery_key)
     raw = bounded(tx / JOURNAL, 8192)
-    receipt = json.loads(raw)
-    if (not isinstance(receipt, dict) or set(receipt) != {"schema", "delta", "mode"}
-            or receipt["schema"] != "snapvere-workspace-transaction-v1"
-            or receipt["mode"] not in (0o600, 0o700) or canonical(receipt) != raw):
-        raise ValueError("Invalid transaction journal")
+    expected = bounded(anchor, 64)
+    if not hmac.compare_digest(expected, hashlib.sha256(raw).hexdigest().encode("ascii")):
+        raise ValueError("Recovery generation does not match independent anchor")
+    envelope = json.loads(raw)
+    if not isinstance(envelope, dict) or set(envelope) != {"receipt", "mac"}:
+        raise ValueError("Invalid authenticated journal")
+    receipt = envelope["receipt"]
+    if (not isinstance(receipt, dict) or set(receipt) != {"schema", "delta", "mode", "generation"}
+            or receipt["schema"] != "snapvere-workspace-transaction-v2"
+            or receipt["mode"] not in (0o600, 0o700)
+            or not isinstance(receipt["generation"], str) or len(receipt["generation"]) != 32
+            or any(c not in "0123456789abcdef" for c in receipt["generation"])
+            or not hmac.compare_digest(raw, authenticated_receipt(receipt, binding, recovery_key))):
+        raise ValueError("Invalid authenticated transaction journal")
     return tx, validate_header(receipt["delta"]), receipt["mode"]
 
 
 def classify(root, tx, h):
-    # The receipt is trusted local workspace state, not a publisher signature.
-    # Fail closed on missing/corrupt backup or an unexpected live binary.
+    # The receipt was checked against the independent anchor and recovery key.
+    # This local authentication is not a publisher signature. Fail closed on
+    # missing/corrupt backup or an unexpected live binary.
     if not matches(tx / BACKUP, h["base_size"], h["base_sha256"]):
         raise ValueError("Previous-version backup unavailable or corrupted")
     old = matches(root / LIVE, h["base_size"], h["base_sha256"])
@@ -173,18 +213,21 @@ def classify(root, tx, h):
     raise ValueError("Unexpected transaction state; preserve all files")
 
 
-def status(workspace):
+def status(workspace, *, authority, recovery_key):
     with locked(workspace) as root:
+        _, anchor, _ = recovery_authority(root, authority, recovery_key)
         if not os.path.lexists(root / TRANSACTION):
+            if os.path.lexists(anchor):
+                raise ValueError("Recovery generation is missing; preserve independent anchor")
             return "idle"
-        tx, h, _ = read_transaction(root)
+        tx, h, _ = read_transaction(root, authority, recovery_key)
         return classify(root, tx, h)
 
 
-def apply(workspace):
+def apply(workspace, *, authority, recovery_key):
     """Atomic replacement in the isolated workspace; backup is retained."""
     with locked(workspace) as root:
-        tx, h, _ = read_transaction(root)
+        tx, h, _ = read_transaction(root, authority, recovery_key)
         state = classify(root, tx, h)
         if state == "applied":
             return state
@@ -196,10 +239,10 @@ def apply(workspace):
         return classify(root, tx, h)
 
 
-def rollback(workspace):
+def rollback(workspace, *, authority, recovery_key):
     """Restore a verified copy, never consume the independent backup."""
     with locked(workspace) as root:
-        tx, h, mode = read_transaction(root)
+        tx, h, mode = read_transaction(root, authority, recovery_key)
         state = classify(root, tx, h)
         if state == "rolled-back":
             return state

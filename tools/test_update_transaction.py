@@ -19,6 +19,9 @@ class TransactionTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name).resolve()
         self.workspace = initialize(root / "workspace")
+        authority = root / "authority"
+        authority.mkdir(mode=0o700)
+        self.recovery = {"authority": authority, "recovery_key": os.urandom(32)}
         self.live = self.workspace / LIVE
         self.original = random.Random(18).randbytes(BLOCK * 4)
         self.updated = self.original[:BLOCK] + b"Y" * BLOCK + self.original[BLOCK * 2:]
@@ -37,22 +40,22 @@ class TransactionTest(unittest.TestCase):
 
     def prepare(self):
         return prepare(self.workspace, self.patch, self.descriptor, self.signature,
-                       self.public, self.pin, *self.target)
+                       self.public, self.pin, *self.target, **self.recovery)
 
     def test_apply_and_rollback_preserve_backup_and_user_files(self):
         unrelated = self.workspace / "gallery.sqlite"
         unrelated.write_bytes(b"untouched user data")
-        self.assertEqual(status(self.workspace), "idle")
+        self.assertEqual(status(self.workspace, **self.recovery), "idle")
         self.prepare()
-        self.assertEqual(status(self.workspace), "prepared")
+        self.assertEqual(status(self.workspace, **self.recovery), "prepared")
         self.assertEqual(self.live.read_bytes(), self.original)
         backup = self.workspace / TRANSACTION / BACKUP
         self.assertEqual(backup.read_bytes(), self.original)
-        self.assertEqual(apply(self.workspace), "applied")
-        self.assertEqual(apply(self.workspace), "applied")
+        self.assertEqual(apply(self.workspace, **self.recovery), "applied")
+        self.assertEqual(apply(self.workspace, **self.recovery), "applied")
         self.assertEqual(self.live.read_bytes(), self.updated)
-        self.assertEqual(rollback(self.workspace), "rolled-back")
-        self.assertEqual(rollback(self.workspace), "rolled-back")
+        self.assertEqual(rollback(self.workspace, **self.recovery), "rolled-back")
+        self.assertEqual(rollback(self.workspace, **self.recovery), "rolled-back")
         self.assertEqual(self.live.read_bytes(), self.original)
         self.assertEqual(backup.read_bytes(), self.original)
         self.assertEqual(unrelated.read_bytes(), b"untouched user data")
@@ -63,22 +66,22 @@ class TransactionTest(unittest.TestCase):
     def test_interruption_after_atomic_replace_is_recognized(self):
         self.prepare()
         os.replace(self.workspace / TRANSACTION / CANDIDATE, self.live)
-        self.assertEqual(status(self.workspace), "applied")
-        self.assertEqual(rollback(self.workspace), "rolled-back")
+        self.assertEqual(status(self.workspace, **self.recovery), "applied")
+        self.assertEqual(rollback(self.workspace, **self.recovery), "rolled-back")
         self.assertEqual(self.live.read_bytes(), self.original)
 
     def test_modified_live_or_backup_fail_closed(self):
         self.prepare()
         self.live.write_bytes(b"unrecognized")
         with self.assertRaises(ValueError):
-            apply(self.workspace)
+            apply(self.workspace, **self.recovery)
         self.assertEqual(self.live.read_bytes(), b"unrecognized")
         self.live.write_bytes(self.original)
-        self.assertEqual(apply(self.workspace), "applied")
+        self.assertEqual(apply(self.workspace, **self.recovery), "applied")
         backup = self.workspace / TRANSACTION / BACKUP
         backup.write_bytes(b"bad backup")
         with self.assertRaises(ValueError):
-            rollback(self.workspace)
+            rollback(self.workspace, **self.recovery)
         self.assertEqual(self.live.read_bytes(), self.updated)
         self.assertEqual(backup.read_bytes(), b"bad backup")
 
@@ -97,6 +100,38 @@ class TransactionTest(unittest.TestCase):
         self.assertEqual((self.workspace / TRANSACTION / BACKUP).read_bytes(),
                          b"corrupted recovery copy")
 
+    def test_independent_authority_rejects_journal_tampering_and_wrong_key(self):
+        self.prepare()
+        journal = self.workspace / TRANSACTION / "journal.json"
+        original = journal.read_bytes()
+        journal.write_bytes(original.replace(b'"mode":448', b'"mode":384'))
+        self.assertNotEqual(journal.read_bytes(), original)
+        with self.assertRaises(ValueError):
+            apply(self.workspace, **self.recovery)
+        journal.write_bytes(original)
+        with self.assertRaises(ValueError):
+            apply(self.workspace, authority=self.recovery["authority"], recovery_key=os.urandom(32))
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.assertEqual(apply(self.workspace, **self.recovery), "applied")
+
+    def test_missing_anchor_never_authorizes_activation(self):
+        self.prepare()
+        anchor, = self.recovery["authority"].glob("*.generation")
+        anchor.unlink()
+        with self.assertRaises(FileNotFoundError):
+            apply(self.workspace, **self.recovery)
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.assertEqual((self.workspace / TRANSACTION / BACKUP).read_bytes(), self.original)
+
+    def test_missing_transaction_cannot_reset_independent_generation(self):
+        self.prepare()
+        (self.workspace / TRANSACTION).rename(self.workspace / "preserved-transaction")
+        with self.assertRaises(ValueError):
+            status(self.workspace, **self.recovery)
+        with self.assertRaises(FileExistsError):
+            self.prepare()
+        self.assertEqual(self.live.read_bytes(), self.original)
+
     def test_bad_signature_preserves_live_and_interrupted_state(self):
         self.signature.write_bytes(b"X" * 64)
         with self.assertRaises(ValueError):
@@ -104,13 +139,13 @@ class TransactionTest(unittest.TestCase):
         self.assertEqual(self.live.read_bytes(), self.original)
         self.assertTrue((self.workspace / TRANSACTION).is_dir())
         with self.assertRaises(FileNotFoundError):
-            apply(self.workspace)
+            apply(self.workspace, **self.recovery)
 
     def test_uninitialized_workspace_is_rejected(self):
         other = self.workspace.parent / "other"
         other.mkdir(mode=0o700)
         with self.assertRaises(FileNotFoundError):
-            apply(other)
+            apply(other, **self.recovery)
 
 
 if __name__ == "__main__":
