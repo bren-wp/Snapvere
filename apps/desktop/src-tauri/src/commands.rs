@@ -576,7 +576,15 @@ pub(crate) fn register_media(
         return Ok(existing);
     }
     let (_file, digest) = crate::media_journal::digest_file(path, size_bytes)?;
-    let id = Uuid::new_v4().to_string();
+    // Recorder output names already carry a full UUID. Reuse it across
+    // retries so a partially registered recording cannot accumulate intents.
+    let id = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit_once(" - "))
+        .and_then(|(_, suffix)| Uuid::parse_str(suffix).ok())
+        .ok_or("Recording output lacks a valid operation identity")?
+        .to_string();
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())

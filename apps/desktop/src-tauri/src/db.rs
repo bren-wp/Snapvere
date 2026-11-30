@@ -205,9 +205,24 @@ impl Db {
     /// Persist the exact intended media metadata before registration.
     pub fn begin_media_intent(&self, shot: &Screenshot, digest: &str) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO pending_media(id, snapshot, digest) VALUES (?1, ?2, ?3)",
+            "INSERT INTO pending_media(id, snapshot, digest) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO NOTHING",
             params![shot.id, serde_json::to_string(shot)?, digest],
         )?;
+        let (snapshot, expected): (String, String) = self.conn.query_row(
+            "SELECT snapshot, digest FROM pending_media WHERE id = ?1",
+            params![shot.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let intended: Screenshot = serde_json::from_str(&snapshot)?;
+        anyhow::ensure!(
+            intended.id == shot.id
+                && intended.file_path == shot.file_path
+                && intended.size_bytes == shot.size_bytes
+                && intended.format == shot.format
+                && expected == digest,
+            "Conflicting pending media identity"
+        );
         Ok(())
     }
 
@@ -217,10 +232,7 @@ impl Db {
         Ok(())
     }
 
-    pub fn pending_media_after(
-        &self,
-        after: &str,
-    ) -> anyhow::Result<Vec<(String, String, String)>> {
+    pub fn pending_media_after(&self, after: &str) -> anyhow::Result<Vec<(String, String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, snapshot, digest FROM pending_media WHERE id > ?1 ORDER BY id LIMIT 64",
         )?;
@@ -757,6 +769,8 @@ mod gallery_tests {
         let db = Db::open_in_memory()?;
         let media = shot("journal-media", 100);
         db.begin_media_intent(&media, &"a".repeat(64))?;
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        assert!(db.begin_media_intent(&media, &"b".repeat(64)).is_err());
         assert_eq!(db.pending_media_after("")?.len(), 1);
         assert!(db.get(&media.id)?.is_none());
         db.finish_media_intent(&media)?;
@@ -770,6 +784,41 @@ mod gallery_tests {
         db.begin_media_intent(&conflict, &"a".repeat(64))?;
         assert!(db.finish_media_intent(&conflict).is_err());
         assert_eq!(db.pending_media_after("")?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn journal_recovery_reopens_verified_file_and_retains_changed_file() -> anyhow::Result<()> {
+        let folder = std::env::temp_dir().join(format!("snapvere-media-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder)?;
+        let folder = folder.canonicalize()?;
+        let path = folder.join("gallery.sqlite");
+        let mut good = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        let mut changed = shot(&uuid::Uuid::new_v4().to_string(), 200);
+        let good_path = folder.join("good.png");
+        let changed_path = folder.join("changed.png");
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        image.save(&good_path)?;
+        let bytes = std::fs::read(&good_path)?;
+        std::fs::write(&changed_path, vec![0; bytes.len()])?;
+        good.file_path = good_path.to_string_lossy().into_owned();
+        changed.file_path = changed_path.to_string_lossy().into_owned();
+        good.size_bytes = bytes.len() as u64;
+        changed.size_bytes = good.size_bytes;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&good, &digest)?;
+            db.begin_media_intent(&changed, &digest)?;
+        }
+        {
+            let db = Db::open(&path)?;
+            assert!(db.get(&good.id)?.is_some());
+            assert!(db.get(&changed.id)?.is_none());
+            assert_eq!(db.pending_media_after("")?.len(), 1);
+            assert!(changed_path.exists());
+        }
+        std::fs::remove_dir_all(folder)?;
         Ok(())
     }
 
