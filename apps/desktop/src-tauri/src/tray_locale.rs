@@ -355,17 +355,35 @@ pub fn quarantine_restore_title(language: &str) -> &'static str {
 /// Native consent for releasing original gallery bytes to the sharing UI.
 pub fn sharing_labels(language: &str) -> [&'static str; 4] {
     match language {
-        "hr" => ["Podijeliti snimku?", "Izvorna datoteka bit će poslana na snpv.re. Svatko s aktivnom poveznicom može je pregledati.", "Podijeli", "Odustani"],
-        "de" => ["Aufnahme teilen?", "Die Originaldatei wird an snpv.re gesendet. Jeder mit dem aktiven Link kann sie ansehen.", "Teilen", "Abbrechen"],
-        "es" => ["¿Compartir captura?", "El archivo original se enviará a snpv.re. Cualquiera con el enlace activo puede verlo.", "Compartir", "Cancelar"],
-        "fr" => ["Partager la capture ?", "Le fichier original sera envoyé à snpv.re. Toute personne ayant le lien actif peut le consulter.", "Partager", "Annuler"],
-        "it" => ["Condividere la cattura?", "Il file originale verrà inviato a snpv.re. Chiunque abbia il link attivo può visualizzarlo.", "Condividi", "Annulla"],
-        "pt" => ["Partilhar captura?", "O ficheiro original será enviado para snpv.re. Qualquer pessoa com a ligação ativa pode vê-lo.", "Partilhar", "Cancelar"],
-        "nl" => ["Opname delen?", "Het originele bestand wordt naar snpv.re gestuurd. Iedereen met de actieve link kan het bekijken.", "Delen", "Annuleren"],
-        "pl" => ["Udostępnić zrzut?", "Oryginalny plik zostanie wysłany do snpv.re. Każdy z aktywnym linkiem może go zobaczyć.", "Udostępnij", "Anuluj"],
-        "cs" => ["Sdílet snímek?", "Původní soubor bude odeslán na snpv.re. Každý s aktivním odkazem jej může zobrazit.", "Sdílet", "Zrušit"],
-        "sk" => ["Zdieľať snímku?", "Pôvodný súbor bude odoslaný na snpv.re. Každý s aktívnym odkazom ho môže zobraziť.", "Zdieľať", "Zrušiť"],
-        "sl" => ["Deliti posnetek?", "Izvirna datoteka bo poslana na snpv.re. Vsak z aktivno povezavo si jo lahko ogleda.", "Deli", "Prekliči"],
-        _ => ["Share capture?", "The original file will be sent to snpv.re. Anyone with the active link can view it.", "Share", "Cancel"],
+        "hr" => ["Podijeliti snimku?", "Izvorna datoteka dijeli se izravno s primateljem. Oba uređaja moraju biti online. Medij se ne pohranjuje na snpv.re.", "Podijeli", "Odustani"],
+        "de" => ["Aufnahme teilen?", "Die Originaldatei wird direkt mit dem Empfänger geteilt. Beide Geräte müssen online sein. Die Datei wird nicht auf snpv.re gespeichert.", "Teilen", "Abbrechen"],
+        "es" => ["¿Compartir captura?", "El archivo original se comparte directamente con el destinatario. Ambos dispositivos deben estar conectados. El archivo no se almacena en snpv.re.", "Compartir", "Cancelar"],
+        "fr" => ["Partager la capture ?", "Le fichier original est partagé directement avec le destinataire. Les deux appareils doivent être en ligne. Aucun fichier ne sera stocké sur snpv.re.", "Partager", "Annuler"],
+        "it" => ["Condividere la cattura?", "Il file originale viene condiviso direttamente con il destinatario. Entrambi i dispositivi devono essere online. Il file non viene salvato su snpv.re.", "Condividi", "Annulla"],
+        "pt" => ["Partilhar captura?", "O ficheiro original é partilhado diretamente com o destinatário. Ambos os dispositivos devem estar online. O ficheiro não é guardado em snpv.re.", "Partilhar", "Cancelar"],
+        "nl" => ["Opname delen?", "Het originele bestand wordt rechtstreeks met de ontvanger gedeeld. Beide apparaten moeten online zijn. Het bestand wordt niet op snpv.re opgeslagen.", "Delen", "Annuleren"],
+        "pl" => ["Udostępnić zrzut?", "Oryginalny plik jest udostępniany bezpośrednio odbiorcy. Oba urządzenia muszą być online. Plik nie jest zapisywany na snpv.re.", "Udostępnij", "Anuluj"],
+        "cs" => ["Sdílet snímek?", "Původní soubor se sdílí přímo s příjemcem. Obě zařízení musí být online. Soubor se neukládá na snpv.re.", "Sdílet", "Zrušit"],
+        "sk" => ["Zdieľať snímku?", "Pôvodný súbor sa zdieľa priamo s príjemcom. Obe zariadenia musia byť online. Súbor sa neukladá na snpv.re.", "Zdieľať", "Zrušiť"],
+        "sl" => ["Deliti posnetek?", "Izvirna datoteka se deli neposredno s prejemnikom. Obe napravi morata biti povezani. Datoteka se ne shrani na snpv.re.", "Deli", "Prekliči"],
+        _ => ["Share capture?", "The original file is shared directly with the recipient. Both devices must remain online. No media is stored on snpv.re.", "Share", "Cancel"],
+    }
+}
+
+/// Native consent for releasing an OS-protected vault passphrase.
+pub fn vault_unlock_labels(language: &str) -> [&'static str; 4] {
+    match language {
+        "hr" => ["Otključati spremljenu lozinku?", "Spremljena lozinka bit će dostupna prozoru Snapvere. Nastavite samo ako vjerujete ovoj sesiji.", "Otključaj", "Odustani"],
+        "de" => ["Gespeicherte Passphrase entsperren?", "Die gespeicherte Passphrase wird im Snapvere-Fenster verfügbar. Fahren Sie nur fort, wenn Sie dieser Sitzung vertrauen.", "Entsperren", "Abbrechen"],
+        "es" => ["¿Desbloquear contraseña guardada?", "La contraseña guardada estará disponible en Snapvere. Continúa solo si confías en esta sesión.", "Desbloquear", "Cancelar"],
+        "fr" => ["Déverrouiller la phrase secrète enregistrée ?", "La phrase secrète sera disponible dans Snapvere. Continuez uniquement si vous faites confiance à cette session.", "Déverrouiller", "Annuler"],
+        "it" => ["Sbloccare la passphrase salvata?", "La passphrase salvata sarà disponibile in Snapvere. Continua solo se ritieni sicura questa sessione.", "Sblocca", "Annulla"],
+        "pt" => ["Desbloquear a frase-passe guardada?", "A frase-passe ficará disponível no Snapvere. Continue apenas se confiar nesta sessão.", "Desbloquear", "Cancelar"],
+        "nl" => ["Opgeslagen wachtwoord ontgrendelen?", "Het opgeslagen wachtwoord wordt beschikbaar in Snapvere. Ga alleen verder als u deze sessie vertrouwt.", "Ontgrendelen", "Annuleren"],
+        "pl" => ["Odblokować zapisane hasło?", "Zapisane hasło będzie dostępne w Snapvere. Kontynuuj tylko, jeśli ufasz tej sesji.", "Odblokuj", "Anuluj"],
+        "cs" => ["Odemknout uložené heslo?", "Uložené heslo bude dostupné v aplikaci Snapvere. Pokračujte, pouze pokud této relaci důvěřujete.", "Odemknout", "Zrušit"],
+        "sk" => ["Odomknúť uložené heslo?", "Uložené heslo bude dostupné v Snapvere. Pokračujte, iba ak dôverujete tejto relácii.", "Odomknúť", "Zrušiť"],
+        "sl" => ["Odkleniti shranjeno geslo?", "Shranjeno geslo bo na voljo v Snapvere. Nadaljujte le, če zaupate tej seji.", "Odkleni", "Prekliči"],
+        _ => ["Unlock saved passphrase?", "The saved passphrase will be available to the Snapvere window. Continue only if you trust this session.", "Unlock", "Cancel"],
     }
 }

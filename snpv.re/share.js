@@ -1,19 +1,44 @@
 // Snapvere by Brendigo
 const tokenRE=/^[A-Za-z0-9_-]{43}$/;
+const shortRE=/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;
+function linkIdentity(value){
+ const u=new URL(value);
+ if(u.origin!=="https://snpv.re"||u.username||u.password||u.search||u.hash)throw Error("Enter a valid Snapvere link.");
+ const path=u.pathname;
+ if(tokenRE.test(path.slice(1)))return {path,endpoint:"/api/v1/shares/"+path.slice(1)};
+ if(path.startsWith("/l/")&&shortRE.test(path.slice(3)))return {path,endpoint:"/api/v1/links/"+path.slice(3)};
+ throw Error("Enter a valid Snapvere link.");
+}
+async function requestLink(path,options={}){
+ return fetch(path,{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(30000),...options});
+}
+
 const form=document.getElementById("open-link"),status=document.getElementById("status");
-form.addEventListener("submit",e=>{e.preventDefault();try{const u=new URL(document.getElementById("link").value);if(u.origin!=="https://snpv.re"||u.username||u.password||u.search||u.hash||!tokenRE.test(u.pathname.slice(1)))throw Error();location.assign(u.pathname);}catch{status.textContent="Enter a valid Snapvere private link.";}});
-async function display(){const token=location.pathname.slice(1);if(!tokenRE.test(token))return;form.hidden=true;status.textContent="Opening shared media…";try{const endpoint="/api/v1/shares/"+token;const response=await fetch(endpoint,{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"});if(!response.ok)throw Error();const meta=await response.json();const video=meta.type==="video/mp4";if(!video&&!["image/png","image/jpeg","image/gif","image/webp"].includes(meta.type))throw Error();const el=document.createElement(video?"video":"img");if(video){el.controls=true;el.playsInline=true;el.preload="metadata";}else el.alt="Shared Snapvere capture";el.addEventListener("error",()=>{document.getElementById("media").hidden=true;document.getElementById("actions").hidden=true;status.textContent="This shared media is unavailable.";});el.src=endpoint+"/media";const media=document.getElementById("media");media.replaceChildren(el);media.hidden=false;document.getElementById("expiry").textContent="Available until "+new Date(meta.expiresAt).toLocaleString();document.getElementById("open-media").href=el.src;document.getElementById("actions").hidden=false;status.textContent="";}catch{status.textContent="This link is invalid, expired or no longer available.";}}
+form.addEventListener("submit",e=>{
+ e.preventDefault();
+ try{
+  const value=document.getElementById("link").value.trim(),url=new URL(value);
+  if(url.origin==="https://snpv.re"&&!url.username&&!url.password&&!url.search&&url.pathname==="/direct"&&/^#[a-f0-9]{64}$/.test(url.hash)){
+   location.assign("/direct"+url.hash);return;
+  }
+  location.assign(linkIdentity(value).path);
+ }catch{status.textContent="Enter a valid Snapvere link.";}
+});
+async function display(){const token=location.pathname.slice(1);if(!tokenRE.test(token))return;form.hidden=true;status.textContent="Opening shared media…";try{const endpoint="/api/v1/shares/"+token;const response=await requestLink(endpoint);if(!response.ok)throw Error();const meta=await response.json();if(!Number.isSafeInteger(meta.size)||meta.size<1||!Number.isSafeInteger(meta.expiresAt))throw Error();const video=meta.type==="video/mp4";if(!video&&!["image/png","image/jpeg","image/gif","image/webp"].includes(meta.type))throw Error();const el=document.createElement(video?"video":"img");if(video){el.controls=true;el.playsInline=true;el.preload="metadata";}else el.alt="Shared Snapvere capture";el.addEventListener("error",()=>{document.getElementById("media").hidden=true;document.getElementById("actions").hidden=true;status.textContent="This shared media is unavailable.";});el.src=endpoint+"/media";const media=document.getElementById("media");media.replaceChildren(el);media.hidden=false;document.getElementById("expiry").textContent="Available until "+new Date(meta.expiresAt).toLocaleString();document.getElementById("open-media").href=el.src;document.getElementById("download-media").href=endpoint+"/download";document.getElementById("actions").hidden=false;status.textContent="";}catch{status.textContent="This link is invalid, expired or no longer available.";}}
 void display();
 
 const shortCard=document.getElementById("short-card"),shortForm=document.getElementById("shorten-link"),shortStatus=document.getElementById("short-status"),shortResult=document.getElementById("short-result"),shortUrl=document.getElementById("short-url");
 let shortReceipt=null;
-const shortPath=/^\/l\/([A-Za-z0-9_-]{43})$/.exec(location.pathname);
-if(tokenRE.test(location.pathname.slice(1)))shortCard.hidden=true;
+const shortPath=/^\/l\/([A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.exec(location.pathname);
+if(tokenRE.test(location.pathname.slice(1))){shortCard.hidden=true;document.getElementById("manage-card").hidden=true;}
+document.getElementById("copy-media").addEventListener("click",async()=>{
+ try{await navigator.clipboard.writeText("https://snpv.re"+location.pathname);status.textContent="Link copied.";}catch{status.textContent="Copy the link from your browser address bar.";}
+});
 if(shortPath){
- document.querySelector('[aria-label="Shared media"]').hidden=true;shortForm.hidden=true;document.getElementById("short-note").hidden=true;
+ document.querySelector('[aria-label="Shared media"]').hidden=true;document.getElementById("manage-card").hidden=true;shortForm.hidden=true;document.getElementById("short-note").hidden=true;
  (async()=>{
   try{
-   const response=await fetch("/api/v1/links/"+shortPath[1],{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"});
+   const response=await requestLink("/api/v1/links/"+shortPath[1]);
    if(!response.ok)throw Error();
    const record=await response.json(),url=new URL(record.destination);
    if(!["https:","http:"].includes(url.protocol)||url.username||url.password)throw Error();
@@ -26,12 +51,13 @@ if(shortPath){
 shortForm.addEventListener("submit",async e=>{
  e.preventDefault();const button=shortForm.querySelector("button");button.disabled=true;
  try{
-  const response=await fetch("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value}),credentials:"omit",referrerPolicy:"no-referrer"});
+  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value,ttl:Number(document.getElementById("short-ttl").value)})});
   if(!response.ok)throw Error(response.status===429?"Hourly limit reached. Try again later.":"Enter a valid public HTTP or HTTPS URL.");
   const receipt=await response.json(),url=new URL(receipt.url);
-  if(url.origin!=="https://snpv.re"||!/^\/l\/[A-Za-z0-9_-]{43}$/.test(url.pathname)||!tokenRE.test(receipt.revocation))throw Error("Could not create link.");
+  if(url.origin!=="https://snpv.re"||!/^\/l\/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(url.pathname)||!tokenRE.test(receipt.revocation)||!Number.isSafeInteger(receipt.expiresAt))throw Error("Could not create link.");
   shortReceipt=receipt;shortUrl.href=url.href;shortUrl.textContent=url.href;shortResult.hidden=false;
-  shortStatus.textContent="Link created. You can revoke it on this page until you leave.";
+  document.getElementById("short-expiry").textContent="Available until "+new Date(receipt.expiresAt).toLocaleString();
+  shortStatus.textContent="Link created. Keep the private revoke code separately if you want to revoke it later.";
  }catch(error){shortStatus.textContent=error.message;}finally{button.disabled=false;}
 });
 document.getElementById("short-copy").addEventListener("click",async()=>{
@@ -39,10 +65,29 @@ document.getElementById("short-copy").addEventListener("click",async()=>{
  try{await navigator.clipboard.writeText(shortReceipt.url);shortStatus.textContent="Link copied.";}catch{shortStatus.textContent="Select the link to copy it.";}
 });
 document.getElementById("short-revoke").addEventListener("click",async()=>{
- if(!shortReceipt)return;
+ if(!shortReceipt||!window.confirm("Revoke this link? Recipients will no longer be able to open it."))return;
  try{
   const id=new URL(shortReceipt.url).pathname.slice(3);
-  const response=await fetch("/api/v1/links/"+id,{method:"DELETE",headers:{Authorization:"Bearer "+shortReceipt.revocation},credentials:"omit",referrerPolicy:"no-referrer"});
+  const response=await requestLink("/api/v1/links/"+id,{method:"DELETE",headers:{Authorization:"Bearer "+shortReceipt.revocation}});
   if(!response.ok)throw Error();shortReceipt=null;shortResult.hidden=true;shortStatus.textContent="Link revoked.";
  }catch{shortStatus.textContent="Could not revoke link. Try again.";}
+});
+
+document.getElementById("short-save-code").addEventListener("click",async()=>{
+ if(!shortReceipt)return;
+ try{await navigator.clipboard.writeText(shortReceipt.revocation);shortStatus.textContent="Private revoke code copied. Store it securely and never send it to recipients.";}catch{shortStatus.textContent="Clipboard access was denied. Allow clipboard access and try again.";}
+});
+const manageForm=document.getElementById("manage-link"),manageStatus=document.getElementById("manage-status");
+manageForm.addEventListener("submit",async e=>{
+ e.preventDefault();
+ const button=manageForm.querySelector("button"),code=document.getElementById("manage-code");
+ try{
+  const link=linkIdentity(document.getElementById("manage-url").value.trim()),secret=code.value.trim();
+  if(!tokenRE.test(secret))throw Error("Enter a valid private revoke code.");
+  if(!window.confirm("Revoke this link? This cannot recall copies already downloaded."))return;
+  button.disabled=true;
+  const response=await requestLink(link.endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+secret}});
+  if(response.status!==204)throw Error(response.status===404?"Link unavailable or revoke code incorrect.":"Could not revoke link. Try again.");
+  code.value="";manageStatus.textContent="Link revoked.";
+ }catch(error){manageStatus.textContent=error.message;}finally{button.disabled=false;}
 });

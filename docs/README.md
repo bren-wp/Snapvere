@@ -1,13 +1,14 @@
 # Snapvere documentation
 
-Current development candidate: v0.2.38; v0.2.37 is the separate merged-main preview release track. Verify the Releases page for published versions. Use the current documents below for product status; older version/date-specific reports are historical evidence, not current availability claims.
+Current development candidate: v1.0.1 (PR #68); v1.0.0 is the latest verified published version as of 2026-11-30. Verify the Releases page for published versions. Use the current documents below for product status; older version/date-specific reports are historical evidence, not current availability claims.
 
 | Document | Purpose |
 |---|---|
 | [Product specification](SPECIFICATION.md) | Current interfaces, architecture and platform boundaries |
 | [Roadmap](../ROADMAP.md) | Seven ordered phases and exit criteria |
 | [Source provenance](../SOURCE-PROVENANCE.md) | Owner's authorship statement and licensing boundaries |
-| [Current audit register](AUDIT-2026-11-26.md) | Security/dead-code findings, evidence and open gaps |
+| [Current audit register](AUDIT-2026-11-30-v1.0.1.md) | Current security, dead-code and release findings, evidence and open gaps |
+| [Previous audit register](AUDIT-2026-11-26.md) | Historical findings; unresolved items remain open |
 | [Verification matrix](TASK-BREAKDOWN.md) | CI and physical acceptance |
 | [Release acceptance](RELEASE-QA-2026-11-23-FREE-PRO.md) | Free/Pro packages and gates, updated checklist |
 | [Distribution and privacy](DISTRIBUTION-PRIVACY-AND-TRANSFERS.md) | Architectures, local storage, future transfer restrictions |

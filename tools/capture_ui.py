@@ -231,12 +231,18 @@ with sync_playwright() as p:
     update_preview.get_by_role("button", name="View update in Settings").wait_for(timeout=10000)
     update_preview.screenshot(path=str(OUTPUT / "home-update-available.png"))
     update_preview.close()
-    # Opt-in saved settings must not enable update requests in portable builds.
+    # Portable builds may check explicitly, but never offer installed delta packages.
     portable = app.new_page()
-    portable.add_init_script("localStorage.setItem('snapvere-auto-update-check', 'true')")
-    portable.goto("http://127.0.0.1:1420/?previewPortable=1&previewUpdate=1", wait_until="networkidle")
-    portable.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=10000)
+    portable.add_init_script("localStorage.setItem('snapvere-auto-update-check', 'false')")
+    portable.goto("http://127.0.0.1:1420/?previewPortable=1&previewUpdate=1#settings", wait_until="networkidle")
+    portable.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
+    portable.get_by_role("button", name="Check for updates", exact=True).click()
+    portable.get_by_text("New Snapvere version available", exact=False).wait_for(timeout=10000)
+    portable.get_by_role("button", name="Official downloads", exact=True).wait_for(timeout=10000)
+    assert portable.get_by_role("button", name="Download update", exact=True).count() == 0
+    assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) >= 1")
+    assert not portable.get_by_label("Check automatically on startup").is_checked()
     portable.close()
 
     # Linux shares the update catalog, but must remain offline by default

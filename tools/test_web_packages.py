@@ -3,6 +3,7 @@
 """Local HTTP acceptance for both extracted root-level deployment archives."""
 import base64
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,9 @@ def start(root, env, router=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    command = ["php", "-S", f"127.0.0.1:{port}", "-t", str(root)]
+    enabled = "1" if env.get("SNAPVERE_REQUIRE_APCU")=="1" else "0"
+    command = ["php", "-d", "apc.enabled="+enabled, "-d", "apc.enable_cli="+enabled,
+               "-S", f"127.0.0.1:{port}", "-t", str(root)]
     if router:
         command.append(str(root / router))
     proc = subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -68,7 +71,63 @@ def main(directory):
         update = tmp / "update"
         extract(directory, "snpv.re-English.zip", share)
         extract(directory, "update.snapvere.com-English.zip", update)
-        env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"))
+        env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"), SNAPVERE_TEST_LEGACY_UPLOADS="1")
+        production_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "direct-only"), SNAPVERE_TEST_LEGACY_UPLOADS="0")
+        proc, base = start(share, production_env, "index.php")
+        try:
+            code, headers, body = request(base+"/direct")
+            assert code==200 and b"Direct transfer" in body and "no-store" in headers.get("Cache-Control","")
+            assert request(base+"/direct.mjs")[0]==200
+            assert request(base+"/direct.css")[0]==200
+            headers={"Origin":"https://snpv.re","Content-Type":"application/json"}
+            room="a"*64
+            def signal(action, box=None):
+                data={"action":action,"room":room}
+                if box is not None:
+                    data["box"]=box
+                return request(base+"/api/v1/direct-signal","POST",headers,json.dumps(data).encode())
+            assert signal("create","bad")[0]==400
+            for origin in ("http://tauri.localhost","https://tauri.localhost","tauri://localhost"):
+                code,cors,_=request(base+"/api/v1/direct-signal","OPTIONS",{"Origin":origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"})
+                assert code==204 and cors.get("Access-Control-Allow-Origin")==origin and cors.get("Access-Control-Allow-Methods")=="POST"
+            availability=signal("offer")[0]
+            assert availability in (404,503)
+            if production_env.get("SNAPVERE_REQUIRE_APCU")=="1":
+                assert availability==404, "Required APCu signaling backend unavailable"
+            if availability==404:
+                assert signal("create","O"*80)[0]==201
+                assert json.loads(signal("offer")[2])=={"box":"O"*80}
+                assert json.loads(signal("poll")[2])=={"box":None}
+                assert signal("answer","A"*80)[0]==201
+                assert signal("answer","A"*80)[0]==409
+                assert json.loads(signal("poll")[2])=={"box":"A"*80}
+                # Same socket address, different rooms. Forwarded headers do not
+                # override the trusted connection address. Use distinct slots.
+                for i in range(1,8):
+                    room=f"{i:02x}"+"b"*62
+                    headers["X-Forwarded-For"]=f"192.0.2.{i}"
+                    assert signal("create","O"*80)[0]==201
+                room="08"+"b"*62
+                assert signal("create","O"*80)[0]==429
+            else:
+                assert signal("create","O"*80)[0]==503
+                print("APCu unavailable in PHP test server; fail-closed verified, live APCu acceptance required.")
+            for suffix in ("","/grant","/resume/begin","/resume/chunk","/resume/finish"):
+                assert request(base+"/api/v1/shares"+suffix,"POST",{"Origin":"http://tauri.localhost"},b"")[0]==410
+            assert not (tmp/"direct-only").exists()
+        finally:
+            stop(proc)
+        # Independently exercise fail-closed when the RAM backend is absent.
+        disabled_env = dict(production_env, SNAPVERE_REQUIRE_APCU="0")
+        proc, base = start(share, disabled_env, "index.php")
+        try:
+            code, _, _ = request(base+"/api/v1/direct-signal","POST",
+                                 {"Origin":"https://snpv.re","Content-Type":"application/json"},
+                                 json.dumps({"action":"offer","room":"a"*64}).encode())
+            assert code==503, "Signaling must not fall back to disk without APCu"
+            assert not (tmp/"direct-only").exists()
+        finally:
+            stop(proc)
         assert not (share / "setup.php").exists()
         short_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "private-short"))
         proc, base = start(share, short_env, "index.php")
@@ -78,10 +137,15 @@ def main(directory):
             for invalid in ("javascript:alert(1)", "http://127.0.0.1", "https://user@github.com"):
                 assert request(api, "POST", headers, json.dumps({"url": invalid}).encode())[0] == 400
             destination = "https://github.com/bren-wp/Snapvere?x=1#readme"
-            code, _, body = request(api, "POST", headers, json.dumps({"url": destination}).encode())
+            for ttl in (0,None,"3600",86401):
+                assert request(api,"POST",headers,json.dumps({"url":destination,"ttl":ttl}).encode())[0]==400
+            started=int(time.time()*1000)
+            code, _, body = request(api, "POST", headers, json.dumps({"url": destination,"ttl":3600}).encode())
             assert code == 201
             receipt = json.loads(body)
             token = receipt["url"].rsplit("/", 1)[1]
+            assert len(token)==22 and len(receipt["revocation"])==43
+            assert started+3600000<=receipt["expiresAt"]<=int(time.time()*1000)+3600000
             endpoint = api + "/" + token
             assert json.loads(request(endpoint)[2]) == {"destination": destination, "expiresAt": receipt["expiresAt"]}
             code, response_headers, _ = request(base + "/l/" + token)
@@ -89,6 +153,20 @@ def main(directory):
             assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
             assert request(endpoint, "DELETE", {"Authorization": "Bearer " + receipt["revocation"]})[0] == 204
             assert request(endpoint)[0] == 404
+            # A pre-upgrade 43-character link remains usable and revocable.
+            legacy = "L" * 43
+            legacy_secret = "R" * 43
+            legacy_id = hashlib.sha256(legacy.encode()).hexdigest()
+            legacy_revoke = hashlib.sha256(legacy_secret.encode()).hexdigest()
+            expiry = receipt["expiresAt"]
+            payload = json.dumps([destination, expiry, legacy_revoke], separators=(",", ":"), ensure_ascii=False)
+            key = (tmp / "private-short" / "key").read_bytes()
+            mac = hmac.new(key, ("snapvere-short-v1:" + legacy_id + ":" + payload).encode(), hashlib.sha256).hexdigest()
+            (tmp / "private-short" / ("short-" + legacy_id)).write_text(json.dumps({"url": destination, "expiresAt": expiry, "revoke": legacy_revoke, "mac": mac}))
+            assert request(base + "/l/" + legacy)[0] == 200
+            assert json.loads(request(api + "/" + legacy)[2])["destination"] == destination
+            assert request(api + "/" + legacy, "DELETE", {"Authorization": "Bearer " + legacy_secret})[0] == 204
+            assert request(base+"/maintenance.php")[0]==404
         finally:
             stop(proc)
         proc, base = start(share, env, "index.php")
@@ -135,6 +213,12 @@ def main(directory):
             assert (malformed/"meta.json").read_text()=="invalid"
             assert current_marker.read_text()==str(now)
             assert (private/"key").read_bytes() == original_key
+            # Scheduled maintenance needs no HTTP request or upload grant.
+            scheduled=fixture_share("9",now-1000)
+            maintenance=subprocess.run(["php",str(share/"maintenance.php")],env=env,capture_output=True,check=True)
+            assert json.loads(maintenance.stdout)["expiredRecordsRemoved"]>=1
+            assert not scheduled.exists() and active.exists() and unknown.exists() and malformed.exists()
+            assert (private/"key").read_bytes()==original_key
             png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=")
             headers = {"Authorization": "Bearer " + grant, "Content-Type": "image/png", "X-Share-TTL": "3600"}
             assert request(api, "POST", {**headers, "Authorization": "Bearer bad"}, png)[0] == 401
@@ -145,13 +229,28 @@ def main(directory):
             endpoint = api + "/" + result["url"].rsplit("/", 1)[1]
             assert request(api, "POST", headers, png)[0] == 409
             assert json.loads(request(api + "/recover", "POST", {"Authorization": "Bearer " + grant}, b"")[2]) == result
-            assert json.loads(request(endpoint)[2])["sha256"] == hashlib.sha256(png).hexdigest()
+            public_meta=json.loads(request(endpoint)[2])
+            assert public_meta["sha256"] == hashlib.sha256(png).hexdigest() and "mac" not in public_meta
+            meta_path=private/hashlib.sha256(result["url"].rsplit("/",1)[1].encode()).hexdigest()/"meta.json"
+            original_metadata=meta_path.read_bytes()
+            changed=json.loads(original_metadata)
+            assert changed["version"]==2
+            changed["expiresAt"]+=1000
+            meta_path.write_text(json.dumps(changed))
+            assert request(endpoint)[0]==404
+            assert request(endpoint+"/download")[0]==404
+            assert request(api+"/recover","POST",{"Authorization":"Bearer "+grant},b"")[0]==404
+            assert request(endpoint,"DELETE",{"Authorization":"Bearer "+result["revocation"]})[0]==404
+            meta_path.write_bytes(original_metadata)
             assert request(endpoint + "/media")[2] == png
+            code, headers_download, body = request(endpoint + "/download")
+            assert code==200 and body==png and headers_download.get("Content-Disposition")=="attachment; filename=Snapvere.png"
             code, _, body = request(endpoint + "/media", headers={"Range": "bytes=0-7"})
             assert code == 206 and body == png[:8]
             media_path = private / hashlib.sha256(result["url"].rsplit("/", 1)[1].encode()).hexdigest() / "media"
             media_path.write_bytes(b"x" * len(png))
             assert request(endpoint + "/media")[0] == 404
+            assert request(endpoint + "/download")[0] == 404
             assert request(endpoint + "/media", headers={"Range": "bytes=0-7"})[0] == 404
             media_path.write_bytes(png)
             assert request(endpoint + "/media")[2] == png
@@ -191,7 +290,15 @@ def main(directory):
             assert chunk(0,payload[:262144])[0]==200
             assert chunk(0,b"z"*262144)[0]==409
             assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
-            for offset in range(262144,len(payload),262144):
+            # Simulate a fully written but uncommitted block after interruption.
+            staging=upload_dir/"staged-chunk-0001"
+            staging.write_bytes(payload[262144:524288])
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
+            assert chunk(262144,b"z"*262144)[0]==409
+            assert staging.read_bytes()==payload[262144:524288]
+            assert chunk(262144,payload[262144:524288])[0]==200
+            assert not staging.exists()
+            for offset in range(524288,len(payload),262144):
                 assert chunk(offset,payload[offset:offset+262144])[0]==200
             code,_,body=request(resume+"finish","POST",auth,b"")
             assert code==201
@@ -199,6 +306,26 @@ def main(directory):
             assert request(api+"/"+committed["url"].rsplit("/",1)[1]+"/media")[2]==payload
             assert json.loads(request(api+"/recover","POST",auth,b"")[2])==committed
             assert request(resume+"finish","POST",auth,b"")[0]==409
+            # Model the prepared publication at the journal/rename boundary.
+            grant_hash=hashlib.sha256(extra_grants[0].encode()).hexdigest()
+            published=private/hashlib.sha256(committed["url"].rsplit("/",1)[1].encode()).hexdigest()
+            prepared=private/("publication-"+grant_hash)
+            published.rename(prepared)
+            journal=private/("used-"+grant_hash)
+            original_journal=journal.read_bytes()
+            tampered=json.loads(original_journal)
+            tampered["meta"]["expiresAt"]+=1
+            journal.write_text(json.dumps(tampered))
+            assert request(resume+"finish","POST",auth,b"")[0]==409
+            journal.write_bytes(original_journal)
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==len(payload)
+            corrupt=payload[:-1]+b"z"
+            (prepared/"media").write_bytes(corrupt)
+            assert request(resume+"finish","POST",auth,b"")[0]==409
+            assert (prepared/"media").read_bytes()==corrupt
+            (prepared/"media").write_bytes(payload)
+            code,_,body=request(resume+"finish","POST",auth,b"")
+            assert code==201 and json.loads(body)==committed
             bad_auth={"Authorization":"Bearer "+extra_grants[1]}
             assert request(resume+"begin","POST",{**spec,**bad_auth,"X-Share-SHA256":"0"*64},b"")[0]==200
             for offset in range(0,len(payload),262144):
@@ -218,6 +345,8 @@ def main(directory):
             assert request(resume+"abort","POST",auth,b"")[0]==409
             assert request(resume+"abort","POST",{"Authorization":"Bearer "+grant},b"")[0]==409
             assert request(api+"/"+committed["url"].rsplit("/",1)[1]+"/media")[2]==payload
+            assert request(api+"/"+committed["url"].rsplit("/",1)[1],"DELETE",{"Authorization":"Bearer "+committed["revocation"]})[0]==204
+            assert request(resume+"finish","POST",auth,b"")[0]==409
         finally:
             stop(proc)
         proc, base = start(update, os.environ)

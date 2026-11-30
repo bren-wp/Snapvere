@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import { useRef, useState } from "react";
+import WindowsVaultPassphrase from "./WindowsVaultPassphrase";
 import { SHARE_VAULT_KEY, editShareVault, openShareVault, type SavedShare } from "../lib/shareVault";
 
 const copy: Record<string, readonly [string,string,string,string,string,string,string,string,string,string]> = {
@@ -52,6 +53,7 @@ export default function ShareVaultPanel({language,result,disabled,onBusy,onSelec
     {result&&<button type="button" disabled={disabled||busy||passphrase.length<12} onClick={()=>void perform("save")} className="snapvere-btn-primary rounded-full px-3 py-2 text-xs disabled:opacity-50">{save}</button>}
     {records!==null&&<button type="button" disabled={busy} onClick={()=>{setRecords(null);setPassphrase("");setPendingRemove(null);}} className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs">{lock}</button>}
    </div>
+   <WindowsVaultPassphrase scope="history" language={language} password={passphrase} disabled={disabled||busy} onPassword={setPassphrase} onBusy={value=>{setBusy(value);onBusy(value);}} validate={async secret=>{const raw=localStorage.getItem(SHARE_VAULT_KEY);if(raw===null)throw new Error();await openShareVault(raw,secret);}}/>
    {error&&<p role="alert" className="text-xs text-danger">{failed}</p>}
    {records!==null&&(records.length===0?<p className="text-xs text-muted">{empty}</p>:<div className="max-h-48 space-y-2 overflow-auto">
     {records.map(record=><div key={record.url} className="rounded-lg border border-border p-2">

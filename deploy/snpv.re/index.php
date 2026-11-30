@@ -7,11 +7,19 @@ require __DIR__.'/service.php';
 share_headers();
 $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
 $method=$_SERVER['REQUEST_METHOD']??'GET';
-if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:l/)?[A-Za-z0-9_-]{43}\z~',(string)$path))) {
+if ($path==='/api/v1/direct-signal') {require __DIR__.'/direct-signal.php';direct_signal($method);}
+// Production never enables the legacy upload test fixture.
+$legacyUploads=PHP_SAPI==='cli-server'&&getenv('SNAPVERE_TEST_LEGACY_UPLOADS')==='1';
+if ($method==='GET' && in_array($path,['/direct','/direct.mjs','/direct.css'],true)) {
+    $assets=['/direct'=>['direct.html','text/html; charset=utf-8'],'/direct.mjs'=>['direct.mjs','text/javascript; charset=utf-8'],'/direct.css'=>['direct.css','text/css; charset=utf-8']];
+    [$file,$type]=$assets[$path];header('Content-Type: '.$type);readfile(__DIR__.'/'.$file);exit;
+}
+if ($method==='POST'&&!$legacyUploads&&in_array($path,['/api/v1/shares','/api/v1/shares/grant','/api/v1/shares/resume/begin','/api/v1/shares/resume/chunk','/api/v1/shares/resume/finish'],true)) fail_share(410);
+if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:[A-Za-z0-9_-]{43}|l/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))\z~',(string)$path))) {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__.'/viewer.html'); exit;
 }
-if (is_string($path) && preg_match('~\A/api/v1/links(?:/([A-Za-z0-9_-]{43}))?\z~',$path,$short)) {
+if (is_string($path) && preg_match('~\A/api/v1/links(?:/([A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))?\z~',$path,$short)) {
     if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);
     try { short_dispatch($method,$short[1]??''); } catch (Throwable $e) { fail_share(503); }
 }
@@ -20,7 +28,7 @@ if (is_string($path) && preg_match('~\\A/api/v1/shares/resume/(begin|status|chun
     require __DIR__.'/resume.php';
     try {resume_dispatch($resume[1],$method);} catch (Throwable $e) {fail_share(503);}
 }
-if (!is_string($path) || !preg_match('~\A/api/v1/shares(?:/(grant|recover|[A-Za-z0-9_-]{43})(/media)?)?\z~',$path,$match)) fail_share(404);
+if (!is_string($path) || !preg_match('~\A/api/v1/shares(?:/(grant|recover|[A-Za-z0-9_-]{43})(/(?:media|download))?)?\z~',$path,$match)) fail_share(404);
 if (parse_url($_SERVER['REQUEST_URI'],PHP_URL_QUERY)!==null) fail_share(404);
 $id=$match[1]??''; $media=isset($match[2]);
 if ($method==='OPTIONS') {
@@ -43,7 +51,7 @@ try {
         [$token,$revocation]=capabilities($key,$bearer); $dir=$root.'/'.hash('sha256',$token);
         if ($id==='recover') {
             if ((int)($_SERVER['CONTENT_LENGTH']??0)!==0 || isset($_SERVER['HTTP_TRANSFER_ENCODING'])) fail_share(400);
-            $m=metadata($dir);
+            $m=metadata($dir,$key);
             if (!$m || $m['expiresAt']<=milliseconds() || !hash_equals($m['grant'],hash('sha256',$bearer)) || !hash_equals($m['revoke'],hash('sha256',$revocation))) fail_share(404);
             share_json(200,['url'=>'https://snpv.re/'.$token,'expiresAt'=>$m['expiresAt'],'revocation'=>$revocation]);
         }
@@ -66,7 +74,7 @@ try {
             if ($digest===null) { remove_pending($pending); $pending=null; fail_share(415); }
             if (!grant_ok($key,$bearer)) { remove_pending($pending); $pending=null; fail_share(401); }
             $expiry=milliseconds()+(int)$ttl*1000;
-            $m=['type'=>$type,'size'=>$size,'expiresAt'=>$expiry,'sha256'=>$digest,'grant'=>hash('sha256',$bearer),'revoke'=>hash('sha256',$revocation)];
+            $m=sign_media_metadata($key,hash('sha256',$token),['type'=>$type,'size'=>$size,'expiresAt'=>$expiry,'sha256'=>$digest,'grant'=>hash('sha256',$bearer),'revoke'=>hash('sha256',$revocation)]);
             write_new($pending.'/meta.json',json_encode($m,JSON_THROW_ON_ERROR));
             write_new($used,(string)milliseconds());
             if (!rename($pending,$dir)) throw new RuntimeException();
@@ -75,13 +83,13 @@ try {
         } finally { if ($pending!==null) remove_pending($pending); flock($lock,LOCK_UN); fclose($lock); }
     }
     if ($id===''||$id==='recover'||$id==='grant') fail_share(404);
-    $dir=$root.'/'.hash('sha256',$id); $m=metadata($dir);
+    $dir=$root.'/'.hash('sha256',$id); $m=metadata($dir,$key);
     if (!$m) fail_share(404);
     if ($method==='DELETE' && !$media) {
         if (!preg_match('/\A[A-Za-z0-9_-]{43}\z/',$bearer)||!hash_equals($m['revoke'],hash('sha256',$bearer))) fail_share(404);
         $lock=fopen($root.'/lock','c');
         if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
-        $m=metadata($dir);
+        $m=metadata($dir,$key);
         if (!$m||!hash_equals($m['revoke'],hash('sha256',$bearer))) fail_share(404);
         // Rename before cleanup: immediately withdraw the public reference.
         $retired=$root.'/retired-'.bin2hex(random_bytes(16));
@@ -92,5 +100,5 @@ try {
     }
     if ($method!=='GET'||$m['expiresAt']<=milliseconds()) fail_share(404);
     if (!$media) share_json(200,array_intersect_key($m,array_flip(['type','size','expiresAt','sha256'])));
-    serve_media($dir,$m);
+    serve_media($dir,$m,($match[2]??'')==='/download');
 } catch (Throwable $e) { if (!headers_sent()) fail_share(503); }

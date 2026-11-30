@@ -1,0 +1,45 @@
+name: snpv.re live HTTPS acceptance
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      exercise:
+        description: Create and revoke one disposable short link; no media upload
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: snpv-acceptance-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require actual APCu for local acceptance
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y php-apcu
+          fi
+          php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'
+      - name: Validate PR source against isolated local PHP, not external hosting
+        if: github.event_name == 'pull_request'
+        run: python tools/test_snpv_live.py --local
+      - name: Record acceptance scope
+        if: github.event_name == 'pull_request' && always()
+        run: |
+          echo '### PR source acceptance' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This check validates the local PHP source. Production HTTPS is not tested or certified by this PR; run the independent workflow dispatch after deployment.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Strict production HTTPS acceptance after deployment
+        if: github.event_name == 'workflow_dispatch' && !inputs.exercise
+        run: python tools/test_snpv_live.py
+      - name: Explicit production short URL lifecycle acceptance
+        if: github.event_name == 'workflow_dispatch' && inputs.exercise
+        run: python tools/test_snpv_live.py --exercise

@@ -168,8 +168,8 @@ test("delta catalog isolates installed editions, platforms and exact base versio
   assert.equal(updateTarget("macos",false,true),null);
   for(const os of ["windows","linux"]) for(const pro of [true,false]) assert.equal(updateTarget(os,pro,false),null);
   assert.throws(()=>parseUpdateManifest({...manifest,product:UPDATE_PRODUCT},"0.2.38",targets[0]));
-  assert.throws(()=>parseUpdateManifest({...manifest,packages:[]},"0.2.38",targets[0]));
-  assert.throws(()=>parseUpdateManifest(manifest,"0.2.37",targets[0]));
+  assert.deepEqual(parseUpdateManifest({...manifest,packages:[]},"0.2.38",targets[0]).packages,[]);
+  assert.deepEqual(parseUpdateManifest(manifest,"0.2.37",targets[0]).packages,[]);
   assert.throws(()=>parseUpdateManifest({...manifest,packages:packages.map((p,i)=>i===0?{...p,name:"Snapvere-Setup.exe"}:p)},"0.2.38",targets[0]));
   assert.equal(parseUpdateManifest(manifest,"0.2.39",targets[0]),null);
 });
@@ -195,4 +195,25 @@ test("installed update feed authenticates exact catalog bytes and fails closed w
     globalThis.fetch=async()=>Response.json(catalog);
     await assert.rejects(checkForUpdates("0.2.39",undefined,{os:"windows",edition:"free"}),/Unsigned/);
   }finally{globalThis.fetch=prior;}
+});
+
+
+test("in-app update download splits received bytes and never commits invalid responses",async t=>{
+ const {downloadUpdatePackage}=await import('../src/lib/updateFeed.ts');
+ const size=131079,entry={name:"Snapvere-Update.exe",kind:"delta",size,sha256:"a".repeat(64),from:"1.0.0"};
+ const target={os:"windows",edition:"free"},signal=new AbortController().signal;
+ const chunks=[],states=[];
+ const sink={write:async(offset,encoded)=>{chunks.push([offset,Buffer.from(encoded,"base64").length]);},
+ finish:async()=>{states.push("finish");},abort:async()=>{states.push("abort");}};
+ const mock=t.mock.method(globalThis,"fetch",async(url,options)=>{
+  assert.equal(new URL(url).origin,"https://update.snapvere.com");
+  assert.equal(options.redirect,"error");assert.equal(options.credentials,"omit");
+  return new Response(new Uint8Array(size),{headers:{"Content-Type":"application/octet-stream","Content-Length":String(size)}});
+ });
+ await downloadUpdatePackage("1.0.1",target,entry,"1.0.0",signal,sink,()=>{});
+ assert.deepEqual(chunks,[[0,65536],[65536,65536],[131072,7]]);
+ assert.deepEqual(states,["finish"]);
+ mock.mock.mockImplementation(async()=>new Response(new Uint8Array(2),{headers:{"Content-Type":"application/octet-stream","Content-Length":String(size)}}));
+ await assert.rejects(downloadUpdatePackage("1.0.1",target,entry,"1.0.0",signal,sink,()=>{}),/Incomplete/);
+ assert.deepEqual(states,["finish","abort"]);
 });

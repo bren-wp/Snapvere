@@ -3,6 +3,10 @@
 declare(strict_types=1);
 require __DIR__.'/catalog.php';
 update_headers();
+$origin=$_SERVER['HTTP_ORIGIN']??'';
+if (in_array($origin,['http://tauri.localhost','https://tauri.localhost','tauri://localhost'],true)) {
+    header('Access-Control-Allow-Origin: '.$origin);header('Vary: Origin');
+}
 function unavailable_update(): never {
     http_response_code(404);
     header('Content-Type: text/html; charset=utf-8');

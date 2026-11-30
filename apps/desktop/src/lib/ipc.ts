@@ -145,6 +145,10 @@ export const ipc = {
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
   openMedia: (id: string) => invoke<void>("open_media", { id }),
+  beginUpdateDownload: (name:string, size:number, sha256:string) => invoke<string|null>("begin_update_download", {name,size,sha256}),
+  writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
+  finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),
+  abortUpdateDownload: (token:string) => invoke<void>("abort_update_download", {token}),
   /** Pokaži datoteku u Exploreru. */
   revealMedia: (id: string) => invoke<void>("reveal_media", { id }),
   copyMediaImage: (id: string) => invoke<void>("copy_media_image", { id }),
@@ -152,6 +156,10 @@ export const ipc = {
   beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
+  protectVaultPassphrase: (scope: "history" | "transfer", passphrase: string) =>
+    invoke<string>("protect_vault_passphrase", { scope, passphrase }),
+  unprotectVaultPassphrase: (scope: "history" | "transfer", wrapped: string) =>
+    invoke<string>("unprotect_vault_passphrase", { scope, wrapped }),
   /** Pro native builds only: bounded, ID-based, user-approved local folder export. */
   proExportBatch: (ids: string[], preset: ProExportPreset) =>
     invoke<BatchExportReport>("pro_export_batch", { ids, preset }),

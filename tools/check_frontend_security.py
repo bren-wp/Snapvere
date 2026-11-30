@@ -17,7 +17,9 @@ PATTERNS = {
     "document.write": re.compile(r"\bdocument\.write\s*\("),
 }
 count = 0
-for base, extensions in ((SITE, {".js"}), (APP, {".ts", ".tsx"})):
+for base, extensions in ((SITE, {".js", ".mjs"}), (APP, {".ts", ".tsx"}), (ROOT / "snpv.re", {".js", ".mjs"})):
+    # Include the actual shared browser protocol imported into the desktop.
+    # Server modules are scanned too; none should use DOM injection or eval.
     for path in sorted(base.rglob("*")):
         if path.suffix not in extensions:
             continue

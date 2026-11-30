@@ -31,11 +31,23 @@ jobs:
         run: gh api repos/bren-wp/Snapvere/releases/latest > "$RUNNER_TEMP/snapvere-release.json"
       - name: Build both domain-root packages
         run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --out web-packages
+      - name: Require actual APCu backend for PHP signaling acceptance
+        run: |
+          if ! php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y php-apcu
+          fi
+          php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'
       - name: Verify PHP and archive inventory
+        env:
+          SNAPVERE_REQUIRE_APCU: '1'
         run: |
           php -l deploy/snpv.re/index.php
           php -l deploy/snpv.re/service.php
           php -l deploy/snpv.re/resume.php
+          php -l deploy/snpv.re/maintenance.php
+          php -l deploy/snpv.re/direct-signal.php
+          node --test snpv.re/direct.test.mjs
 
           python tools/test_update_site.py
           unzip -t web-packages/snpv.re-English.zip

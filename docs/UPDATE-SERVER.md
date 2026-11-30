@@ -53,3 +53,14 @@ The installed desktop path and PHP update catalog now reject any unsigned nonemp
 ## Stable distribution and update trust
 
 Verified Windows/Linux Free/Pro application releases are published as stable (`draft=false`, `prerelease=false`) even if the operating-system binaries are unsigned. Signing status must remain explicit. This does not bypass the cryptographic authenticity requirements of remote differential packages. Main release automation additionally waits for exact-revision native authentication, differential fixture and web deployment checks. No test-key artifact is a public updater.
+
+## Release availability independent of package availability
+
+Manual and opted-in release checks now work on Windows/Linux portable as well as installed editions. A newer release with an empty or incompatible catalog displays its version and an explicit official manual download action, never a fictional update package. Portable clients cannot select installed delta packages. Nonempty catalogs still require a valid signature. Automatic installation remains disabled pending trusted native activation and real signed release assets.
+
+## In-app package download (not activation)
+
+An installed edition can download a compatible package directly in Settings after rechecking the signed catalog and exact package selection. The user chooses a native save destination with the exact official package name. GET uses the fixed official HTTPS download endpoint; bounded 64 KiB IPC blocks write to a private temporary file, and the native sink rereads and verifies the exact SHA-256 and length before a no-overwrite publication. Cancellation and errors discard the temporary session when the app is running. No package is automatically executed or installed. The native sink verifies bytes against the catalog-derived digest but does not independently authenticate the signed catalog, so native trust-anchor integration remains mandatory before activation. Production signing key and real update artifacts are not provisioned. The existing stable release is unsigned; do not make test keys trusted or claim automatic installation works.
+
+## Independent native catalog admission reference
+The locked native authentication crate now verifies the exact signed catalog envelope using the existing patched Ed25519 backend and independently trusted DER SHA-256 pin. It validates stable product identity, monotonically newer numeric version, expected OS/edition package name, exact installed base, bounded package size, digest and duplicate package rejection. Its tests cover tampering, unsigned catalog, wrong pin, wrong edition, older base, downgrade and duplicates. This is a standalone native library API, not yet linked to the desktop save IPC or native installer. The production pin must be provisioned independently and cannot be accepted from the renderer. No activation or new signing key is supplied.

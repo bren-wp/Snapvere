@@ -55,7 +55,7 @@ jobs:
       - name: Regression-test release orchestration (mock GitHub API)
         run: python tools/test_release_preflight.py
       - name: Test private sharing service
-        run: node --test snpv.re/server.test.mjs
+        run: node --test snpv.re/server.test.mjs snpv.re/direct.test.mjs
       - name: Verify update website and all edition download routes
         run: python tools/test_update_site.py
       - name: Verify differential update reconstruction and rejection of corrupted patches
@@ -79,11 +79,13 @@ jobs:
         run: |
           python tools/test_semantic_clone_audit.py
           python tools/audit_semantic_clones.py --out audit-evidence/structural-clones.json
+      - name: Record exact tracked repository audit inventory
+        run: python tools/audit_repository_inventory.py --out audit-evidence/repository-inventory.json
       - name: Preserve clone-review evidence
         uses: actions/upload-artifact@v4
         with:
           name: Snapvere-structural-clone-review
-          path: audit-evidence/structural-clones.json
+          path: audit-evidence/*.json
           if-no-files-found: error
       - name: Enforce production-only TypeScript module reachability
         working-directory: apps/desktop

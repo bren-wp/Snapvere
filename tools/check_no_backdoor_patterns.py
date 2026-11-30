@@ -55,16 +55,14 @@ for path in CODE:
         # Only the reviewed update and explicit share operations may use the network.
         official_feed = (
             path == DESKTOP / "lib/updateFeed.ts"
-            and line.strip().startswith("const response = await fetch(UPDATE_FEED_URL,")
+            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {"}
         )
         explicit_share = (
             path == DESKTOP / "lib/shareCapture.ts"
             and line.strip() in {
-                "const response = await fetch(SHARE_ENDPOINT, {",
                 'const response = await fetch(SHARE_ENDPOINT + "/" + token, {',
                 'const response = await fetch(SHARE_ENDPOINT + "/recover", {',
-                'const response = await fetch(SHARE_ENDPOINT + "/grant", {',
-                'const response = await fetch(SHARE_ENDPOINT + "/resume/" + action, {',
+                'const response=await fetch(SHARE_ENDPOINT + "/resume/abort", {',
             }
         )
         if pattern.search(line) and not (official_feed or explicit_share):
@@ -104,3 +102,24 @@ assert 'https://snpv.re/api/v1/shares' in share
 assert 'credentials: "omit"' in share and 'redirect: "error"' in share
 print("No unreviewed process spawning or network calls; explicit sharing and update feed reviewed")
 print("No third-party analytics or website interaction telemetry is permitted")
+
+# The reviewed desktop sender imports the same direct-only protocol as the
+# public viewer. Its sole network request is encrypted rendezvous JSON.
+direct_sender = (DESKTOP / "lib/directShare.ts").read_text(encoding="utf-8")
+direct_protocol = (ROOT / "snpv.re/direct.mjs").read_text(encoding="utf-8")
+assert 'from "../../../../snpv.re/direct.mjs"' in direct_sender
+assert len(re.findall(r"\bfetch\s*\(", direct_protocol)) == 1
+assert 'fetch(desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"' in direct_protocol
+assert "body:JSON.stringify(payload)" in direct_protocol
+assert "credentials:\"omit\"" in direct_protocol and "redirect:\"error\"" in direct_protocol
+assert "channel.send(block)" in direct_sender and "source.read(base)" in direct_sender
+print("Direct media sender: fixed encrypted signaling endpoint and peer data channel reviewed")
+
+# Test-only legacy hosted upload helpers must not re-enter desktop production.
+retired = re.compile(r"\b(?:requestShareGrant|uploadCapture|uploadOrRecoverCapture|uploadResumableCapture|uploadResumableSource|ShareChunkSource|openDirectShare|open_direct_share)\b")
+for path in CODE:
+    if "target" in path.parts or "node_modules" in path.parts:
+        continue
+    assert not retired.search(path.read_text(encoding="utf-8")), f"Retired hosted upload path: {path}"
+assert "body:" not in share, "Legacy desktop management must never send media bodies"
+print("Retired desktop hosted upload and browser-launch paths absent")

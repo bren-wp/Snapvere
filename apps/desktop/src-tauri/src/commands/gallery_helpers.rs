@@ -52,9 +52,9 @@ fn verified_media_file(path: &Path, expected_size: u64) -> Result<fs::File, Stri
 }
 
 pub(super) const MAX_CLIPBOARD_FILE_BYTES: u64 = 200 * 1024 * 1024;
-const MAX_SHARE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_SHARE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const SHARE_BLOCK: usize = 262_144;
-const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(900);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +96,8 @@ pub(super) fn read_confirmed_chunk(token: &str, offset: u64) -> Result<Vec<u8>, 
     let result = session.read_chunk(offset);
     if result.is_err() {
         *slot = None;
+    } else {
+        session.expires = std::time::Instant::now() + SESSION_TTL;
     }
     result
 }

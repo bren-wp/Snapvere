@@ -3,6 +3,7 @@
 
 mod capture;
 mod commands;
+mod credential_vault;
 mod db;
 mod gallery_delete;
 mod logging;
@@ -17,6 +18,7 @@ mod startup;
 mod state;
 mod tray;
 mod tray_locale;
+mod update_download;
 
 use tauri::Manager;
 
@@ -171,11 +173,17 @@ pub fn run() {
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
+            commands::protect_vault_passphrase,
+            commands::unprotect_vault_passphrase,
             commands::pro_export_batch,
             commands::show_home,
             commands::log_file_path,
             commands::open_capture_folder,
             commands::open_data_folder,
+            commands::begin_update_download,
+            commands::write_update_download,
+            commands::finish_update_download,
+            commands::abort_update_download,
             shortcuts::update_hotkey,
             shortcuts::update_record_hotkey,
             shortcuts::active_hotkeys,

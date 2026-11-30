@@ -2051,6 +2051,58 @@ pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<
     Ok(())
 }
 
+/// Wrap a user-selected passphrase for this Windows user and vault scope.
+#[tauri::command]
+pub async fn protect_vault_passphrase(
+    window: tauri::WebviewWindow,
+    scope: String,
+    passphrase: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::credential_vault::protect(&scope, passphrase)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Retrieval requires native consent even when a renderer possesses the blob.
+#[tauri::command]
+pub async fn unprotect_vault_passphrase(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    scope: String,
+    wrapped: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Err("Windows credential protection unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+        let language = get_app_language(window.clone(), app.clone())?;
+        let labels = crate::tray_locale::vault_unlock_labels(&language);
+        let confirmed = app
+            .dialog()
+            .message(labels[1])
+            .title(labels[0])
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                labels[2].to_owned(),
+                labels[3].to_owned(),
+            ))
+            .parent(&window)
+            .blocking_show();
+        if !confirmed {
+            return Err("Vault unlock cancelled".into());
+        }
+        crate::credential_vault::unprotect(&scope, &wrapped)
+    })
+    .await
+    .map_err(estr)?
+}
+
 #[tauri::command]
 pub async fn delete_screenshot(
     window: tauri::WebviewWindow,
@@ -2273,6 +2325,73 @@ pub(crate) fn show_capture_folder(app: &AppHandle) -> Result<(), String> {
 pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
     require_window_label(window.label(), &["home", "settings"])?;
     show_capture_folder(&app)
+}
+
+/// Save an explicitly selected update package without executing it.
+#[tauri::command]
+pub async fn begin_update_download(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    name: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["settings"])?;
+    if !installed_update_eligible(&app) {
+        return Err("Installed update package unavailable".into());
+    }
+    crate::update_download::validate(&name, size, &sha256)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere")
+            .set_file_name(name.clone())
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let path = selected.into_path().map_err(estr)?;
+        crate::update_download::begin(&path, &name, size, &sha256).map(Some)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn write_update_download(
+    window: tauri::WebviewWindow,
+    token: String,
+    offset: u64,
+    block: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::update_download::write(&token, offset, &block)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn finish_update_download(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    tauri::async_runtime::spawn_blocking(move || crate::update_download::finish(&token))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    crate::update_download::abort(&token)
 }
 
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */

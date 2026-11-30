@@ -97,16 +97,34 @@ function write_new(string $path,string $value): void {
     $fp=fopen($path,'xb'); if (!$fp) throw new RuntimeException();
     try { if (!chmod($path,0600)||fwrite($fp,$value)!==strlen($value)||!fflush($fp)||!fsync($fp)) throw new RuntimeException(); } finally { fclose($fp); }
 }
-function metadata(string $dir): ?array {
+function media_metadata_mac(string $key,string $id,array $m): string {
+    return hash_hmac('sha256','snapvere-media-metadata-v2:'.json_encode([$id,$m['type'],$m['size'],$m['expiresAt'],$m['sha256'],$m['grant'],$m['revoke']],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
+}
+function sign_media_metadata(string $key,string $id,array $m): array {
+    $m['version']=2;$m['mac']=media_metadata_mac($key,$id,$m);return $m;
+}
+function verify_media_metadata(string $key,string $id,array $m): bool {
+    foreach (['type','size','expiresAt','sha256','grant','revoke'] as $field) if (!array_key_exists($field,$m)) return false;
+    if (!array_key_exists('version',$m)&&!array_key_exists('mac',$m)) return count($m)===6;
+    return ($m['version']??null)===2&&count($m)===8&&is_string($m['mac']??null)&&preg_match('/\A[0-9a-f]{64}\z/',$m['mac'])&&hash_equals(media_metadata_mac($key,$id,$m),$m['mac']);
+}
+function metadata(string $dir,string $key): ?array {
     if (is_link($dir)||!is_dir($dir)) return null;
     $p=$dir.'/meta.json'; $media=$dir.'/media';
     if (is_link($p)||is_link($media)||!is_file($p)||!is_file($media)||filesize($p)>4096) return null;
     $pi=lstat($p); $mi=lstat($media);
     if (!$pi||!$mi||$pi['nlink']!==1||$mi['nlink']!==1) return null;
-    $m=json_decode((string)file_get_contents($p,false,null,0,4097),true,8);
+    $fp=@fopen($p,'rb');if (!$fp) return null;
+    try {
+        $before=fstat($fp);
+        if (!$before||($before['mode']&0170000)!==0100000||$before['nlink']!==1||$before['dev']!==$pi['dev']||$before['ino']!==$pi['ino']||$before['size']!==$pi['size']||$before['size']<1||$before['size']>4096) return null;
+        $raw=stream_get_contents($fp,4097);$after=fstat($fp);
+        if (!is_string($raw)||strlen($raw)!==$before['size']||!$after||$after['size']!==$before['size']||$after['nlink']!==1||$after['mtime']!==$before['mtime']||$after['ctime']!==$before['ctime']) return null;
+        $m=json_decode($raw,true,8);
+    } finally {fclose($fp);}
     if (!is_array($m)||!is_string($m['type']??null)||!isset(share_types()[$m['type']])||!is_int($m['size']??null)||$m['size']<1||$m['size']>MAX_SHARE||filesize($media)!==$m['size']||!is_int($m['expiresAt']??null)) return null;
     foreach (['sha256','grant','revoke'] as $k) if (!is_string($m[$k]??null)||!preg_match('/\A[0-9a-f]{64}\z/',$m[$k])) return null;
-    return $m;
+    return verify_media_metadata($key,basename($dir),$m)?$m:null;
 }
 function storage_bytes(string $root): int {
     $bytes=0; $count=0;
@@ -117,7 +135,7 @@ function storage_bytes(string $root): int {
 // Called only under the exclusive storage lock. Never recursively delete an
 // unrecognized directory or remove an unexpired or malformed share. A reader
 // with an already-open handle may finish after expiry or revocation.
-function maintain_expired(string $root,int $now): void {
+function maintain_expired(string $root,int $now): int {
     $removed=0; $scanned=0;
     $entries=new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS);
     foreach ($entries as $entry) {
@@ -125,7 +143,7 @@ function maintain_expired(string $root,int $now): void {
         $name=$entry->getFilename(); $path=$entry->getPathname();
         if ($entry->isLink()) continue;
         if ($entry->isDir() && preg_match('/\A[0-9a-f]{64}\z/',$name)) {
-            $m=metadata($path);
+            $m=metadata($path,share_key($root));
             if (!$m || $m['expiresAt']<1 || $m['expiresAt']>$now) continue;
             $names=scandir($path);
             if ($names!==['.','..','media','meta.json']) continue;
@@ -147,6 +165,7 @@ function maintain_expired(string $root,int $now): void {
             if (unlink($path)) $removed++;
         }
     }
+    return $removed;
 }
 function remove_pending(string $dir): void {
     if (is_link($dir)||!is_dir($dir)) return;
@@ -176,7 +195,7 @@ function stage_media(string $path,int $size,string $type): ?string {
         if (!fflush($out)||!fsync($out)) throw new RuntimeException(); return hash_final($hash);
     } finally { fclose($in); fclose($out); }
 }
-function serve_media(string $dir,array $m): never {
+function serve_media(string $dir,array $m,bool $download=false): never {
     $p=$dir.'/media'; $before=lstat($p); $fp=fopen($p,'rb'); if (!$before||!$fp||is_link($p)) fail_share(404);
     $info=fstat($fp); if (!$info||($info['mode']&0170000)!==0100000||$info['nlink']!==1||$info['ino']!==$before['ino']||$info['dev']!==$before['dev']||$info['size']!==$m['size']) fail_share(404);
     $size=$m['size']; $start=0; $end=$size-1; $range=$_SERVER['HTTP_RANGE']??'';
@@ -206,7 +225,7 @@ function serve_media(string $dir,array $m): never {
     if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$written!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
     if (!fflush($selected)||!rewind($selected)) { fclose($selected); fail_share(503); }
     if ($range!=='') { http_response_code(206); header("Content-Range: bytes $start-$end/$size"); }
-    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
+    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: '.($download?'attachment':'inline').'; filename=Snapvere.'.share_types()[$m['type']]);
     while (!feof($selected)&&!connection_aborted()) {
         $part=fread($selected,65536);
         if ($part===false||$part==='') break;
@@ -254,7 +273,9 @@ function short_dispatch(string $method,string $token): never {
         $raw=file_get_contents('php://input',false,null,0,4097);
         if (!is_string($raw)||strlen($raw)!==(int)$size) fail_share(400);
         $data=json_decode($raw,true,8);
-        if (!is_array($data)||count($data)!==1||!short_destination($data['url']??null)) fail_share(400);
+        if (!is_array($data)||array_diff(array_keys($data),['url','ttl'])||!short_destination($data['url']??null)) fail_share(400);
+        $ttl=array_key_exists('ttl',$data)?$data['ttl']:86400;
+        if (!in_array($ttl,[3600,86400,604800],true)) fail_share(400);
         [$root,$key]=initialize_storage();
         // Reuse the same durable anonymous issuance budget as media shares.
         issue_grant($root,$key);
@@ -262,8 +283,8 @@ function short_dispatch(string $method,string $token): never {
         if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
         try {
             if (storage_bytes($root)+8192>QUOTA||disk_free_space($root)<67117056) fail_share(507);
-            $id=b64u(random_bytes(32)); $revocation=b64u(random_bytes(32));
-            $expires=milliseconds()+86400000; $revoke=hash('sha256',$revocation);
+            $id=b64u(random_bytes(16)); $revocation=b64u(random_bytes(32));
+            $expires=milliseconds()+$ttl*1000; $revoke=hash('sha256',$revocation);
             $record=['url'=>$data['url'],'expiresAt'=>$expires,'revoke'=>$revoke,'mac'=>short_mac($key,hash('sha256',$id),$data['url'],$expires,$revoke)];
             write_new($root.'/short-'.hash('sha256',$id),json_encode($record,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
             share_json(201,['url'=>'https://snpv.re/l/'.$id,'expiresAt'=>$expires,'revocation'=>$revocation]);
