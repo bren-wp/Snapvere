@@ -2,9 +2,6 @@ name: snpv.re live HTTPS acceptance
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'tools/test_snpv_live.py'
-      - '.github/workflows/snpv-live.yml'
   workflow_dispatch:
     inputs:
       exercise:
@@ -14,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: snpv-live-acceptance
+  group: snpv-acceptance-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -24,8 +21,25 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check direct sharing assets and disabled hosted upload routes
+      - name: Require actual APCu for local acceptance
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y php-apcu
+          fi
+          php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'
+      - name: Validate PR source against isolated local PHP, not external hosting
+        if: github.event_name == 'pull_request'
+        run: python tools/test_snpv_live.py --local
+      - name: Record acceptance scope
+        if: github.event_name == 'pull_request' && always()
+        run: |
+          echo '### PR source acceptance' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This check validates the local PHP source. Production HTTPS is not tested or certified by this PR; run the independent workflow dispatch after deployment.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Strict production HTTPS acceptance after deployment
+        if: github.event_name == 'workflow_dispatch' && !inputs.exercise
         run: python tools/test_snpv_live.py
-      - name: Explicit disposable short URL lifecycle acceptance
+      - name: Explicit production short URL lifecycle acceptance
         if: github.event_name == 'workflow_dispatch' && inputs.exercise
         run: python tools/test_snpv_live.py --exercise
