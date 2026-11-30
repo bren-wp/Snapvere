@@ -120,8 +120,10 @@ async function resumeRequest(action: ResumeAction, grant: string, signal: AbortS
   return response;
 }
 class ResumeHttpError extends Error {
-  constructor(readonly status: number) {
+  readonly status: number;
+  constructor(status: number) {
     super("Resume request rejected");
+    this.status = status;
   }
 }
 function retryableResumeError(error: unknown): boolean {

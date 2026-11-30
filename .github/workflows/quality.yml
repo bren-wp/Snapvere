@@ -55,7 +55,7 @@ jobs:
       - name: Regression-test release orchestration (mock GitHub API)
         run: python tools/test_release_preflight.py
       - name: Test private sharing service
-        run: node --test snpv.re/server.test.mjs
+        run: node --test snpv.re/server.test.mjs snpv.re/direct.test.mjs
       - name: Verify update website and all edition download routes
         run: python tools/test_update_site.py
       - name: Verify differential update reconstruction and rejection of corrupted patches

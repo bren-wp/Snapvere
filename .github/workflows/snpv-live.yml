@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       exercise:
-        description: Create and revoke one disposable PNG share and one short link
+        description: Create and revoke one disposable short link; no media upload
         type: boolean
         default: false
 permissions:
@@ -24,8 +24,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check public production routes and desktop CORS
+      - name: Check direct sharing assets and disabled hosted upload routes
         run: python tools/test_snpv_live.py
-      - name: Explicit disposable media and URL lifecycle acceptance
+      - name: Explicit disposable short URL lifecycle acceptance
         if: github.event_name == 'workflow_dispatch' && inputs.exercise
         run: python tools/test_snpv_live.py --exercise

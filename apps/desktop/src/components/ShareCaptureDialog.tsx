@@ -161,7 +161,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   <ShareVaultPanel language={language} result={result} disabled={busy||checkpointBusy||Boolean(pendingGrant)} onBusy={setVaultBusy} onSelect={record=>{setResult(record);setRecovered(true);setRevoked(false);setConfirmRevoke(false);setCopied(false);setError(false);setNotice("");}}/>
   {notice&&<p role="status" className="mt-3 text-sm text-muted">{notice}</p>}
   {busy&&!result&&<button type="button" onClick={()=>controller.current?.abort()} className="snapvere-btn-secondary mt-3 rounded-full px-4 py-2 text-sm">{actions.cancel}</button>}
-  {error&&<p role="alert" className="mt-3 text-sm text-danger">{t.failed}</p>}
+  {error&&<p role="alert" className="mt-3 text-sm text-danger">{recovery.failed}</p>}
   <button type="button" disabled={busy||checkpointBusy||vaultBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
  </dialog>;
 }
