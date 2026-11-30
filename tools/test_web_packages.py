@@ -149,6 +149,12 @@ def main(directory):
             assert request(endpoint + "/media")[2] == png
             code, _, body = request(endpoint + "/media", headers={"Range": "bytes=0-7"})
             assert code == 206 and body == png[:8]
+            media_path = private / hashlib.sha256(result["url"].rsplit("/", 1)[1].encode()).hexdigest() / "media"
+            media_path.write_bytes(b"x" * len(png))
+            assert request(endpoint + "/media")[0] == 404
+            assert request(endpoint + "/media", headers={"Range": "bytes=0-7"})[0] == 404
+            media_path.write_bytes(png)
+            assert request(endpoint + "/media")[2] == png
             assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
             assert request(endpoint, "DELETE", {"Authorization": "Bearer " + result["revocation"]})[0] == 204
             assert request(endpoint)[0] == 404

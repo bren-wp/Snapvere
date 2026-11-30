@@ -180,12 +180,23 @@ function serve_media(string $dir,array $m): never {
         if (!preg_match('/\Abytes=([0-9]{0,9})-([0-9]{0,9})\z/',$range,$r)||($r[1]===''&&$r[2]==='')) { header('Content-Range: bytes */'.$size); fail_share(416); }
         $start=$r[1]===''?max(0,$size-(int)$r[2]):(int)$r[1]; $end=$r[1]!==''&&$r[2]!==''?min($end,(int)$r[2]):$end;
         if ($start>$end||$start>=$size) { header('Content-Range: bytes */'.$size); fail_share(416); }
-        http_response_code(206); header("Content-Range: bytes $start-$end/$size");
     }
-    header('Content-Type: '.$m['type']); header('Content-Length: '.($end-$start+1)); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
-    if (fseek($fp,$start)!==0) exit; $left=$end-$start+1;
-    while ($left>0&&!feof($fp)&&!connection_aborted()) { $b=fread($fp,min(65536,$left)); if ($b===false||$b==='') break; echo $b; $left-=strlen($b); }
-    fclose($fp); exit;
+    // Hash the full opened file, collecting only the requested byte range.
+    // Send no media headers or body until those exact bytes are verified.
+    $hash=hash_init('sha256'); $selected=''; $pos=0;
+    while ($pos<$size) {
+        $b=fread($fp,min(65536,$size-$pos));
+        if ($b===false||$b==='') { fclose($fp); fail_share(404); }
+        $count=strlen($b); hash_update($hash,$b);
+        $from=max($start,$pos); $to=min($end+1,$pos+$count);
+        if ($from<$to) $selected.=substr($b,$from-$pos,$to-$from);
+        $pos+=$count;
+    }
+    $after=fstat($fp); fclose($fp);
+    if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||strlen($selected)!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
+    if ($range!=='') { http_response_code(206); header("Content-Range: bytes $start-$end/$size"); }
+    header('Content-Type: '.$m['type']); header('Content-Length: '.strlen($selected)); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
+    echo $selected; exit;
 }
 
 /** Short links use a separate authenticated record namespace; no remote fetch. */

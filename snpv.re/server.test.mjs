@@ -45,6 +45,13 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
    await rm(original);await rename(saved,original);await rm(other);
    const full=await fetch(endpoint+"/media");assert.deepEqual(Buffer.from(await full.arrayBuffer()),png);
   }
+  // A regular same-size replacement must not leak even via a range request.
+  const mediaPath=join(storage,createHash("sha256").update(share.url.split("/").pop()).digest("hex"),"media");
+  await writeFile(mediaPath,Buffer.alloc(png.length,23));
+  assert.equal((await fetch(endpoint+"/media")).status,404);
+  assert.equal((await fetch(endpoint+"/media",{headers:{Range:"bytes=0-7"}})).status,404);
+  await writeFile(mediaPath,png);
+  assert.deepEqual(Buffer.from(await (await fetch(endpoint+"/media")).arrayBuffer()),png);
   const cors=await fetch(endpoint,{method:"OPTIONS",headers:{Origin:"http://tauri.localhost","Access-Control-Request-Method":"DELETE","Access-Control-Request-Headers":"authorization"}});
   assert.equal(cors.status,204);assert.equal(cors.headers.get("access-control-allow-methods"),"DELETE");
   const denied=await fetch(endpoint,{method:"OPTIONS",headers:{Origin:"https://other.invalid","Access-Control-Request-Method":"DELETE"}});

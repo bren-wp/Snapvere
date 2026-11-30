@@ -5,7 +5,6 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pipeline } from "node:stream/promises";
 import { handleResume, present, syncDirectory } from "./resume.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
@@ -429,8 +428,22 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     const r=range(req.headers.range,meta.size);
     if(!r){res.writeHead(416,{"Content-Range":"bytes */"+meta.size});return res.end();}
     const [start,end]=r,partial=Boolean(req.headers.range);
-    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":end-start+1,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
-    await pipeline(fd.createReadStream({start,end,autoClose:false}),res);
+    // Verify the exact bytes that will be served, not just the pathname and
+    // length. Buffer only the requested range (bounded by the 16 MiB limit).
+    const digest=createHash("sha256"),selected=Buffer.alloc(end-start+1),block=Buffer.alloc(65536);
+    let pos=0,selectedLength=0;
+    while(pos<meta.size){
+     const {bytesRead}=await fd.read(block,0,Math.min(block.length,meta.size-pos),pos);
+     if(!bytesRead)return unavailable(res);
+     digest.update(block.subarray(0,bytesRead));
+     const from=Math.max(start,pos),to=Math.min(end+1,pos+bytesRead);
+     if(from<to){block.copy(selected,selectedLength,from-pos,to-pos);selectedLength+=to-from;}
+     pos+=bytesRead;
+    }
+    const after=await fd.stat();
+    if(selectedLength!==selected.length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
+    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":selected.length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
+    res.end(selected);
    }finally{reads--;if(fd)await fd.close();}
   }catch(e){if(res.headersSent)res.destroy();else json(res,e.code==="ENOENT"?404:500,{error:"Request unavailable"});}
  });server.maxConnections=128;return server;
