@@ -76,8 +76,11 @@ impl Download {
         if offset != self.written || encoded.is_empty() || encoded.len() > BLOCK.div_ceil(3) * 4 {
             return Err("Invalid update block".into());
         }
-        let bytes = STANDARD.decode(encoded).map_err(|_| "Invalid update block")?;
-        if bytes.is_empty() || bytes.len() > BLOCK || bytes.len() as u64 > self.size - self.written {
+        let bytes = STANDARD
+            .decode(encoded)
+            .map_err(|_| "Invalid update block")?;
+        if bytes.is_empty() || bytes.len() > BLOCK || bytes.len() as u64 > self.size - self.written
+        {
             return Err("Invalid update length".into());
         }
         self.file.write_all(&bytes).map_err(|e| e.to_string())?;
@@ -91,7 +94,9 @@ impl Download {
             return Err("Incomplete update".into());
         }
         self.file.as_file().sync_all().map_err(|e| e.to_string())?;
-        self.file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        self.file
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| e.to_string())?;
         let mut digest = Sha256::new();
         let mut block = [0u8; BLOCK];
         let mut total = 0u64;

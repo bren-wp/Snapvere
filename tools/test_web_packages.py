@@ -85,6 +85,9 @@ def main(directory):
                     data["box"]=box
                 return request(base+"/api/v1/direct-signal","POST",headers,json.dumps(data).encode())
             assert signal("create","bad")[0]==400
+            for origin in ("http://tauri.localhost","https://tauri.localhost","tauri://localhost"):
+                code,cors,_=request(base+"/api/v1/direct-signal","OPTIONS",{"Origin":origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"})
+                assert code==204 and cors.get("Access-Control-Allow-Origin")==origin and cors.get("Access-Control-Allow-Methods")=="POST"
             availability=signal("offer")[0]
             assert availability in (404,503)
             if availability==404:

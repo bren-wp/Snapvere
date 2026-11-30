@@ -106,3 +106,15 @@ assert 'https://snpv.re/api/v1/shares' in share
 assert 'credentials: "omit"' in share and 'redirect: "error"' in share
 print("No unreviewed process spawning or network calls; explicit sharing and update feed reviewed")
 print("No third-party analytics or website interaction telemetry is permitted")
+
+# The reviewed desktop sender imports the same direct-only protocol as the
+# public viewer. Its sole network request is encrypted rendezvous JSON.
+direct_sender = (DESKTOP / "lib/directShare.ts").read_text(encoding="utf-8")
+direct_protocol = (ROOT / "snpv.re/direct.mjs").read_text(encoding="utf-8")
+assert 'from "../../../../snpv.re/direct.mjs"' in direct_sender
+assert len(re.findall(r"\bfetch\s*\(", direct_protocol)) == 1
+assert 'fetch(desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"' in direct_protocol
+assert "body:JSON.stringify(payload)" in direct_protocol
+assert "credentials:\"omit\"" in direct_protocol and "redirect:\"error\"" in direct_protocol
+assert "channel.send(block)" in direct_sender and "source.read(base)" in direct_sender
+print("Direct media sender: fixed encrypted signaling endpoint and peer data channel reviewed")

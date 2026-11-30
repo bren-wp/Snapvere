@@ -297,8 +297,14 @@ test("production direct mode never creates new hosted media",async()=>{
   const room="a".repeat(64),offer="O".repeat(80),answer="A".repeat(80);
   const signal=(action,box,origin="https://snpv.re")=>fetch(base+"/api/v1/direct-signal",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({action,room,...(box===undefined?{}:{box})})});
   assert.equal((await signal("create",offer,"https://example.com")).status,400);
+  for(const origin of ["http://tauri.localhost","https://tauri.localhost","tauri://localhost"]){
+   const preflight=await fetch(base+"/api/v1/direct-signal",{method:"OPTIONS",headers:{Origin:origin,"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"content-type"}});
+   assert.equal(preflight.status,204);assert.equal(preflight.headers.get("access-control-allow-origin"),origin);
+   assert.equal(preflight.headers.get("access-control-allow-methods"),"POST");
+   assert.equal((await signal("offer",undefined,origin)).status,404);
+  }
   assert.equal((await signal("offer")).status,404);
-  assert.equal((await signal("create",offer)).status,201);
+  assert.equal((await signal("create",offer,"http://tauri.localhost")).status,201);
   assert.deepEqual(await (await signal("offer")).json(),{box:offer});
   assert.deepEqual(await (await signal("poll")).json(),{box:null});
   assert.equal((await signal("answer",answer)).status,201);

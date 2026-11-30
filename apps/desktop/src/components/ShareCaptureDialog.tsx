@@ -222,7 +222,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const actions=shareActionCopy(language);
  const recovery=shareRecoveryCopy(language);
  const resumable=shareResumeCopy(language);
- const [,, ,legacyTitle]=directCopy[language]??directCopy.en;
+ const [,,,legacyTitle]=directCopy[language]??directCopy.en;
  const [createLink,discovery,keepOpen,preparing,waiting,connected,sending,finished,failed]=nativeCopy[language]??nativeCopy.en;
  const directAbort=useRef<AbortController|null>(null);
  const [directBusy,setDirectBusy]=useState(false),[stun,setStun]=useState(false),[directLink,setDirectLink]=useState("");
@@ -302,6 +302,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
    {directBusy&&<button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm" onClick={()=>directAbort.current?.abort()}>{actions.cancel}</button>}
   </div>
   <h3 className="mb-2 text-sm font-medium">{legacyTitle}</h3>
+  <fieldset disabled={directBusy} className="min-w-0">
   {result ? <div className="space-y-3">
    <label className="block text-sm">{t.link}<input readOnly value={result.url} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
    <button type="button" className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>{void navigator.clipboard.writeText(result.url).then(()=>setCopied(true)).catch(()=>setError(true));}}>{copied?t.copied:t.copy}</button>
@@ -321,6 +322,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
    disabled={busy||vaultBusy} completed={Boolean(result)||revoked} onBusy={setCheckpointBusy} onSaved={()=>{}}
    onRestore={saved=>{setPendingGrant(saved.grant);setGrant(saved.grant);setError(false);setNotice("");}}/>
   <ShareVaultPanel language={language} result={result} disabled={busy||checkpointBusy||Boolean(pendingGrant)} onBusy={setVaultBusy} onSelect={record=>{setResult(record);setRecovered(true);setRevoked(false);setConfirmRevoke(false);setCopied(false);setError(false);setNotice("");}}/>
+  </fieldset>
   {notice&&<p role="status" className="mt-3 text-sm text-muted">{notice}</p>}
   {busy&&!result&&<button type="button" onClick={()=>controller.current?.abort()} className="snapvere-btn-secondary mt-3 rounded-full px-4 py-2 text-sm">{actions.cancel}</button>}
   {error&&<p role="alert" className="mt-3 text-sm text-danger">{recovery.failed}</p>}

@@ -37,7 +37,9 @@ export async function startDirectShare(source:DirectSource,stun:boolean,signal:A
    while(!closed&&sent<source.size&&sent-acked<WINDOW*BLOCK){
     const base=Math.floor(sent/NATIVE_BLOCK)*NATIVE_BLOCK;
     if(base!==nativeOffset){
-     nativeBytes=await source.read(base);nativeOffset=base;
+     signal.throwIfAborted();
+     const bytes=await source.read(base);signal.throwIfAborted();
+     nativeBytes=bytes;nativeOffset=base;
      ensure(nativeBytes.byteLength===Math.min(NATIVE_BLOCK,source.size-base),"Invalid native block");
     }
     ensure(!closed&&channel?.readyState==="open"&&nativeBytes,"Peer unavailable");
