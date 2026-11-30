@@ -369,3 +369,21 @@ pub fn sharing_labels(language: &str) -> [&'static str; 4] {
         _ => ["Share capture?", "The original file will be sent to snpv.re. Anyone with the active link can view it.", "Share", "Cancel"],
     }
 }
+
+/// Native consent for releasing an OS-protected vault passphrase.
+pub fn vault_unlock_labels(language: &str) -> [&'static str; 4] {
+    match language {
+        "hr" => ["Otključati spremljenu lozinku?", "Spremljena lozinka bit će dostupna prozoru Snapvere. Nastavite samo ako vjerujete ovoj sesiji.", "Otključaj", "Odustani"],
+        "de" => ["Gespeicherte Passphrase entsperren?", "Die gespeicherte Passphrase wird im Snapvere-Fenster verfügbar. Fahren Sie nur fort, wenn Sie dieser Sitzung vertrauen.", "Entsperren", "Abbrechen"],
+        "es" => ["¿Desbloquear contraseña guardada?", "La contraseña guardada estará disponible en Snapvere. Continúa solo si confías en esta sesión.", "Desbloquear", "Cancelar"],
+        "fr" => ["Déverrouiller la phrase secrète enregistrée ?", "La phrase secrète sera disponible dans Snapvere. Continuez uniquement si vous faites confiance à cette session.", "Déverrouiller", "Annuler"],
+        "it" => ["Sbloccare la passphrase salvata?", "La passphrase salvata sarà disponibile in Snapvere. Continua solo se ritieni sicura questa sessione.", "Sblocca", "Annulla"],
+        "pt" => ["Desbloquear a frase-passe guardada?", "A frase-passe ficará disponível no Snapvere. Continue apenas se confiar nesta sessão.", "Desbloquear", "Cancelar"],
+        "nl" => ["Opgeslagen wachtwoord ontgrendelen?", "Het opgeslagen wachtwoord wordt beschikbaar in Snapvere. Ga alleen verder als u deze sessie vertrouwt.", "Ontgrendelen", "Annuleren"],
+        "pl" => ["Odblokować zapisane hasło?", "Zapisane hasło będzie dostępne w Snapvere. Kontynuuj tylko, jeśli ufasz tej sesji.", "Odblokuj", "Anuluj"],
+        "cs" => ["Odemknout uložené heslo?", "Uložené heslo bude dostupné v aplikaci Snapvere. Pokračujte, pouze pokud této relaci důvěřujete.", "Odemknout", "Zrušit"],
+        "sk" => ["Odomknúť uložené heslo?", "Uložené heslo bude dostupné v Snapvere. Pokračujte, iba ak dôverujete tejto relácii.", "Odomknúť", "Zrušiť"],
+        "sl" => ["Odkleniti shranjeno geslo?", "Shranjeno geslo bo na voljo v Snapvere. Nadaljujte le, če zaupate tej seji.", "Odkleni", "Prekliči"],
+        _ => ["Unlock saved passphrase?", "The saved passphrase will be available to the Snapvere window. Continue only if you trust this session.", "Unlock", "Cancel"],
+    }
+}

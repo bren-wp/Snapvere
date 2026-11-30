@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import { useRef, useState } from "react";
+import WindowsVaultPassphrase from "./WindowsVaultPassphrase";
 import { checkpointMatchesCapture, loadTransferCheckpoint, removeTransferCheckpoint, saveTransferCheckpoint, type TransferCheckpoint } from "../lib/shareVault";
 import type { Screenshot } from "../lib/types";
 
@@ -37,7 +38,7 @@ export default function TransferCheckpointPanel({shot,language,checkpoint,passwo
   }catch{setMessage(failure);setError(true);}
   finally{running.current=false;setBusy(false);onBusy(false);}
  }
- return <details className="mt-4 border-t border-border pt-3">
+ return <details className="mt-4 border-t border-border pt-3" onToggle={e=>{if(!e.currentTarget.open)setPassword("");}}>
   <summary className="cursor-pointer text-sm font-medium">{title}</summary>
   <p className="my-2 text-xs text-muted">{help}</p>
   <label className="block text-xs text-muted">{pass}<input type="password" autoComplete="off" maxLength={256} disabled={disabled||busy} value={password} onChange={e=>setPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm text-text"/></label>
@@ -46,6 +47,7 @@ export default function TransferCheckpointPanel({shot,language,checkpoint,passwo
    {!checkpoint&&!completed&&<button type="button" disabled={disabled||busy||password.length<12} onClick={()=>void act("restore")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{restore}</button>}
    <button type="button" disabled={disabled||busy||password.length<12} onClick={()=>void act("remove")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{remove}</button>
   </div>
+  <WindowsVaultPassphrase scope="transfer" language={language} password={password} disabled={disabled||busy} onPassword={setPassword} onBusy={value=>{setBusy(value);onBusy(value);}} validate={async secret=>{const saved=await loadTransferCheckpoint(localStorage,secret);if(!saved||!checkpointMatchesCapture(saved,shot))throw new Error();}}/>
   {message&&<p role={error?"alert":"status"} className={error?"mt-2 text-xs text-danger":"mt-2 text-xs text-muted"}>{message}</p>}
  </details>;
 }

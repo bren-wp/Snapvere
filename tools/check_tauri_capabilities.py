@@ -115,6 +115,8 @@ protected_ipc = {
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],
+    "protect_vault_passphrase": ["home"],
+    "unprotect_vault_passphrase": ["home"],
     "copy_media_image": ["home"],
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
@@ -166,3 +168,8 @@ share_source = commands.split("pub async fn begin_share_media(", 1)[1].split("#[
 assert ".blocking_show()" in share_source and "if !confirmed" in share_source
 assert share_source.index("if !confirmed") < share_source.index("gallery_helpers::begin_confirmed_share(")
 assert "ShareSource::open(&path, shot.size_bytes)" in share_source
+
+# OS-protected passphrases may only be recovered after native consent.
+vault_source = commands.split("pub async fn unprotect_vault_passphrase(", 1)[1].split("#[tauri::command]", 1)[0]
+assert ".blocking_show()" in vault_source and "if !confirmed" in vault_source
+assert vault_source.index("if !confirmed") < vault_source.index("crate::credential_vault::unprotect(")

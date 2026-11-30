@@ -4,6 +4,7 @@
 mod capture;
 mod commands;
 mod db;
+mod credential_vault;
 mod gallery_delete;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -171,6 +172,8 @@ pub fn run() {
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
+            commands::protect_vault_passphrase,
+            commands::unprotect_vault_passphrase,
             commands::pro_export_batch,
             commands::show_home,
             commands::log_file_path,

@@ -2051,6 +2051,58 @@ pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<
     Ok(())
 }
 
+/// Wrap a user-selected passphrase for this Windows user and vault scope.
+#[tauri::command]
+pub async fn protect_vault_passphrase(
+    window: tauri::WebviewWindow,
+    scope: String,
+    passphrase: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::credential_vault::protect(&scope, passphrase)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Retrieval requires native consent even when a renderer possesses the blob.
+#[tauri::command]
+pub async fn unprotect_vault_passphrase(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    scope: String,
+    wrapped: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Err("Windows credential protection unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+        let language = get_app_language(window.clone(), app.clone())?;
+        let labels = crate::tray_locale::vault_unlock_labels(&language);
+        let confirmed = app
+            .dialog()
+            .message(labels[1])
+            .title(labels[0])
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                labels[2].to_owned(),
+                labels[3].to_owned(),
+            ))
+            .parent(&window)
+            .blocking_show();
+        if !confirmed {
+            return Err("Vault unlock cancelled".into());
+        }
+        crate::credential_vault::unprotect(&scope, &wrapped)
+    })
+    .await
+    .map_err(estr)?
+}
+
 #[tauri::command]
 pub async fn delete_screenshot(
     window: tauri::WebviewWindow,

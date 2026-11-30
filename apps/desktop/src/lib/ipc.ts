@@ -152,6 +152,10 @@ export const ipc = {
   beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
+  protectVaultPassphrase: (scope: "history" | "transfer", passphrase: string) =>
+    invoke<string>("protect_vault_passphrase", { scope, passphrase }),
+  unprotectVaultPassphrase: (scope: "history" | "transfer", wrapped: string) =>
+    invoke<string>("unprotect_vault_passphrase", { scope, wrapped }),
   /** Pro native builds only: bounded, ID-based, user-approved local folder export. */
   proExportBatch: (ids: string[], preset: ProExportPreset) =>
     invoke<BatchExportReport>("pro_export_batch", { ids, preset }),
