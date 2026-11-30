@@ -168,8 +168,8 @@ test("delta catalog isolates installed editions, platforms and exact base versio
   assert.equal(updateTarget("macos",false,true),null);
   for(const os of ["windows","linux"]) for(const pro of [true,false]) assert.equal(updateTarget(os,pro,false),null);
   assert.throws(()=>parseUpdateManifest({...manifest,product:UPDATE_PRODUCT},"0.2.38",targets[0]));
-  assert.throws(()=>parseUpdateManifest({...manifest,packages:[]},"0.2.38",targets[0]));
-  assert.throws(()=>parseUpdateManifest(manifest,"0.2.37",targets[0]));
+  assert.deepEqual(parseUpdateManifest({...manifest,packages:[]},"0.2.38",targets[0]).packages,[]);
+  assert.deepEqual(parseUpdateManifest(manifest,"0.2.37",targets[0]).packages,[]);
   assert.throws(()=>parseUpdateManifest({...manifest,packages:packages.map((p,i)=>i===0?{...p,name:"Snapvere-Setup.exe"}:p)},"0.2.38",targets[0]));
   assert.equal(parseUpdateManifest(manifest,"0.2.39",targets[0]),null);
 });

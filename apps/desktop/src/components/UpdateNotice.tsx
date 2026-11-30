@@ -5,7 +5,7 @@ import { IS_PRO } from "../lib/edition";
 import { ipc } from "../lib/ipc";
 import type { Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
-import { autoUpdateChecksEnabled, updateTarget, updateDownloadUrl, checkForUpdates, shouldShowReleaseNotice, type AvailableUpdate } from "../lib/updateFeed";
+import { autoUpdateChecksEnabled, updateTarget, updateDownloadUrl, OFFICIAL_DOWNLOAD_URL, checkForUpdates, shouldShowReleaseNotice, type AvailableUpdate } from "../lib/updateFeed";
 import { version as installedVersion } from "../../package.json";
 
 type TextSet = Readonly<{
@@ -67,6 +67,57 @@ const words: Partial<Record<Language, TextSet>> = {
     download: "Prenesi posodobitev", settings: "Poglej posodobitev v nastavitvah", close: "Zapri", automatic: "Samodejno preveri ob zagonu", disabled: "Samodejno preverjanje je izklopljeno. Preverite ročno." },
 };
 
+const unavailableCopy:Record<string,readonly [string,string]>={
+  "en": [
+    "No compatible signed package is published.",
+    "Official downloads"
+  ],
+  "hr": [
+    "Kompatibilan potpisani paket nije objavljen.",
+    "Službena preuzimanja"
+  ],
+  "de": [
+    "Kein kompatibles signiertes Paket veröffentlicht.",
+    "Offizielle Downloads"
+  ],
+  "es": [
+    "No hay paquete firmado compatible.",
+    "Descargas oficiales"
+  ],
+  "fr": [
+    "Aucun paquet signé compatible publié.",
+    "Téléchargements officiels"
+  ],
+  "it": [
+    "Nessun pacchetto firmato compatibile pubblicato.",
+    "Download ufficiali"
+  ],
+  "pt": [
+    "Nenhum pacote assinado compatível publicado.",
+    "Transferências oficiais"
+  ],
+  "nl": [
+    "Geen compatibel ondertekend pakket gepubliceerd.",
+    "Officiële downloads"
+  ],
+  "pl": [
+    "Nie opublikowano zgodnego podpisanego pakietu.",
+    "Oficjalne pliki"
+  ],
+  "cs": [
+    "Kompatibilní podepsaný balíček nebyl zveřejněn.",
+    "Oficiální stažení"
+  ],
+  "sk": [
+    "Kompatibilný podpísaný balík nebol zverejnený.",
+    "Oficiálne stiahnutia"
+  ],
+  "sl": [
+    "Združljiv podpisan paket ni objavljen.",
+    "Uradni prenosi"
+  ]
+};
+
 const AUTO_KEY = "snapvere-auto-update-check";
 const DISMISS_KEY = "snapvere-dismissed-update-version";
 
@@ -80,6 +131,7 @@ export default function UpdateNotice({
 }) {
   const { language } = useLanguage();
   const w = words[language] ?? en;
+  const [noPackage,official]=unavailableCopy[language]??unavailableCopy.en;
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [state, setState] = useState<"idle" | "checking" | "current" | "error">("idle");
   const [selectedPackage, setSelectedPackage] = useState("");
@@ -113,7 +165,7 @@ export default function UpdateNotice({
   const lastAttemptAt = useRef(0);
 
   const check = useCallback(async () => {
-    if (!updateTarget(platformOs, IS_PRO, installed)) {
+    if (!updateTarget(platformOs, IS_PRO, true)) {
       controller.current?.abort();
       setAvailable(null);
       setState("idle");
@@ -125,12 +177,13 @@ export default function UpdateNotice({
     controller.current = active;
     setState("checking");
     try {
-      const target = updateTarget(platformOs, IS_PRO, installed);
+      const target = updateTarget(platformOs, IS_PRO, true);
       if (!target) return;
       const info = await checkForUpdates(installedVersion, active.signal, target);
       if (!active.signal.aborted) {
-        setAvailable(info);
-        setSelectedPackage(info?.packages?.[0]?.name ?? "");
+        const visible=info&&!installed?{...info,packages:[]}:info;
+        setAvailable(visible);
+        setSelectedPackage(visible?.packages?.[0]?.name ?? "");
         setState("current");
       }
     } catch (error) {
@@ -144,7 +197,7 @@ export default function UpdateNotice({
     }
   }, [platformOs, installed]);
   useEffect(() => {
-    if (!updateTarget(platformOs, IS_PRO, installed)) {
+    if (!updateTarget(platformOs, IS_PRO, true)) {
       controller.current?.abort();
       setAvailable(null);
       setState("idle");
@@ -223,7 +276,7 @@ export default function UpdateNotice({
   };
 
   // Only an explicitly supported native platform may use the release catalog.
-  if (!updateTarget(platformOs, IS_PRO, installed)) return null;
+  if (!updateTarget(platformOs, IS_PRO, true)) return null;
   if (mode === "home" && !shouldShowReleaseNotice(available, dismissedVersion)) return null;
   return (
     <section
@@ -241,19 +294,20 @@ export default function UpdateNotice({
             <strong className="text-text">{w.available}: {available.version}</strong>
             {available.notes && <p className="mt-1 line-clamp-2 text-xs text-muted">{available.notes}</p>}
           </div>
-          {mode === "settings" && available.packages && (
+          {mode === "settings" && Boolean(available.packages?.length) && (
             <select aria-label={w.download} value={selectedPackage} onChange={event => setSelectedPackage(event.target.value)}
               className="max-w-full rounded-lg border border-border bg-elevated px-2 py-2 text-xs">
-              {available.packages.map(item => <option key={item.name} value={item.name}>{item.name} · {(item.size / 1048576).toFixed(1)} MiB</option>)}
+              {available.packages?.map(item => <option key={item.name} value={item.name}>{item.name} · {(item.size / 1048576).toFixed(1)} MiB</option>)}
             </select>
           )}
-          <button type="button" disabled={mode === "settings" && !selectedPackage} onClick={() => {
-              const target = updateTarget(platformOs, IS_PRO, installed);
+          <button type="button" onClick={() => {
+              const target = updateTarget(platformOs, IS_PRO, true);
               if (mode === "home") void onAction();
-              else if (target && selectedPackage) void onAction(updateDownloadUrl(available.version, selectedPackage, target, installedVersion));
+              else if (installed && target && selectedPackage) void onAction(updateDownloadUrl(available.version, selectedPackage, target, installedVersion));
+              else void onAction(OFFICIAL_DOWNLOAD_URL);
             }}
             className="rounded-lg bg-accent px-3 py-2 font-semibold text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
-            {mode === "settings" ? w.download : w.settings}
+            {mode === "home" ? w.settings : installed&&selectedPackage?w.download:official}
           </button>
           <button type="button" onClick={dismiss}
             className="rounded-lg px-2 py-2 text-muted hover:text-text"
@@ -262,6 +316,7 @@ export default function UpdateNotice({
       ) : mode === "settings" && (
         <p className="text-muted">{state === "checking" ? w.checking : state === "error" ? w.unreachable : state === "idle" ? w.disabled : w.upToDate}</p>
       )}
+      {mode === "settings" && available&&!selectedPackage&&<p className="mt-2 text-xs text-muted">{noPackage}</p>}
       {mode === "settings" && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <button type="button" disabled={state === "checking"} onClick={() => void check()}

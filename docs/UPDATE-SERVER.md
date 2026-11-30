@@ -53,3 +53,7 @@ The installed desktop path and PHP update catalog now reject any unsigned nonemp
 ## Stable distribution and update trust
 
 Verified Windows/Linux Free/Pro application releases are published as stable (`draft=false`, `prerelease=false`) even if the operating-system binaries are unsigned. Signing status must remain explicit. This does not bypass the cryptographic authenticity requirements of remote differential packages. Main release automation additionally waits for exact-revision native authentication, differential fixture and web deployment checks. No test-key artifact is a public updater.
+
+## Release availability independent of package availability
+
+Manual and opted-in release checks now work on Windows/Linux portable as well as installed editions. A newer release with an empty or incompatible catalog displays its version and an explicit official manual download action, never a fictional update package. Portable clients cannot select installed delta packages. Nonempty catalogs still require a valid signature. Automatic installation remains disabled pending trusted native activation and real signed release assets.

@@ -92,7 +92,6 @@ export function parseUpdateManifest(raw: unknown, currentVersion: string, target
     packages.push({name:item.name,size:item.size,sha256:item.sha256,from:item.from,kind:"delta"});
   }
   const matching = packages.filter(item => packageNames(target).includes(item.name) && item.from === currentVersion);
-  if (!matching.length) throw new Error("No compatible update package");
   return {...result, packages:matching};
 }
 
