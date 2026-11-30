@@ -119,8 +119,20 @@ async function resumeRequest(action: ResumeAction, grant: string, signal: AbortS
   });
   return response;
 }
+class ResumeHttpError extends Error {
+  constructor(readonly status: number) {
+    super("Resume request rejected");
+  }
+}
+function retryableResumeError(error: unknown): boolean {
+  return error instanceof TypeError ||
+    (error instanceof ResumeHttpError && [408, 429, 502, 503, 504].includes(error.status));
+}
 async function resumeOffset(response: Response, size: number): Promise<number> {
-  if (response.status !== 200) throw new Error("Resume request rejected");
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => {});
+    throw new ResumeHttpError(response.status);
+  }
   const data = await readShareJson(response) as {offset?:unknown;size?:unknown;blockSize?:unknown};
   if (data.size!==size || data.blockSize!==RESUME_BLOCK || typeof data.offset!=="number" ||
       !Number.isSafeInteger(data.offset) || data.offset<0 || data.offset>size ||
@@ -150,25 +162,52 @@ export async function uploadResumableSource(source:ShareChunkSource,format:strin
     signal.throwIfAborted();
     if(!(block instanceof ArrayBuffer)||block.byteLength!==end-offset)throw new Error("Invalid confirmed chunk");
     let next:number;
+    const sendBlock=async()=>resumeOffset(await resumeRequest("chunk",grant,signal,{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},block),size);
     try{
-      next=await resumeOffset(await resumeRequest("chunk",grant,signal,{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},block),size);
+      next=await sendBlock();
     }catch(error){
       signal.throwIfAborted();
-      // A committed chunk may have lost its response. Query without sending
-      // any data. If it was not committed, return control to the user.
+      // A lost response can conceal either a committed block or an
+      // uncommitted staged block. Query the original grant before retrying.
       next=await resumeOffset(await resumeRequest("status",grant,signal),size);
-      if(next!==end)throw error;
+      if(next===offset&&retryableResumeError(error)){
+        signal.throwIfAborted();
+        // Exactly one replay of the same confirmed bytes, never a new grant.
+        // A second lost acknowledgement is checked, not replayed again.
+        try{next=await sendBlock();}
+        catch(retryError){
+          signal.throwIfAborted();
+          next=await resumeOffset(await resumeRequest("status",grant,signal),size);
+          if(next!==end)throw retryError;
+        }
+      }else if(next!==end)throw error;
     }
     if(next!==end)throw new Error("Unexpected upload offset");
     offset=next;onProgress(offset,size);
   }
-  try{
+  const finishOnce=async()=>{
     const finish=await resumeRequest("finish",grant,signal);
-    if(finish.status!==201)throw new Error("Upload not finalized");
-    return await parseShareResponse(finish);
-  }catch(error){
+    if(finish.status!==201){
+      await finish.body?.cancel().catch(()=>{});
+      throw new ResumeHttpError(finish.status);
+    }
+    return parseShareResponse(finish);
+  };
+  try{return await finishOnce();}
+  catch(error){
     signal.throwIfAborted();
-    try{return await recoverCapture(grant,signal);}catch{throw error;}
+    // Prefer recovering an already published link without transmitting media.
+    try{return await recoverCapture(grant,signal);}catch{signal.throwIfAborted();}
+    if(!retryableResumeError(error))throw error;
+    // The authenticated prepared-publication journal can complete a final
+    // rename on retry. Only a fully acknowledged upload may request it again.
+    const committed=await resumeOffset(await resumeRequest("status",grant,signal),size);
+    if(committed!==size)throw error;
+    try{return await finishOnce();}
+    catch(retryError){
+      signal.throwIfAborted();
+      try{return await recoverCapture(grant,signal);}catch{throw retryError;}
+    }
   }
 }
 export async function abortResumableCapture(grant:string,signal:AbortSignal){

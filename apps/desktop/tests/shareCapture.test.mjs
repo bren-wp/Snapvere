@@ -167,3 +167,72 @@ test("streamed transfer requests only remaining confirmed blocks and stops on in
  await assert.rejects(uploadResumableSource({...source,read:async()=>new ArrayBuffer(6)},"mp4",grant,3600,signal,()=>{}),/Invalid confirmed chunk/);
  assert.equal(mock.mock.callCount(),before+1);
 });
+
+
+test("lost uncommitted chunk is replayed once with identical confirmed bytes",async t=>{
+ const grant="1700003600000."+"a".repeat(32)+"."+"b".repeat(43),size=7;
+ const bytes=new Uint8Array([1,2,3,4,5,6,7]).buffer;
+ const calls=[];let reads=0,attempts=0,offset=0;
+ const source={size,sha256:"a".repeat(64),read:async()=>{reads++;return bytes;}};
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  const action=url.split("/").pop();calls.push(action);
+  assert.equal(options.headers.Authorization,"Bearer "+grant);
+  if(action==="chunk"){
+   assert.equal(options.body,bytes);assert.equal(options.headers["X-Share-Offset"],"0");
+   if(++attempts===1)throw new TypeError("Connection lost before commit");
+   offset=size;
+  }
+  if(action==="finish")return Response.json({url:link,expiresAt:1700003600000,revocation:token},{status:201});
+  return Response.json({offset,size,blockSize:262144});
+ });
+ assert.equal((await uploadResumableSource(source,"png",grant,3600,new AbortController().signal,()=>{})).url,link);
+ assert.equal(reads,1);
+ assert.deepEqual(calls,["begin","chunk","status","chunk","finish"]);
+});
+test("conflicting staged chunk is not automatically replayed",async t=>{
+ const grant="1700003600000."+"a".repeat(32)+"."+"b".repeat(43),size=7,calls=[];
+ t.mock.method(globalThis,"fetch",async(url)=>{
+  const action=url.split("/").pop();calls.push(action);
+  if(action==="chunk")return new Response(null,{status:409});
+  return Response.json({offset:0,size,blockSize:262144});
+ });
+ await assert.rejects(uploadResumableSource({size,sha256:"a".repeat(64),read:async()=>new ArrayBuffer(size)},"png",grant,3600,new AbortController().signal,()=>{}),/rejected/);
+ assert.deepEqual(calls,["begin","chunk","status"]);
+});
+test("interrupted publication retries finish only after checking full offset",async t=>{
+ const grant="1700003600000."+"a".repeat(32)+"."+"b".repeat(43),size=7,calls=[];
+ let finishes=0;
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  const action=url.split("/").pop();calls.push(action);
+  assert.equal(options.headers.Authorization,"Bearer "+grant);
+  assert.equal(options.body,undefined);
+  if(action==="recover")return new Response(null,{status:404});
+  if(action==="finish"){
+   if(++finishes===1)return new Response(null,{status:503});
+   return Response.json({url:link,expiresAt:1700003600000,revocation:token},{status:201});
+  }
+  return Response.json({offset:size,size,blockSize:262144});
+ });
+ assert.equal((await uploadResumableSource({size,sha256:"a".repeat(64),read:async()=>{throw Error("No retransmission");}},"png",grant,3600,new AbortController().signal,()=>{})).url,link);
+ assert.deepEqual(calls,["begin","finish","recover","status","finish"]);
+});
+test("uncommitted chunk replay is bounded and cancellation prevents further requests",async t=>{
+ const grant="1700003600000."+"a".repeat(32)+"."+"b".repeat(43),size=7,calls=[];
+ const source={size,sha256:"a".repeat(64),read:async()=>new ArrayBuffer(size)};
+ const controller=new AbortController();
+ const mock=t.mock.method(globalThis,"fetch",async(url)=>{
+  const action=url.split("/").pop();calls.push(action);
+  if(action==="chunk")throw new TypeError("offline");
+  return Response.json({offset:0,size,blockSize:262144});
+ });
+ await assert.rejects(uploadResumableSource(source,"png",grant,3600,controller.signal,()=>{}),/offline/);
+ assert.deepEqual(calls,["begin","chunk","status","chunk","status"]);
+ calls.length=0;
+ mock.mock.mockImplementation(async(url)=>{
+  const action=url.split("/").pop();calls.push(action);
+  if(action==="chunk"){controller.abort();throw new TypeError("offline");}
+  return Response.json({offset:0,size,blockSize:262144});
+ });
+ await assert.rejects(uploadResumableSource(source,"png",grant,3600,controller.signal,()=>{}));
+ assert.deepEqual(calls,["begin","chunk"]);
+});
