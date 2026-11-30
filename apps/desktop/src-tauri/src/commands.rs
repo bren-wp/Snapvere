@@ -1965,11 +1965,11 @@ pub async fn copy_media_image(
 
 /// Read only a registered gallery item, never a caller-provided filesystem path.
 #[tauri::command]
-pub async fn read_share_media(
+pub async fn begin_share_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
-) -> Result<Response, String> {
+) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -2023,10 +2023,32 @@ pub async fn read_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        Ok(Response::new(source.read_confirmed(&path)?))
+        gallery_helpers::begin_confirmed_share(path, source)
     })
     .await
     .map_err(estr)?
+}
+
+/// Only a native-confirmed, expiring session can release a verified block.
+#[tauri::command]
+pub async fn read_share_chunk(
+    window: tauri::WebviewWindow,
+    token: String,
+    offset: u64,
+) -> Result<Response, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    gallery_helpers::close_confirmed_share(&token);
+    Ok(())
 }
 
 #[tauri::command]

@@ -1,7 +1,8 @@
 <?php
 // Snapvere by Brendigo
 declare(strict_types=1);
-const MAX_SHARE=16777216;
+const MAX_DIRECT_SHARE=16777216;
+const MAX_SHARE=67108864;
 const QUOTA=2147483648;
 function milliseconds(): int { return (int)floor(microtime(true)*1000); }
 function b64u(string $v): string { return rtrim(strtr(base64_encode($v),'+/','-_'),'='); }
@@ -110,7 +111,7 @@ function metadata(string $dir): ?array {
 function storage_bytes(string $root): int {
     $bytes=0; $count=0;
     $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
-    foreach ($it as $entry) { if (++$count>100000||$it->getDepth()>3||$entry->isLink()) throw new RuntimeException(); if ($entry->isFile()) $bytes+=$entry->getSize(); elseif (!$entry->isDir()) throw new RuntimeException(); }
+    foreach ($it as $entry) { if (++$count>100000||$it->getDepth()>3||$entry->isLink()) throw new RuntimeException(); if ($entry->isFile()) { $info=lstat($entry->getPathname()); if (!$info||$info['nlink']!==1) throw new RuntimeException(); $bytes+=$info['size']; } elseif (!$entry->isDir()) throw new RuntimeException(); }
     return $bytes;
 }
 // Called only under the exclusive storage lock. Never recursively delete an
@@ -133,6 +134,9 @@ function maintain_expired(string $root,int $now): void {
             if (!rename($path,$retired)) continue;
             remove_pending($retired);
             $removed++;
+        } elseif ($entry->isFile() && preg_match('/\Ashort-([0-9a-f]{64})\z/',$name,$short)) {
+            $record=short_record_by_hash($root,share_key($root),$short[1]);
+            if ($record && $record['expiresAt']<=$now && unlink($path)) $removed++;
         } elseif ($entry->isFile() && preg_match('/\Aused-[0-9a-f]{64}\z/',$name)) {
             $info=lstat($path);
             if (!$info||$info['nlink']!==1||!in_array($info['size'],[13,19],true)) continue;
@@ -180,10 +184,106 @@ function serve_media(string $dir,array $m): never {
         if (!preg_match('/\Abytes=([0-9]{0,9})-([0-9]{0,9})\z/',$range,$r)||($r[1]===''&&$r[2]==='')) { header('Content-Range: bytes */'.$size); fail_share(416); }
         $start=$r[1]===''?max(0,$size-(int)$r[2]):(int)$r[1]; $end=$r[1]!==''&&$r[2]!==''?min($end,(int)$r[2]):$end;
         if ($start>$end||$start>=$size) { header('Content-Range: bytes */'.$size); fail_share(416); }
-        http_response_code(206); header("Content-Range: bytes $start-$end/$size");
     }
-    header('Content-Type: '.$m['type']); header('Content-Length: '.($end-$start+1)); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
-    if (fseek($fp,$start)!==0) exit; $left=$end-$start+1;
-    while ($left>0&&!feof($fp)&&!connection_aborted()) { $b=fread($fp,min(65536,$left)); if ($b===false||$b==='') break; echo $b; $left-=strlen($b); }
-    fclose($fp); exit;
+    // Hash the full opened file, collecting only the requested byte range.
+    // Send no media headers or body until those exact bytes are verified.
+    $selected=tmpfile();
+    if (!$selected) { fclose($fp); fail_share(503); }
+    $hash=hash_init('sha256'); $written=0; $pos=0;
+    while ($pos<$size) {
+        $b=fread($fp,min(65536,$size-$pos));
+        if ($b===false||$b==='') { fclose($fp); fail_share(404); }
+        $count=strlen($b); hash_update($hash,$b);
+        $from=max($start,$pos); $to=min($end+1,$pos+$count);
+        if ($from<$to) {
+            $part=substr($b,$from-$pos,$to-$from);
+            if (fwrite($selected,$part)!==strlen($part)) { fclose($fp); fclose($selected); fail_share(503); }
+            $written+=strlen($part);
+        }
+        $pos+=$count;
+    }
+    $after=fstat($fp); fclose($fp);
+    if (!$after||$after['size']!==$info['size']||$after['nlink']!==1||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$written!==$end-$start+1||!hash_equals($m['sha256'],hash_final($hash))||$m['expiresAt']<=milliseconds()) fail_share(404);
+    if (!fflush($selected)||!rewind($selected)) { fclose($selected); fail_share(503); }
+    if ($range!=='') { http_response_code(206); header("Content-Range: bytes $start-$end/$size"); }
+    header('Content-Type: '.$m['type']); header('Content-Length: '.$written); header('Accept-Ranges: bytes'); header('Content-Disposition: inline; filename=Snapvere.'.share_types()[$m['type']]);
+    while (!feof($selected)&&!connection_aborted()) {
+        $part=fread($selected,65536);
+        if ($part===false||$part==='') break;
+        echo $part;
+    }
+    fclose($selected); exit;
+}
+
+/** Short links use a separate authenticated record namespace; no remote fetch. */
+function short_destination(mixed $value): bool {
+    if (!is_string($value)||strlen($value)>2048||!preg_match('/\A[\x21-\x7e]+\z/',$value)||strpbrk($value,"\\<>\"\x60")!==false) return false;
+    if (!preg_match('~\Ahttps?://([A-Za-z0-9.-]+)(?:[/?#]|\z)~',$value,$m)) return false;
+    $host=strtolower($m[1]); $parts=explode('.',$host); $tld=end($parts);
+    if (strlen($host)>253||count($parts)<2||!preg_match('/\A[a-z]{2,63}\z/',$tld)||in_array($tld,['local','localhost','internal','test','invalid','example','onion'],true)) return false;
+    foreach ($parts as $part) if (!preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/',$part)) return false;
+    return true;
+}
+function short_mac(string $key,string $id,string $url,int $expires,string $revoke): string {
+    return hash_hmac('sha256','snapvere-short-v1:'.$id.':'.json_encode([$url,$expires,$revoke],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
+}
+function short_record(string $root,string $key,string $token): ?array {
+    return short_record_by_hash($root,$key,hash('sha256',$token));
+}
+function short_record_by_hash(string $root,string $key,string $id): ?array {
+    if (!preg_match('/\A[0-9a-f]{64}\z/',$id)) return null;
+    $path=$root.'/short-'.$id;
+    if (is_link($path)||!is_file($path)) return null;
+    $before=lstat($path); if (!$before||$before['nlink']!==1||$before['size']<1||$before['size']>4096) return null;
+    $fp=fopen($path,'rb'); if (!$fp) return null;
+    try {
+        $info=fstat($fp); if (!$info||$info['dev']!==$before['dev']||$info['ino']!==$before['ino']||$info['nlink']!==1||$info['size']!==$before['size']) return null;
+        $raw=stream_get_contents($fp,4097); $after=fstat($fp);
+        if (!is_string($raw)||strlen($raw)!==$info['size']||!$after||$after['size']!==$info['size']||$after['mtime']!==$info['mtime']||$after['ctime']!==$info['ctime']||$after['nlink']!==1) return null;
+    } finally { fclose($fp); }
+    $m=json_decode($raw,true,8);
+    if (!is_array($m)||!short_destination($m['url']??null)||!is_int($m['expiresAt']??null)||$m['expiresAt']<1) return null;
+    foreach (['mac','revoke'] as $k) if (!is_string($m[$k]??null)||!preg_match('/\A[0-9a-f]{64}\z/',$m[$k])) return null;
+    if (!hash_equals(short_mac($key,$id,$m['url'],$m['expiresAt'],$m['revoke']),$m['mac'])) return null;
+    return $m;
+}
+function short_dispatch(string $method,string $token): never {
+    if ($method==='POST'&&$token==='') {
+        $size=$_SERVER['CONTENT_LENGTH']??'';
+        if (($_SERVER['HTTP_ORIGIN']??'')!=='https://snpv.re'||($_SERVER['CONTENT_TYPE']??'')!=='application/json'||isset($_SERVER['HTTP_TRANSFER_ENCODING'])||!preg_match('/\A[0-9]{1,4}\z/',(string)$size)||(int)$size<1||(int)$size>4096) fail_share(400);
+        $raw=file_get_contents('php://input',false,null,0,4097);
+        if (!is_string($raw)||strlen($raw)!==(int)$size) fail_share(400);
+        $data=json_decode($raw,true,8);
+        if (!is_array($data)||count($data)!==1||!short_destination($data['url']??null)) fail_share(400);
+        [$root,$key]=initialize_storage();
+        // Reuse the same durable anonymous issuance budget as media shares.
+        issue_grant($root,$key);
+        $lock=fopen($root.'/lock','c');
+        if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
+        try {
+            if (storage_bytes($root)+8192>QUOTA||disk_free_space($root)<67117056) fail_share(507);
+            $id=b64u(random_bytes(32)); $revocation=b64u(random_bytes(32));
+            $expires=milliseconds()+86400000; $revoke=hash('sha256',$revocation);
+            $record=['url'=>$data['url'],'expiresAt'=>$expires,'revoke'=>$revoke,'mac'=>short_mac($key,hash('sha256',$id),$data['url'],$expires,$revoke)];
+            write_new($root.'/short-'.hash('sha256',$id),json_encode($record,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+            share_json(201,['url'=>'https://snpv.re/l/'.$id,'expiresAt'=>$expires,'revocation'=>$revocation]);
+        } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+    if ($token==='') fail_share(404);
+    $root=share_storage(); $key=share_key($root);
+    $record=short_record($root,$key,$token);
+    if (!$record) fail_share(404);
+    if ($method==='GET'&&$record['expiresAt']>milliseconds()) share_json(200,['destination'=>$record['url'],'expiresAt'=>$record['expiresAt']]);
+    if ($method==='DELETE') {
+        $secret=share_bearer();
+        if (!preg_match('/\A[A-Za-z0-9_-]{43}\z/',$secret)||!hash_equals($record['revoke'],hash('sha256',$secret))) fail_share(404);
+        $lock=fopen($root.'/lock','c'); if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
+        try {
+            $record=short_record($root,$key,$token);
+            if (!$record||!hash_equals($record['revoke'],hash('sha256',$secret))) fail_share(404);
+            if (!unlink($root.'/short-'.hash('sha256',$token))) throw new RuntimeException();
+            http_response_code(204); exit;
+        } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+    fail_share(404);
 }

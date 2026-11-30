@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import { ipc } from "../lib/ipc";
-import { requestShareGrant, recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareMime, shareRecoveryCopy, shareResumeCopy, uploadResumableCapture, abortResumableCapture } from "../lib/shareCapture";
+import { requestShareGrant, recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareMime, shareRecoveryCopy, shareResumeCopy, uploadResumableSource, abortResumableCapture } from "../lib/shareCapture";
 import type { Screenshot } from "../lib/types";
 import ShareVaultPanel from "./ShareVaultPanel";
 import TransferCheckpointPanel from "./TransferCheckpointPanel";
-import { captureDigest, checkpointMatchesCapture, saveTransferCheckpoint, type TransferCheckpoint } from "../lib/shareVault";
+import { checkpointMatchesCapture, saveTransferCheckpoint, type TransferCheckpoint } from "../lib/shareVault";
 
 export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screenshot;language:string;onClose:()=>void}) {
  const t=shareCopy(language);
@@ -32,25 +32,27 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const [confirmRevoke,setConfirmRevoke]=useState(false);
  const [revoked,setRevoked]=useState(false);
  const [recovered,setRecovered]=useState(false);
- const [result,setResult]=useState<Awaited<ReturnType<typeof uploadResumableCapture>>|null>(null);
- const supported=Boolean(shareMime(shot.format)) && shot.sizeBytes>0 && shot.sizeBytes <= 16*1024*1024;
+ const [result,setResult]=useState<Awaited<ReturnType<typeof uploadResumableSource>>|null>(null);
+ const supported=Boolean(shareMime(shot.format)) && shot.sizeBytes>0 && shot.sizeBytes <= 64*1024*1024;
  useEffect(()=>{dialog.current?.showModal();return()=>controller.current?.abort();},[]);
  async function submit(resume=false){
   if(controller.current||checkpointBusy||vaultBusy||!supported||(resume&&!pendingGrant)||(!resume&&pendingGrant)||(mustSaveCheckpoint&&checkpointPassword.length<12))return;
   const abort=new AbortController();controller.current=abort;setBusy(true);setError(false);setNotice("");
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let sessionToken:string|undefined;
   try{
-   const bytes=await ipc.readShareMedia(shot.id);
-   if(abort.signal.aborted)throw new Error("Cancelled");
+   const session=await ipc.beginShareMedia(shot.id);
+   sessionToken=session.token;
+   abort.signal.throwIfAborted();
    const password=checkpointPassword;setCheckpointPassword("");
-   const sha256=await captureDigest(bytes);
-   if(resume&&(!checkpoint||!checkpointMatchesCapture(checkpoint,shot)||checkpoint.sha256!==sha256||checkpoint.size!==bytes.byteLength))throw new Error("Capture changed");
-   if(bytes.byteLength!==shot.sizeBytes)throw new Error("Capture changed");
+   const sha256=session.sha256;
+   if(resume&&(!checkpoint||!checkpointMatchesCapture(checkpoint,shot)||checkpoint.sha256!==sha256||checkpoint.size!==session.size))throw new Error("Capture changed");
+   if(session.size!==shot.sizeBytes)throw new Error("Capture changed");
    abort.signal.throwIfAborted();
    timeout=setTimeout(()=>abort.abort(),180000);
    const code=resume?pendingGrant:await requestShareGrant(abort.signal);
    const chosenTtl=resume?pendingTtl:ttl;
-   const pending:TransferCheckpoint={captureId:shot.id,format:shot.format.toLowerCase(),size:bytes.byteLength,sha256,grant:code,ttl:chosenTtl};
+   const pending:TransferCheckpoint={captureId:shot.id,format:shot.format.toLowerCase(),size:session.size,sha256,grant:code,ttl:chosenTtl};
    setCheckpoint(pending);setPendingGrant(code);setPendingTtl(chosenTtl);setGrant(code);
    // When opted in, persist the checkpoint BEFORE transmitting any media.
    // A storage error must not silently downgrade to an unprotected upload.
@@ -60,13 +62,13 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
     setMustSaveCheckpoint(false);
    }
    abort.signal.throwIfAborted();
-   const shared=await uploadResumableCapture(bytes,shot.format,code,chosenTtl,abort.signal,(offset,total)=>setProgress({offset,total}));
+   const shared=await uploadResumableSource({size:session.size,sha256,read:offset=>ipc.readShareChunk(session.token,offset)},shot.format,code,chosenTtl,abort.signal,(offset,total)=>setProgress({offset,total}));
    setResult(shared);setGrant("");setPendingGrant("");setProgress(null);setCheckpoint(null);setMustSaveCheckpoint(false);setRecovered(false);setCopied(false);setConfirmRevoke(false);
   }catch(error){
    if(abort.signal.aborted)setNotice(resumable.paused);
    else if(String(error)!=="Share cancelled")setError(true);
   }
-  finally{clearTimeout(timeout);controller.current=null;setBusy(false);}
+  finally{clearTimeout(timeout);if(sessionToken)await ipc.closeShareMedia(sessionToken).catch(()=>{});controller.current=null;setBusy(false);}
  }
  async function discard(){
   if(controller.current||checkpointBusy||vaultBusy||!pendingGrant)return;

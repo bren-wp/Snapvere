@@ -5,7 +5,7 @@ import {mkdtemp,rm,mkdir,writeFile,readFile,stat,readdir,symlink,rename} from "n
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
-import {createShareServer,createGrant,purgeExpired} from "./server.mjs";
+import {createShareServer,createGrant,purgeExpired,purgeExpiredAuxiliary} from "./server.mjs";
 test("one-use upload, private retrieval, range, revocation and expiry",async()=>{
  const storage=await mkdtemp(join(tmpdir(),"snapvere-share-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
  const server=await createShareServer({storage,key,now:()=>clock});
@@ -45,11 +45,24 @@ test("one-use upload, private retrieval, range, revocation and expiry",async()=>
    await rm(original);await rename(saved,original);await rm(other);
    const full=await fetch(endpoint+"/media");assert.deepEqual(Buffer.from(await full.arrayBuffer()),png);
   }
+  // A regular same-size replacement must not leak even via a range request.
+  const mediaPath=join(storage,createHash("sha256").update(share.url.split("/").pop()).digest("hex"),"media");
+  await writeFile(mediaPath,Buffer.alloc(png.length,23));
+  assert.equal((await fetch(endpoint+"/media")).status,404);
+  assert.equal((await fetch(endpoint+"/media",{headers:{Range:"bytes=0-7"}})).status,404);
+  await writeFile(mediaPath,png);
+  assert.deepEqual(Buffer.from(await (await fetch(endpoint+"/media")).arrayBuffer()),png);
   const cors=await fetch(endpoint,{method:"OPTIONS",headers:{Origin:"http://tauri.localhost","Access-Control-Request-Method":"DELETE","Access-Control-Request-Headers":"authorization"}});
   assert.equal(cors.status,204);assert.equal(cors.headers.get("access-control-allow-methods"),"DELETE");
   const denied=await fetch(endpoint,{method:"OPTIONS",headers:{Origin:"https://other.invalid","Access-Control-Request-Method":"DELETE"}});
   assert.equal(denied.status,404);assert.equal(denied.headers.get("access-control-allow-origin"),null);
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer invalid"}})).status,404);
+  const shareFolder=join(storage,createHash("sha256").update(share.url.split("/").pop()).digest("hex"));
+  const unexpected=join(shareFolder,"unrecognized");
+  await writeFile(unexpected,"preserve");
+  assert.notEqual((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+share.revocation}})).status,204);
+  assert.equal(await readFile(unexpected,"utf8"),"preserve");
+  await rm(unexpected);
   assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+share.revocation}})).status,204);
   assert.equal((await fetch(endpoint)).status,404);
   assert.equal((await recover(grant)).status,404);
@@ -82,4 +95,121 @@ test("storage quota rejects uploads without spending the code or changing existi
   const accepted=await upload();assert.equal(accepted.status,201);
   assert.match((await accepted.json()).url,/^https:\/\/snpv\.re\//);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
+});
+
+test("public short links validate, preview, authenticate and revoke without redirecting",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-short-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
+ const server=await createShareServer({storage,key,now:()=>clock});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,api=base+"/api/v1/links";
+ const post=url=>fetch(api,{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url})});
+ try{
+  for(const url of ["javascript:alert(1)","https://user@github.com","http://127.0.0.1","https://foo.local","https://github.com\\@evil.org"])assert.equal((await post(url)).status,400);
+  const response=await post("https://github.com/bren-wp/Snapvere?x=1#readme");assert.equal(response.status,201);
+  const receipt=await response.json(),id=receipt.url.split("/").pop();
+  const endpoint=api+"/"+id,path=join(storage,"short-"+createHash("sha256").update(id).digest("hex"));
+  assert.deepEqual(await (await fetch(endpoint)).json(),{destination:"https://github.com/bren-wp/Snapvere?x=1#readme",expiresAt:receipt.expiresAt});
+  const preview=await fetch(base+"/l/"+id,{redirect:"manual"});assert.equal(preview.status,200);assert.equal(preview.headers.get("location"),null);
+  const record=await readFile(path,"utf8");await writeFile(path,record.replace("github.com","example.com"));
+  assert.notEqual((await fetch(endpoint)).status,200);await writeFile(path,record);
+  assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer invalid"}})).status,404);
+  assert.equal((await fetch(endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}})).status,204);
+  assert.equal((await fetch(endpoint)).status,404);
+  const second=await (await post("https://example.com/path")).json();
+  clock+=86400001;
+  assert.equal((await fetch(api+"/"+second.url.split("/").pop())).status,404);
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
+});
+
+test("issuance budget survives restart and refuses a tampered ledger",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-rate-")),key="test-only-secret-12345678901234567890";let clock=1700000000000,server,base;
+ const start=async()=>{
+  server=await createShareServer({storage,key,now:()=>clock});
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  base="http://127.0.0.1:"+server.address().port;
+ };
+ const stop=async()=>{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}};
+ const grant=()=>fetch(base+"/api/v1/shares/grant",{method:"POST",headers:{Origin:"http://tauri.localhost"}});
+ try{
+  await start();
+  for(let i=0;i<4;i++)assert.equal((await grant()).status,201);
+  await stop();await start();
+  assert.equal((await grant()).status,429);
+  clock+=3600000;
+  assert.equal((await grant()).status,201);
+  const ledger=join(storage,"rate-v1.json"),raw=await readFile(ledger,"utf8");
+  await writeFile(ledger,raw.replace('"total":1','"total":0'));
+  assert.equal((await grant()).status,500);
+  await writeFile(ledger,raw);
+  assert.equal((await grant()).status,201);
+ }finally{await stop();await rm(storage,{recursive:true,force:true});}
+});
+
+test("resumable sharing survives restart, rejects replay conflicts and recovers publication",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-resume-")),key="test-only-secret-12345678901234567890";const clock=1700000000000;
+ let server,base;
+ const start=async()=>{server=await createShareServer({storage,key,now:()=>clock});await new Promise(r=>server.listen(0,"127.0.0.1",r));base="http://127.0.0.1:"+server.address().port+"/api/v1/shares";};
+ const stop=async()=>{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}};
+ const grant=createGrant(key,clock+3600000);
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64"),payload=Buffer.concat([png,Buffer.alloc(17*1024*1024,7)]);
+ const spec={"X-Share-Type":"image/png","X-Share-Size":String(payload.length),"X-Share-TTL":"3600","X-Share-SHA256":createHash("sha256").update(payload).digest("hex")};
+ const request=(action,headers={},body,code=grant)=>fetch(base+"/resume/"+action,{method:"POST",headers:{Authorization:"Bearer "+code,...headers},body});
+ const chunk=(offset,bytes)=>request("chunk",{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},bytes);
+ try{
+  await start();
+  assert.equal((await request("begin",spec)).status,200);
+  assert.equal((await fetch(base,{method:"POST",headers:{Authorization:"Bearer "+grant,"Content-Type":"image/png","X-Share-TTL":"3600"},body:png})).status,409);
+  assert.equal((await request("finish")).status,409);
+  assert.equal((await chunk(262144,payload.subarray(262144,524288))).status,409);
+  assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
+  await stop();await start();
+  assert.equal((await (await request("status")).json()).offset,262144);
+  assert.equal((await request("begin",{...spec,"X-Share-TTL":"86400"})).status,409);
+  assert.equal((await chunk(0,Buffer.alloc(262144))).status,409);
+  assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
+  for(let offset=262144;offset<payload.length;offset+=262144){
+   assert.equal((await chunk(offset,payload.subarray(offset,offset+262144))).status,200);
+  }
+  const finish=await request("finish");assert.equal(finish.status,201);
+  const receipt=await finish.json(),id=receipt.url.split("/").pop();
+  const recovered=await fetch(base+"/recover",{method:"POST",headers:{Authorization:"Bearer "+grant}});
+  assert.deepEqual(await recovered.json(),receipt);
+  assert.deepEqual(Buffer.from(await (await fetch(base+"/"+id+"/media")).arrayBuffer()),payload);
+  assert.equal((await request("finish")).status,409);
+  const another=createGrant(key,clock+3600000);
+  assert.equal((await request("begin",spec,undefined,another)).status,200);
+  assert.equal((await request("abort",{},undefined,another)).status,204);
+  await stop();await start();
+  assert.equal((await request("abort",{},undefined,another)).status,204);
+  assert.equal((await request("begin",spec,undefined,another)).status,409);
+ }finally{await stop();await rm(storage,{recursive:true,force:true});}
+});
+
+test("offline retention removes only authenticated expired checkpoints and short links",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-retention-")),key="test-only-secret-12345678901234567890";let clock=1700000000000;
+ const server=await createShareServer({storage,key,now:()=>clock});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port;
+ const short=async()=>await (await fetch(base+"/api/v1/links",{method:"POST",headers:{Origin:"https://snpv.re","Content-Type":"application/json"},body:JSON.stringify({url:"https://github.com/"})})).json();
+ const begin=async grant=>fetch(base+"/api/v1/shares/resume/begin",{method:"POST",headers:{Authorization:"Bearer "+grant,"X-Share-Type":"image/png","X-Share-Size":"8","X-Share-TTL":"3600","X-Share-SHA256":"a".repeat(64)}});
+ let stopped=false;
+ try{
+  const first=await short(),second=await short();
+  const linkPath=receipt=>join(storage,"short-"+createHash("sha256").update(receipt.url.split("/").pop()).digest("hex"));
+  const firstPath=linkPath(first),secondPath=linkPath(second);
+  const old=createGrant(key,clock+3600000),fresh=createGrant(key,clock+3600000);
+  assert.equal((await begin(old)).status,200);assert.equal((await begin(fresh)).status,200);
+  const transferPath=grant=>join(storage,"resume-"+createHash("sha256").update(grant).digest("hex"));
+  await writeFile(secondPath,(await readFile(secondPath,"utf8")).replace("github.com","example.com"));
+  await writeFile(join(transferPath(fresh),"unexpected"),"keep");
+  server.closeAllConnections();await new Promise(r=>server.close(r));stopped=true;
+  const before=await purgeExpiredAuxiliary(storage,key,clock);
+  assert.equal(before.transfers.removed,0);assert.equal(before.links.removed,0);
+  const after=await purgeExpiredAuxiliary(storage,key,clock+86400001);
+  assert.deepEqual(after,{transfers:{removed:1,preserved:1},links:{removed:1,preserved:1}});
+  await assert.rejects(stat(firstPath),{code:"ENOENT"});
+  await assert.rejects(stat(transferPath(old)),{code:"ENOENT"});
+  assert.equal(await readFile(join(transferPath(fresh),"unexpected"),"utf8"),"keep");
+  assert.ok((await stat(secondPath)).isFile());
+ }finally{if(!stopped){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(storage,{recursive:true,force:true});}
 });

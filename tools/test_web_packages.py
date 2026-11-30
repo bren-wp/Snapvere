@@ -70,6 +70,27 @@ def main(directory):
         extract(directory, "update.snapvere.com-English.zip", update)
         env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(tmp / "private"))
         assert not (share / "setup.php").exists()
+        short_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "private-short"))
+        proc, base = start(share, short_env, "index.php")
+        try:
+            api = base + "/api/v1/links"
+            headers = {"Origin": "https://snpv.re", "Content-Type": "application/json"}
+            for invalid in ("javascript:alert(1)", "http://127.0.0.1", "https://user@github.com"):
+                assert request(api, "POST", headers, json.dumps({"url": invalid}).encode())[0] == 400
+            destination = "https://github.com/bren-wp/Snapvere?x=1#readme"
+            code, _, body = request(api, "POST", headers, json.dumps({"url": destination}).encode())
+            assert code == 201
+            receipt = json.loads(body)
+            token = receipt["url"].rsplit("/", 1)[1]
+            endpoint = api + "/" + token
+            assert json.loads(request(endpoint)[2]) == {"destination": destination, "expiresAt": receipt["expiresAt"]}
+            code, response_headers, _ = request(base + "/l/" + token)
+            assert code == 200 and response_headers.get("Location") is None
+            assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
+            assert request(endpoint, "DELETE", {"Authorization": "Bearer " + receipt["revocation"]})[0] == 204
+            assert request(endpoint)[0] == 404
+        finally:
+            stop(proc)
         proc, base = start(share, env, "index.php")
         try:
             api = base + "/api/v1/shares"
@@ -128,12 +149,18 @@ def main(directory):
             assert request(endpoint + "/media")[2] == png
             code, _, body = request(endpoint + "/media", headers={"Range": "bytes=0-7"})
             assert code == 206 and body == png[:8]
+            media_path = private / hashlib.sha256(result["url"].rsplit("/", 1)[1].encode()).hexdigest() / "media"
+            media_path.write_bytes(b"x" * len(png))
+            assert request(endpoint + "/media")[0] == 404
+            assert request(endpoint + "/media", headers={"Range": "bytes=0-7"})[0] == 404
+            media_path.write_bytes(png)
+            assert request(endpoint + "/media")[2] == png
             assert request(endpoint, "DELETE", {"Authorization": "Bearer bad"})[0] == 404
             assert request(endpoint, "DELETE", {"Authorization": "Bearer " + result["revocation"]})[0] == 204
             assert request(endpoint)[0] == 404
             assert request(api + "/recover", "POST", {"Authorization": "Bearer " + grant}, b"")[0] == 404
             # Resume one logical upload after a simulated lost chunk acknowledgement.
-            payload=png+b"x"*262144
+            payload=png+b"x"*(17*1024*1024)
             auth={"Authorization":"Bearer "+extra_grants[0]}
             spec={**auth,"X-Share-Type":"image/png","X-Share-Size":str(len(payload)),
                   "X-Share-SHA256":hashlib.sha256(payload).hexdigest(),"X-Share-TTL":"3600"}
@@ -142,14 +169,30 @@ def main(directory):
             assert request(api,"POST",{**headers,**auth},png)[0]==409
             def chunk(offset,body):
                 return request(resume+"chunk","POST",{**auth,"Content-Type":"application/octet-stream","X-Share-Offset":str(offset)},body)
-            assert chunk(262144,payload[262144:])[0]==409
+            assert chunk(262144,payload[262144:524288])[0]==409
             assert request(resume+"finish","POST",auth,b"")[0]==409
             assert chunk(0,payload[:262144])[0]==200
+            assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
+            upload_dir=private/("resume-"+hashlib.sha256(extra_grants[0].encode()).hexdigest())
+            manifest=upload_dir/"upload.json"
+            original_manifest=manifest.read_bytes()
+            manifest.write_bytes(original_manifest.replace(b'"ttl":3600',b'"ttl":86400'))
+            assert request(resume+"status","POST",auth,b"")[0]==404
+            assert request(resume+"begin","POST",spec,b"")[0]==409
+            manifest.write_bytes(original_manifest)
+            # A pre-authentication checkpoint requires explicit same-spec begin.
+            (upload_dir/"upload.mac").unlink()
+            assert request(resume+"status","POST",auth,b"")[0]==404
+            assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
+            assert request(resume+"begin","POST",spec,b"")[0]==200
+            assert (upload_dir/"upload.mac").is_file()
+            assert manifest.read_bytes()==original_manifest
             assert json.loads(request(resume+"status","POST",auth,b"")[2])["offset"]==262144
             assert chunk(0,payload[:262144])[0]==200
             assert chunk(0,b"z"*262144)[0]==409
             assert request(resume+"begin","POST",{**spec,"X-Share-TTL":"86400"},b"")[0]==409
-            assert chunk(262144,payload[262144:])[0]==200
+            for offset in range(262144,len(payload),262144):
+                assert chunk(offset,payload[offset:offset+262144])[0]==200
             code,_,body=request(resume+"finish","POST",auth,b"")
             assert code==201
             committed=json.loads(body)

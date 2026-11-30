@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shareToken, shareMime, revokeCapture, recoverCapture, requestShareGrant, uploadOrRecoverCapture, uploadResumableCapture, abortResumableCapture } from "../src/lib/shareCapture.ts";
+import { shareToken, shareMime, revokeCapture, recoverCapture, requestShareGrant, uploadOrRecoverCapture, uploadResumableCapture, uploadResumableSource, abortResumableCapture } from "../src/lib/shareCapture.ts";
 const token="a".repeat(43), link="https://snpv.re/"+token;
 test("share URLs cannot select an external host, credentials, query or path",()=>{
  assert.equal(shareToken(link),token);
@@ -149,4 +149,21 @@ test("resumable upload rejects unaligned offsets and does not send media after c
  controller.abort();
  await assert.rejects(uploadResumableCapture(bytes,"png",grant,3600,controller.signal,()=>{}));
  assert.equal(mock.mock.callCount(),1);
+});
+
+test("streamed transfer requests only remaining confirmed blocks and stops on invalid native data",async t=>{
+ const grant="1700003600000."+"a".repeat(32)+"."+"b".repeat(43),signal=new AbortController().signal;
+ const size=262144+7,reads=[];
+ const source={size,sha256:"a".repeat(64),read:async(offset,length)=>{reads.push([offset,length]);return new ArrayBuffer(length);}};
+ const mock=t.mock.method(globalThis,"fetch",async(url,options)=>{
+  if(url.endsWith("/begin"))return Response.json({offset:262144,size,blockSize:262144});
+  if(url.endsWith("/chunk")){assert.equal(options.body.byteLength,7);return Response.json({offset:size,size,blockSize:262144});}
+  if(url.endsWith("/finish"))return Response.json({url:link,expiresAt:1700003600000,revocation:token},{status:201});
+  throw Error("Unexpected request");
+ });
+ assert.equal((await uploadResumableSource(source,"mp4",grant,3600,signal,()=>{})).url,link);
+ assert.deepEqual(reads,[[262144,7]]);
+ const before=mock.mock.callCount();
+ await assert.rejects(uploadResumableSource({...source,read:async()=>new ArrayBuffer(6)},"mp4",grant,3600,signal,()=>{}),/Invalid confirmed chunk/);
+ assert.equal(mock.mock.callCount(),before+1);
 });

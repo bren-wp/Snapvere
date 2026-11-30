@@ -248,7 +248,19 @@ impl Db {
              (id, file_path, staged_file_path, thumb_path, staged_thumb_path, committed,
               file_identity, thumb_identity)
              SELECT ?1, ?2, ?3, ?4, ?5, 0, ?6, ?7
-             FROM screenshots WHERE id = ?1 AND file_path = ?2 AND thumb_path IS ?4",
+             FROM screenshots WHERE id = ?1 AND file_path = ?2 AND thumb_path IS ?4
+               AND NOT EXISTS (
+                 SELECT 1 FROM screenshots other WHERE other.id <> ?1
+                   AND (other.file_path IN (?2, ?3, ?4, ?5)
+                     OR other.thumb_path IN (?2, ?3, ?4, ?5))
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM pending_deletions other WHERE other.id <> ?1
+                   AND (other.file_path IN (?2, ?3, ?4, ?5)
+                     OR other.thumb_path IN (?2, ?3, ?4, ?5)
+                     OR other.staged_file_path IN (?2, ?3, ?4, ?5)
+                     OR other.staged_thumb_path IN (?2, ?3, ?4, ?5))
+               )",
             params![
                 job.id,
                 job.file_path,
@@ -259,7 +271,10 @@ impl Db {
                 job.thumb_identity
             ],
         )?;
-        anyhow::ensure!(changed == 1, "Gallery item disappeared before delete");
+        anyhow::ensure!(
+            changed == 1,
+            "Gallery item disappeared or shares a recovery path"
+        );
         Ok(())
     }
 
@@ -301,6 +316,11 @@ impl Db {
                   AND p.thumb_path IS screenshots.thumb_path
                   AND p.file_identity IS NOT NULL
                   AND (p.thumb_path IS NULL OR p.thumb_identity IS NOT NULL)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM screenshots other WHERE other.id <> p.id
+                      AND (other.file_path IN (p.file_path, p.thumb_path, p.staged_file_path, p.staged_thumb_path)
+                        OR other.thumb_path IN (p.file_path, p.thumb_path, p.staged_file_path, p.staged_thumb_path))
+                  )
             )",
             params![id],
         )?;

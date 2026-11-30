@@ -2,15 +2,18 @@
 import { createServer } from "node:http";
 import { constants as fsConstants } from "node:fs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pipeline } from "node:stream/promises";
+import { handleResume, present, syncDirectory, purgeExpiredTransfers } from "./resume.mjs";
+import { finished } from "node:stream/promises";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
 const ttlSet = new Set([3600,86400,604800]);
-const limit = 16*1024*1024;
+const directLimit = 16*1024*1024;
+const limit = 64*1024*1024;
+const readBudget = 64*1024*1024;
 const defaultQuota = 2*1024*1024*1024;
 const diskHeadroom = 64*1024*1024;
 const hash = v => createHash("sha256").update(v).digest("hex");
@@ -47,6 +50,43 @@ function grantCapabilities(key,grant){
  const derive=purpose=>createHmac("sha256",key).update("snapvere-share-v1:"+purpose+":").update(grant).digest("base64url");
  return {token:derive("view"),revocation:derive("revoke")};
 }
+// Public short links never trigger server-side URL fetching or automatic redirects.
+const shortTTL=86400000;
+function validDestination(value){
+ if(typeof value!=="string"||value.length>2048||! /^[\x21-\x7e]+$/.test(value)||/[\\<>"\x60]/.test(value))return false;
+ const match=/^https?:\/\/([A-Za-z0-9.-]+)(?:[/?#]|$)/.exec(value);
+ if(!match)return false;
+ const host=match[1].toLowerCase(),parts=host.split(".");
+ return host.length<=253&&parts.length>=2&&/^[a-z]{2,63}$/.test(parts.at(-1))&&
+  !["local","localhost","internal","test","invalid","example","onion"].includes(parts.at(-1))&&
+  parts.every(part=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
+}
+const shortMAC=(key,id,url,expiresAt,revoke)=>createHmac("sha256",key).update("snapvere-short-v1:"+id+":"+JSON.stringify([url,expiresAt,revoke])).digest("hex");
+async function shortRecord(root,key,id){
+ return shortRecordByHash(root,key,hash(id));
+}
+async function shortRecordByHash(root,key,idHash){
+ if(!shareDirRE.test(idHash))throw Error("Invalid short link identity");
+ const path=join(root,"short-"+idHash),info=await lstat(path);
+ if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size<1||info.size>4096)throw Error("Invalid short link");
+ const fd=await open(path,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+ try{
+  const before=await fd.stat();
+  if(!before.isFile()||before.nlink!==1||before.dev!==info.dev||before.ino!==info.ino||before.size!==info.size)throw Error("Invalid short link");
+  const buffer=Buffer.alloc(4097);let length=0;
+  while(length<buffer.length){
+   const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+   if(!bytesRead)break;
+   length+=bytesRead;
+  }
+  const after=await fd.stat();
+  if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed short link");
+  const record=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+  if(!record||!validDestination(record.url)||!Number.isSafeInteger(record.expiresAt)||record.expiresAt<1||!["revoke","mac"].every(k=>typeof record[k]==="string"&&shareDirRE.test(record[k])))throw Error("Invalid short link");
+  if(!timingSafeEqual(Buffer.from(record.mac,"hex"),Buffer.from(shortMAC(key,idHash,record.url,record.expiresAt,record.revoke),"hex")))throw Error("Invalid short link signature");
+  return record;
+ }finally{await fd.close();}
+}
 function range(value,size){
  if(!value)return [0,size-1];
  const m=/^bytes=(\d*)-(\d*)$/.exec(value);
@@ -69,10 +109,40 @@ async function verifiedMetadata(dir){
  const info=await lstat(dir);
  if(!info.isDirectory()||info.isSymbolicLink())throw Error("Invalid share directory");
  const metaPath=join(dir,"meta.json"),mi=await lstat(metaPath);
- if(!mi.isFile()||mi.isSymbolicLink()||mi.size>4096)throw Error("Invalid share metadata");
- const meta=JSON.parse(await readFile(metaPath,"utf8"));
- if(!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||typeof meta.revoke!=="string"||!shareDirRE.test(meta.revoke))throw Error("Invalid share metadata");
+ if(!mi.isFile()||mi.isSymbolicLink()||mi.nlink!==1||mi.size<1||mi.size>4096)throw Error("Invalid share metadata");
+ const fd=await open(metaPath,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+ let meta;
+ try{
+  const before=await fd.stat();
+  if(!before.isFile()||before.nlink!==1||before.dev!==mi.dev||before.ino!==mi.ino||before.size!==mi.size)throw Error("Invalid share metadata");
+  const buffer=Buffer.alloc(4097);let length=0;
+  while(length<buffer.length){
+   const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+   if(!bytesRead)break;
+   length+=bytesRead;
+  }
+  const after=await fd.stat();
+  if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed share metadata");
+  meta=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+ }finally{await fd.close();}
+ if(!meta||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<1||!["sha256","grant","revoke"].every(k=>typeof meta[k]==="string"&&shareDirRE.test(meta[k])))throw Error("Invalid share metadata");
  return meta;
+}
+// Withdraw the public capability first. Never recursively remove unknown
+// content. A failed cleanup leaves a retired directory for operator review.
+async function retireShare(root,dir,meta){
+ const names=await readdir(dir);
+ if(names.length!==2||!names.includes("media")||!names.includes("meta.json"))throw Error("Unexpected share content");
+ const media=await lstat(join(dir,"media"));
+ if(!media.isFile()||media.isSymbolicLink()||media.nlink!==1||media.size!==meta.size)throw Error("Invalid media");
+ const retired=join(root,"retired-"+randomBytes(16).toString("hex"));
+ await rename(dir,retired);
+ for(const name of ["media","meta.json"]){
+  const path=join(retired,name),info=await lstat(path);
+  if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1)throw Error("Unexpected retired content");
+  await rm(path);
+ }
+ await rmdir(retired);
 }
 // Only recognized, expired server-owned copies may be removed. Unknown,
 // incomplete or malformed records are preserved for explicit operator review.
@@ -85,14 +155,29 @@ export async function purgeExpired(storage,now=Date.now()){
    if(!entry.isDirectory()||entry.isSymbolicLink())throw Error("Invalid directory");
    const meta=await verifiedMetadata(dir);
    if(meta.expiresAt>now)continue;
-   const files=await readdir(dir);
-   if(files.length!==2||!files.includes("media")||!files.includes("meta.json"))throw Error("Unexpected content");
-   const media=await lstat(join(dir,"media"));
-   if(!media.isFile()||media.isSymbolicLink()||media.size!==meta.size)throw Error("Invalid media");
-   await rm(dir,{recursive:true,force:false});removed++;
+   await retireShare(root,dir,meta);removed++;
   }catch{preserved++;}
  }
  return {removed,preserved};
+}
+// Offline maintenance with the original signing key. An invalid or unknown
+// record is retained for operator review, never interpreted as expired.
+export async function purgeExpiredAuxiliary(storage,key,now=Date.now()){
+ if(!key||Buffer.byteLength(key)<32||!Number.isSafeInteger(now))throw Error("Original signing key and valid clock required");
+ const root=await storageRoot(storage);
+ const transfers=await purgeExpiredTransfers(root,key,mime,now);
+ let removed=0,preserved=0,scanned=0;
+ for(const entry of await readdir(root,{withFileTypes:true})){
+  if(++scanned>100000||removed>=32)break;
+  const match=/^short-([a-f0-9]{64})$/.exec(entry.name);
+  if(!match)continue;
+  try{
+   const record=await shortRecordByHash(root,key,match[1]);
+   if(record.expiresAt>now)continue;
+   await rm(join(root,entry.name));await syncDirectory(root);removed++;
+  }catch{preserved++;}
+ }
+ return {transfers,links:{removed,preserved}};
 }
 // Stream into an exclusive staging file with bounded memory and hash
 // the exact bytes written. Never publish a partial request.
@@ -146,8 +231,60 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  const usedInfo=await lstat(used);
  if(!usedInfo.isDirectory()||usedInfo.isSymbolicLink()||(process.platform!=="win32"&&(usedInfo.mode&0o077)))throw Error("Invalid private grant storage");
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
- let uploads=0,reads=0,reserved=0;
- let grantHour=-1,grantTotal=0;const grantClients=new Map();
+ let uploads=0,reads=0,reserved=0,readBytes=0;
+ const activeGrants=new Set();
+ const release=size=>{reserved-=size+4096;};
+ // Persist issuance before responding. One service process per private store
+ // is required; the queue serializes grant and short-link admissions.
+ const ratePath=join(root,"rate-v1.json");
+ const rateMAC=state=>createHmac("sha256",key).update("snapvere-rate-v1:"+JSON.stringify(state)).digest("hex");
+ let rateQueue=Promise.resolve();
+ async function admitClient(address){
+  if(!address)return false;
+  const previous=rateQueue;let unlock;
+  rateQueue=new Promise(resolve=>{unlock=resolve;});
+  await previous;
+  try{
+   const hour=Math.floor(now()/3600000);
+   let state={hour,total:0,clients:{}};
+   let info;
+   try{info=await lstat(ratePath);}catch(error){if(error.code!=="ENOENT")throw error;}
+   if(info){
+    if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size<1||info.size>16384)throw Error("Invalid issuance ledger");
+    const fd=await open(ratePath,fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0)|(fsConstants.O_NONBLOCK||0));
+    let envelope;
+    try{
+     const before=await fd.stat();
+     if(!before.isFile()||before.nlink!==1||before.dev!==info.dev||before.ino!==info.ino||before.size!==info.size)throw Error("Changed issuance ledger");
+     const buffer=Buffer.alloc(16385);let length=0;
+     while(length<buffer.length){
+      const {bytesRead}=await fd.read(buffer,length,buffer.length-length,length);
+      if(!bytesRead)break;
+      length+=bytesRead;
+     }
+     const after=await fd.stat();
+     if(length!==before.size||after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||after.nlink!==1)throw Error("Changed issuance ledger");
+     envelope=JSON.parse(buffer.subarray(0,length).toString("utf8"));
+    }finally{await fd.close();}
+    const old=envelope?.state,mac=envelope?.mac;
+    if(!old||!Number.isSafeInteger(old.hour)||old.hour>hour||!Number.isSafeInteger(old.total)||old.total<0||old.total>60||!old.clients||Array.isArray(old.clients)||typeof old.clients!=="object"||typeof mac!=="string"||!shareDirRE.test(mac)||!timingSafeEqual(Buffer.from(mac,"hex"),Buffer.from(rateMAC(old),"hex")))throw Error("Invalid issuance ledger");
+    const counts=Object.entries(old.clients);
+    if(counts.length>60||counts.some(([id,count])=>!shareDirRE.test(id)||!Number.isInteger(count)||count<1||count>4)||counts.reduce((sum,[,count])=>sum+count,0)!==old.total)throw Error("Invalid issuance counts");
+    if(old.hour===hour)state=old;
+   }
+   const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
+   if(state.total>=60||(state.clients[client]||0)>=4)return false;
+   state.total++;state.clients[client]=(state.clients[client]||0)+1;
+   const tmp=join(root,"rate-"+randomBytes(16).toString("hex")+".tmp");
+   await writeFile(tmp,JSON.stringify({state,mac:rateMAC(state)}),{flag:"wx",mode:0o600,flush:true});
+   await rename(tmp,ratePath);
+   if(process.platform!=="win32"){
+    const directory=await open(root,fsConstants.O_RDONLY|(fsConstants.O_DIRECTORY||0));
+    try{await directory.sync();}finally{await directory.close();}
+   }
+   return true;
+  }finally{unlock();}
+ }
  // Serialize admission; in-flight bytes may be counted twice, deliberately
  // preferring rejection over exceeding the budget.
  let admission=Promise.resolve();
@@ -179,6 +316,9 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    const path=req.url;
    if(!path||!path.startsWith("/")||path.includes("?")||path.includes("#"))return unavailable(res);
    if(req.method==="OPTIONS"&&origins.has(origin)){
+    if(/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.test(path)&&req.headers["access-control-request-method"]==="POST"){
+     res.writeHead(204,{"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"authorization, content-type, x-share-type, x-share-size, x-share-sha256, x-share-ttl, x-share-offset"});return res.end();
+    }
     if(path==="/api/v1/shares/grant"&&req.headers["access-control-request-method"]==="POST"){
      res.writeHead(204,{"Access-Control-Allow-Methods":"POST"});return res.end();
     }
@@ -194,16 +334,39 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     return unavailable(res);
    }
    if(req.method==="GET"&&assets.has(path)){const [file,type]=assets.get(path);const data=await readFile(file);res.writeHead(200,{"Content-Type":type});return res.end(data);}
-   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1)))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
+   if(req.method==="GET"&&(path==="/"||tokenRE.test(path.slice(1))||(path.startsWith("/l/")&&tokenRE.test(path.slice(3))))){const data=await readFile(join(here,"index.html"));res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});return res.end(data);}
+   if(req.method==="POST"&&path==="/api/v1/links"){
+    const size=Number(req.headers["content-length"]);
+    if(origin!=="https://snpv.re"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]||!Number.isSafeInteger(size)||size<1||size>4096)return json(res,400,{error:"Invalid link request"});
+    let chunks=[],length=0;
+    for await(const chunk of req){length+=chunk.length;if(length>size)return json(res,400,{error:"Invalid link request"});chunks.push(chunk);}
+    if(!req.complete||length!==size)return json(res,400,{error:"Invalid link request"});
+    let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid link request"});}
+    if(!data||Object.keys(data).length!==1||!validDestination(data.url))return json(res,400,{error:"Enter a public HTTP or HTTPS URL"});
+    if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
+    if(!await reserve(4096))return json(res,507,{error:"Link storage unavailable"});
+    try{
+     const id=randomBytes(32).toString("base64url"),revocation=randomBytes(32).toString("base64url");
+     const expiresAt=now()+shortTTL,revoke=hash(revocation);
+     const record={url:data.url,expiresAt,revoke,mac:shortMAC(key,hash(id),data.url,expiresAt,revoke)};
+     await writeFile(join(root,"short-"+hash(id)),JSON.stringify(record),{flag:"wx",mode:0o600,flush:true});
+     return json(res,201,{url:"https://snpv.re/l/"+id,expiresAt,revocation});
+    }finally{reserved-=8192;}
+   }
+   const shortMatch=/^\/api\/v1\/links\/([A-Za-z0-9_-]{43})$/.exec(path);
+   if(shortMatch){
+    const id=shortMatch[1],record=await shortRecord(root,key,id);
+    if(req.method==="GET"&&record.expiresAt>now())return json(res,200,{destination:record.url,expiresAt:record.expiresAt});
+    if(req.method==="DELETE"){
+     const auth=req.headers.authorization;
+     if(!auth?.startsWith("Bearer ")||!tokenRE.test(auth.slice(7))||!timingSafeEqual(Buffer.from(hash(auth.slice(7)),"hex"),Buffer.from(record.revoke,"hex")))return unavailable(res);
+     await rm(join(root,"short-"+hash(id)));res.writeHead(204);return res.end();
+    }
+    return unavailable(res);
+   }
    if(req.method==="POST"&&path==="/api/v1/shares/grant"){
     if(!origins.has(origin)||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,400,{error:"Invalid grant request"});
-    const hour=Math.floor(now()/3600000);
-    if(hour!==grantHour){grantHour=hour;grantTotal=0;grantClients.clear();}
-    const address=req.socket.remoteAddress;
-    if(!address)return unavailable(res);
-    const client=createHmac("sha256",key).update("rate:"+hour+":"+address).digest("hex");
-    if(grantTotal>=60||(grantClients.get(client)||0)>=4){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
-    grantTotal++;grantClients.set(client,(grantClients.get(client)||0)+1);
+    if(!await admitClient(req.socket.remoteAddress)){res.setHeader("Retry-After","3600");return json(res,429,{error:"Try again later"});}
     return json(res,201,{grant:createGrant(key,now()+3600000)});
    }
    if(req.method==="POST"&&path==="/api/v1/shares/recover"){
@@ -218,14 +381,27 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(!media.isFile()||media.isSymbolicLink()||media.nlink!==1||media.size!==meta.size)return unavailable(res);
     return json(res,200,{url:"https://snpv.re/"+token,expiresAt:meta.expiresAt,revocation});
    }
+   const resumeMatch=/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.exec(path);
+   if(resumeMatch){
+    if(req.method!=="POST")return json(res,405,{error:"Invalid method"});
+    const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
+    if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
+    const id=hash(grant);
+    if(activeGrants.has(id)||uploads>=2)return json(res,503,{error:"Try again"});
+    activeGrants.add(id);uploads++;
+    try{return await handleResume({req,res,action:resumeMatch[1],root,used,key,grant,now,grantValid,grantCapabilities,mime,reserve,release,json});}
+    finally{activeGrants.delete(id);uploads--;}
+   }
    if(req.method==="POST"&&path==="/api/v1/shares"){
     const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
     if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
     const type=req.headers["content-type"],size=Number(req.headers["content-length"]),ttl=Number(req.headers["x-share-ttl"]);
-    if(!Object.hasOwn(mime,type)||!ttlSet.has(ttl)||!Number.isSafeInteger(size)||size<1||size>limit)return json(res,400,{error:"Invalid type, size or expiry"});
-    if(uploads>=2)return json(res,503,{error:"Try again"});
-    uploads++;let pending,admitted=false;
+    if(!Object.hasOwn(mime,type)||!ttlSet.has(ttl)||!Number.isSafeInteger(size)||size<1||size>directLimit)return json(res,400,{error:"Invalid type, size or expiry"});
+    const id=hash(grant);
+    if(activeGrants.has(id)||uploads>=2)return json(res,503,{error:"Try again"});
+    activeGrants.add(id);uploads++;let pending,admitted=false;
     try{
+     if(await present(join(used,id))||await present(join(root,"resume-"+id))||await present(join(root,hash(grantCapabilities(key,grant).token))))return json(res,409,{error:"Upload code already used"});
      if(!await reserve(size))return json(res,507,{error:"Share storage unavailable"});
      admitted=true;
      pending=await mkdtemp(join(root,"pending-"));
@@ -239,7 +415,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
       await rm(pending,{recursive:true,force:true});pending=null;
       return json(res,401,{error:"Upload code expired"});
      }
-     try{await mkdir(join(used,hash(grant)),{mode:0o700});}
+     try{await mkdir(join(used,hash(grant)),{mode:0o700});await syncDirectory(used);}
      catch(e){
       if(e.code!=="EEXIST")throw e;
       await rm(pending,{recursive:true,force:true});pending=null;
@@ -247,11 +423,12 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
      }
      const {token,revocation}=grantCapabilities(key,grant),expiresAt=now()+ttl*1000;
      await writeFile(join(pending,"meta.json"),JSON.stringify({type,size,expiresAt,sha256,grant:hash(grant),revoke:hash(revocation)}),{flag:"wx",mode:0o600,flush:true});
-     await rename(pending,join(root,hash(token)));pending=null;
+     await syncDirectory(pending);
+     await rename(pending,join(root,hash(token)));pending=null;await syncDirectory(root);
      return json(res,201,{url:"https://snpv.re/"+token,expiresAt,revocation});
     }finally{
      try{if(pending)await rm(pending,{recursive:true,force:true});}
-     finally{if(admitted)reserved-=size+4096;uploads--;}
+     finally{if(admitted)release(size);activeGrants.delete(id);uploads--;}
     }
    }
    const match=/^\/api\/v1\/shares\/([A-Za-z0-9_-]{43})(\/media)?$/.exec(path);
@@ -261,12 +438,12 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    if(req.method==="DELETE"&&!media){
     const secret=req.headers.authorization?.slice(7)||"";
     if(!req.headers.authorization?.startsWith("Bearer ")||!tokenRE.test(secret)||typeof meta.revoke!=="string"||! /^[0-9a-f]{64}$/.test(meta.revoke)||!timingSafeEqual(Buffer.from(hash(secret),"hex"),Buffer.from(meta.revoke,"hex")))return unavailable(res);
-    await rm(dir,{recursive:true,force:true});res.writeHead(204);return res.end();
+    await retireShare(root,dir,meta);res.writeHead(204);return res.end();
    }
    if(req.method!=="GET"||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now())return unavailable(res);
    if(!media)return json(res,200,{type:meta.type,size:meta.size,expiresAt:meta.expiresAt,...(typeof meta.sha256==="string"&&shareDirRE.test(meta.sha256)?{sha256:meta.sha256}:{})});
    if(reads>=16)return json(res,503,{error:"Try again"});
-   reads++;let fd;
+   reads++;let fd,held=0;
    try{
     const path=join(dir,"media");
     const before=await lstat(path);
@@ -277,9 +454,27 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     const r=range(req.headers.range,meta.size);
     if(!r){res.writeHead(416,{"Content-Range":"bytes */"+meta.size});return res.end();}
     const [start,end]=r,partial=Boolean(req.headers.range);
-    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":end-start+1,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
-    await pipeline(fd.createReadStream({start,end,autoClose:false}),res);
-   }finally{reads--;if(fd)await fd.close();}
+    // Verify the exact bytes that will be served, not just the pathname and
+    // length. Cap aggregate response buffers even during slow downloads.
+    const length=end-start+1;
+    if(readBytes+length>readBudget)return json(res,503,{error:"Try again"});
+    held=length;readBytes+=held;
+    const digest=createHash("sha256"),selected=Buffer.alloc(length),block=Buffer.alloc(65536);
+    let pos=0,selectedLength=0;
+    while(pos<meta.size){
+     const {bytesRead}=await fd.read(block,0,Math.min(block.length,meta.size-pos),pos);
+     if(!bytesRead)return unavailable(res);
+     digest.update(block.subarray(0,bytesRead));
+     const from=Math.max(start,pos),to=Math.min(end+1,pos+bytesRead);
+     if(from<to){block.copy(selected,selectedLength,from-pos,to-pos);selectedLength+=to-from;}
+     pos+=bytesRead;
+    }
+    const after=await fd.stat();
+    if(selectedLength!==selected.length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
+    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":selected.length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
+    const sent=finished(res,{cleanup:true});
+    res.end(selected);await sent;
+   }finally{reads--;readBytes-=held;if(fd)await fd.close();}
   }catch(e){if(res.headersSent)res.destroy();else json(res,e.code==="ENOENT"?404:500,{error:"Request unavailable"});}
  });server.maxConnections=128;return server;
 }
@@ -287,7 +482,11 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const key=process.env.SNAPVERE_SHARE_KEY;
  if(!key||Buffer.byteLength(key)<32)throw Error("Strong signing secret required");
  if(process.argv[2]==="grant"){process.stdout.write(createGrant(key,Date.now()+3600000)+"\n");}
- else if(process.argv[2]==="purge-expired"){process.stdout.write(JSON.stringify(await purgeExpired(process.env.SNAPVERE_SHARE_STORAGE))+"\n");}
+ else if(process.argv[2]==="purge-expired"){
+  const now=Date.now(),storage=process.env.SNAPVERE_SHARE_STORAGE;
+  const shares=await purgeExpired(storage,now),auxiliary=await purgeExpiredAuxiliary(storage,key,now);
+  process.stdout.write(JSON.stringify({shares,...auxiliary})+"\n");
+ }
  else if(!process.argv[2]){const server=await createShareServer({storage:process.env.SNAPVERE_SHARE_STORAGE,key,quotaBytes:Number(process.env.SNAPVERE_SHARE_QUOTA_BYTES||defaultQuota)});server.listen(Number(process.env.PORT||8080),"127.0.0.1");}
  else throw Error("Unknown command");
 }

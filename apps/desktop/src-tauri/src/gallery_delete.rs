@@ -33,6 +33,11 @@ fn intent(shot: &Screenshot) -> Result<PendingDeletion> {
     if let Some(ref thumb) = thumbnail {
         ensure!(thumb != &file, "Gallery media and thumbnail paths overlap");
     }
+    let file_identity = capture_identity(&file)?;
+    ensure!(
+        !file_identity.ends_with("|missing"),
+        "Original capture unavailable; preserve gallery record"
+    );
     Ok(PendingDeletion {
         id: shot.id.clone(),
         file_path: shot.file_path.clone(),
@@ -46,7 +51,7 @@ fn intent(shot: &Screenshot) -> Result<PendingDeletion> {
             .transpose()?
             .map(|path| path.to_string_lossy().into_owned()),
         committed: false,
-        file_identity: Some(capture_identity(&file)?),
+        file_identity: Some(file_identity),
         thumb_identity: thumbnail.as_deref().map(capture_identity).transpose()?,
     })
 }
@@ -100,23 +105,34 @@ fn validate_job(job: &PendingDeletion) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) -> Result<()> {
-    use rustix::fs::{renameat_with, RenameFlags, CWD};
+fn rename_verified_noreplace(
+    directory: &PinnedDirectory,
+    source: &Path,
+    destination: &Path,
+    expected: &str,
+) -> Result<()> {
     // Keep the original inode alive until the operation and its checks finish.
     // Linux has no identity-conditional rename; this detects but cannot
     // prevent an adversarial pathname replacement between check and rename.
-    let (file, identity) = open_leaf(source, false)?;
+    let (file, identity) = open_leaf_for(source, false, Some(expected))?;
     ensure!(identity == expected, "Gallery media identity changed");
-    renameat_with(CWD, source, CWD, destination, RenameFlags::NOREPLACE)?;
+    directory
+        .rename_sibling_noreplace(source, destination)
+        .map_err(anyhow::Error::msg)?;
     ensure!(
-        leaf_stamp(&file, &file.metadata()?)? == expected,
+        leaf_stamp(&file, &file.metadata()?, Some(expected))? == expected,
         "Gallery media changed during rename"
     );
     verify_leaf(destination, expected)
 }
 
 #[cfg(windows)]
-fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) -> Result<()> {
+fn rename_verified_noreplace(
+    _directory: &PinnedDirectory,
+    source: &Path,
+    destination: &Path,
+    expected: &str,
+) -> Result<()> {
     use std::mem::{align_of, offset_of, size_of};
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::Win32::Foundation::HANDLE;
@@ -130,7 +146,7 @@ fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) 
             && source.parent() == destination.parent(),
         "Gallery rename requires absolute sibling paths"
     );
-    let (file, identity) = open_leaf(source, true)?;
+    let (file, identity) = open_leaf_for(source, true, Some(expected))?;
     ensure!(
         expected != "missing" && identity == expected,
         "Gallery media identity changed"
@@ -171,7 +187,12 @@ fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) 
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn rename_verified_noreplace(_source: &Path, _destination: &Path, _expected: &str) -> Result<()> {
+fn rename_verified_noreplace(
+    _directory: &PinnedDirectory,
+    _source: &Path,
+    _destination: &Path,
+    _expected: &str,
+) -> Result<()> {
     bail!("Safe gallery rename is unsupported on this platform")
 }
 
@@ -200,6 +221,14 @@ fn pinned_path(directory: &PinnedDirectory, path: &Path) -> Result<PathBuf> {
 }
 
 fn open_leaf(path: &Path, delete_access: bool) -> Result<(fs::File, String)> {
+    open_leaf_for(path, delete_access, None)
+}
+
+fn open_leaf_for(
+    path: &Path,
+    delete_access: bool,
+    expected: Option<&str>,
+) -> Result<(fs::File, String)> {
     let before = fs::symlink_metadata(path)?;
     ensure!(
         before.is_file(),
@@ -252,14 +281,12 @@ fn open_leaf(path: &Path, delete_access: bool) -> Result<(fs::File, String)> {
             "Redirected or multiply linked gallery file"
         );
     }
-    let identity = leaf_stamp(&file, &metadata)?;
+    let identity = leaf_stamp(&file, &metadata, expected)?;
     Ok((file, identity))
 }
 
-/// A versioned journal fingerprint is stronger than an inode/file ID alone.
-/// It is not a content hash and cannot certify identity against a same-user
-/// attacker who can manipulate metadata. Rename does not change file mtime.
-fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
+/// Legacy metadata fingerprint, kept readable for existing recovery journals.
+fn leaf_metadata_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn timestamp(value: SystemTime) -> String {
@@ -280,6 +307,47 @@ fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata) -> Result<String> {
         .map(timestamp)
         .unwrap_or_else(|_| "unavailable".to_owned());
     Ok(format!("v3:{id}:{}:{modified}:{created}", metadata.len()))
+}
+
+/// New intents bind the native identity to the exact streamed content.
+/// Existing v3 intents remain readable; never reinterpret them as v4.
+fn leaf_stamp(file: &fs::File, metadata: &fs::Metadata, expected: Option<&str>) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+
+    let stamp = leaf_metadata_stamp(file, metadata)?;
+    if expected.is_some_and(|value| value.starts_with("v3:")) {
+        return Ok(stamp);
+    }
+    let mut reader = file;
+    reader.seek(SeekFrom::Start(0))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut remaining = metadata.len();
+    while remaining > 0 {
+        let count = remaining.min(buffer.len() as u64) as usize;
+        reader.read_exact(&mut buffer[..count])?;
+        hasher.update(&buffer[..count]);
+        remaining -= count as u64;
+    }
+    ensure!(reader.read(&mut buffer[..1])? == 0, "Gallery media grew");
+    let after = file.metadata()?;
+    ensure!(
+        leaf_metadata_stamp(file, &after)? == stamp,
+        "Gallery media changed during hashing"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            after.nlink() == 1
+                && metadata.ctime() == after.ctime()
+                && metadata.ctime_nsec() == after.ctime_nsec(),
+            "Gallery media changed during hashing"
+        );
+    }
+    reader.seek(SeekFrom::Start(0))?;
+    Ok(format!("v4:{}:{:x}", &stamp[3..], hasher.finalize()))
 }
 
 fn leaf_identity(path: &Path) -> Result<String> {
@@ -307,7 +375,7 @@ fn checked_leaf<'a>(directory: &PinnedDirectory, identity: Option<&'a str>) -> R
         "Gallery directory identity changed"
     );
     ensure!(
-        leaf == "missing" || leaf.starts_with("v3:"),
+        leaf == "missing" || leaf.starts_with("v3:") || leaf.starts_with("v4:"),
         "Deletion journal uses an older identity format; preserve media for recovery"
     );
     Ok(leaf)
@@ -315,7 +383,7 @@ fn checked_leaf<'a>(directory: &PinnedDirectory, identity: Option<&'a str>) -> R
 
 fn verify_leaf(path: &Path, expected: &str) -> Result<()> {
     ensure!(
-        expected != "missing" && leaf_identity(path)? == expected,
+        expected != "missing" && open_leaf_for(path, false, Some(expected))?.1 == expected,
         "Gallery media identity changed"
     );
     Ok(())
@@ -336,7 +404,7 @@ fn stage_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
         );
         return Ok(());
     }
-    rename_verified_noreplace(&source, &staged, expected)
+    rename_verified_noreplace(&directory, &source, &staged, expected)
         .context("Could not stage media for deletion")?;
     verify_leaf(&staged, expected)
 }
@@ -356,7 +424,7 @@ fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()>
         return Ok(());
     }
     if exists(&staged)? {
-        rename_verified_noreplace(&staged, &source, expected)
+        rename_verified_noreplace(&directory, &staged, &source, expected)
             .context("Could not restore staged gallery media")?;
     }
     verify_leaf(&source, expected)?;
@@ -371,7 +439,7 @@ fn remove_verified(path: &Path, expected: &str) -> Result<()> {
         FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
     };
 
-    let (file, identity) = open_leaf(path, true)?;
+    let (file, identity) = open_leaf_for(path, true, Some(expected))?;
     ensure!(identity == expected, "Gallery media identity changed");
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: the verified File owns the live DELETE-capable handle;
@@ -735,6 +803,41 @@ mod tests {
         Ok(())
     }
 
+    fn rename_for_test(source: &Path, target: &Path, expected: &str) -> Result<()> {
+        ensure!(source.parent() == target.parent(), "Expected sibling paths");
+        let directory = pin_parent(source)?;
+        let source = pinned_path(&directory, source)?;
+        let target = pinned_path(&directory, target)?;
+        rename_verified_noreplace(&directory, &source, &target, expected)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn descriptor_rename_does_not_touch_replacement_directory() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let media = folder.path().join("media");
+        let moved = folder.path().join("moved");
+        fs::create_dir(&media)?;
+        let source = media.join("source.png");
+        let target = media.join("target.png");
+        fs::write(&source, b"original")?;
+        let directory = pin_parent(&source)?;
+        let pinned_source = pinned_path(&directory, &source)?;
+        let pinned_target = pinned_path(&directory, &target)?;
+        let identity = leaf_identity(&pinned_source)?;
+        fs::rename(&media, &moved)?;
+        fs::create_dir(&media)?;
+        fs::write(&source, b"replacement")?;
+        fs::write(&target, b"unrelated destination")?;
+
+        rename_verified_noreplace(&directory, &pinned_source, &pinned_target, &identity)?;
+        assert_eq!(fs::read(moved.join("target.png"))?, b"original");
+        assert!(!moved.join("source.png").exists());
+        assert_eq!(fs::read(&source)?, b"replacement");
+        assert_eq!(fs::read(&target)?, b"unrelated destination");
+        Ok(())
+    }
+
     #[test]
     fn rename_never_replaces_an_existing_destination() -> Result<()> {
         let folder = tempfile::tempdir()?;
@@ -743,7 +846,7 @@ mod tests {
         fs::write(&source, b"source")?;
         fs::write(&target, b"target")?;
         let identity = leaf_identity(&source)?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(source)?, b"source");
         assert_eq!(fs::read(target)?, b"target");
         Ok(())
@@ -759,13 +862,13 @@ mod tests {
         let identity = leaf_identity(&source)?;
         fs::rename(&source, &backup)?;
         fs::write(&source, b"replacement")?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(&source)?, b"replacement");
         assert_eq!(fs::read(&backup)?, b"original");
         assert!(!target.exists());
         fs::remove_file(&source)?;
         fs::rename(&backup, &source)?;
-        rename_verified_noreplace(&source, &target, &identity)?;
+        rename_for_test(&source, &target, &identity)?;
         assert!(!source.exists());
         assert_eq!(fs::read(&target)?, b"original");
         assert_eq!(leaf_identity(&target)?, identity);
@@ -781,11 +884,11 @@ mod tests {
         fs::write(&source, b"original")?;
         let identity = leaf_identity(&source)?;
         let (locked, _) = open_leaf(&source, false)?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(&source)?, b"original");
         assert!(!target.exists());
         drop(locked);
-        rename_verified_noreplace(&source, &target, &identity)?;
+        rename_for_test(&source, &target, &identity)?;
         assert_eq!(fs::read(target)?, b"original");
         Ok(())
     }
@@ -823,6 +926,68 @@ mod tests {
             fs::read(&shot.file_path)?,
             b"modified original with different length"
         );
+        assert!(!Path::new(&job.staged_file_path).exists());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.pending_delete(&shot.id)?.is_some());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn shared_registered_media_prevents_gallery_deletion() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let job = intent(&shot)?;
+        let mut other = db.get(&shot.id)?.context("Missing fixture")?;
+        other.id = Uuid::new_v4().to_string();
+        db.insert(&other)?;
+        assert!(delete(&mut db, &shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.get(&other.id)?.is_some());
+        assert!(db.pending_deletions()?.is_empty());
+        assert_eq!(fs::read(&shot.file_path)?, b"original");
+        assert!(!Path::new(&job.staged_file_path).exists());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn shared_path_added_after_preparation_blocks_commit() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let job = intent(&shot)?;
+        db.prepare_delete(&job)?;
+        let mut other = db.get(&shot.id)?.context("Missing fixture")?;
+        other.id = Uuid::new_v4().to_string();
+        other.file_path = job.staged_file_path.clone();
+        db.insert(&other)?;
+        assert!(db.commit_delete(&shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.get(&other.id)?.is_some());
+        assert!(
+            !db.pending_delete(&shot.id)?
+                .context("Missing journal")?
+                .committed
+        );
+        assert_eq!(fs::read(&shot.file_path)?, b"original");
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn same_length_content_change_with_restored_mtime_blocks_staging() -> Result<()> {
+        let (folder, db, shot) = fixture()?;
+        let modified = fs::metadata(&shot.file_path)?.modified()?;
+        let job = intent(&shot)?;
+        db.prepare_delete(&job)?;
+        fs::write(&shot.file_path, b"tampered")?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&shot.file_path)?
+            .set_modified(modified)?;
+        assert!(stage_files(&job).is_err());
+        assert_eq!(fs::read(&shot.file_path)?, b"tampered");
         assert!(!Path::new(&job.staged_file_path).exists());
         assert!(db.get(&shot.id)?.is_some());
         assert!(db.pending_delete(&shot.id)?.is_some());
@@ -1261,6 +1426,21 @@ mod tests {
         assert_eq!(fs::read(&shot.file_path)?, b"original");
         assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
         assert!(db.pending_deletions()?.is_empty());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn unavailable_original_preserves_gallery_record() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let original = folder.join("offline.png");
+        fs::rename(&shot.file_path, &original)?;
+        assert!(delete(&mut db, &shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.pending_deletions()?.is_empty());
+        assert_eq!(fs::read(&original)?, b"original");
+        assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
         drop(db);
         fs::remove_dir_all(folder)?;
         Ok(())
