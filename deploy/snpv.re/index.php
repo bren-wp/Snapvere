@@ -43,7 +43,7 @@ try {
         [$token,$revocation]=capabilities($key,$bearer); $dir=$root.'/'.hash('sha256',$token);
         if ($id==='recover') {
             if ((int)($_SERVER['CONTENT_LENGTH']??0)!==0 || isset($_SERVER['HTTP_TRANSFER_ENCODING'])) fail_share(400);
-            $m=metadata($dir);
+            $m=metadata($dir,$key);
             if (!$m || $m['expiresAt']<=milliseconds() || !hash_equals($m['grant'],hash('sha256',$bearer)) || !hash_equals($m['revoke'],hash('sha256',$revocation))) fail_share(404);
             share_json(200,['url'=>'https://snpv.re/'.$token,'expiresAt'=>$m['expiresAt'],'revocation'=>$revocation]);
         }
@@ -66,7 +66,7 @@ try {
             if ($digest===null) { remove_pending($pending); $pending=null; fail_share(415); }
             if (!grant_ok($key,$bearer)) { remove_pending($pending); $pending=null; fail_share(401); }
             $expiry=milliseconds()+(int)$ttl*1000;
-            $m=['type'=>$type,'size'=>$size,'expiresAt'=>$expiry,'sha256'=>$digest,'grant'=>hash('sha256',$bearer),'revoke'=>hash('sha256',$revocation)];
+            $m=sign_media_metadata($key,hash('sha256',$token),['type'=>$type,'size'=>$size,'expiresAt'=>$expiry,'sha256'=>$digest,'grant'=>hash('sha256',$bearer),'revoke'=>hash('sha256',$revocation)]);
             write_new($pending.'/meta.json',json_encode($m,JSON_THROW_ON_ERROR));
             write_new($used,(string)milliseconds());
             if (!rename($pending,$dir)) throw new RuntimeException();
@@ -75,13 +75,13 @@ try {
         } finally { if ($pending!==null) remove_pending($pending); flock($lock,LOCK_UN); fclose($lock); }
     }
     if ($id===''||$id==='recover'||$id==='grant') fail_share(404);
-    $dir=$root.'/'.hash('sha256',$id); $m=metadata($dir);
+    $dir=$root.'/'.hash('sha256',$id); $m=metadata($dir,$key);
     if (!$m) fail_share(404);
     if ($method==='DELETE' && !$media) {
         if (!preg_match('/\A[A-Za-z0-9_-]{43}\z/',$bearer)||!hash_equals($m['revoke'],hash('sha256',$bearer))) fail_share(404);
         $lock=fopen($root.'/lock','c');
         if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) fail_share(503);
-        $m=metadata($dir);
+        $m=metadata($dir,$key);
         if (!$m||!hash_equals($m['revoke'],hash('sha256',$bearer))) fail_share(404);
         // Rename before cleanup: immediately withdraw the public reference.
         $retired=$root.'/retired-'.bin2hex(random_bytes(16));

@@ -160,7 +160,19 @@ def main(directory):
             endpoint = api + "/" + result["url"].rsplit("/", 1)[1]
             assert request(api, "POST", headers, png)[0] == 409
             assert json.loads(request(api + "/recover", "POST", {"Authorization": "Bearer " + grant}, b"")[2]) == result
-            assert json.loads(request(endpoint)[2])["sha256"] == hashlib.sha256(png).hexdigest()
+            public_meta=json.loads(request(endpoint)[2])
+            assert public_meta["sha256"] == hashlib.sha256(png).hexdigest() and "mac" not in public_meta
+            meta_path=private/hashlib.sha256(result["url"].rsplit("/",1)[1].encode()).hexdigest()/"meta.json"
+            original_metadata=meta_path.read_bytes()
+            changed=json.loads(original_metadata)
+            assert changed["version"]==2
+            changed["expiresAt"]+=1000
+            meta_path.write_text(json.dumps(changed))
+            assert request(endpoint)[0]==404
+            assert request(endpoint+"/download")[0]==404
+            assert request(api+"/recover","POST",{"Authorization":"Bearer "+grant},b"")[0]==404
+            assert request(endpoint,"DELETE",{"Authorization":"Bearer "+result["revocation"]})[0]==404
+            meta_path.write_bytes(original_metadata)
             assert request(endpoint + "/media")[2] == png
             code, headers_download, body = request(endpoint + "/download")
             assert code==200 and body==png and headers_download.get("Content-Disposition")=="attachment; filename=Snapvere.png"

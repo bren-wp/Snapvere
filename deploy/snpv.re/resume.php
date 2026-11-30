@@ -101,7 +101,7 @@ function publication_verify(string $pending,string $used,string $key,int $deadli
     if (!is_array($meta)||($receipt['deadline']??null)!==$deadline||($meta['grant']??null)!==$grantHash||($meta['revoke']??null)!==hash('sha256',$revocation)
         ||!is_string($meta['type']??null)||!isset(share_types()[$meta['type']])||!is_int($meta['size']??null)||$meta['size']<1||$meta['size']>MAX_SHARE
         ||!is_string($meta['sha256']??null)||!preg_match('/\A[0-9a-f]{64}\z/',$meta['sha256'])||!is_int($meta['expiresAt']??null)||$meta['expiresAt']<=milliseconds()||$meta['expiresAt']>$deadline+604800000
-        ||!is_string($receipt['mac']??null)||!hash_equals(publication_mac($key,$deadline,$destination,$meta),$receipt['mac'])) return null;
+        ||!verify_media_metadata($key,$destination,$meta)||!is_string($receipt['mac']??null)||!hash_equals(publication_mac($key,$deadline,$destination,$meta),$receipt['mac'])) return null;
     if (is_link($pending)||!is_dir($pending)||scandir($pending)!==['.','..','media','meta.json']) return null;
     if (resume_read_file($pending.'/meta.json',4096)!==json_encode($meta,JSON_THROW_ON_ERROR)) return null;
     $path=$pending.'/media';clearstatcache(true,$path);$before=@lstat($path);
@@ -260,7 +260,7 @@ function resume_dispatch(string $action,string $method): never {
             }
             if (!grant_ok($key,$grant)) {remove_pending($pending);fail_share(401);}
             $expiry=milliseconds()+$m['ttl']*1000;
-            $meta=['type'=>$m['type'],'size'=>$m['size'],'expiresAt'=>$expiry,'sha256'=>$actual,'grant'=>$hash,'revoke'=>hash('sha256',$revocation)];
+            $meta=sign_media_metadata($key,$destination,['type'=>$m['type'],'size'=>$m['size'],'expiresAt'=>$expiry,'sha256'=>$actual,'grant'=>$hash,'revoke'=>hash('sha256',$revocation)]);
             write_new($pending.'/meta.json',json_encode($meta,JSON_THROW_ON_ERROR));
             write_new($used,json_encode(['deadline'=>$deadline,'meta'=>$meta,'mac'=>publication_mac($key,$deadline,$destination,$meta)],JSON_THROW_ON_ERROR));
             if (!publication_verify($pending,$used,$key,$deadline,$destination,$hash,$revocation)||!grant_ok($key,$grant)) fail_share(409);

@@ -97,16 +97,34 @@ function write_new(string $path,string $value): void {
     $fp=fopen($path,'xb'); if (!$fp) throw new RuntimeException();
     try { if (!chmod($path,0600)||fwrite($fp,$value)!==strlen($value)||!fflush($fp)||!fsync($fp)) throw new RuntimeException(); } finally { fclose($fp); }
 }
-function metadata(string $dir): ?array {
+function media_metadata_mac(string $key,string $id,array $m): string {
+    return hash_hmac('sha256','snapvere-media-metadata-v2:'.json_encode([$id,$m['type'],$m['size'],$m['expiresAt'],$m['sha256'],$m['grant'],$m['revoke']],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$key);
+}
+function sign_media_metadata(string $key,string $id,array $m): array {
+    $m['version']=2;$m['mac']=media_metadata_mac($key,$id,$m);return $m;
+}
+function verify_media_metadata(string $key,string $id,array $m): bool {
+    foreach (['type','size','expiresAt','sha256','grant','revoke'] as $field) if (!array_key_exists($field,$m)) return false;
+    if (!array_key_exists('version',$m)&&!array_key_exists('mac',$m)) return count($m)===6;
+    return ($m['version']??null)===2&&count($m)===8&&is_string($m['mac']??null)&&preg_match('/\A[0-9a-f]{64}\z/',$m['mac'])&&hash_equals(media_metadata_mac($key,$id,$m),$m['mac']);
+}
+function metadata(string $dir,string $key): ?array {
     if (is_link($dir)||!is_dir($dir)) return null;
     $p=$dir.'/meta.json'; $media=$dir.'/media';
     if (is_link($p)||is_link($media)||!is_file($p)||!is_file($media)||filesize($p)>4096) return null;
     $pi=lstat($p); $mi=lstat($media);
     if (!$pi||!$mi||$pi['nlink']!==1||$mi['nlink']!==1) return null;
-    $m=json_decode((string)file_get_contents($p,false,null,0,4097),true,8);
+    $fp=@fopen($p,'rb');if (!$fp) return null;
+    try {
+        $before=fstat($fp);
+        if (!$before||($before['mode']&0170000)!==0100000||$before['nlink']!==1||$before['dev']!==$pi['dev']||$before['ino']!==$pi['ino']||$before['size']!==$pi['size']||$before['size']<1||$before['size']>4096) return null;
+        $raw=stream_get_contents($fp,4097);$after=fstat($fp);
+        if (!is_string($raw)||strlen($raw)!==$before['size']||!$after||$after['size']!==$before['size']||$after['nlink']!==1||$after['mtime']!==$before['mtime']||$after['ctime']!==$before['ctime']) return null;
+        $m=json_decode($raw,true,8);
+    } finally {fclose($fp);}
     if (!is_array($m)||!is_string($m['type']??null)||!isset(share_types()[$m['type']])||!is_int($m['size']??null)||$m['size']<1||$m['size']>MAX_SHARE||filesize($media)!==$m['size']||!is_int($m['expiresAt']??null)) return null;
     foreach (['sha256','grant','revoke'] as $k) if (!is_string($m[$k]??null)||!preg_match('/\A[0-9a-f]{64}\z/',$m[$k])) return null;
-    return $m;
+    return verify_media_metadata($key,basename($dir),$m)?$m:null;
 }
 function storage_bytes(string $root): int {
     $bytes=0; $count=0;
@@ -125,7 +143,7 @@ function maintain_expired(string $root,int $now): void {
         $name=$entry->getFilename(); $path=$entry->getPathname();
         if ($entry->isLink()) continue;
         if ($entry->isDir() && preg_match('/\A[0-9a-f]{64}\z/',$name)) {
-            $m=metadata($path);
+            $m=metadata($path,share_key($root));
             if (!$m || $m['expiresAt']<1 || $m['expiresAt']>$now) continue;
             $names=scandir($path);
             if ($names!==['.','..','media','meta.json']) continue;

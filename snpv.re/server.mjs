@@ -3,9 +3,9 @@ import { createServer } from "node:http";
 import { constants as fsConstants } from "node:fs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handleResume, present, syncDirectory, purgeExpiredTransfers } from "./resume.mjs";
+import { handleResume, present, syncDirectory, purgeExpiredTransfers, signShareMetadata, verifyShareMetadata } from "./resume.mjs";
 import { pipeline } from "node:stream/promises";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
@@ -107,7 +107,7 @@ async function storageRoot(storage){
  return actual;
 }
 const shareDirRE=/^[0-9a-f]{64}$/;
-async function verifiedMetadata(dir){
+async function verifiedMetadata(dir,key){
  const info=await lstat(dir);
  if(!info.isDirectory()||info.isSymbolicLink())throw Error("Invalid share directory");
  const metaPath=join(dir,"meta.json"),mi=await lstat(metaPath);
@@ -128,6 +128,7 @@ async function verifiedMetadata(dir){
   meta=JSON.parse(buffer.subarray(0,length).toString("utf8"));
  }finally{await fd.close();}
  if(!meta||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<1||!["sha256","grant","revoke"].every(k=>typeof meta[k]==="string"&&shareDirRE.test(meta[k])))throw Error("Invalid share metadata");
+ if(!verifyShareMetadata(key,basename(dir),meta))throw Error("Invalid share metadata authentication");
  return meta;
 }
 // Withdraw the public capability first. Never recursively remove unknown
@@ -148,14 +149,14 @@ async function retireShare(root,dir,meta){
 }
 // Only recognized, expired server-owned copies may be removed. Unknown,
 // incomplete or malformed records are preserved for explicit operator review.
-export async function purgeExpired(storage,now=Date.now()){
+export async function purgeExpired(storage,now=Date.now(),key){
  const root=await storageRoot(storage);let removed=0,preserved=0;
  for(const entry of await readdir(root,{withFileTypes:true})){
   if(!shareDirRE.test(entry.name))continue;
   const dir=join(root,entry.name);
   try{
    if(!entry.isDirectory()||entry.isSymbolicLink())throw Error("Invalid directory");
-   const meta=await verifiedMetadata(dir);
+   const meta=await verifiedMetadata(dir,key);
    if(meta.expiresAt>now)continue;
    await retireShare(root,dir,meta);removed++;
   }catch{preserved++;}
@@ -377,7 +378,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,400,{error:"Unexpected body"});
     const {token,revocation}=grantCapabilities(key,grant);
     const dir=join(root,hash(token));
-    const meta=await verifiedMetadata(dir);
+    const meta=await verifiedMetadata(dir,key);
     if(meta.expiresAt<=now()||meta.grant!==hash(grant)||!timingSafeEqual(Buffer.from(hash(revocation),"hex"),Buffer.from(meta.revoke,"hex")))return unavailable(res);
     const media=await lstat(join(dir,"media"));
     if(!media.isFile()||media.isSymbolicLink()||media.nlink!==1||media.size!==meta.size)return unavailable(res);
@@ -424,7 +425,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
       return json(res,409,{error:"Upload code already used"});
      }
      const {token,revocation}=grantCapabilities(key,grant),expiresAt=now()+ttl*1000;
-     await writeFile(join(pending,"meta.json"),JSON.stringify({type,size,expiresAt,sha256,grant:hash(grant),revoke:hash(revocation)}),{flag:"wx",mode:0o600,flush:true});
+     await writeFile(join(pending,"meta.json"),JSON.stringify(signShareMetadata(key,hash(token),{type,size,expiresAt,sha256,grant:hash(grant),revoke:hash(revocation)})),{flag:"wx",mode:0o600,flush:true});
      await syncDirectory(pending);
      await rename(pending,join(root,hash(token)));pending=null;await syncDirectory(root);
      return json(res,201,{url:"https://snpv.re/"+token,expiresAt,revocation});
@@ -436,7 +437,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    const match=/^\/api\/v1\/shares\/([A-Za-z0-9_-]{43})(\/(?:media|download))?$/.exec(path);
    if(!match)return unavailable(res);
    const [,token,media]=match,dir=join(root,hash(token));
-   const meta=await verifiedMetadata(dir);
+   const meta=await verifiedMetadata(dir,key);
    if(req.method==="DELETE"&&!media){
     const secret=req.headers.authorization?.slice(7)||"";
     if(!req.headers.authorization?.startsWith("Bearer ")||!tokenRE.test(secret)||typeof meta.revoke!=="string"||! /^[0-9a-f]{64}$/.test(meta.revoke)||!timingSafeEqual(Buffer.from(hash(secret),"hex"),Buffer.from(meta.revoke,"hex")))return unavailable(res);
@@ -516,7 +517,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  if(process.argv[2]==="grant"){process.stdout.write(createGrant(key,Date.now()+3600000)+"\n");}
  else if(process.argv[2]==="purge-expired"){
   const now=Date.now(),storage=process.env.SNAPVERE_SHARE_STORAGE;
-  const shares=await purgeExpired(storage,now),auxiliary=await purgeExpiredAuxiliary(storage,key,now);
+  const shares=await purgeExpired(storage,now,key),auxiliary=await purgeExpiredAuxiliary(storage,key,now);
   process.stdout.write(JSON.stringify({shares,...auxiliary})+"\n");
  }
  else if(!process.argv[2]){const server=await createShareServer({storage:process.env.SNAPVERE_SHARE_STORAGE,key,quotaBytes:Number(process.env.SNAPVERE_SHARE_QUOTA_BYTES||defaultQuota)});server.listen(Number(process.env.PORT||8080),"127.0.0.1");}

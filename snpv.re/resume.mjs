@@ -105,6 +105,20 @@ async function body(req,length){
 }
 // A prepared publication is bound to the exact grant, destination and
 // complete media receipt. The consumed marker survives publication/revocation.
+// Bind new published metadata to the destination directory identity.
+const metadataFields=m=>[m.type,m.size,m.expiresAt,m.sha256,m.grant,m.revoke];
+const metadataMAC=(key,id,m)=>createHmac("sha256",key).update("snapvere-media-metadata-v2:"+JSON.stringify([id,...metadataFields(m)])).digest("hex");
+export function signShareMetadata(key,id,m){
+ return {...m,version:2,mac:metadataMAC(key,id,m)};
+}
+export function verifyShareMetadata(key,id,m){
+ const fields=["type","size","expiresAt","sha256","grant","revoke"];
+ if(!m||typeof m!=="object"||!fields.every(k=>Object.hasOwn(m,k)))return false;
+ // Exact original schema stays readable. Never fall back on a malformed
+ // or invalid signed record. Legacy records do not have publisher MACs.
+ if(!Object.hasOwn(m,"version")&&!Object.hasOwn(m,"mac"))return Object.keys(m).length===fields.length;
+ return m.version===2&&Object.keys(m).length===fields.length+2&&typeof m.mac==="string"&&DIGEST.test(m.mac)&&key&&timingSafeEqual(Buffer.from(m.mac,"hex"),Buffer.from(metadataMAC(key,id,m),"hex"));
+}
 const publicationMAC=(key,deadline,destination,meta)=>createHmac("sha256",key).update("snapvere-publication-node-v1:"+JSON.stringify([deadline,destination,meta])).digest("hex");
 async function preparedPublication({marker,pending,key,deadline,grantHash,destination,revocation,mime,now}){
  const info=await lstat(marker);
@@ -112,7 +126,7 @@ async function preparedPublication({marker,pending,key,deadline,grantHash,destin
  const names=await readdir(marker);
  if(names.length!==1||names[0]!=="publication.json")throw Error("No prepared publication");
  const envelope=JSON.parse(await bounded(join(marker,"publication.json"),4096)),meta=envelope?.meta;
- if(!meta||envelope.deadline!==deadline||meta.grant!==grantHash||meta.revoke!==hash(revocation)||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>LIMIT||!DIGEST.test(meta.sha256)||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now()||meta.expiresAt>deadline+604800000||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(publicationMAC(key,deadline,destination,meta),"hex")))throw Error("Invalid publication receipt");
+ if(!meta||!verifyShareMetadata(key,destination,meta)||envelope.deadline!==deadline||meta.grant!==grantHash||meta.revoke!==hash(revocation)||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>LIMIT||!DIGEST.test(meta.sha256)||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now()||meta.expiresAt>deadline+604800000||typeof envelope.mac!=="string"||!DIGEST.test(envelope.mac)||!timingSafeEqual(Buffer.from(envelope.mac,"hex"),Buffer.from(publicationMAC(key,deadline,destination,meta),"hex")))throw Error("Invalid publication receipt");
  const dir=await lstat(pending);
  if(!dir.isDirectory()||dir.isSymbolicLink()||(await readdir(pending)).sort().join(",")!=="media,meta.json")throw Error("Invalid prepared media");
  if(!(await bounded(join(pending,"meta.json"),4096)).equals(Buffer.from(JSON.stringify(meta))))throw Error("Publication metadata mismatch");
@@ -256,7 +270,7 @@ export async function handleResume({req,res,action,root,used,key,grant,now,grant
   if(actual!==m.sha256||!mime[m.type](head,tail,m.size))return send(415,{error:"Invalid media"});
   if(!grantValid(key,grant,now()))return send(401,{error:"Upload code expired"});
   const expiresAt=now()+m.ttl*1000;
-  const meta={type:m.type,size:m.size,expiresAt,sha256:actual,grant:grantHash,revoke:hash(revocation)};
+  const meta=signShareMetadata(key,destination,{type:m.type,size:m.size,expiresAt,sha256:actual,grant:grantHash,revoke:hash(revocation)});
   await writeNew(join(pending,"meta.json"),JSON.stringify(meta));
   await syncDirectory(pending);
   await mkdir(marker,{mode:0o700});await syncDirectory(used);
