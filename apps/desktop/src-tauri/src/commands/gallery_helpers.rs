@@ -161,7 +161,10 @@ impl ConfirmedShare {
         self.source.verify_path(&self.path)?;
         let count = (self.source.size - offset).min(SHARE_BLOCK as u64) as usize;
         let mut bytes = vec![0_u8; count];
-        self.source.file.seek(SeekFrom::Start(offset)).map_err(estr)?;
+        self.source
+            .file
+            .seek(SeekFrom::Start(offset))
+            .map_err(estr)?;
         self.source.file.read_exact(&mut bytes).map_err(estr)?;
         let digest: [u8; 32] = Sha256::digest(&bytes).into();
         if self.chunks.get((offset / SHARE_BLOCK as u64) as usize) != Some(&digest) {
