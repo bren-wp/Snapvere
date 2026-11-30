@@ -18,6 +18,34 @@ pub(crate) struct PinnedDirectory {
 }
 
 impl PinnedDirectory {
+    /// Rename sibling entries relative to the live directory descriptor.
+    /// NOREPLACE protects the destination, not the identity of the source leaf.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn rename_sibling_noreplace(
+        &self,
+        source: &Path,
+        destination: &Path,
+    ) -> Result<(), String> {
+        use rustix::fs::{renameat_with, RenameFlags};
+
+        if source.parent() != Some(self.path.as_path())
+            || destination.parent() != Some(self.path.as_path())
+            || source == destination
+        {
+            return Err("Gallery rename requires pinned sibling paths".into());
+        }
+        let source = source.file_name().ok_or("Missing source filename")?;
+        let destination = destination.file_name().ok_or("Missing destination filename")?;
+        renameat_with(
+            &self._directory,
+            source,
+            &self._directory,
+            destination,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|error| error.to_string())
+    }
+
     /// Persist directory-entry changes on Linux before advancing the journal.
     /// Windows directory durability is not established by this method.
     pub(crate) fn sync_entries(&self) -> Result<(), String> {

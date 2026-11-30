@@ -100,14 +100,20 @@ fn validate_job(job: &PendingDeletion) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) -> Result<()> {
-    use rustix::fs::{renameat_with, RenameFlags, CWD};
+fn rename_verified_noreplace(
+    directory: &PinnedDirectory,
+    source: &Path,
+    destination: &Path,
+    expected: &str,
+) -> Result<()> {
     // Keep the original inode alive until the operation and its checks finish.
     // Linux has no identity-conditional rename; this detects but cannot
     // prevent an adversarial pathname replacement between check and rename.
     let (file, identity) = open_leaf(source, false)?;
     ensure!(identity == expected, "Gallery media identity changed");
-    renameat_with(CWD, source, CWD, destination, RenameFlags::NOREPLACE)?;
+    directory
+        .rename_sibling_noreplace(source, destination)
+        .map_err(anyhow::Error::msg)?;
     ensure!(
         leaf_stamp(&file, &file.metadata()?)? == expected,
         "Gallery media changed during rename"
@@ -116,7 +122,12 @@ fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) 
 }
 
 #[cfg(windows)]
-fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) -> Result<()> {
+fn rename_verified_noreplace(
+    _directory: &PinnedDirectory,
+    source: &Path,
+    destination: &Path,
+    expected: &str,
+) -> Result<()> {
     use std::mem::{align_of, offset_of, size_of};
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::Win32::Foundation::HANDLE;
@@ -171,7 +182,12 @@ fn rename_verified_noreplace(source: &Path, destination: &Path, expected: &str) 
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn rename_verified_noreplace(_source: &Path, _destination: &Path, _expected: &str) -> Result<()> {
+fn rename_verified_noreplace(
+    _directory: &PinnedDirectory,
+    _source: &Path,
+    _destination: &Path,
+    _expected: &str,
+) -> Result<()> {
     bail!("Safe gallery rename is unsupported on this platform")
 }
 
@@ -336,7 +352,7 @@ fn stage_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
         );
         return Ok(());
     }
-    rename_verified_noreplace(&source, &staged, expected)
+    rename_verified_noreplace(&directory, &source, &staged, expected)
         .context("Could not stage media for deletion")?;
     verify_leaf(&staged, expected)
 }
@@ -356,7 +372,7 @@ fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()>
         return Ok(());
     }
     if exists(&staged)? {
-        rename_verified_noreplace(&staged, &source, expected)
+        rename_verified_noreplace(&directory, &staged, &source, expected)
             .context("Could not restore staged gallery media")?;
     }
     verify_leaf(&source, expected)?;
@@ -735,6 +751,41 @@ mod tests {
         Ok(())
     }
 
+    fn rename_for_test(source: &Path, target: &Path, expected: &str) -> Result<()> {
+        ensure!(source.parent() == target.parent(), "Expected sibling paths");
+        let directory = pin_parent(source)?;
+        let source = pinned_path(&directory, source)?;
+        let target = pinned_path(&directory, target)?;
+        rename_verified_noreplace(&directory, &source, &target, expected)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn descriptor_rename_does_not_touch_replacement_directory() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let media = folder.path().join("media");
+        let moved = folder.path().join("moved");
+        fs::create_dir(&media)?;
+        let source = media.join("source.png");
+        let target = media.join("target.png");
+        fs::write(&source, b"original")?;
+        let directory = pin_parent(&source)?;
+        let pinned_source = pinned_path(&directory, &source)?;
+        let pinned_target = pinned_path(&directory, &target)?;
+        let identity = leaf_identity(&pinned_source)?;
+        fs::rename(&media, &moved)?;
+        fs::create_dir(&media)?;
+        fs::write(&source, b"replacement")?;
+        fs::write(&target, b"unrelated destination")?;
+
+        rename_verified_noreplace(&directory, &pinned_source, &pinned_target, &identity)?;
+        assert_eq!(fs::read(moved.join("target.png"))?, b"original");
+        assert!(!moved.join("source.png").exists());
+        assert_eq!(fs::read(&source)?, b"replacement");
+        assert_eq!(fs::read(&target)?, b"unrelated destination");
+        Ok(())
+    }
+
     #[test]
     fn rename_never_replaces_an_existing_destination() -> Result<()> {
         let folder = tempfile::tempdir()?;
@@ -743,7 +794,7 @@ mod tests {
         fs::write(&source, b"source")?;
         fs::write(&target, b"target")?;
         let identity = leaf_identity(&source)?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(source)?, b"source");
         assert_eq!(fs::read(target)?, b"target");
         Ok(())
@@ -759,13 +810,13 @@ mod tests {
         let identity = leaf_identity(&source)?;
         fs::rename(&source, &backup)?;
         fs::write(&source, b"replacement")?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(&source)?, b"replacement");
         assert_eq!(fs::read(&backup)?, b"original");
         assert!(!target.exists());
         fs::remove_file(&source)?;
         fs::rename(&backup, &source)?;
-        rename_verified_noreplace(&source, &target, &identity)?;
+        rename_for_test(&source, &target, &identity)?;
         assert!(!source.exists());
         assert_eq!(fs::read(&target)?, b"original");
         assert_eq!(leaf_identity(&target)?, identity);
@@ -781,11 +832,11 @@ mod tests {
         fs::write(&source, b"original")?;
         let identity = leaf_identity(&source)?;
         let (locked, _) = open_leaf(&source, false)?;
-        assert!(rename_verified_noreplace(&source, &target, &identity).is_err());
+        assert!(rename_for_test(&source, &target, &identity).is_err());
         assert_eq!(fs::read(&source)?, b"original");
         assert!(!target.exists());
         drop(locked);
-        rename_verified_noreplace(&source, &target, &identity)?;
+        rename_for_test(&source, &target, &identity)?;
         assert_eq!(fs::read(target)?, b"original");
         Ok(())
     }
