@@ -1440,10 +1440,7 @@ mod tests {
         assert!(db.get(&shot.id)?.is_some());
         assert!(db.pending_deletions()?.is_empty());
         assert_eq!(fs::read(&original)?, b"original");
-        assert_eq!(
-            fs::read(shot.thumb_path.as_deref().unwrap())?,
-            b"thumbnail"
-        );
+        assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
         drop(db);
         fs::remove_dir_all(folder)?;
         Ok(())

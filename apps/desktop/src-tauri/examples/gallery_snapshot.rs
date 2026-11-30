@@ -31,7 +31,12 @@ fn verify_gallery(conn: &Connection) -> Result<()> {
     ensure!(violations == 0, "Snapshot contains foreign key violations");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     ensure!((1..=3).contains(&version), "Unsupported gallery schema");
-    for table in ["screenshots", "tags", "screenshot_tags", "pending_deletions"] {
+    for table in [
+        "screenshots",
+        "tags",
+        "screenshot_tags",
+        "pending_deletions",
+    ] {
         let count: i64 = conn.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
             params![table],
@@ -116,24 +121,25 @@ fn acceptance() -> Result<()> {
     let (snapshot, digest) = verified_snapshot(&source, &workspace)?;
     writer.execute("UPDATE screenshots SET name='Updated' WHERE id='one'", [])?;
     let copied = open_read_only(snapshot.path())?;
-    let name: String = copied.query_row(
-        "SELECT name FROM screenshots WHERE id='one'",
-        [],
-        |row| row.get(0),
-    )?;
+    let name: String =
+        copied.query_row("SELECT name FROM screenshots WHERE id='one'", [], |row| {
+            row.get(0)
+        })?;
     ensure!(name == "Original", "Snapshot did not retain original data");
-    for table in ["screenshot_tags", "pending_deletions", "quarantine_metadata"] {
-        let count: i64 =
-            copied.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })?;
+    for table in [
+        "screenshot_tags",
+        "pending_deletions",
+        "quarantine_metadata",
+    ] {
+        let count: i64 = copied.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })?;
         ensure!(count == 1, "Snapshot lost recovery data");
     }
-    let live: String = writer.query_row(
-        "SELECT name FROM screenshots WHERE id='one'",
-        [],
-        |row| row.get(0),
-    )?;
+    let live: String =
+        writer.query_row("SELECT name FROM screenshots WHERE id='one'", [], |row| {
+            row.get(0)
+        })?;
     ensure!(live == "Updated", "Snapshot modified the live database");
     ensure!(digest.len() == 64, "Invalid snapshot hash");
     Ok(())
