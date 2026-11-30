@@ -137,3 +137,41 @@ test("issuance budget survives restart and refuses a tampered ledger",async()=>{
   assert.equal((await grant()).status,201);
  }finally{await stop();await rm(storage,{recursive:true,force:true});}
 });
+
+test("resumable sharing survives restart, rejects replay conflicts and recovers publication",async()=>{
+ const storage=await mkdtemp(join(tmpdir(),"snapvere-resume-")),key="test-only-secret-12345678901234567890";const clock=1700000000000;
+ let server,base;
+ const start=async()=>{server=await createShareServer({storage,key,now:()=>clock});await new Promise(r=>server.listen(0,"127.0.0.1",r));base="http://127.0.0.1:"+server.address().port+"/api/v1/shares";};
+ const stop=async()=>{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}};
+ const grant=createGrant(key,clock+3600000);
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64"),payload=Buffer.concat([png,Buffer.alloc(262144,7)]);
+ const spec={"X-Share-Type":"image/png","X-Share-Size":String(payload.length),"X-Share-TTL":"3600","X-Share-SHA256":createHash("sha256").update(payload).digest("hex")};
+ const request=(action,headers={},body,code=grant)=>fetch(base+"/resume/"+action,{method:"POST",headers:{Authorization:"Bearer "+code,...headers},body});
+ const chunk=(offset,bytes)=>request("chunk",{"Content-Type":"application/octet-stream","X-Share-Offset":String(offset)},bytes);
+ try{
+  await start();
+  assert.equal((await request("begin",spec)).status,200);
+  assert.equal((await fetch(base,{method:"POST",headers:{Authorization:"Bearer "+grant,"Content-Type":"image/png","X-Share-TTL":"3600"},body:png})).status,409);
+  assert.equal((await request("finish")).status,409);
+  assert.equal((await chunk(262144,payload.subarray(262144))).status,409);
+  assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
+  await stop();await start();
+  assert.equal((await (await request("status")).json()).offset,262144);
+  assert.equal((await request("begin",{...spec,"X-Share-TTL":"86400"})).status,409);
+  assert.equal((await chunk(0,Buffer.alloc(262144))).status,409);
+  assert.equal((await chunk(0,payload.subarray(0,262144))).status,200);
+  assert.equal((await chunk(262144,payload.subarray(262144))).status,200);
+  const finish=await request("finish");assert.equal(finish.status,201);
+  const receipt=await finish.json(),id=receipt.url.split("/").pop();
+  const recovered=await fetch(base+"/recover",{method:"POST",headers:{Authorization:"Bearer "+grant}});
+  assert.deepEqual(await recovered.json(),receipt);
+  assert.deepEqual(Buffer.from(await (await fetch(base+"/"+id+"/media")).arrayBuffer()),payload);
+  assert.equal((await request("finish")).status,409);
+  const another=createGrant(key,clock+3600000);
+  assert.equal((await request("begin",spec,undefined,another)).status,200);
+  assert.equal((await request("abort",{},undefined,another)).status,204);
+  await stop();await start();
+  assert.equal((await request("abort",{},undefined,another)).status,204);
+  assert.equal((await request("begin",spec,undefined,another)).status,409);
+ }finally{await stop();await rm(storage,{recursive:true,force:true});}
+});

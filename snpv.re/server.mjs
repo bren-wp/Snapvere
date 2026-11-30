@@ -6,6 +6,7 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, r
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
+import { handleResume, present, syncDirectory } from "./resume.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
@@ -206,6 +207,8 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  if(!usedInfo.isDirectory()||usedInfo.isSymbolicLink()||(process.platform!=="win32"&&(usedInfo.mode&0o077)))throw Error("Invalid private grant storage");
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
  let uploads=0,reads=0,reserved=0;
+ const activeGrants=new Set();
+ const release=size=>{reserved-=size+4096;};
  // Persist issuance before responding. One service process per private store
  // is required; the queue serializes grant and short-link admissions.
  const ratePath=join(root,"rate-v1.json");
@@ -288,6 +291,9 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    const path=req.url;
    if(!path||!path.startsWith("/")||path.includes("?")||path.includes("#"))return unavailable(res);
    if(req.method==="OPTIONS"&&origins.has(origin)){
+    if(/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.test(path)&&req.headers["access-control-request-method"]==="POST"){
+     res.writeHead(204,{"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"authorization, content-type, x-share-type, x-share-size, x-share-sha256, x-share-ttl, x-share-offset"});return res.end();
+    }
     if(path==="/api/v1/shares/grant"&&req.headers["access-control-request-method"]==="POST"){
      res.writeHead(204,{"Access-Control-Allow-Methods":"POST"});return res.end();
     }
@@ -350,14 +356,27 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     if(!media.isFile()||media.isSymbolicLink()||media.nlink!==1||media.size!==meta.size)return unavailable(res);
     return json(res,200,{url:"https://snpv.re/"+token,expiresAt:meta.expiresAt,revocation});
    }
+   const resumeMatch=/^\/api\/v1\/shares\/resume\/(begin|status|chunk|finish|abort)$/.exec(path);
+   if(resumeMatch){
+    if(req.method!=="POST")return json(res,405,{error:"Invalid method"});
+    const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
+    if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
+    const id=hash(grant);
+    if(activeGrants.has(id)||uploads>=2)return json(res,503,{error:"Try again"});
+    activeGrants.add(id);uploads++;
+    try{return await handleResume({req,res,action:resumeMatch[1],root,used,key,grant,now,grantValid,grantCapabilities,mime,reserve,release,json});}
+    finally{activeGrants.delete(id);uploads--;}
+   }
    if(req.method==="POST"&&path==="/api/v1/shares"){
     const grant=req.headers.authorization?.startsWith("Bearer ")?req.headers.authorization.slice(7):"";
     if(!grantValid(key,grant,now()))return json(res,401,{error:"Valid upload code required"});
     const type=req.headers["content-type"],size=Number(req.headers["content-length"]),ttl=Number(req.headers["x-share-ttl"]);
     if(!Object.hasOwn(mime,type)||!ttlSet.has(ttl)||!Number.isSafeInteger(size)||size<1||size>limit)return json(res,400,{error:"Invalid type, size or expiry"});
-    if(uploads>=2)return json(res,503,{error:"Try again"});
-    uploads++;let pending,admitted=false;
+    const id=hash(grant);
+    if(activeGrants.has(id)||uploads>=2)return json(res,503,{error:"Try again"});
+    activeGrants.add(id);uploads++;let pending,admitted=false;
     try{
+     if(await present(join(used,id))||await present(join(root,"resume-"+id))||await present(join(root,hash(grantCapabilities(key,grant).token))))return json(res,409,{error:"Upload code already used"});
      if(!await reserve(size))return json(res,507,{error:"Share storage unavailable"});
      admitted=true;
      pending=await mkdtemp(join(root,"pending-"));
@@ -371,7 +390,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
       await rm(pending,{recursive:true,force:true});pending=null;
       return json(res,401,{error:"Upload code expired"});
      }
-     try{await mkdir(join(used,hash(grant)),{mode:0o700});}
+     try{await mkdir(join(used,hash(grant)),{mode:0o700});await syncDirectory(used);}
      catch(e){
       if(e.code!=="EEXIST")throw e;
       await rm(pending,{recursive:true,force:true});pending=null;
@@ -379,11 +398,12 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
      }
      const {token,revocation}=grantCapabilities(key,grant),expiresAt=now()+ttl*1000;
      await writeFile(join(pending,"meta.json"),JSON.stringify({type,size,expiresAt,sha256,grant:hash(grant),revoke:hash(revocation)}),{flag:"wx",mode:0o600,flush:true});
-     await rename(pending,join(root,hash(token)));pending=null;
+     await syncDirectory(pending);
+     await rename(pending,join(root,hash(token)));pending=null;await syncDirectory(root);
      return json(res,201,{url:"https://snpv.re/"+token,expiresAt,revocation});
     }finally{
      try{if(pending)await rm(pending,{recursive:true,force:true});}
-     finally{if(admitted)reserved-=size+4096;uploads--;}
+     finally{if(admitted)release(size);activeGrants.delete(id);uploads--;}
     }
    }
    const match=/^\/api\/v1\/shares\/([A-Za-z0-9_-]{43})(\/media)?$/.exec(path);
