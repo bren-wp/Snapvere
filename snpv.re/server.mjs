@@ -6,14 +6,15 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, r
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleResume, present, syncDirectory, purgeExpiredTransfers } from "./resume.mjs";
-import { finished } from "node:stream/promises";
+import { pipeline } from "node:stream/promises";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = resolve(here,"../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
 const ttlSet = new Set([3600,86400,604800]);
 const directLimit = 16*1024*1024;
 const limit = 64*1024*1024;
-const readBudget = 64*1024*1024;
+const downloadBlock = 64*1024;
+const downloadSpoolBudget = 64*1024*1024;
 const defaultQuota = 2*1024*1024*1024;
 const diskHeadroom = 64*1024*1024;
 const hash = v => createHash("sha256").update(v).digest("hex");
@@ -231,7 +232,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
  const usedInfo=await lstat(used);
  if(!usedInfo.isDirectory()||usedInfo.isSymbolicLink()||(process.platform!=="win32"&&(usedInfo.mode&0o077)))throw Error("Invalid private grant storage");
  if(!Number.isSafeInteger(quotaBytes)||quotaBytes<1)throw Error("Invalid storage quota");
- let uploads=0,reads=0,reserved=0,readBytes=0;
+ let uploads=0,reads=0,reserved=0,spoolBytes=0;
  const activeGrants=new Set();
  const release=size=>{reserved-=size+4096;};
  // Persist issuance before responding. One service process per private store
@@ -443,7 +444,7 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
    if(req.method!=="GET"||!Object.hasOwn(mime,meta.type)||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>limit||!Number.isSafeInteger(meta.expiresAt)||meta.expiresAt<=now())return unavailable(res);
    if(!media)return json(res,200,{type:meta.type,size:meta.size,expiresAt:meta.expiresAt,...(typeof meta.sha256==="string"&&shareDirRE.test(meta.sha256)?{sha256:meta.sha256}:{})});
    if(reads>=16)return json(res,503,{error:"Try again"});
-   reads++;let fd,held=0;
+   reads++;let fd,spool,spoolPath,held=0,admitted=false;
    try{
     const path=join(dir,"media");
     const before=await lstat(path);
@@ -454,27 +455,57 @@ export async function createShareServer({storage,key,now=Date.now,quotaBytes=def
     const r=range(req.headers.range,meta.size);
     if(!r){res.writeHead(416,{"Content-Range":"bytes */"+meta.size});return res.end();}
     const [start,end]=r,partial=Boolean(req.headers.range);
-    // Verify the exact bytes that will be served, not just the pathname and
-    // length. Cap aggregate response buffers even during slow downloads.
+    // Verify the complete source before sending any media headers or bytes.
+    // Stage only the requested range in an exclusive private file instead
+    // of allocating a buffer proportional to the requested media size.
     const length=end-start+1;
-    if(readBytes+length>readBudget)return json(res,503,{error:"Try again"});
-    held=length;readBytes+=held;
-    const digest=createHash("sha256"),selected=Buffer.alloc(length),block=Buffer.alloc(65536);
+    if(spoolBytes+length>downloadSpoolBudget)return json(res,503,{error:"Try again"});
+    held=length;spoolBytes+=held;
+    if(!await reserve(length))return json(res,507,{error:"Download storage unavailable"});
+    admitted=true;
+    const candidate=join(root,"download-"+randomBytes(16).toString("hex"));
+    spool=await open(candidate,"wx+",0o600);spoolPath=candidate;
+    if(process.platform!=="win32"){
+     // The open handle owns the anonymous temporary file. Process exit
+     // closes it automatically; no named plaintext copy survives on POSIX.
+     await rm(spoolPath);spoolPath=undefined;
+    }
+    const digest=createHash("sha256"),block=Buffer.alloc(downloadBlock);
     let pos=0,selectedLength=0;
     while(pos<meta.size){
+     if(res.destroyed)return;
      const {bytesRead}=await fd.read(block,0,Math.min(block.length,meta.size-pos),pos);
      if(!bytesRead)return unavailable(res);
      digest.update(block.subarray(0,bytesRead));
      const from=Math.max(start,pos),to=Math.min(end+1,pos+bytesRead);
-     if(from<to){block.copy(selected,selectedLength,from-pos,to-pos);selectedLength+=to-from;}
+     if(from<to){
+      let written=0;
+      while(written<to-from){
+       const result=await spool.write(block,from-pos+written,to-from-written,selectedLength+written);
+       if(!result.bytesWritten)throw Error("Short download staging write");
+       written+=result.bytesWritten;
+      }
+      selectedLength+=to-from;
+     }
      pos+=bytesRead;
     }
-    const after=await fd.stat();
-    if(selectedLength!==selected.length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
-    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":selected.length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
-    const sent=finished(res,{cleanup:true});
-    res.end(selected);await sent;
-   }finally{reads--;readBytes-=held;if(fd)await fd.close();}
+    const after=await fd.stat(),staged=await spool.stat();
+    if(selectedLength!==length||staged.size!==length||after.size!==info.size||after.nlink!==1||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs||digest.digest("hex")!==meta.sha256||meta.expiresAt<=now())return unavailable(res);
+    await fd.close();fd=undefined;
+    if(res.destroyed)return;
+    res.writeHead(partial?206:200,{"Content-Type":meta.type,"Content-Length":length,"Content-Disposition":"inline; filename=Snapvere."+extensions[meta.type],"Accept-Ranges":"bytes",...(partial?{"Content-Range":"bytes "+start+"-"+end+"/"+meta.size}:{})});
+    res.setTimeout(30000,()=>res.destroy());
+    await pipeline(spool.createReadStream({start:0,end:length-1,highWaterMark:downloadBlock,autoClose:false}),res);
+   }finally{
+    try{if(fd)await fd.close();}
+    finally{
+     try{if(spool)await spool.close();}
+     finally{
+      try{if(spoolPath)await rm(spoolPath);}
+      finally{if(admitted)release(held);spoolBytes-=held;reads--;}
+     }
+    }
+   }
   }catch(e){if(res.headersSent)res.destroy();else json(res,e.code==="ENOENT"?404:500,{error:"Request unavailable"});}
  });server.maxConnections=128;return server;
 }

@@ -93,7 +93,18 @@ test("storage quota rejects uploads without spending the code or changing existi
   assert.deepEqual(await readFile(filler),Buffer.alloc(4096,7));
   await rm(filler);
   const accepted=await upload();assert.equal(accepted.status,201);
-  assert.match((await accepted.json()).url,/^https:\/\/snpv\.re\//);
+  const receipt=await accepted.json();
+  assert.match(receipt.url,/^https:\/\/snpv\.re\//);
+  const media=endpoint+"/"+receipt.url.split("/").pop()+"/media";
+  await writeFile(filler,Buffer.alloc(4096,7));
+  const denied=await fetch(media);
+  assert.equal(denied.status,507);
+  assert.equal(denied.headers.get("content-disposition"),null);
+  assert.deepEqual(await readFile(filler),Buffer.alloc(4096,7));
+  await rm(filler);
+  const allowed=await fetch(media);
+  assert.equal(allowed.status,200);
+  assert.deepEqual(Buffer.from(await allowed.arrayBuffer()),body);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(storage,{recursive:true,force:true});}
 });
 
@@ -181,7 +192,15 @@ test("resumable sharing survives restart, rejects replay conflicts and recovers 
   const receipt=await finish.json(),id=receipt.url.split("/").pop();
   const recovered=await fetch(base+"/recover",{method:"POST",headers:{Authorization:"Bearer "+grant}});
   assert.deepEqual(await recovered.json(),receipt);
-  assert.deepEqual(Buffer.from(await (await fetch(base+"/"+id+"/media")).arrayBuffer()),payload);
+  const received=await fetch(base+"/"+id+"/media");
+  assert.equal(received.status,200);
+  assert.equal(Number(received.headers.get("content-length")),payload.length);
+  assert.deepEqual(Buffer.from(await received.arrayBuffer()),payload);
+  const ranged=await fetch(base+"/"+id+"/media",{headers:{Range:"bytes=65535-262145"}});
+  assert.equal(ranged.status,206);
+  assert.equal(ranged.headers.get("content-range"),"bytes 65535-262145/"+payload.length);
+  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()),payload.subarray(65535,262146));
+  if(process.platform!=="win32")assert.equal((await readdir(storage)).some(name=>name.startsWith("download-")),false);
   assert.equal((await request("finish")).status,409);
   // Model the exact post-journal/pre-rename state using the committed receipt.
   const grantHash=createHash("sha256").update(grant).digest("hex");
