@@ -34,7 +34,8 @@ def start(root, env, router=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    command = ["php", "-d", "apc.enable_cli="+("1" if env.get("SNAPVERE_REQUIRE_APCU")=="1" else "0"),
+    enabled = "1" if env.get("SNAPVERE_REQUIRE_APCU")=="1" else "0"
+    command = ["php", "-d", "apc.enabled="+enabled, "-d", "apc.enable_cli="+enabled,
                "-S", f"127.0.0.1:{port}", "-t", str(root)]
     if router:
         command.append(str(root / router))
