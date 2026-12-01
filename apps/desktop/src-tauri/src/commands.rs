@@ -493,16 +493,18 @@ fn save_to_gallery(
         tags: Vec::new(),
     };
 
+    let write_path = crate::media_journal::capture_write_path(&shot)?;
     let digest = crate::media_journal::digest_bytes(&bytes);
     lock(&state.db)
         .begin_media_intent(&shot, &digest)
         .map_err(estr)?;
-    if let Err(error) = write_new_capture(&path, &bytes) {
+    if let Err(error) = write_new_capture(&write_path, &bytes) {
         if let Err(cleanup) = lock(&state.db).cancel_media_intent(&shot.id) {
             log(&format!("Media intent cleanup failed: {cleanup}"));
         }
         return Err(error);
     }
+    crate::media_journal::publish_capture(&shot, &digest)?;
     let (_file, actual) = crate::media_journal::digest_file(&path, shot.size_bytes)?;
     if actual != digest {
         return Err("Persisted capture integrity mismatch; original retained".into());

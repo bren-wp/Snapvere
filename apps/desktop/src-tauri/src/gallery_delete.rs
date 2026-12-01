@@ -409,6 +409,28 @@ fn stage_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
     verify_leaf(&staged, expected)
 }
 
+/// Publish a verified staged capture using the same no-replace native rename
+/// as recovery. The expected digest is checked against the pinned leaf stamp.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn publish_verified_sibling(
+    source: &Path,
+    destination: &Path,
+    digest: &str,
+) -> Result<()> {
+    ensure!(
+        source.parent() == destination.parent() && source != destination,
+        "Expected distinct sibling paths"
+    );
+    let identity = capture_identity(source)?;
+    ensure!(
+        identity.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        "Staged capture integrity mismatch"
+    );
+    let source = source.to_str().context("Invalid staged capture path")?;
+    let destination = destination.to_str().context("Invalid capture path")?;
+    restore_one(destination, source, Some(&identity))
+}
+
 fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
     let source = Path::new(source);
     let staged = Path::new(staged);

@@ -42,6 +42,42 @@ pub(crate) fn digest_file(path: &Path, expected: u64) -> Result<(File, String), 
     Ok((file, format!("{:x}", hasher.finalize())))
 }
 
+/// Deterministic sibling staging names allow recovery after a process crash.
+pub(crate) fn capture_write_path(shot: &Screenshot) -> Result<std::path::PathBuf, String> {
+    let path = Path::new(&shot.file_path);
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        if uuid::Uuid::parse_str(&shot.id).is_err() || !path.is_absolute() {
+            return Err("Invalid capture staging identity".into());
+        }
+        let parent = path.parent().ok_or("Missing capture directory")?;
+        Ok(parent.join(format!(".snapvere-capture-{}.pending", shot.id)))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Ok(path.to_path_buf())
+}
+
+pub(crate) fn publish_capture(shot: &Screenshot, digest: &str) -> Result<(), String> {
+    let path = Path::new(&shot.file_path);
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        let staged = capture_write_path(shot)?;
+        match std::fs::symlink_metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                crate::gallery_delete::publish_verified_sibling(&staged, path, digest)
+                    .map_err(|error| error.to_string())?;
+            }
+            Err(error) => return Err(error.to_string()),
+            Ok(_) => {}
+        }
+    }
+    let (_file, actual) = digest_file(path, shot.size_bytes)?;
+    if actual != digest {
+        return Err("Persisted capture integrity mismatch; original retained".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn recover(db: &Db) -> anyhow::Result<()> {
     let mut after = String::new();
     loop {
@@ -72,6 +108,9 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
                 .any(|part| matches!(part, std::path::Component::ParentDir)),
         "Invalid media journal path"
     );
+    if shot.source != crate::models::CaptureSource::Recording.as_str() {
+        publish_capture(&shot, digest).map_err(anyhow::Error::msg)?;
+    }
     let (_file, actual) = digest_file(path, shot.size_bytes).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(actual == digest, "Media digest differs from journal");
     // A thumbnail is optional; the journal only attests to the original.

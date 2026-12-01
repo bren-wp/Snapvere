@@ -901,14 +901,42 @@ mod gallery_tests {
         db.finalize_recording(&media, &digest)?;
         db.finalize_recording(&media, &digest)?;
         db.finish_media_intent(&media)?;
-        let count: i64 = db.conn.query_row(
-            "SELECT COUNT(*) FROM recording_lifecycle",
-            [],
-            |row| row.get(0),
-        )?;
+        let count: i64 =
+            db.conn
+                .query_row("SELECT COUNT(*) FROM recording_lifecycle", [], |row| {
+                    row.get(0)
+                })?;
         assert_eq!(count, 0);
         assert!(db.pending_media_after("")?.is_empty());
         assert!(db.get(&media.id)?.is_some());
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_publishes_verified_staged_capture() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let bytes = b"staged capture regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, bytes)?;
+        }
+        {
+            let db = Db::open(&path)?;
+            assert!(db.get(&media.id)?.is_some());
+            assert!(db.pending_media_after("")?.is_empty());
+            assert_eq!(std::fs::read(&media.file_path)?, bytes);
+            assert!(!staged.exists());
+        }
         Ok(())
     }
 

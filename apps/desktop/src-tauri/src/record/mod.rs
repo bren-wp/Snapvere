@@ -876,7 +876,8 @@ fn finish_session(
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     {
         let state = app.state::<AppState>();
-        if let Err(error) = crate::state::lock(&state.db).discard_recording_intent(&ctl.session_id) {
+        if let Err(error) = crate::state::lock(&state.db).discard_recording_intent(&ctl.session_id)
+        {
             log(&format!("Recording lifecycle cleanup failed: {error}"));
         };
     }
