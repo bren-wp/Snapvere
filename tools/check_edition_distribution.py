@@ -15,6 +15,7 @@ config = json.loads(read("apps/desktop/src-tauri/tauri.conf.json"))
 assert config["productName"] == "Snapvere"
 assert config["identifier"] == "com.brendigo.snapvere"
 assert not (root / "apps/desktop/src-tauri/tauri.pro.conf.json").exists()
+assert not re.search(r"(?m)^pro\s*=", read("apps/desktop/src-tauri/Cargo.toml")), "Retired edition build flag remains"
 commands = read("apps/desktop/src-tauri/src/commands.rs")
 native = read("apps/desktop/src-tauri/src/commands/pro_batch.rs")
 lib = read("apps/desktop/src-tauri/src/lib.rs")
@@ -57,7 +58,7 @@ assert '$verified.tag_name -ne $tag' in release, "Verify identity after publicat
 assert "SHA256SUMS.txt" in release and "SHA256SUMS-Linux.txt" in release
 assert "Snapvere-update-stable.json" in release
 assert "Snapvere-Pro-update-stable.json" not in release, "No unaudited Pro update feed"
-# Pro Studio must be an actual separate workflow, not a label-only variant.
+# Studio tools must remain real workflows in the unified app.
 pro_profiles = read("apps/desktop/src/lib/proProfiles.ts")
 pro_selection = read("apps/desktop/src/lib/proSelection.ts")
 pro_frame = read("apps/desktop/src/components/WindowFrame.tsx")

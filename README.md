@@ -108,7 +108,7 @@ which shortcut was actually registered.
 
 **Local-first organization.** Images, recordings and gallery metadata stay
 on your computer unless you deliberately export or share them. Snapvere
-needs neither an account nor a cloud subscription for basic captures.
+needs neither an account nor a cloud subscription for local capture and studio tools.
 An optional update check retrieves version information only.
 
 **12 interface languages.** English, Hrvatski, Deutsch, Español, Français,
@@ -117,8 +117,11 @@ The Windows notification-area menu follows the selected language.
 
 ## Available native packages and privacy
 
-[Version 0.2.36](https://github.com/bren-wp/Snapvere/releases/tag/v0.2.36) is available as an unsigned preview. Free and Pro downloads include Windows x86_64
-Portable/Setup/MSI and Linux x86_64 DEB/AppImage packages. Experimental Fedora/RPM packaging is
+[Official releases](https://github.com/bren-wp/Snapvere/releases) include Windows x86_64
+Portable/Setup/MSI and Linux x86_64 DEB/AppImage packages. Starting with v1.0.2,
+all studio tools are included in one free distribution; no separate paid edition
+or activation is required. Check the release page for actual availability.
+Experimental Fedora/RPM packaging is
 under QA in the development branch and is not a supported download yet.
 The app's default mode keeps captures local, without automatic cloud uploads.
 See [platform and transfer security](docs/DISTRIBUTION-PRIVACY-AND-TRANSFERS.md)

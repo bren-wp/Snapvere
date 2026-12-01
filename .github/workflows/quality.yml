@@ -451,22 +451,18 @@ jobs:
       - name: Linux Clippy (warnings treated as errors)
         working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Exercise real X11 framebuffer capture in Free and Pro
+      - name: Exercise real X11 framebuffer capture
         working-directory: apps/desktop/src-tauri
         shell: bash
         run: |
           set -euo pipefail
           unset WAYLAND_DISPLAY
           export XDG_SESSION_TYPE=x11
-          for features in free pro; do
-            args=()
-            if [[ "$features" == pro ]]; then args=(--features pro); fi
-            xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp -noreset' bash -c '
-              set -e
-              xsetroot -solid "#123456"
-              cargo test --locked "$@" native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
-            ' bash "${args[@]}"
-          done
+          xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp -noreset' bash -c '
+            set -e
+            xsetroot -solid "#123456"
+            cargo test --locked native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
+          '
       - name: Encode and decode a real Linux H.264 MP4 (experimental backend)
         working-directory: apps/desktop/src-tauri
         shell: bash
@@ -490,7 +486,7 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = h264
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
-      - name: Native headless wlroots mixed-DPI geometry (Free and Pro)
+      - name: Native headless wlroots mixed-DPI geometry
         shell: bash
         run: bash tools/native/test_wayland_outputs.sh
       - name: Build Linux DEB, RPM and AppImage for QA
