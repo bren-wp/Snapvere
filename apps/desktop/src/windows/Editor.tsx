@@ -21,6 +21,7 @@ import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { Annotation, EditorTool, Point } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
+import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
 const TOOLS: { id: EditorTool; icon: typeof Square; label: string }[] = [
   { id: "select", icon: MousePointer2, label: "Select" },
@@ -66,6 +67,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const [redo, setRedo] = useState<Annotation[]>([]);
   const draft = useRef<Annotation | null>(null);
   const drawing = useRef(false);
+  const [pendingText, setPendingText] = useState<Annotation | null>(null);
 
   // Učitaj sliku iz proslijeđene (base64) putanje.
   useEffect(() => {
@@ -156,11 +158,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const onDown = (e: React.MouseEvent) => {
-    if (tool === "select" || !ready) return;
+    if (tool === "select" || !ready || pendingText || operationLock.current) return;
     const p = toCanvas(e);
     if (tool === "text") {
-      const text = window.prompt("Text:");
-      if (text) commit({ id: uid(), tool: "text", color, size, points: [p], text });
+      setPendingText({ id: uid(), tool: "text", color, size, points: [p] });
       return;
     }
     drawing.current = true;
@@ -257,6 +258,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   // tipkovnica
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Tipkovnica dijaloga pripada unosu teksta, ne alatima editora.
+      if (pendingText || e.defaultPrevented || (e.target instanceof HTMLElement &&
+        e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
       if (e.ctrlKey && e.key === "z") (e.preventDefault(), undo());
       else if (e.ctrlKey && (e.key === "y" || (e.shiftKey && e.key === "Z"))) (e.preventDefault(), doRedo());
       else if (e.ctrlKey && e.key === "s") (e.preventDefault(), void onSave());
@@ -354,6 +358,15 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         </div>
       </div>
       </div>
+      {pendingText && (
+        <AnnotationTextDialog
+          onCancel={() => setPendingText(null)}
+          onApply={text => {
+            commit({ ...pendingText, text });
+            setPendingText(null);
+          }}
+        />
+      )}
     </WindowFrame>
   );
 }

@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
+import BrandMark from "./BrandMark";
 import { ipc } from "../lib/ipc";
 import { startDirectShare, type DirectEvent } from "../lib/directShare";
 import { recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareRecoveryCopy, shareResumeCopy, abortResumableCapture } from "../lib/shareCapture";
@@ -289,8 +290,9 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   }catch{setNotice(actions.revokeFailed);}
   finally{clearTimeout(timeout);controller.current=null;setBusy(false);setConfirmRevoke(false);}
  }
- return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} className="fixed inset-0 m-auto w-[min(94vw,480px)] max-h-[90vh] overflow-auto rounded-2xl border border-border bg-elevated p-6 text-text shadow-card backdrop:bg-black/65">
-  <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19}/>{t.title}</h2>
+ return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} aria-labelledby="snapvere-share-title" className="snapvere-brand-dialog snapvere-brand-dialog--share">
+  <div className="snapvere-dialog-identity"><BrandMark className="snapvere-dialog-mark"/><span>SNAPVERE</span></div>
+  <h2 id="snapvere-share-title" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19} aria-hidden="true"/>{t.title}</h2>
   {!recovered&&<p className="mb-3 truncate text-sm font-medium">{shot.name}</p>}
   {recovered&&<p className="mb-3 text-sm text-muted">{recovery.explanation}</p>}
   <p className="mb-3 text-sm text-muted">{keepOpen}</p>

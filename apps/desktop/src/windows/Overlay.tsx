@@ -18,6 +18,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
+import BrandToast from "../components/BrandToast";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { renderAnnotations } from "../lib/canvas";
 import { clampRect, applyResize } from "../lib/selectionGeometry";
@@ -793,11 +794,7 @@ export default function Overlay() {
       )}
 
       {/* Toast */}
-      {toast && (
-        <div className="lg-chip pointer-events-none absolute left-1/2 top-7 z-50 -translate-x-1/2 text-sm text-white animate-pop">
-          {toast}
-        </div>
-      )}
+      {toast && <BrandToast message={toast} placement="top" />}
 
 
       {/* Liquid-glass toolbar — dvije grupe: alati | akcije */}

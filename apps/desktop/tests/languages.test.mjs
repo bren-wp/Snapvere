@@ -170,3 +170,19 @@ test("media manager layout and saved-media controls are localized in all twelve 
     }
   }
 });
+
+test("branded annotation dialog uses localized labels and no browser prompt", () => {
+  for (const { code } of LANGUAGES) {
+    for (const label of ["Add annotation text", "Add text", "Cancel", "Type…"]) {
+      assert.ok(hasTranslationKey(label));
+      assert.ok(translate(code, label).trim());
+      if (code !== "en") assert.notEqual(translate(code, label), label);
+    }
+  }
+  const editor = readFileSync(new URL("../src/windows/Editor.tsx", import.meta.url), "utf8");
+  const dialog = readFileSync(new URL("../src/components/AnnotationTextDialog.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(editor, /window\.prompt\(/);
+  assert.match(editor, /if \(pendingText \|\| e\.defaultPrevented/);
+  assert.match(dialog, /showModal\(\)/);
+  assert.match(dialog, /onCancel=/);
+});

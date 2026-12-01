@@ -927,3 +927,38 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-workspace-actions { grid-template-columns: 1fr; }
   .snapvere-action-card { min-height: 40px; }
 }
+
+/* Zajednički materijali dijaloga i obavijesti, bez promjena capture koordinata. */
+.snapvere-brand-dialog {
+  position: fixed; inset: 0; margin: auto;
+  width: min(94vw, 440px); max-height: 90vh; overflow: auto;
+  box-sizing: border-box; padding: 22px;
+  color: var(--brand-text); background: var(--brand-surface);
+  border: 1px solid var(--brand-border); border-radius: var(--brand-card-radius);
+  box-shadow: 0 20px 70px rgba(0,0,0,.32);
+}
+.snapvere-brand-dialog::backdrop { background: rgba(8,10,24,.68); }
+.snapvere-brand-dialog--share { width: min(94vw, 480px); }
+.snapvere-dialog-identity { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
+.snapvere-dialog-identity span { font-size: 11px; font-weight: 750; letter-spacing: .14em; color: var(--brand-muted); }
+.snapvere-dialog-mark { width: 30px; height: 30px; flex: 0 0 30px; }
+.snapvere-dialog-input {
+  width: 100%; min-width: 0; margin-top: 6px; padding: 11px 12px;
+  border: 1px solid var(--brand-border); border-radius: var(--brand-control-radius);
+  background: var(--brand-elevated); color: var(--brand-text); font-size: 14px;
+}
+.snapvere-dialog-input:focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 2px; }
+.snapvere-dialog-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.snapvere-dialog-footer button { min-height: 40px; padding: 8px 16px; border-radius: var(--brand-control-radius); font-size: 13px; font-weight: 650; }
+.snapvere-brand-toast {
+  position: absolute; left: 50%; z-index: 50; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; width: max-content;
+  max-width: calc(100% - 32px); padding: 10px 14px;
+  border: 1px solid var(--brand-border); border-radius: var(--brand-control-radius);
+  background: var(--brand-surface); color: var(--brand-text);
+  box-shadow: 0 10px 30px rgba(0,0,0,.24); pointer-events: none;
+  font-size: 13px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.snapvere-brand-toast--bottom { bottom: 20px; }
+.snapvere-brand-toast--top { top: 28px; }
+.snapvere-brand-toast svg { width: 24px; height: 24px; flex: 0 0 24px; }

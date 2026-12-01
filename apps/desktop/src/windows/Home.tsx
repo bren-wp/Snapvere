@@ -42,6 +42,7 @@ import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
+import BrandToast from "../components/BrandToast";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -966,11 +967,7 @@ export default function Home() {
         />
       )}
 
-      {toast && (
-        <div role="status" aria-live="polite" className="pointer-events-none absolute bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-elevated/95 px-4 py-2 text-sm shadow-card ring-1 ring-white/10 animate-pop">
-          {toast}
-        </div>
-      )}
+      {toast && <BrandToast message={toast} />}
     </WindowFrame>
   );
 }
