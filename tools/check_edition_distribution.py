@@ -46,7 +46,13 @@ for required in ("symlink_metadata", "metadata.nlink() != 1", "info.nNumberOfLin
     assert required in shared_media, f"Missing shared source guard: {required}"
 assert "open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)" in clipboard
 assert "file.read_exact(&mut bytes)" in clipboard and "reader.limits(limits)" in clipboard
-assert "validate_copy_image" not in commands and "decode_copy_image(&path)" in commands
+assert "validate_copy_image" not in commands
+copy_command = commands.split("pub async fn copy_media_image(", 1)[1].split("\n}\n", 1)[0]
+assert "let (_path, file) = media_path(&app, &id)?" in copy_command
+assert "decode_copy_image_file(file)?" in copy_command
+assert "decode_copy_image(&path)" not in copy_command
+assert "pub(super) fn decode_copy_image_file(file: fs::File)" in clipboard
+assert "read_image_source(file, expected)?" in clipboard
 for forbidden in ("reqwest::", "TcpStream::", "HttpClient::", "std::net::",
                   "ftp::", "WebSocket::"):
     assert forbidden not in native, f"Unexpected network API in Pro local export: {forbidden}"

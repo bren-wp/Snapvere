@@ -263,8 +263,7 @@ pub(super) fn can_copy_image(file_bytes: u64, width: u32, height: u32) -> bool {
 /// consume the same bytes rather than reopening a mutable pathname.
 #[cfg(test)]
 fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String> {
-    let (file, _) =
-        crate::pinned_directory::open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)?;
+    let (file, _) = crate::pinned_directory::open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)?;
     decode_copy_image_file(file)
 }
 
@@ -372,10 +371,8 @@ fn valid_preview(bytes: &[u8]) -> bool {
     {
         return false;
     }
-    let mut reader = image::ImageReader::with_format(
-        std::io::Cursor::new(bytes),
-        image::ImageFormat::WebP,
-    );
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::WebP);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(480);
     limits.max_image_height = Some(480);

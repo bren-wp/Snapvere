@@ -962,3 +962,10 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-brand-toast--bottom { bottom: 20px; }
 .snapvere-brand-toast--top { top: 28px; }
 .snapvere-brand-toast svg { width: 24px; height: 24px; flex: 0 0 24px; }
+
+/* Alati biblioteke trebaju ostati čitljivi i u najmanjem podržanom prozoru. */
+.snapvere-gallery-tools { flex-wrap: wrap; min-width: 0; }
+.snapvere-gallery-actions { flex-wrap: wrap; align-items: center; min-width: 0; }
+.snapvere-gallery-actions select { max-width: 100%; color: var(--brand-text); background: var(--brand-elevated); }
+.snapvere-gallery-actions select option { color: var(--brand-text); background: var(--brand-surface); }
+.snapvere-gallery-actions button { min-height: 36px; }

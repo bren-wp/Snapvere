@@ -138,6 +138,13 @@ impl Db {
              CREATE INDEX IF NOT EXISTS idx_screenshots_name ON screenshots(name);
              CREATE INDEX IF NOT EXISTS idx_screenshots_size
                  ON screenshots(size_bytes DESC, id DESC);
+             CREATE TABLE IF NOT EXISTS media_name_sequence (
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                 last_value INTEGER NOT NULL CHECK (typeof(last_value) = 'integer' AND last_value >= 0)
+             );
+             INSERT OR IGNORE INTO media_name_sequence(singleton, last_value)
+                 SELECT 1, COALESCE(MAX(CAST(substr(name, 10) AS INTEGER)), 0)
+                 FROM screenshots WHERE name GLOB 'Snapvere_[0-9]*';
              CREATE TABLE IF NOT EXISTS recovered_previews (
                  screenshot_id TEXT PRIMARY KEY NOT NULL
                      REFERENCES screenshots(id) ON DELETE CASCADE,
@@ -213,6 +220,19 @@ impl Db {
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Rezerviraj broj prije stvaranja datoteke. Broj se ne vraća nakon brisanja
+    /// ili otkazivanja snimanja, tako da ponovni pokušaj ne prepisuje stare medije.
+    pub(crate) fn reserve_media_name(&self) -> anyhow::Result<String> {
+        let next: i64 = self.conn.query_row(
+            "UPDATE media_name_sequence SET last_value = last_value + 1
+             WHERE singleton = 1 AND last_value < 9223372036854775807
+             RETURNING last_value",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(format!("Snapvere_{next}"))
     }
 
     /// Record the intended output before any encoder creates it.
@@ -1103,6 +1123,24 @@ mod gallery_tests {
     }
 
     #[test]
+    fn media_names_are_monotonic_across_restart_and_deletion() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("names.sqlite");
+        {
+            let db = Db::open(&path)?;
+            let mut item = shot("named", 1);
+            item.name = db.reserve_media_name()?;
+            assert_eq!(item.name, "Snapvere_1");
+            db.insert(&item)?;
+            assert_eq!(db.reserve_media_name()?, "Snapvere_2");
+            db.conn.execute("DELETE FROM screenshots", [])?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.reserve_media_name()?, "Snapvere_3");
+        Ok(())
+    }
+
+    #[test]
     fn preview_cache_survives_reopen_and_rejects_stale_sources() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("gallery.sqlite");
@@ -1129,16 +1167,12 @@ mod gallery_tests {
         assert!(db
             .cached_preview(&item.id, &item.file_path, 63, &digest)?
             .is_none());
-        db.conn.execute(
-            "DELETE FROM screenshots WHERE id = ?1",
-            params![item.id],
-        )?;
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = ?1", params![item.id])?;
         assert_eq!(
-            db.conn.query_row(
-                "SELECT count(*) FROM recovered_previews",
-                [],
-                |row| row.get::<_, i64>(0),
-            )?,
+            db.conn
+                .query_row("SELECT count(*) FROM recovered_previews", [], |row| row
+                    .get::<_, i64>(0),)?,
             0
         );
         Ok(())
@@ -1155,11 +1189,9 @@ mod gallery_tests {
             assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
         }
         assert_eq!(
-            db.conn.query_row(
-                "SELECT count(*) FROM recovered_previews",
-                [],
-                |row| row.get::<_, i64>(0),
-            )?,
+            db.conn
+                .query_row("SELECT count(*) FROM recovered_previews", [], |row| row
+                    .get::<_, i64>(0),)?,
             32
         );
         assert!(db.get("item-0")?.is_some());

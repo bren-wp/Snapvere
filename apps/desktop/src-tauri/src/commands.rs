@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
-use chrono::{Local, Utc};
+use chrono::Utc;
 use tauri::ipc::Response;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
@@ -474,8 +474,9 @@ fn save_to_gallery(
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
-    let name = format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S"));
-    // Stable display name, unique on-disk filename: never overwrite captures in the same second.
+    // Brojač je zajednički slikama i snimkama. Zadržavamo postojeću
+    // UUID zaštitu fizičke datoteke i dnevnika oporavka.
+    let name = lock(&state.db).reserve_media_name().map_err(estr)?;
     let path = dir.join(format!("{name}-{id}.{}", format.ext()));
     let mut shot = Screenshot {
         id,
@@ -579,10 +580,19 @@ pub(crate) fn journal_finalized_recording(
     // Release the verification handle before the native no-replace rename.
     drop(file);
     let id = crate::media_journal::recording_id(path)?;
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
+    // Novi naziv je rezerviran prije pokretanja enkodera. Za stare
+    // nezavršene snimke zadrži izvorni naziv radi kompatibilnosti dnevnika.
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Snapvere");
+    let name = stem
+        .rsplit_once(" - ")
+        .map(|(prefix, _)| prefix)
+        .filter(|prefix| {
+            prefix.strip_prefix("Snapvere_").is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+        .unwrap_or(stem)
+        .to_owned();
 
     let shot = Screenshot {
         id,

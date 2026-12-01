@@ -252,13 +252,21 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   try{
    const session=await ipc.beginShareMedia(shot.id);token=session.token;abort.signal.throwIfAborted();
    if(session.size!==shot.sizeBytes)throw new Error("Source changed");
-   const name=shot.filePath.split(/[\\\\/]/).pop()||shot.name;
+   // Redni naziv koristi se i na primateljevoj strani; legacy datoteke
+   // zadržavaju svoje izvorne nazive.
+   const name=/^Snapvere_[1-9][0-9]*$/.test(shot.name)&&/^(png|jpe?g|webp|gif|mp4)$/i.test(shot.format)
+    ? `${shot.name}.${shot.format.toLowerCase()}` : shot.filePath.split(/[\\\\/]/).pop()||shot.name;
    const link=await startDirectShare({name,size:session.size,read:offset=>ipc.readShareChunk(session.token,offset),close:()=>ipc.closeShareMedia(session.token)},stun,abort.signal,event=>{
     setDirectEvent(event);
     if(event.phase==="complete"||event.phase==="failed"){directAbort.current=null;setDirectBusy(false);if(event.phase==="failed")setDirectLink("");}
    });
    if(!abort.signal.aborted&&directAbort.current===abort)setDirectLink(link);
-  }catch{if(token)await ipc.closeShareMedia(token).catch(()=>{});setDirectEvent({phase:"failed",sent:0,total:shot.sizeBytes});setDirectBusy(false);directAbort.current=null;}
+  }catch(error){if(token)await ipc.closeShareMedia(token).catch(()=>{});
+   // Otkazivanje native sigurnosne potvrde nije neuspješan prijenos.
+   if(!abort.signal.aborted&&String(error)!=="Share cancelled"&&String(error)!=="Error: Share cancelled")
+    setDirectEvent({phase:"failed",sent:0,total:shot.sizeBytes});
+   setDirectBusy(false);directAbort.current=null;
+  }
  }
  async function discard(){
   if(controller.current||checkpointBusy||vaultBusy||!pendingGrant)return;

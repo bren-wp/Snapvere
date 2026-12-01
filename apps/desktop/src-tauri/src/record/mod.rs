@@ -923,7 +923,7 @@ fn finish_session(
 
 // ─────────────────────────────── pomoćno ───────────────────────────────
 
-/// Odredišna datoteka u galeriji, s vremenskim pečatom u imenu.
+/// Odredišna datoteka s trajno rezerviranim rednim brojem i UUID identitetom.
 fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
     let dir = crate::commands::gallery_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
@@ -931,12 +931,11 @@ fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String>
     // collide during long recording sessions or across shared folders.
     // Never intentionally target an existing user's recording.
     let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let name = format!(
-        "Snapvere {} - {}.{}",
-        chrono::Local::now().format("%Y-%m-%d %H.%M.%S"),
-        suffix,
-        format.ext()
-    );
+    let state = app.state::<AppState>();
+    let display = crate::state::lock(&state.db)
+        .reserve_media_name()
+        .map_err(|error| error.to_string())?;
+    let name = format!("{display} - {suffix}.{}", format.ext());
     Ok(dir.join(name))
 }
 
