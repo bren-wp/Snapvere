@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createGalleryReconciler } from "../src/lib/galleryReconciliation.ts";
 import { galleryKeyboardShortcut } from "../src/lib/galleryKeyboard.ts";
 import {
   createGallerySelectionStore,
@@ -91,4 +92,68 @@ test("gallery thumbnails fall back only to registered still-image originals", ()
   assert.deepEqual(galleryPreviewPaths(" ", "shot.png", false), ["shot.png"]);
   assert.deepEqual(galleryPreviewPaths("poster.png", "recording.mp4", true), ["poster.png"]);
   assert.deepEqual(galleryPreviewPaths(null, "recording.gif", true), []);
+});
+
+test("focus and periodic checks preserve loaded gallery pages when revision is unchanged", async () => {
+  let refreshes = 0;
+  let revision = "r1";
+  const reconcile = createGalleryReconciler({
+    readRevision: async () => revision,
+    loadedRevision: () => "r1",
+    requestGeneration: () => 1,
+    refresh: async () => { refreshes++; },
+    needsRefresh: () => false,
+  });
+  await reconcile.check();
+  assert.equal(refreshes, 0);
+  revision = "r2";
+  await reconcile.check();
+  assert.equal(refreshes, 1);
+});
+
+test("reconciliation coalesces concurrent checks and ignores superseded or disposed responses", async () => {
+  let generation = 1;
+  let resolve;
+  let reads = 0;
+  let refreshes = 0;
+  const reconcile = createGalleryReconciler({
+    readRevision: () => { reads++; return new Promise(done => { resolve = done; }); },
+    loadedRevision: () => "r1",
+    requestGeneration: () => generation,
+    refresh: async () => { refreshes++; },
+    needsRefresh: () => false,
+  });
+  const first = reconcile.check();
+  await reconcile.check();
+  assert.equal(reads, 1);
+  generation++;
+  resolve("r2");
+  await first;
+  assert.equal(refreshes, 0);
+  const second = reconcile.check();
+  reconcile.dispose();
+  resolve("r2");
+  await second;
+  await reconcile.check();
+  assert.equal(reads, 2);
+  assert.equal(refreshes, 0);
+});
+
+test("reconciliation retries transient errors and failed initial loads", async () => {
+  let reads = 0;
+  let refreshes = 0;
+  const reconcile = createGalleryReconciler({
+    readRevision: async () => {
+      if (++reads === 1) throw new Error("temporary IPC failure");
+      return "r1";
+    },
+    loadedRevision: () => "r1",
+    requestGeneration: () => 1,
+    refresh: async () => { refreshes++; },
+    needsRefresh: () => true,
+  });
+  await reconcile.check();
+  assert.equal(refreshes, 0);
+  await reconcile.check();
+  assert.equal(refreshes, 1);
 });
