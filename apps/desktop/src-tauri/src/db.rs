@@ -136,6 +136,14 @@ impl Db {
                  ON screenshots(created_at DESC, id DESC);
              DROP INDEX IF EXISTS idx_screenshots_created;
              CREATE INDEX IF NOT EXISTS idx_screenshots_name ON screenshots(name);
+             CREATE INDEX IF NOT EXISTS idx_screenshots_size
+                 ON screenshots(size_bytes DESC, id DESC);
+             CREATE TABLE IF NOT EXISTS recovered_previews (
+                 screenshot_id TEXT PRIMARY KEY NOT NULL
+                     REFERENCES screenshots(id) ON DELETE CASCADE,
+                 source_digest TEXT NOT NULL CHECK (length(source_digest) = 64),
+                 webp BLOB NOT NULL CHECK (length(webp) BETWEEN 12 AND 2097152)
+             );
              CREATE TABLE IF NOT EXISTS quarantine_metadata (
                  id TEXT PRIMARY KEY NOT NULL REFERENCES pending_deletions(id) ON DELETE RESTRICT,
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
@@ -466,6 +474,56 @@ impl Db {
         }
         self.attach_tags(&mut out)?;
         Ok(out)
+    }
+
+    /// Predmemorija je izvedeni sadržaj, ne mijenja reviziju galerije.
+    pub(crate) fn cached_preview(
+        &self,
+        id: &str,
+        path: &str,
+        size: u64,
+        digest: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let size = i64::try_from(size)?;
+        Ok(self.conn.query_row(
+            "SELECT p.webp FROM recovered_previews p
+             JOIN screenshots s ON s.id = p.screenshot_id
+             WHERE s.id = ?1 AND s.file_path = ?2 AND s.size_bytes = ?3
+               AND p.source_digest = ?4 AND length(p.webp) BETWEEN 12 AND 2097152
+               AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = s.id)",
+            params![id, path, size, digest],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
+    /// Ograniči trajnu predmemoriju na 32 zapisa (najviše 64 MiB BLOB sadržaja).
+    /// Upis i uklanjanje starih zapisa pripadaju istoj SQLite transakciji.
+    pub(crate) fn cache_preview(
+        &self,
+        id: &str,
+        path: &str,
+        size: u64,
+        digest: &str,
+        webp: &[u8],
+    ) -> anyhow::Result<bool> {
+        let size = i64::try_from(size)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let written = tx.execute(
+            "INSERT OR REPLACE INTO recovered_previews(screenshot_id, source_digest, webp)
+             SELECT id, ?4, ?5 FROM screenshots
+             WHERE id = ?1 AND file_path = ?2 AND size_bytes = ?3
+               AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = screenshots.id)",
+            params![id, path, size, digest, webp],
+        )?;
+        if written == 1 {
+            tx.execute(
+                "DELETE FROM recovered_previews WHERE rowid NOT IN
+                    (SELECT rowid FROM recovered_previews ORDER BY rowid DESC LIMIT 32)",
+                [],
+            )?;
+        }
+        tx.commit()?;
+        Ok(written == 1)
     }
 
     /// Jedan zapis po id-u (preglednik u galeriji).
@@ -1038,6 +1096,57 @@ mod gallery_tests {
         assert!(db
             .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
             .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn preview_cache_survives_reopen_and_rejects_stale_sources() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("gallery.sqlite");
+        let digest = "a".repeat(64);
+        let other = "b".repeat(64);
+        let bytes = b"RIFF1234WEBP";
+        let item = shot("cached", 1);
+        {
+            let db = Db::open(&path)?;
+            db.insert(&item)?;
+            let revision = db.gallery_revision()?;
+            assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
+            assert_eq!(db.gallery_revision()?, revision);
+            assert!(!db.cache_preview(&item.id, "other.png", 64, &digest, bytes)?);
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.cached_preview(&item.id, &item.file_path, 64, &digest)?,
+            Some(bytes.to_vec())
+        );
+        assert!(db.cached_preview(&item.id, &item.file_path, 64, &other)?.is_none());
+        assert!(db.cached_preview(&item.id, &item.file_path, 63, &digest)?.is_none());
+        db.conn.execute("DELETE FROM screenshots WHERE id = ?1", params![item.id])?;
+        assert_eq!(
+            db.conn.query_row("SELECT count(*) FROM recovered_previews", [], |row| row.get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn preview_cache_evicts_oldest_entries_without_removing_media() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let digest = "a".repeat(64);
+        let bytes = b"RIFF1234WEBP";
+        for i in 0..35 {
+            let item = shot(&format!("item-{i}"), i);
+            db.insert(&item)?;
+            assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
+        }
+        assert_eq!(
+            db.conn.query_row("SELECT count(*) FROM recovered_previews", [], |row| row.get::<_, i64>(0))?,
+            32
+        );
+        assert!(db.get("item-0")?.is_some());
+        assert!(db.cached_preview("item-0", "/tmp/item-0.png", 64, &digest)?.is_none());
+        assert!(db.cached_preview("item-34", "/tmp/item-34.png", 64, &digest)?.is_some());
         Ok(())
     }
 

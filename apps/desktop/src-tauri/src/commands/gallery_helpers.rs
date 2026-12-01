@@ -267,8 +267,13 @@ pub(super) fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String>
     decode_image_source(file, expected)
 }
 
-fn decode_image_source(mut file: fs::File, expected: u64) -> Result<image::RgbaImage, String> {
-    use std::io::{Cursor, Read};
+fn decode_image_source(file: fs::File, expected: u64) -> Result<image::RgbaImage, String> {
+    let bytes = read_image_source(file, expected)?;
+    decode_image_bytes(&bytes, expected)
+}
+
+fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
 
     let size = usize::try_from(expected).map_err(estr)?;
     let mut bytes = Vec::new();
@@ -281,7 +286,13 @@ fn decode_image_source(mut file: fs::File, expected: u64) -> Result<image::RgbaI
     if file.read(&mut extra).map_err(estr)? != 0 {
         return Err("Clipboard source changed size".into());
     }
-    let mut header = image::ImageReader::new(Cursor::new(bytes.as_slice()))
+    Ok(bytes)
+}
+
+fn decode_image_bytes(bytes: &[u8], expected: u64) -> Result<image::RgbaImage, String> {
+    use std::io::Cursor;
+
+    let mut header = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(estr)?;
     let format = header
@@ -303,15 +314,15 @@ fn decode_image_source(mut file: fs::File, expected: u64) -> Result<image::RgbaI
     if !can_copy_image(expected, width, height) {
         return Err("Clipboard image exceeds supported dimensions".into());
     }
-    let mut reader = image::ImageReader::with_format(Cursor::new(bytes.as_slice()), format);
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     Ok(reader.decode().map_err(estr)?.into_rgba8())
 }
 
-// Obnova pretpregleda čita isti verificirani handle, bez ponovnog otvaranja
-// putanje i bez zapisivanja u izvorni medij ili bazu.
+// Obnova pretpregleda čita isti verificirani handle. Samo izvedena WebP
+// minijatura ulazi u ograničenu SQLite predmemoriju, bez izmjene izvornika.
 const MAX_THUMBNAIL_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 static THUMBNAIL_RECOVERY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -319,22 +330,56 @@ pub(super) fn recover_preview(app: &AppHandle, id: &str) -> Result<String, Strin
     let _guard = THUMBNAIL_RECOVERY
         .try_lock()
         .map_err(|_| "Another preview recovery is active")?;
-    let (_, file) = media_path(app, id)?;
+    let _operation = image_export::SaveAsGuard::acquire()?;
+    let (path, file) = media_path(app, id)?;
     let size = file.metadata().map_err(estr)?.len();
-    preview_from_source(file, size)
+    let source = read_preview_source(file, size)?;
+    let digest = crate::media_journal::digest_bytes(&source);
+    let path = path.to_str().ok_or("Invalid gallery path")?;
+    let state = app.state::<AppState>();
+    let cached = lock(&state.db)
+        .cached_preview(id, path, size, &digest)
+        .map_err(estr)?;
+    if let Some(bytes) = cached.filter(|bytes| valid_preview(bytes)) {
+        return Ok(base64::engine::general_purpose::STANDARD.encode(bytes));
+    }
+    let bytes = preview_from_bytes(&source, size)?;
+    if !lock(&state.db)
+        .cache_preview(id, path, size, &digest, &bytes)
+        .map_err(estr)?
+    {
+        return Err("Gallery item changed during preview recovery".into());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-fn preview_from_source(file: fs::File, size: u64) -> Result<String, String> {
+fn read_preview_source(file: fs::File, size: u64) -> Result<Vec<u8>, String> {
     if size == 0 || size > MAX_THUMBNAIL_SOURCE_BYTES {
         return Err("Preview source exceeds the recovery limit".into());
     }
-    let image = decode_image_source(file, size)?;
+    read_image_source(file, size)
+}
+
+fn valid_preview(bytes: &[u8]) -> bool {
+    (12..=2 * 1024 * 1024).contains(&bytes.len())
+        && bytes.starts_with(b"RIFF")
+        && &bytes[8..12] == b"WEBP"
+}
+
+fn preview_from_bytes(source: &[u8], size: u64) -> Result<Vec<u8>, String> {
+    let image = decode_image_bytes(source, size)?;
     let thumb = capture::thumbnail(&image, 480);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).map_err(estr)?;
-    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
-        return Err("Invalid recovered preview size".into());
+    if !valid_preview(&bytes) {
+        return Err("Invalid recovered preview".into());
     }
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    Ok(bytes)
+}
+
+#[cfg(test)]
+fn preview_from_source(file: fs::File, size: u64) -> Result<String, String> {
+    let source = read_preview_source(file, size)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(preview_from_bytes(&source, size)?))
 }
 
 #[cfg(test)]
