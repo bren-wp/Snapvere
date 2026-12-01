@@ -236,15 +236,33 @@ pub(crate) fn rename_media(db: &Db, id: &str, name: &str) -> anyhow::Result<Scre
     let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
     anyhow::ensure!(matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4"), "Unsupported media extension");
     let destination = source.with_file_name(format!("{name}.{extension}"));
+    relocate_media(db, &shot, name, &destination)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn move_media(db: &Db, id: &str, folder: &Path) -> anyhow::Result<Screenshot> {
+    let shot = db.get(id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+    anyhow::ensure!(folder.is_absolute(), "Invalid destination directory");
+    let source = Path::new(&shot.file_path);
+    let filename = source.file_name().ok_or_else(|| anyhow::anyhow!("Missing filename"))?;
+    let destination = folder.join(filename);
+    relocate_media(db, &shot, &shot.name, &destination)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn relocate_media(db: &Db, shot: &Screenshot, name: &str, destination: &Path) -> anyhow::Result<Screenshot> {
+    let id = &shot.id;
+    let source = Path::new(&shot.file_path);
+    anyhow::ensure!(!db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(), "Media operation pending");
     if source == destination {
-        return Ok(shot);
+        return Ok(shot.clone());
     }
-    anyhow::ensure!(!rename_exists(&destination)?, "Destination already exists");
+    anyhow::ensure!(!rename_exists(destination)?, "Destination already exists");
     let (file, digest) = digest_file(source, shot.size_bytes).map_err(anyhow::Error::msg)?;
     let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
     drop(file);
     let job = RenameIntent {
-        id: id.to_owned(),
+        id: id.clone(),
         source: shot.file_path.clone(),
         destination: destination.to_str().ok_or_else(|| anyhow::anyhow!("Invalid destination path"))?.to_owned(),
         name: name.to_owned(),
@@ -252,8 +270,15 @@ pub(crate) fn rename_media(db: &Db, id: &str, name: &str) -> anyhow::Result<Scre
         identity,
     };
     db.begin_rename(&job)?;
-    crate::gallery_delete::publish_verified_sibling(source, &destination, &job.digest)?;
-    verify_rename_file(&destination, &job, shot.size_bytes)?;
+    if let Err(error) = crate::gallery_delete::relocate_verified(source, destination, &job.digest, &job.identity) {
+        // Ako je izvor i dalje verificiran, sigurno odustani. U suprotnom
+        // trajni zapis ostaje za oporavak; ne briši nijednu datoteku.
+        if verify_rename_file(source, &job, shot.size_bytes).is_ok() {
+            db.finish_rename(&job, false)?;
+        }
+        return Err(error);
+    }
+    verify_rename_file(destination, &job, shot.size_bytes)?;
     db.finish_rename(&job, true)?;
     db.get(id)?.ok_or_else(|| anyhow::anyhow!("Renamed media unavailable"))
 }
@@ -272,11 +297,17 @@ pub(crate) fn recover_renames(db: &Db) -> anyhow::Result<()> {
                 let shot = db.get(&job.id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
                 let source = Path::new(&job.source);
                 let destination = Path::new(&job.destination);
-                let name = validate_media_name(&job.name).map_err(anyhow::Error::msg)?;
-                let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+                let valid_destination = if source.parent() == destination.parent() {
+                    let name = validate_media_name(&job.name).map_err(anyhow::Error::msg)?;
+                    let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+                    destination == source.with_file_name(format!("{name}.{extension}"))
+                } else {
+                    source.file_name().is_some() && source.file_name() == destination.file_name()
+                        && shot.name == job.name
+                };
                 anyhow::ensure!(shot.file_path == job.source && source.is_absolute()
-                    && destination == source.with_file_name(format!("{name}.{extension}"))
-                    && source != destination, "Invalid rename intent");
+                    && destination.is_absolute() && valid_destination && source != destination,
+                    "Invalid relocation intent");
                 if rename_exists(source)? {
                     // Ako izvor još postoji s istim identitetom, odustani od namjere.
                     // Nikada ne briši drugu datoteku koja se pojavila na odredištu.

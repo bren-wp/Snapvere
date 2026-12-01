@@ -133,6 +133,12 @@ fn rename_verified_noreplace(
     destination: &Path,
     expected: &str,
 ) -> Result<()> {
+    ensure!(source.parent() == destination.parent(), "Gallery rename requires sibling paths");
+    rename_windows_noreplace(source, destination, expected)
+}
+
+#[cfg(windows)]
+fn rename_windows_noreplace(source: &Path, destination: &Path, expected: &str) -> Result<()> {
     use std::mem::{align_of, offset_of, size_of};
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::Win32::Foundation::HANDLE;
@@ -141,10 +147,8 @@ fn rename_verified_noreplace(
     };
 
     ensure!(
-        source.is_absolute()
-            && destination.is_absolute()
-            && source.parent() == destination.parent(),
-        "Gallery rename requires absolute sibling paths"
+        source.is_absolute() && destination.is_absolute(),
+        "Gallery rename requires absolute paths"
     );
     let (file, identity) = open_leaf_for(source, true, Some(expected))?;
     ensure!(
@@ -450,6 +454,50 @@ pub(crate) fn publish_verified_sibling(
         "Published capture identity or digest changed"
     );
     directory.sync_entries().map_err(anyhow::Error::msg)
+}
+
+/// Native no-replace premještanje. Ne radi copy-delete fallback na drugom volumenu.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn relocate_verified(
+    source: &Path,
+    destination: &Path,
+    digest: &str,
+    native_identity: &str,
+) -> Result<()> {
+    ensure!(source != destination, "Media destination equals source");
+    let identity = capture_identity(source)?;
+    ensure!(
+        identity.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        "Source digest changed"
+    );
+    let source_dir = pin_parent(source)?;
+    let target_dir = pin_parent(destination)?;
+    let expected = checked_leaf(&source_dir, Some(&identity))?;
+    let source = pinned_path(&source_dir, source)?;
+    let destination = pinned_path(&target_dir, destination)?;
+    let (file, stamp) = open_leaf(&source, false)?;
+    ensure!(
+        stamp == expected
+            && crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)? == native_identity,
+        "Source identity changed"
+    );
+    #[cfg(target_os = "linux")]
+    {
+        source_dir.rename_between_noreplace(&source, &target_dir, &destination)
+            .map_err(anyhow::Error::msg)?;
+        ensure!(leaf_stamp(&file, &file.metadata()?, Some(expected))? == expected, "Source changed during relocation");
+    }
+    drop(file);
+    #[cfg(windows)]
+    rename_windows_noreplace(&source, &destination, expected)?;
+    let (published, stamp) = open_leaf(&destination, false)?;
+    ensure!(
+        crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)? == native_identity
+            && stamp.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        "Relocated file identity changed"
+    );
+    source_dir.sync_entries().map_err(anyhow::Error::msg)?;
+    target_dir.sync_entries().map_err(anyhow::Error::msg)
 }
 
 fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {

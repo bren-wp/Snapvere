@@ -109,6 +109,7 @@ protected_ipc = {
     "search_screenshots": ["home"],
     "recover_gallery_preview": ["home"],
     "rename_gallery_media": ["home"],
+    "move_gallery_media": ["home"],
     "duplicate_gallery_media": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],

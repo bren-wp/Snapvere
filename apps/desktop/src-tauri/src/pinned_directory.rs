@@ -48,6 +48,32 @@ impl PinnedDirectory {
         .map_err(|error| error.to_string())
     }
 
+    /// Premjesti samo unutar istog datotečnog sustava, između dva otvorena direktorija.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn rename_between_noreplace(
+        &self,
+        source: &Path,
+        target_dir: &Self,
+        destination: &Path,
+    ) -> Result<(), String> {
+        use rustix::fs::{renameat_with, RenameFlags};
+        if source.parent() != Some(self.path.as_path())
+            || destination.parent() != Some(target_dir.path.as_path())
+        {
+            return Err("Invalid pinned relocation paths".into());
+        }
+        let source = source.file_name().ok_or("Missing source filename")?;
+        let destination = destination.file_name().ok_or("Missing destination filename")?;
+        renameat_with(
+            &self._directory,
+            source,
+            &target_dir._directory,
+            destination,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|error| error.to_string())
+    }
+
     /// Persist directory-entry changes on Linux before advancing the journal.
     /// Windows directory durability is not established by this method.
     pub(crate) fn sync_entries(&self) -> Result<(), String> {

@@ -2094,6 +2094,43 @@ pub async fn rename_gallery_media(
     .map_err(estr)?
 }
 
+/// Odaberi odredište kroz native picker; ne prihvaćaj putanju iz renderera.
+#[tauri::command]
+pub async fn move_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<Screenshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            use tauri_plugin_dialog::DialogExt;
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let selected = app.dialog().file().set_parent(&window)
+                .set_title("Snapvere").blocking_pick_folder();
+            let Some(selected) = selected else {
+                return Ok(None);
+            };
+            let folder = selected.into_path().map_err(estr)?;
+            let state = app.state::<AppState>();
+            let shot = crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
+            allow_media_dirs(&app, std::slice::from_ref(&shot));
+            Ok(Some(shot))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (app, id, window);
+            Err("Native move is unsupported on this platform".into())
+        }
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Stvori novu verificiranu kopiju s vlastitim rednim brojem i dnevnikom.
 #[tauri::command]
 pub async fn duplicate_gallery_media(
