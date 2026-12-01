@@ -1,5 +1,12 @@
 # Snapvere by Brendigo — Release history
 
+## v1.0.3 — Gallery reconciliation (candidate)
+
+- Preserve loaded gallery pages when returning to an unchanged library.
+- Coalesce focus and periodic revision checks, ignore superseded results, and retry transient failures.
+- Add regression coverage for unchanged revisions, stale responses, disposal and recovery.
+- Align all desktop version manifests; publication remains gated on exact-revision CI and package verification.
+
 ## v0.2.37 — Recording privacy and gallery recovery (candidate)
 
 - Bind recording redaction and pause IPC to a session ID and track mask revisions accepted by the encoder. Native frame-level privacy and physical acceptance remain open.

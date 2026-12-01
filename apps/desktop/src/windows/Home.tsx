@@ -27,6 +27,7 @@ import {
 } from "../lib/galleryPaging";
 import type { GalleryFilter } from "../lib/galleryPaging";
 import { galleryStatusCopy } from "../lib/galleryStatusCopy";
+import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
@@ -222,41 +223,33 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onShortcut, true);
   }, [load, loading, viewId]);
 
-  useEffect(() => {
-    const w = getCurrentWindow();
-    const un = w.onFocusChanged(({ payload }) => {
-      if (payload) void load();
-    });
-    return () => void un.then((f) => f());
-  }, [load]);
-
-  // Events are the fast path. Reconcile against a durable DB token even
-  // when no focus change or event occurs. Only fetch pages on a changed token.
+  // Fokus i periodična provjera dijele isti zahtjev; ne resetiraj stranice
+  // ako se trajna revizija galerije nije promijenila.
   useEffect(() => {
     if (loading || loadingMore) return;
-    let active = true;
-    let checking = false;
-    const reconcile = async () => {
-      if (!active || checking) return;
-      checking = true;
-      const request = galleryRequest.current;
-      try {
-        const revision = await ipc.getGalleryRevision();
-        if (active && request === galleryRequest.current && revision !== loadedRevision.current) {
-          void load();
-        }
-      } catch {
-        // A temporary IPC/DB error is retried on the next interval.
-      } finally {
-        checking = false;
-      }
-    };
-    const interval = window.setInterval(() => void reconcile(), 3000);
+    const reconciliation = createGalleryReconciler({
+      readRevision: () => ipc.getGalleryRevision(),
+      loadedRevision: () => loadedRevision.current,
+      requestGeneration: () => galleryRequest.current,
+      refresh: load,
+      needsRefresh: () => galleryError,
+    });
+    const check = () => { void reconciliation.check(); };
+    const un = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) check();
+    });
+    const onVisibilityChange = () => { if (!document.hidden) check(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) check();
+    }, 3000);
     return () => {
-      active = false;
+      reconciliation.dispose();
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      void un.then((unsubscribe) => unsubscribe()).catch(() => undefined);
     };
-  }, [load, loading, loadingMore]);
+  }, [load, loading, loadingMore, galleryError]);
 
   // Capture and recording events provide low-latency updates across windows.
   useEffect(() => {
