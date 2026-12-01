@@ -310,7 +310,6 @@ fn decode_image_source(mut file: fs::File, expected: u64) -> Result<image::RgbaI
     Ok(reader.decode().map_err(estr)?.into_rgba8())
 }
 
-
 // Obnova pretpregleda čita isti verificirani handle, bez ponovnog otvaranja
 // putanje i bez zapisivanja u izvorni medij ili bazu.
 const MAX_THUMBNAIL_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
@@ -355,8 +354,7 @@ mod tests {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .unwrap();
-        let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-            .unwrap();
+        let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (480, 240));
         assert_eq!(fs::read(&path).unwrap(), original);
     }

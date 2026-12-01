@@ -12,6 +12,10 @@ import {
   splitGalleryPage,
   latestRegisteredMedia,
   canRecoverGalleryPreview,
+  sortedGalleryCursor,
+  readGalleryOrder,
+  writeGalleryOrder,
+  isGalleryOrder,
   readGalleryLayout,
   writeGalleryLayout,
 } from "../src/lib/galleryPaging.ts";
@@ -191,4 +195,20 @@ test("preview recovery is available only for bounded supported image and GIF sou
   assert.equal(canRecoverGalleryPreview("png", 64 * 1024 * 1024 + 1), false);
   assert.equal(canRecoverGalleryPreview("png", 0), false);
   assert.equal(canRecoverGalleryPreview("png", NaN), false);
+});
+
+test("sorted gallery cursor retains the exact timestamp, size and id of the boundary", () => {
+  const page = [{ id: "a", createdAt: 20, sizeBytes: 300 }, { id: "b", createdAt: 10, sizeBytes: 100 }];
+  assert.deepEqual(sortedGalleryCursor(page), { id: "b", createdAt: 10, sizeBytes: 100 });
+  assert.equal(sortedGalleryCursor([]), undefined);
+});
+test("gallery sort preference rejects unsupported values and survives storage errors", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(readGalleryOrder(storage), "newest");
+  writeGalleryOrder("largest", storage);
+  assert.equal(readGalleryOrder(storage), "largest");
+  assert.equal(isGalleryOrder("DROP TABLE"), false);
+  assert.equal(readGalleryOrder({ getItem: () => "invalid" }), "newest");
+  assert.doesNotThrow(() => writeGalleryOrder("smallest", { setItem: () => { throw Error("unavailable"); } }));
 });

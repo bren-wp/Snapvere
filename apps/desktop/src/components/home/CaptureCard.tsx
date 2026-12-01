@@ -12,32 +12,35 @@ import { shareCopy } from "../../lib/shareCapture";
 import { ipc } from "../../lib/ipc";
 import { canRecoverGalleryPreview } from "../../lib/galleryPaging";
 
-function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel }: {
+function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel, failureLabel }: {
   paths: string[]; name: string; video: boolean; unavailable: string;
-  shot: Screenshot; recoverLabel: string; loadingLabel: string;
+  shot: Screenshot; recoverLabel: string; loadingLabel: string; failureLabel: string;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [recovered, setRecovered] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const lock = useRef(false);
   const source = paths[attempt];
   const recover = async () => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
+    setFailed(false);
     try {
       const encoded = await ipc.recoverGalleryPreview(shot.id);
       if (encoded.length > 2796204 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Invalid preview");
       setRecovered(encoded);
     } catch {
       setRecovered(null);
+      setFailed(true);
     } finally {
       lock.current = false;
       setBusy(false);
     }
   };
   if (recovered) return <img src={`data:image/webp;base64,${recovered}`} alt={name}
-    className="h-full w-full object-contain" draggable={false} onError={() => setRecovered(null)} />;
+    className="h-full w-full object-contain" draggable={false} onError={() => { setRecovered(null); setFailed(true); }} />;
   return source ? (
     <img key={source} src={convertFileSrc(source)} alt={name}
       className="h-full w-full object-contain" loading="lazy" decoding="async" draggable={false}
@@ -45,6 +48,7 @@ function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, l
   ) : (
     <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted">
       <span role="img" aria-label={unavailable}>{video ? <Video size={24} aria-hidden="true" /> : <ImageIcon size={24} aria-hidden="true" />}</span>
+      {failed && <span role="status" className="px-1 text-center text-[10px]">{failureLabel}</span>}
       {canRecoverGalleryPreview(shot.format, shot.sizeBytes) && (
         <button type="button" disabled={busy} onClick={(event) => { event.stopPropagation(); void recover(); }}
           className="pointer-events-auto relative z-[2] rounded-md border border-border bg-elevated px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-accent"
@@ -105,7 +109,7 @@ export default function CaptureCard({
       <div className="snapvere-card-preview pointer-events-none relative aspect-video w-full bg-black/30">
         <CapturePreview key={JSON.stringify(paths)} paths={paths} name={shot.name}
           video={video} unavailable={galleryText.previewUnavailable} shot={shot}
-          recoverLabel={galleryText.recoverPreview} loadingLabel={t("Loading…")} />
+          recoverLabel={galleryText.recoverPreview} loadingLabel={t("Loading…")} failureLabel={galleryText.recoveryFailed} />
         {video && (
           <>
             <div className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity duration-200 group-hover:opacity-100">

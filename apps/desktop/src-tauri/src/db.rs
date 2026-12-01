@@ -382,6 +382,7 @@ impl Db {
         self.gallery_page_after(query, category, limit, offset, None)
     }
 
+    #[cfg(test)]
     pub fn gallery_page_after(
         &self,
         query: &str,
@@ -390,6 +391,26 @@ impl Db {
         offset: u32,
         cursor: Option<(i64, &str)>,
     ) -> anyhow::Result<Vec<Screenshot>> {
+        self.gallery_page_sorted(query, category, limit, offset, cursor, "newest")
+    }
+
+    /// Sort the complete SQL result before pagination, using fixed SQL fragments.
+    pub fn gallery_page_sorted(
+        &self,
+        query: &str,
+        category: &str,
+        limit: u32,
+        offset: u32,
+        cursor: Option<(i64, &str)>,
+        order: &str,
+    ) -> anyhow::Result<Vec<Screenshot>> {
+        let (column, direction, comparison) = match order {
+            "newest" => ("s.created_at", "DESC", "<"),
+            "oldest" => ("s.created_at", "ASC", ">"),
+            "largest" => ("s.size_bytes", "DESC", "<"),
+            "smallest" => ("s.size_bytes", "ASC", ">"),
+            _ => anyhow::bail!("Invalid gallery order"),
+        };
         anyhow::ensure!(
             query.chars().count() <= 128,
             "Search query exceeds 128 characters"
@@ -412,9 +433,9 @@ impl Db {
             format!("%{escaped}%")
         };
         let cursor_sql = if cursor.is_some() {
-            "AND (s.created_at, s.id) < (?4, ?5)"
+            format!("AND ({column}, s.id) {comparison} (?4, ?5)")
         } else {
-            ""
+            String::new()
         };
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
@@ -428,13 +449,13 @@ impl Db {
                           WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
                       ))
                  {cursor_sql}
-               ORDER BY s.created_at DESC, s.id DESC
+               ORDER BY {column} {direction}, s.id {direction}
                LIMIT ?2 OFFSET ?3"#
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
-            Some((created_at, id)) => stmt.query_map(
-                params![pattern, limit.min(500), 0, created_at, id],
+            Some((sort_value, id)) => stmt.query_map(
+                params![pattern, limit.min(500), 0, sort_value, id],
                 Self::map_row,
             )?,
             None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
@@ -1017,6 +1038,46 @@ mod gallery_tests {
         assert!(db
             .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
             .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sorted_gallery_pages_apply_category_search_and_stable_size_cursor() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for (id, time, size) in [("a", 30, 200), ("b", 20, 100), ("c", 10, 200)] {
+            let mut item = shot(id, time);
+            item.size_bytes = size;
+            db.insert(&item)?;
+            db.add_tag(id, "project")?;
+        }
+        let mut video = shot("video", 40);
+        video.source = "recording".into();
+        video.format = "mp4".into();
+        video.size_bytes = 900;
+        db.insert(&video)?;
+        db.add_tag("video", "project")?;
+        for (order, expected, boundary) in [
+            ("newest", ["a", "b", "c"], 30),
+            ("oldest", ["c", "b", "a"], 10),
+            ("largest", ["c", "a", "b"], 200),
+            ("smallest", ["b", "a", "c"], 100),
+        ] {
+            let first = db.gallery_page_sorted("project", "images", 1, 0, None, order)?;
+            assert_eq!(first[0].id, expected[0]);
+            let rest = db.gallery_page_sorted(
+                "project",
+                "images",
+                2,
+                0,
+                Some((boundary, expected[0])),
+                order,
+            )?;
+            assert_eq!(
+                rest.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+                expected[1..]
+            );
+        }
+        assert!(db.gallery_page_sorted("", "all", 2, 0, None, "invalid").is_err());
         Ok(())
     }
 

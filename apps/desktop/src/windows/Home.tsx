@@ -24,7 +24,12 @@ import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
   mergeUniqueById,
-  galleryCursor,
+  sortedGalleryCursor,
+  GALLERY_ORDERS,
+  isGalleryOrder,
+  readGalleryOrder,
+  writeGalleryOrder,
+  type GalleryOrder,
   splitGalleryPage,
   latestRegisteredMedia,
   readGalleryLayout,
@@ -61,6 +66,8 @@ export default function Home() {
   const proText = proGalleryCopy(language);
   const [items, setItems] = useState<Screenshot[]>([]);
   const [layout, setLayout] = useState<GalleryLayout>(readGalleryLayout);
+  const [order, setOrder] = useState<GalleryOrder>(readGalleryOrder);
+  const currentOrder = useRef(order);
   const [recentSaved, setRecentSaved] = useState<Screenshot | null>(null);
   const captureLock = useRef(false);
   const noteSaved = useCallback((shot: Screenshot) => {
@@ -101,7 +108,7 @@ export default function Home() {
   const loadedRevision = useRef<string | null>(null);
   const pagingBusy = useRef(false);
   const pagingToken = useRef(0);
-  const pageCursor = useRef<ReturnType<typeof galleryCursor>>(undefined);
+  const pageCursor = useRef<ReturnType<typeof sortedGalleryCursor>>(undefined);
   const loadedItems = useRef<Screenshot[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
 
@@ -136,6 +143,7 @@ export default function Home() {
     // Always read the latest selection: captures, clipboard imports and native
     // events can finish after a user changes the gallery category or query.
     const { query: currentQuery, filter: currentFilter } = activeSelection.snapshot();
+    const sortOrder = currentOrder.current;
     const request = ++galleryRequest.current;
     invalidatePaging();
     setLoading(true);
@@ -145,12 +153,12 @@ export default function Home() {
       // refresh, but a post-page revision read could hide a missed change.
       const revision = await ipc.getGalleryRevision().catch(() => null);
       const res = currentQuery.trim()
-        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter)
-        : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter);
+        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter, undefined, sortOrder)
+        : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter, undefined, sortOrder);
       if (request === galleryRequest.current) {
         const { page, hasMore: more } = splitGalleryPage(res, PAGE_SIZE);
         loadedRevision.current = revision;
-        pageCursor.current = galleryCursor(page);
+        pageCursor.current = sortedGalleryCursor(page);
         loadedItems.current = page;
         setItems(page);
         setHasMore(more);
@@ -177,14 +185,15 @@ export default function Home() {
       return;
     }
     const { query: currentQuery, filter: currentFilter } = activeSelection.snapshot();
+    const sortOrder = currentOrder.current;
     setLoadingMore(true);
     try {
       const res = currentQuery.trim()
-        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter, cursor)
-        : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter, cursor);
+        ? await ipc.searchScreenshots(currentQuery, PAGE_SIZE + 1, 0, currentFilter, cursor, sortOrder)
+        : await ipc.listScreenshots(PAGE_SIZE + 1, 0, currentFilter, cursor, sortOrder);
       if (request !== galleryRequest.current) return;
       const { page, hasMore: more } = splitGalleryPage(res, PAGE_SIZE);
-      if (page.length > 0) pageCursor.current = galleryCursor(page);
+      if (page.length > 0) pageCursor.current = sortedGalleryCursor(page);
       const merged = mergeUniqueById(loadedItems.current, page);
       loadedItems.current = merged;
       setItems(merged);
@@ -207,7 +216,7 @@ export default function Home() {
       clearTimeout(t);
       galleryRequest.current += 1;
     };
-  }, [query, filter, load]);
+  }, [query, filter, order, load]);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -300,9 +309,23 @@ export default function Home() {
   // cannot disappear merely because recent captures belong to another kind.
   const visible = items;
   const hiddenRecent = !loading && !galleryError && recentSaved &&
-    (query.trim() || filter !== "all") && !visible.some(item => item.id === recentSaved.id)
+    (query.trim() || filter !== "all" || order !== "newest") && !visible.some(item => item.id === recentSaved.id)
     ? recentSaved : null;
   const changeLayout = (next: GalleryLayout) => { setLayout(next); writeGalleryLayout(next); };
+  const changeOrder = (next: GalleryOrder) => {
+    if (proExportLock.current || currentOrder.current === next) return;
+    galleryRequest.current += 1;
+    invalidatePaging();
+    currentOrder.current = next;
+    setOrder(next);
+    writeGalleryOrder(next);
+    loadedItems.current = [];
+    setItems([]);
+    setLoading(true);
+    setGalleryError(false);
+    setHasMore(false);
+    pageCursor.current = undefined;
+  };
   const proInsights = STUDIO_ENABLED ? summarizeProGallery(visible) : null;
   const proBatchSummary = STUDIO_ENABLED && proBatchMode ? summarizeProSelection(proSelected, visible) : null;
   const incompatibleCount = STUDIO_ENABLED && proBatchMode && proExportPreset !== "original"
@@ -430,7 +453,7 @@ export default function Home() {
     captureLock.current = true;
     setCaptureBusy(true);
     try {
-      await ipc.importClipboardImage();
+      noteSaved(await ipc.importClipboardImage());
       await load();
       setToast(clipboardText.saved);
     } catch (error) {
@@ -662,6 +685,11 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
+            <select value={order} aria-label={galleryText.sort} title={galleryText.sort}
+              disabled={proExportBusy} className="snapvere-btn-secondary max-w-full rounded-full px-3 py-2 text-sm"
+              onChange={event => { if (isGalleryOrder(event.target.value)) changeOrder(event.target.value); }}>
+              {GALLERY_ORDERS.map(value => <option key={value} value={value}>{galleryText[value]}</option>)}
+            </select>
             <div className="snapvere-gallery-filters" role="group" aria-label={galleryText.layout}>
               <button type="button" className={`snapvere-gallery-filter ${layout === "grid" ? "is-active" : ""}`}
                 aria-label={galleryText.grid} title={galleryText.grid} aria-pressed={layout === "grid"} onClick={() => changeLayout("grid")}>
@@ -869,7 +897,7 @@ export default function Home() {
               <p className="truncate text-sm font-medium" title={hiddenRecent.name}>{hiddenRecent.name}</p>
               <p className="text-xs text-muted">{galleryText.outsideFilter}</p>
             </div>
-            <button type="button" disabled={proExportBusy} onClick={() => applyCollection({ name: "", query: "", filter: "all" })}
+            <button type="button" disabled={proExportBusy} onClick={() => { applyCollection({ name: "", query: "", filter: "all" }); changeOrder("newest"); }}
               className="snapvere-btn-secondary shrink-0 rounded-full px-3 py-2 text-sm">{galleryText.showAll}</button>
           </section>
         )}

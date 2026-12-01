@@ -99,3 +99,27 @@ export function canRecoverGalleryPreview(format: string, bytes: number): boolean
   return ["png", "jpg", "jpeg", "webp", "gif"].includes(format.toLowerCase())
     && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 64 * 1024 * 1024;
 }
+
+// Sort criteria describe the whole library, never just the visible page.
+export const GALLERY_ORDERS = ["newest", "oldest", "largest", "smallest"] as const;
+export type GalleryOrder = typeof GALLERY_ORDERS[number];
+const ORDER_KEY = "snapvere.gallery.order";
+export function isGalleryOrder(value: unknown): value is GalleryOrder {
+  return typeof value === "string" && GALLERY_ORDERS.some(order => order === value);
+}
+export function readGalleryOrder(storage?: Pick<Storage, "getItem">): GalleryOrder {
+  try {
+    const value = (storage ?? localStorage).getItem(ORDER_KEY);
+    return isGalleryOrder(value) ? value : "newest";
+  } catch { return "newest"; }
+}
+export function writeGalleryOrder(order: GalleryOrder, storage?: Pick<Storage, "setItem">): void {
+  try { (storage ?? localStorage).setItem(ORDER_KEY, order); } catch { /* Session remains usable. */ }
+}
+export function sortedGalleryCursor<T extends { id: string; createdAt: number; sizeBytes: number }>(
+  page: readonly T[],
+): { id: string; createdAt: number; sizeBytes: number } | undefined {
+  const last = page[page.length - 1];
+  const cursor = galleryCursor(page);
+  return last && cursor ? { ...cursor, sizeBytes: last.sizeBytes } : undefined;
+}

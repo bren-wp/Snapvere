@@ -1967,14 +1967,23 @@ pub async fn get_gallery_revision(
 pub struct GalleryCursor {
     created_at: i64,
     id: String,
+    size_bytes: Option<i64>,
 }
 
 impl GalleryCursor {
-    fn validated(&self) -> Result<(i64, &str), String> {
+    fn validated(&self, order: &str) -> Result<(i64, &str), String> {
         if self.id.is_empty() || self.id.len() > 128 {
             return Err("Invalid gallery cursor".into());
         }
-        Ok((self.created_at, &self.id))
+        let value = match order {
+            "newest" | "oldest" => self.created_at,
+            "largest" | "smallest" => self
+                .size_bytes
+                .filter(|size| *size >= 0)
+                .ok_or("Invalid gallery size cursor")?,
+            _ => return Err("Invalid gallery order".into()),
+        };
+        Ok((value, &self.id))
     }
 }
 
@@ -1986,23 +1995,30 @@ pub fn list_screenshots(
     offset: Option<u32>,
     kind: Option<String>,
     cursor: Option<GalleryCursor>,
+    order: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let order = order.as_deref().unwrap_or("newest");
+    let cursor = cursor
+        .as_ref()
+        .map(|cursor| cursor.validated(order))
+        .transpose()?;
     let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page_after(
+        .gallery_page_sorted(
             "",
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(200),
             offset.unwrap_or(0),
             cursor,
+            order,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
     Ok(items)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn search_screenshots(
     window: tauri::WebviewWindow,
@@ -2012,17 +2028,23 @@ pub fn search_screenshots(
     offset: Option<u32>,
     kind: Option<String>,
     cursor: Option<GalleryCursor>,
+    order: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let order = order.as_deref().unwrap_or("newest");
+    let cursor = cursor
+        .as_ref()
+        .map(|cursor| cursor.validated(order))
+        .transpose()?;
     let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page_after(
+        .gallery_page_sorted(
             query.trim(),
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(120),
             offset.unwrap_or(0),
             cursor,
+            order,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
