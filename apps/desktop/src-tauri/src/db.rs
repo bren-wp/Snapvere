@@ -285,16 +285,34 @@ impl Db {
     }
 
     #[cfg(any(windows, target_os = "linux"))]
-    pub(crate) fn begin_rename(&self, job: &crate::media_journal::RenameIntent) -> anyhow::Result<()> {
+    pub(crate) fn begin_rename(
+        &self,
+        job: &crate::media_journal::RenameIntent,
+    ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        anyhow::ensure!(self.pending_delete(&job.id)?.is_none(), "Media deletion is pending");
-        let shot = self.get(&job.id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+        anyhow::ensure!(
+            self.pending_delete(&job.id)?.is_none(),
+            "Media deletion is pending"
+        );
+        let shot = self
+            .get(&job.id)?
+            .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
         anyhow::ensure!(shot.file_path == job.source, "Media path changed");
-        anyhow::ensure!(self.media_by_path(&job.destination)?.is_none(), "Destination already registered");
+        anyhow::ensure!(
+            self.media_by_path(&job.destination)?.is_none(),
+            "Destination already registered"
+        );
         tx.execute(
             "INSERT INTO pending_renames(id, source, destination, name, digest, identity)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![job.id, job.source, job.destination, job.name, job.digest, job.identity],
+            params![
+                job.id,
+                job.source,
+                job.destination,
+                job.name,
+                job.digest,
+                job.identity
+            ],
         )?;
         tx.commit()?;
         Ok(())
@@ -330,7 +348,10 @@ impl Db {
     ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         if moved {
-            anyhow::ensure!(self.media_by_path(&job.destination)?.is_none(), "Destination already registered");
+            anyhow::ensure!(
+                self.media_by_path(&job.destination)?.is_none(),
+                "Destination already registered"
+            );
             let changed = tx.execute(
                 "UPDATE screenshots SET file_path = ?1, name = ?2 WHERE id = ?3 AND file_path = ?4",
                 params![job.destination, job.name, job.id, job.source],
@@ -1251,7 +1272,10 @@ mod gallery_tests {
         assert!(!source.exists());
         assert_eq!(std::fs::read(root.join("occupied.png"))?, b"keep");
         let moved = crate::media_journal::move_media(&db, &item.id, &target)?;
-        assert_eq!(moved.file_path, target.join("Project.png").to_string_lossy());
+        assert_eq!(
+            moved.file_path,
+            target.join("Project.png").to_string_lossy()
+        );
         assert_eq!(std::fs::read(&moved.file_path)?, bytes);
         assert!(!root.join("Project.png").exists());
         assert!(!db.has_pending_rename(&item.id)?);

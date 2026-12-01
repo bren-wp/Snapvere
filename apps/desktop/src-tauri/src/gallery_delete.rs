@@ -133,7 +133,10 @@ fn rename_verified_noreplace(
     destination: &Path,
     expected: &str,
 ) -> Result<()> {
-    ensure!(source.parent() == destination.parent(), "Gallery rename requires sibling paths");
+    ensure!(
+        source.parent() == destination.parent(),
+        "Gallery rename requires sibling paths"
+    );
     rename_windows_noreplace(source, destination, expected)
 }
 
@@ -467,7 +470,9 @@ pub(crate) fn relocate_verified(
     ensure!(source != destination, "Media destination equals source");
     let identity = capture_identity(source)?;
     ensure!(
-        identity.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        identity
+            .rsplit_once(':')
+            .is_some_and(|(_, hash)| hash == digest),
         "Source digest changed"
     );
     let source_dir = pin_parent(source)?;
@@ -478,22 +483,30 @@ pub(crate) fn relocate_verified(
     let (file, stamp) = open_leaf(&source, false)?;
     ensure!(
         stamp == expected
-            && crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)? == native_identity,
+            && crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?
+                == native_identity,
         "Source identity changed"
     );
     #[cfg(target_os = "linux")]
     {
-        source_dir.rename_between_noreplace(&source, &target_dir, &destination)
+        source_dir
+            .rename_between_noreplace(&source, &target_dir, &destination)
             .map_err(anyhow::Error::msg)?;
-        ensure!(leaf_stamp(&file, &file.metadata()?, Some(expected))? == expected, "Source changed during relocation");
+        ensure!(
+            leaf_stamp(&file, &file.metadata()?, Some(expected))? == expected,
+            "Source changed during relocation"
+        );
     }
     drop(file);
     #[cfg(windows)]
     rename_windows_noreplace(&source, &destination, expected)?;
     let (published, stamp) = open_leaf(&destination, false)?;
     ensure!(
-        crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)? == native_identity
-            && stamp.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)?
+            == native_identity
+            && stamp
+                .rsplit_once(':')
+                .is_some_and(|(_, hash)| hash == digest),
         "Relocated file identity changed"
     );
     source_dir.sync_entries().map_err(anyhow::Error::msg)?;
@@ -717,7 +730,10 @@ fn cleanup_files(job: &PendingDeletion) -> Result<()> {
 }
 
 pub fn delete(db: &mut Db, id: &str) -> Result<()> {
-    ensure!(!db.has_pending_rename(id)?, "Media rename recovery is pending");
+    ensure!(
+        !db.has_pending_rename(id)?,
+        "Media rename recovery is pending"
+    );
     let shot = db
         .get(id)?
         .context("This capture is no longer in the gallery")?;

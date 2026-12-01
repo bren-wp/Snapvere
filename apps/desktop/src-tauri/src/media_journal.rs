@@ -186,13 +186,19 @@ pub(crate) fn validate_media_name(name: &str) -> Result<&str, String> {
     let name = name.trim();
     let reserved = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     let device = matches!(reserved.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || reserved.starts_with("COM") && reserved.len() == 4 && reserved.as_bytes()[3].is_ascii_digit()
-        || reserved.starts_with("LPT") && reserved.len() == 4 && reserved.as_bytes()[3].is_ascii_digit();
+        || reserved.starts_with("COM")
+            && reserved.len() == 4
+            && reserved.as_bytes()[3].is_ascii_digit()
+        || reserved.starts_with("LPT")
+            && reserved.len() == 4
+            && reserved.as_bytes()[3].is_ascii_digit();
     if name.is_empty()
         || name.len() > 160
         || name.starts_with('.')
         || name.ends_with('.')
-        || name.chars().any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
+        || name
+            .chars()
+            .any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
         || device
     {
         return Err("Invalid media filename".into());
@@ -214,7 +220,10 @@ pub(crate) struct RenameIntent {
 fn verify_rename_file(path: &Path, job: &RenameIntent, size: u64) -> anyhow::Result<()> {
     let (file, digest) = digest_file(path, size).map_err(anyhow::Error::msg)?;
     let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
-    anyhow::ensure!(digest == job.digest && identity == job.identity, "Rename identity differs");
+    anyhow::ensure!(
+        digest == job.digest && identity == job.identity,
+        "Rename identity differs"
+    );
     Ok(())
 }
 
@@ -230,30 +239,56 @@ fn rename_exists(path: &Path) -> anyhow::Result<bool> {
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn rename_media(db: &Db, id: &str, name: &str) -> anyhow::Result<Screenshot> {
     let name = validate_media_name(name).map_err(anyhow::Error::msg)?;
-    let shot = db.get(id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
-    anyhow::ensure!(!db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(), "Media operation pending");
+    let shot = db
+        .get(id)?
+        .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+    anyhow::ensure!(
+        !db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(),
+        "Media operation pending"
+    );
     let source = Path::new(&shot.file_path);
-    let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
-    anyhow::ensure!(matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4"), "Unsupported media extension");
+    let extension = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+    anyhow::ensure!(
+        matches!(
+            extension.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4"
+        ),
+        "Unsupported media extension"
+    );
     let destination = source.with_file_name(format!("{name}.{extension}"));
     relocate_media(db, &shot, name, &destination)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn move_media(db: &Db, id: &str, folder: &Path) -> anyhow::Result<Screenshot> {
-    let shot = db.get(id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+    let shot = db
+        .get(id)?
+        .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
     anyhow::ensure!(folder.is_absolute(), "Invalid destination directory");
     let source = Path::new(&shot.file_path);
-    let filename = source.file_name().ok_or_else(|| anyhow::anyhow!("Missing filename"))?;
+    let filename = source
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("Missing filename"))?;
     let destination = folder.join(filename);
     relocate_media(db, &shot, &shot.name, &destination)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-fn relocate_media(db: &Db, shot: &Screenshot, name: &str, destination: &Path) -> anyhow::Result<Screenshot> {
+fn relocate_media(
+    db: &Db,
+    shot: &Screenshot,
+    name: &str,
+    destination: &Path,
+) -> anyhow::Result<Screenshot> {
     let id = &shot.id;
     let source = Path::new(&shot.file_path);
-    anyhow::ensure!(!db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(), "Media operation pending");
+    anyhow::ensure!(
+        !db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(),
+        "Media operation pending"
+    );
     if source == destination {
         return Ok(shot.clone());
     }
@@ -264,13 +299,18 @@ fn relocate_media(db: &Db, shot: &Screenshot, name: &str, destination: &Path) ->
     let job = RenameIntent {
         id: id.clone(),
         source: shot.file_path.clone(),
-        destination: destination.to_str().ok_or_else(|| anyhow::anyhow!("Invalid destination path"))?.to_owned(),
+        destination: destination
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid destination path"))?
+            .to_owned(),
         name: name.to_owned(),
         digest,
         identity,
     };
     db.begin_rename(&job)?;
-    if let Err(error) = crate::gallery_delete::relocate_verified(source, destination, &job.digest, &job.identity) {
+    if let Err(error) =
+        crate::gallery_delete::relocate_verified(source, destination, &job.digest, &job.identity)
+    {
         // Ako je izvor i dalje verificiran, sigurno odustani. U suprotnom
         // trajni zapis ostaje za oporavak; ne briši nijednu datoteku.
         if verify_rename_file(source, &job, shot.size_bytes).is_ok() {
@@ -280,7 +320,8 @@ fn relocate_media(db: &Db, shot: &Screenshot, name: &str, destination: &Path) ->
     }
     verify_rename_file(destination, &job, shot.size_bytes)?;
     db.finish_rename(&job, true)?;
-    db.get(id)?.ok_or_else(|| anyhow::anyhow!("Renamed media unavailable"))
+    db.get(id)?
+        .ok_or_else(|| anyhow::anyhow!("Renamed media unavailable"))
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -294,20 +335,31 @@ pub(crate) fn recover_renames(db: &Db) -> anyhow::Result<()> {
         for job in jobs {
             after.clone_from(&job.id);
             let result = (|| -> anyhow::Result<()> {
-                let shot = db.get(&job.id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+                let shot = db
+                    .get(&job.id)?
+                    .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
                 let source = Path::new(&job.source);
                 let destination = Path::new(&job.destination);
                 let valid_destination = if source.parent() == destination.parent() {
                     let name = validate_media_name(&job.name).map_err(anyhow::Error::msg)?;
-                    let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+                    let extension = source
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
                     destination == source.with_file_name(format!("{name}.{extension}"))
                 } else {
-                    source.file_name().is_some() && source.file_name() == destination.file_name()
+                    source.file_name().is_some()
+                        && source.file_name() == destination.file_name()
                         && shot.name == job.name
                 };
-                anyhow::ensure!(shot.file_path == job.source && source.is_absolute()
-                    && destination.is_absolute() && valid_destination && source != destination,
-                    "Invalid relocation intent");
+                anyhow::ensure!(
+                    shot.file_path == job.source
+                        && source.is_absolute()
+                        && destination.is_absolute()
+                        && valid_destination
+                        && source != destination,
+                    "Invalid relocation intent"
+                );
                 if rename_exists(source)? {
                     // Ako izvor još postoji s istim identitetom, odustani od namjere.
                     // Nikada ne briši drugu datoteku koja se pojavila na odredištu.
@@ -332,7 +384,9 @@ mod tests {
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn rename_rejects_traversal_and_device_names() {
-        for name in ["", "../other", "a/b", "a\\b", "CON", "LPT1", "NUL.txt", ".hidden", "file.", "a\nb"] {
+        for name in [
+            "", "../other", "a/b", "a\\b", "CON", "LPT1", "NUL.txt", ".hidden", "file.", "a\nb",
+        ] {
             assert!(validate_media_name(name).is_err(), "{name}");
         }
         assert_eq!(validate_media_name(" Project 1 ").unwrap(), "Project 1");

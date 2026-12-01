@@ -2079,8 +2079,8 @@ pub async fn rename_gallery_media(
         {
             let _guard = image_export::SaveAsGuard::acquire()?;
             let state = app.state::<AppState>();
-            let shot = crate::media_journal::rename_media(&lock(&state.db), &id, &name)
-                .map_err(estr)?;
+            let shot =
+                crate::media_journal::rename_media(&lock(&state.db), &id, &name).map_err(estr)?;
             allow_media_dirs(&app, std::slice::from_ref(&shot));
             Ok(shot)
         }
@@ -2110,14 +2110,19 @@ pub async fn move_gallery_media(
         {
             use tauri_plugin_dialog::DialogExt;
             let _guard = image_export::SaveAsGuard::acquire()?;
-            let selected = app.dialog().file().set_parent(&window)
-                .set_title("Snapvere").blocking_pick_folder();
+            let selected = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Snapvere")
+                .blocking_pick_folder();
             let Some(selected) = selected else {
                 return Ok(None);
             };
             let folder = selected.into_path().map_err(estr)?;
             let state = app.state::<AppState>();
-            let shot = crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
+            let shot =
+                crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
             allow_media_dirs(&app, std::slice::from_ref(&shot));
             Ok(Some(shot))
         }
@@ -2155,10 +2160,8 @@ pub async fn verify_gallery_media(
         if shot.size_bytes == 0 || shot.size_bytes > 16 * 1024 * 1024 * 1024 {
             return Err("Media exceeds verification limit".into());
         }
-        let (_, digest) = crate::media_journal::digest_file(
-            Path::new(&shot.file_path),
-            shot.size_bytes,
-        )?;
+        let (_, digest) =
+            crate::media_journal::digest_file(Path::new(&shot.file_path), shot.size_bytes)?;
         Ok(digest)
     })
     .await
@@ -2182,7 +2185,9 @@ pub async fn duplicate_gallery_media(
         let state = app.state::<AppState>();
         let original = {
             let db = lock(&state.db);
-            if db.has_pending_rename(&id).map_err(estr)? || db.pending_delete(&id).map_err(estr)?.is_some() {
+            if db.has_pending_rename(&id).map_err(estr)?
+                || db.pending_delete(&id).map_err(estr)?.is_some()
+            {
                 return Err("Media operation pending".into());
             }
             db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
@@ -2198,12 +2203,16 @@ pub async fn duplicate_gallery_media(
         };
         let dir = gallery_dir(&app)?;
         fs::create_dir_all(&dir).map_err(estr)?;
-        let (name, destination) = crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
+        let (name, destination) =
+            crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
         let mut copy = original.clone();
         copy.id = Uuid::new_v4().to_string();
         copy.name = name;
         copy.format = extension.to_owned();
-        copy.file_path = destination.to_str().ok_or("Invalid destination path")?.to_owned();
+        copy.file_path = destination
+            .to_str()
+            .ok_or("Invalid destination path")?
+            .to_owned();
         copy.thumb_path = None;
         copy.created_at = Utc::now().timestamp_millis();
         copy.is_uploaded = false;
@@ -2215,9 +2224,16 @@ pub async fn duplicate_gallery_media(
         } else {
             crate::media_journal::capture_write_path(&copy)?
         };
-        lock(&state.db).begin_media_intent(&copy, &digest).map_err(estr)?;
-        let mut writer = fs::OpenOptions::new().write(true).create_new(true).open(&staged).map_err(estr)?;
-        let copied = std::io::copy(&mut (&mut reader).take(copy.size_bytes), &mut writer).map_err(estr)?;
+        lock(&state.db)
+            .begin_media_intent(&copy, &digest)
+            .map_err(estr)?;
+        let mut writer = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)
+            .map_err(estr)?;
+        let copied =
+            std::io::copy(&mut (&mut reader).take(copy.size_bytes), &mut writer).map_err(estr)?;
         if copied != copy.size_bytes || reader.read(&mut [0_u8; 1]).map_err(estr)? != 0 {
             return Err("Media changed during duplication".into());
         }
