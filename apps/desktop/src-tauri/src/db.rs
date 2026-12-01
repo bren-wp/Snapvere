@@ -268,6 +268,22 @@ impl Db {
         Ok(())
     }
 
+    pub fn pending_media_by_id(
+        &self,
+        id: &str,
+    ) -> anyhow::Result<Option<(Screenshot, String)>> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT snapshot, digest FROM pending_media WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(snapshot, digest)| Ok((serde_json::from_str(&snapshot)?, digest)))
+            .transpose()
+    }
+
     pub fn pending_media_after(
         &self,
         after: &str,
@@ -935,6 +951,48 @@ mod gallery_tests {
             assert!(db.get(&media.id)?.is_some());
             assert!(db.pending_media_after("")?.is_empty());
             assert_eq!(std::fs::read(&media.file_path)?, bytes);
+            assert!(!staged.exists());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_publishes_finalized_recording_without_overwriting() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let database = root.join("gallery.sqlite");
+        let id = uuid::Uuid::new_v4().to_string();
+        let final_path = root.join(format!("Snapvere recording - {id}.gif"));
+        let mut media = shot(&id, 100);
+        media.file_path = final_path.to_string_lossy().into_owned();
+        media.source = "recording".into();
+        media.format = "gif".into();
+        let bytes = b"finalized recording regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged = crate::media_journal::recording_write_path(&final_path)
+            .map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&database)?;
+            db.begin_recording("session", &media.file_path)?;
+            std::fs::write(&staged, bytes)?;
+            db.finalize_recording(&media, &digest)?;
+            std::fs::write(&final_path, b"existing user file")?;
+        }
+        {
+            let db = Db::open(&database)?;
+            assert!(db.get(&id)?.is_none());
+            assert!(db.pending_media_by_id(&id)?.is_some());
+            assert_eq!(std::fs::read(&final_path)?, b"existing user file");
+            assert_eq!(std::fs::read(&staged)?, bytes);
+        }
+        std::fs::remove_file(&final_path)?;
+        {
+            let db = Db::open(&database)?;
+            assert!(db.get(&id)?.is_some());
+            assert!(db.pending_media_by_id(&id)?.is_none());
+            assert_eq!(std::fs::read(&final_path)?, bytes);
             assert!(!staged.exists());
         }
         Ok(())

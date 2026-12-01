@@ -42,6 +42,35 @@ pub(crate) fn digest_file(path: &Path, expected: u64) -> Result<(File, String), 
     Ok((file, format!("{:x}", hasher.finalize())))
 }
 
+/// The recording name includes a stable operation UUID and its codec extension.
+pub(crate) fn recording_id(path: &Path) -> Result<String, String> {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit_once(" - "))
+        .and_then(|(_, suffix)| uuid::Uuid::parse_str(suffix).ok())
+        .map(|id| id.to_string())
+        .ok_or_else(|| "Recording output lacks a valid operation identity".into())
+}
+
+pub(crate) fn recording_write_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        let id = recording_id(path)?;
+        let ext = path.extension().and_then(|ext| ext.to_str());
+        let ext = match ext {
+            Some(ext @ ("mp4" | "gif")) => ext,
+            _ => return Err("Invalid recording extension".into()),
+        };
+        let parent = path.parent().ok_or("Missing recording directory")?;
+        if !path.is_absolute() {
+            return Err("Invalid recording path".into());
+        }
+        Ok(parent.join(format!(".snapvere-recording-{id}.{ext}")))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Ok(path.to_path_buf())
+}
+
 /// Deterministic sibling staging names allow recovery after a process crash.
 pub(crate) fn capture_write_path(shot: &Screenshot) -> Result<std::path::PathBuf, String> {
     let path = Path::new(&shot.file_path);
@@ -61,7 +90,14 @@ pub(crate) fn publish_capture(shot: &Screenshot, digest: &str) -> Result<(), Str
     let path = Path::new(&shot.file_path);
     #[cfg(any(target_os = "linux", windows))]
     {
-        let staged = capture_write_path(shot)?;
+        let staged = if shot.source == crate::models::CaptureSource::Recording.as_str() {
+            if recording_id(path)? != shot.id {
+                return Err("Recording journal identity mismatch".into());
+            }
+            recording_write_path(path)?
+        } else {
+            capture_write_path(shot)?
+        };
         match std::fs::symlink_metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 crate::gallery_delete::publish_verified_sibling(&staged, path, digest)
@@ -108,9 +144,7 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
                 .any(|part| matches!(part, std::path::Component::ParentDir)),
         "Invalid media journal path"
     );
-    if shot.source != crate::models::CaptureSource::Recording.as_str() {
-        publish_capture(&shot, digest).map_err(anyhow::Error::msg)?;
-    }
+    publish_capture(&shot, digest).map_err(anyhow::Error::msg)?;
     let (_file, actual) = digest_file(path, shot.size_bytes).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(actual == digest, "Media digest differs from journal");
     // A thumbnail is optional; the journal only attests to the original.

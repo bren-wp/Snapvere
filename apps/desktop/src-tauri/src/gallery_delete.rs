@@ -423,7 +423,9 @@ pub(crate) fn publish_verified_sibling(
     );
     let identity = capture_identity(source)?;
     ensure!(
-        identity.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        identity
+            .rsplit_once(':')
+            .is_some_and(|(_, hash)| hash == digest),
         "Staged capture integrity mismatch"
     );
     let source = source.to_str().context("Invalid staged capture path")?;

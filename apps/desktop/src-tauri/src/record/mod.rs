@@ -806,6 +806,7 @@ fn finish_session(
     }
 
     let owned = ctl.output_owned.load(Ordering::Acquire);
+    let staged = crate::media_journal::recording_write_path(path).ok();
     let payload = match outcome {
         Err(e) => {
             // An encoder or journal failure may leave useful bytes. Preserve
@@ -819,7 +820,9 @@ fn finish_session(
             }
         }
         Ok(rec) if rec.cancelled => {
-            remove_owned_recording(path, owned);
+            if let Some(staged) = &staged {
+                remove_owned_recording(staged, owned);
+            }
             log("snimanje otkazano, datoteka obrisana");
             Done {
                 session_id: ctl.session_id.clone(),
@@ -831,7 +834,9 @@ fn finish_session(
         Ok(rec) => {
             let frames = ctl.frames.load(Ordering::Relaxed);
             if frames == 0 {
-                remove_owned_recording(path, owned);
+                if let Some(staged) = &staged {
+                    remove_owned_recording(staged, owned);
+                }
                 Done {
                     session_id: ctl.session_id.clone(),
                     screenshot: None,
@@ -874,6 +879,10 @@ fn finish_session(
 
     if std::fs::symlink_metadata(path)
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        && staged.as_ref().is_some_and(|staged| {
+            std::fs::symlink_metadata(staged)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
     {
         let state = app.state::<AppState>();
         if let Err(error) = crate::state::lock(&state.db).discard_recording_intent(&ctl.session_id)

@@ -562,7 +562,8 @@ pub(crate) fn journal_finalized_recording(
     // Refuse zero-byte / truncated outputs and symlinks masquerading as
     // recordings; no database entry should point to an invalid or redirected
     // file. The user's original file is not deleted by this validation.
-    let metadata = fs::symlink_metadata(path).map_err(estr)?;
+    let staged = crate::media_journal::recording_write_path(path)?;
+    let metadata = fs::symlink_metadata(&staged).map_err(estr)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() < 12 {
         return Err("The recording file is missing, truncated, or not a regular file".into());
     }
@@ -575,16 +576,10 @@ pub(crate) fn journal_finalized_recording(
         }
         return Ok(existing);
     }
-    let (_file, digest) = crate::media_journal::digest_file(path, size_bytes)?;
-    // Recorder output names already carry a full UUID. Reuse it across
-    // retries so a partially registered recording cannot accumulate intents.
-    let id = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .and_then(|stem| stem.rsplit_once(" - "))
-        .and_then(|(_, suffix)| Uuid::parse_str(suffix).ok())
-        .ok_or("Recording output lacks a valid operation identity")?
-        .to_string();
+    let (file, digest) = crate::media_journal::digest_file(&staged, size_bytes)?;
+    // Release the verification handle before the native no-replace rename.
+    drop(file);
+    let id = crate::media_journal::recording_id(path)?;
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -615,6 +610,7 @@ pub(crate) fn journal_finalized_recording(
         }
         db.finalize_recording(&shot, &digest).map_err(estr)?;
     }
+    crate::media_journal::publish_capture(&shot, &digest)?;
     Ok(shot)
 }
 
@@ -630,10 +626,29 @@ pub(crate) fn register_media(
     if source.as_str() != CaptureSource::Recording.as_str() {
         return Err("Invalid recording registration source".into());
     }
-    let mut shot = journal_finalized_recording(app, path, width, height, ext)?;
+    let id = crate::media_journal::recording_id(path)?;
     let state = app.state::<AppState>();
-    if let Some(existing) = lock(&state.db).get(&shot.id).map_err(estr)? {
-        return Ok(existing);
+    let (mut shot, digest) = {
+        let db = lock(&state.db);
+        if let Some(existing) = db.get(&id).map_err(estr)? {
+            return Ok(existing);
+        }
+        db.pending_media_by_id(&id)
+            .map_err(estr)?
+            .ok_or("Finalized recording journal is missing")?
+    };
+    if shot.id != id
+        || shot.file_path != path.to_string_lossy()
+        || shot.width != width
+        || shot.height != height
+        || shot.format != ext
+        || shot.source != source.as_str()
+    {
+        return Err("Recording journal metadata mismatch".into());
+    }
+    let (_file, actual) = crate::media_journal::digest_file(path, shot.size_bytes)?;
+    if actual != digest {
+        return Err("Finalized recording integrity mismatch".into());
     }
     shot.thumb_path = thumb.and_then(|img| write_thumbnail(app, &shot.id, img));
     commit_gallery_registration(
