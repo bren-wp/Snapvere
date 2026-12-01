@@ -52,8 +52,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::logging::log;
 use crate::models::{
-    PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region,
-    Screenshot,
+    PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region, Screenshot,
 };
 use crate::state::AppState;
 

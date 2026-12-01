@@ -524,9 +524,11 @@ impl Db {
             "all" => "1",
             "images" => "NOT (s.source = 'recording' OR s.format = 'mp4')",
             "videos" => "(s.source = 'recording' OR s.format = 'mp4')",
-            "favorites" => "EXISTS (SELECT 1 FROM screenshot_tags f
+            "favorites" => {
+                "EXISTS (SELECT 1 FROM screenshot_tags f
                 JOIN tags t ON t.id = f.tag_id
-                WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')",
+                WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')"
+            }
             _ => anyhow::bail!("Invalid gallery category"),
         };
         // Literal wildcard behavior must stay identical to legacy gallery search.
@@ -1173,9 +1175,8 @@ mod gallery_tests {
         let bytes = b"finalized recording regression fixture";
         media.size_bytes = bytes.len() as u64;
         let digest = crate::media_journal::digest_bytes(bytes);
-        let staged =
-            crate::media_journal::recording_write_path(&final_path, &id)
-                .map_err(anyhow::Error::msg)?;
+        let staged = crate::media_journal::recording_write_path(&final_path, &id)
+            .map_err(anyhow::Error::msg)?;
         {
             let db = Db::open(&database)?;
             db.begin_recording("session", &media.file_path)?;
@@ -1274,19 +1275,21 @@ mod gallery_tests {
         let db = Db::open(&path)?;
         let first = db.gallery_page_sorted("", "favorites", 1, 0, None, "newest")?;
         assert_eq!(first[0].id, "a");
-        let rest = db.gallery_page_sorted(
-            "",
-            "favorites",
-            10,
-            0,
-            Some((30, "a")),
-            "newest",
-        )?;
+        let rest = db.gallery_page_sorted("", "favorites", 10, 0, Some((30, "a")), "newest")?;
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0].id, "c");
         db.set_favorite("a", false)?;
-        assert!(!db.get("a")?.unwrap().tags.iter().any(|tag| tag == "snapvere:favorite"));
-        assert_eq!(db.gallery_page_sorted("", "favorites", 10, 0, None, "newest")?.len(), 1);
+        assert!(!db
+            .get("a")?
+            .unwrap()
+            .tags
+            .iter()
+            .any(|tag| tag == "snapvere:favorite"));
+        assert_eq!(
+            db.gallery_page_sorted("", "favorites", 10, 0, None, "newest")?
+                .len(),
+            1
+        );
         assert!(db.get("b")?.is_some());
         Ok(())
     }
