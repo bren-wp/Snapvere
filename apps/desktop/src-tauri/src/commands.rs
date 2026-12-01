@@ -582,7 +582,10 @@ pub(crate) fn journal_finalized_recording(
     let id = crate::media_journal::recording_id(path)?;
     // Novi naziv je rezerviran prije pokretanja enkodera. Za stare
     // nezavršene snimke zadrži izvorni naziv radi kompatibilnosti dnevnika.
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Snapvere");
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Snapvere");
     let name = stem
         .rsplit_once(" - ")
         .map(|(prefix, _)| prefix)
@@ -675,7 +678,9 @@ fn write_thumbnail(app: &AppHandle, id: &str, img: &image::RgbaImage) -> Option<
     let thumb = capture::thumbnail(img, 480);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).ok()?;
     let path = tdir.join(format!("{id}.webp"));
-    fs::write(&path, &bytes).ok()?;
+    // Minijatura je izvedeni sadržaj. Ne prepisuj postojeću datoteku,
+    // uključujući simboličku poveznicu na tuđi sadržaj.
+    write_new_capture(&path, &bytes).ok()?;
     Some(path.to_string_lossy().into_owned())
 }
 
