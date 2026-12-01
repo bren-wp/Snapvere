@@ -92,13 +92,17 @@ export default function Home() {
   const [toast, setToast] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
+  const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
   const recoveryText = quarantineCopy(language);
   useEffect(() => {
     let active = true;
     void ipc.getPlatformCapabilities().then((platform) => {
-      if (active) setLinuxQuarantine(platform?.os === "linux");
+      if (active) {
+        setLinuxQuarantine(platform?.os === "linux");
+        setNativeMp4Preview(platform?.os === "windows");
+      }
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -926,6 +930,7 @@ export default function Home() {
                 key={s.id}
                 shot={s}
                 layout={layout}
+                nativeMp4={nativeMp4Preview}
                 onOpen={() => setViewId(s.id)}
                 onReveal={() => void reveal(s)}
                 onCopyPath={() => void copyPath(s)}

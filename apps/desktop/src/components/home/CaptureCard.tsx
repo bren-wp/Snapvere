@@ -12,9 +12,9 @@ import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { shareCopy } from "../../lib/shareCapture";
 import { ipc } from "../../lib/ipc";
 
-function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel, failureLabel }: {
+function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel, failureLabel, nativeMp4 }: {
   paths: string[]; name: string; video: boolean; unavailable: string;
-  shot: Screenshot; recoverLabel: string; loadingLabel: string; failureLabel: string;
+  shot: Screenshot; recoverLabel: string; loadingLabel: string; failureLabel: string; nativeMp4: boolean;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [recovered, setRecovered] = useState<string | null>(null);
@@ -23,7 +23,7 @@ function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, l
   const fallback = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
   const source = paths[attempt];
-  const eligible = canRecoverGalleryPreview(shot.format, shot.sizeBytes);
+  const eligible = canRecoverGalleryPreview(shot.format, shot.sizeBytes, nativeMp4);
   const recover = useCallback(async () => {
     if (request.current || !eligible) return;
     const controller = new AbortController();
@@ -88,6 +88,7 @@ function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, l
 export default function CaptureCard({
   shot,
   layout = "grid",
+  nativeMp4 = false,
   onOpen,
   onReveal,
   onCopyPath,
@@ -99,6 +100,7 @@ export default function CaptureCard({
 }: {
   shot: Screenshot;
   layout?: GalleryLayout;
+  nativeMp4?: boolean;
   onOpen: () => void;
   onReveal: () => void;
   onCopyPath: () => void;
@@ -135,7 +137,7 @@ export default function CaptureCard({
       />
       <div className="snapvere-card-preview pointer-events-none relative aspect-video w-full bg-black/30">
         <CapturePreview key={JSON.stringify([shot.id, shot.sizeBytes, shot.createdAt, paths])} paths={paths} name={shot.name}
-          video={video} unavailable={galleryText.previewUnavailable} shot={shot}
+          video={video} unavailable={galleryText.previewUnavailable} shot={shot} nativeMp4={nativeMp4}
           recoverLabel={galleryText.recoverPreview} loadingLabel={t("Loading…")} failureLabel={galleryText.recoveryFailed} />
         {video && (
           <>

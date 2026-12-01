@@ -16,6 +16,8 @@ mod cursor;
 mod dxgi;
 #[cfg(windows)]
 mod mp4;
+#[cfg(windows)]
+pub(crate) use mp4::decode_mp4_preview;
 
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod audio_clock;

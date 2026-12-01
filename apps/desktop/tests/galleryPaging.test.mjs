@@ -193,6 +193,8 @@ test("preview recovery is available only for bounded supported image and GIF sou
     assert.equal(canRecoverGalleryPreview(format, 4096), true);
   }
   assert.equal(canRecoverGalleryPreview("mp4", 4096), false);
+  assert.equal(canRecoverGalleryPreview("mp4", 4096, true), true);
+  assert.equal(canRecoverGalleryPreview("mp4", 64 * 1024 * 1024 + 1, true), false);
   assert.equal(canRecoverGalleryPreview("png", 64 * 1024 * 1024 + 1), false);
   assert.equal(canRecoverGalleryPreview("png", 0), false);
   assert.equal(canRecoverGalleryPreview("png", NaN), false);

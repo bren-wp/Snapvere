@@ -347,7 +347,18 @@ pub(super) fn recover_preview(app: &AppHandle, id: &str) -> Result<String, Strin
     if let Some(bytes) = cached.filter(|bytes| valid_preview(bytes)) {
         return Ok(base64::engine::general_purpose::STANDARD.encode(bytes));
     }
-    let bytes = preview_from_bytes(&source, size)?;
+    let bytes = if path.to_ascii_lowercase().ends_with(".mp4") {
+        #[cfg(windows)]
+        {
+            encode_preview(&crate::record::decode_mp4_preview(&source)?)?
+        }
+        #[cfg(not(windows))]
+        {
+            return Err("Native MP4 preview recovery is unavailable on this platform".into());
+        }
+    } else {
+        preview_from_bytes(&source, size)?
+    };
     if !lock(&state.db)
         .cache_preview(id, path, size, &digest, &bytes)
         .map_err(estr)?
@@ -385,7 +396,11 @@ fn valid_preview(bytes: &[u8]) -> bool {
 
 fn preview_from_bytes(source: &[u8], size: u64) -> Result<Vec<u8>, String> {
     let image = decode_image_bytes(source, size)?;
-    let thumb = capture::thumbnail(&image, 480);
+    encode_preview(&image)
+}
+
+fn encode_preview(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let thumb = capture::thumbnail(image, 480);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).map_err(estr)?;
     if !valid_preview(&bytes) {
         return Err("Invalid recovered preview".into());

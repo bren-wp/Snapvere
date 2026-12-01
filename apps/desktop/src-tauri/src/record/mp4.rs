@@ -418,9 +418,139 @@ fn convert_rows(bgra: &[u8], wi: usize, row0: usize, yb: &mut [u8], uvb: &mut [u
     }
 }
 
+
+/// Dekodiraj prvi dostupni video frame iz ograničenog memorijskog MP4 izvora.
+/// Ne otvara se izvorna putanja, ne stvara se privremena kopija na disku.
+pub(crate) fn decode_mp4_preview(source: &[u8]) -> Result<image::RgbaImage, String> {
+    use windows::core::{w, Interface};
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::Com::{StructuredStorage::CreateStreamOnHGlobal, STREAM_SEEK_SET};
+
+    if source.len() < 12 || source.len() > 64 * 1024 * 1024 || &source[4..8] != b"ftyp" {
+        return Err("Invalid or oversized MP4 preview source".into());
+    }
+    let _session = MfSession::start()?;
+    // SAFETY: COM i MF ostaju aktivni do otpuštanja svih lokalnih sučelja.
+    // IStream kopira točno provjerene bajtove i posjeduje vlastitu memoriju.
+    unsafe {
+        let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).map_err(|e| e.to_string())?;
+        let mut written = 0;
+        stream
+            .Write(source.as_ptr().cast(), source.len() as u32, Some(&mut written))
+            .ok()
+            .map_err(|e| e.to_string())?;
+        if written as usize != source.len() {
+            return Err("Incomplete MP4 memory stream".into());
+        }
+        stream.Seek(0, STREAM_SEEK_SET, None).map_err(|e| e.to_string())?;
+        let byte_stream = mf::MFCreateMFByteStreamOnStream(&stream).map_err(|e| e.to_string())?;
+        let stream_attrs = byte_stream.cast::<mf::IMFAttributes>().map_err(|e| e.to_string())?;
+        stream_attrs
+            .SetString(&mf::MF_BYTESTREAM_CONTENT_TYPE, w!("video/mp4"))
+            .map_err(|e| e.to_string())?;
+        let mut attrs = None;
+        mf::MFCreateAttributes(&mut attrs, 1).map_err(|e| e.to_string())?;
+        let attrs = attrs.ok_or("Missing source reader attributes")?;
+        attrs
+            .SetUINT32(&mf::MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)
+            .map_err(|e| e.to_string())?;
+        let reader = mf::MFCreateSourceReaderFromByteStream(&byte_stream, &attrs)
+            .map_err(|e| e.to_string())?;
+        let video = mf::MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        reader
+            .SetStreamSelection(mf::MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)
+            .map_err(|e| e.to_string())?;
+        reader.SetStreamSelection(video, true).map_err(|e| e.to_string())?;
+        let native = reader.GetNativeMediaType(video, 0).map_err(|e| e.to_string())?;
+        preview_dimensions(native.GetUINT64(&mf::MF_MT_FRAME_SIZE).map_err(|e| e.to_string())?)?;
+        let output = mf::MFCreateMediaType().map_err(|e| e.to_string())?;
+        output.SetGUID(&mf::MF_MT_MAJOR_TYPE, &mf::MFMediaType_Video).map_err(|e| e.to_string())?;
+        output.SetGUID(&mf::MF_MT_SUBTYPE, &mf::MFVideoFormat_RGB32).map_err(|e| e.to_string())?;
+        reader.SetCurrentMediaType(video, None, &output).map_err(|e| e.to_string())?;
+        for _ in 0..32 {
+            let mut flags = 0;
+            let mut sample = None;
+            reader.ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut sample))
+                .map_err(|e| e.to_string())?;
+            if flags & mf::MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+                return Err("MP4 decoding failed".into());
+            }
+            if let Some(sample) = sample {
+                let media = reader.GetCurrentMediaType(video).map_err(|e| e.to_string())?;
+                if media.GetGUID(&mf::MF_MT_SUBTYPE).map_err(|e| e.to_string())? != mf::MFVideoFormat_RGB32 {
+                    return Err("Unexpected decoded video format".into());
+                }
+                let (width, height) = preview_dimensions(media.GetUINT64(&mf::MF_MT_FRAME_SIZE).map_err(|e| e.to_string())?)?;
+                let stride = media.GetUINT32(&mf::MF_MT_DEFAULT_STRIDE)
+                    .map(|value| value as i32)
+                    .or_else(|_| mf::MFGetStrideForBitmapInfoHeader(mf::MFVideoFormat_RGB32.data1, width))
+                    .map_err(|e| e.to_string())?;
+                let buffer = sample.ConvertToContiguousBuffer().map_err(|e| e.to_string())?;
+                let mut pointer = std::ptr::null_mut();
+                let mut length = 0;
+                let mut capacity = 0;
+                buffer.Lock(&mut pointer, Some(&mut capacity), Some(&mut length)).map_err(|e| e.to_string())?;
+                // SAFETY: pointer vrijedi do Unlock; duljina mora stati u kapacitet.
+                let decoded = if pointer.is_null() || length > capacity || length > 64 * 1024 * 1024 {
+                    Err("Invalid decoded video buffer".into())
+                } else {
+                    rgb32_preview(std::slice::from_raw_parts(pointer, length as usize), width, height, stride)
+                };
+                buffer.Unlock().map_err(|e| e.to_string())?;
+                return decoded;
+            }
+            if flags & mf::MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+        }
+        Err("MP4 contains no available preview frame".into())
+    }
+}
+
+fn preview_dimensions(packed: u64) -> Result<(u32, u32), String> {
+    let width = (packed >> 32) as u32;
+    let height = packed as u32;
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 16_777_216 {
+        return Err("MP4 preview dimensions exceed limits".into());
+    }
+    Ok((width, height))
+}
+
+fn rgb32_preview(bytes: &[u8], width: u32, height: u32, stride: i32) -> Result<image::RgbaImage, String> {
+    preview_dimensions(pack(width, height))?;
+    let row = width as usize * 4;
+    let pitch = stride.unsigned_abs() as usize;
+    let expected = pitch.checked_mul(height as usize).ok_or("Invalid video stride")?;
+    if pitch < row || expected != bytes.len() || expected > 64 * 1024 * 1024 {
+        return Err("Invalid video stride or buffer size".into());
+    }
+    let mut image = image::RgbaImage::new(width, height);
+    for (y, target) in image.as_mut().chunks_exact_mut(row).enumerate() {
+        let source_y = if stride < 0 { height as usize - 1 - y } else { y };
+        let source = &bytes[source_y * pitch..source_y * pitch + row];
+        for (src, dst) in source.chunks_exact(4).zip(target.chunks_exact_mut(4)) {
+            dst.copy_from_slice(&[src[2], src[1], src[0], 255]);
+        }
+    }
+    Ok(image)
+}
+
 #[cfg(test)]
 mod com_lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn rgb32_preview_validates_stride_orientation_and_bounds() {
+        let bytes = [0, 0, 255, 0, 0, 255, 0, 0];
+        let top = rgb32_preview(&bytes, 1, 2, 4).unwrap();
+        assert_eq!(top.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        let bottom = rgb32_preview(&bytes, 1, 2, -4).unwrap();
+        assert_eq!(bottom.get_pixel(0, 0).0, [0, 255, 0, 255]);
+        assert!(rgb32_preview(&bytes, 1, 2, 3).is_err());
+        assert!(rgb32_preview(&bytes[..4], 1, 2, 4).is_err());
+        assert!(preview_dimensions(pack(u32::MAX, u32::MAX)).is_err());
+        assert!(decode_mp4_preview(b"not an mp4").is_err());
+    }
 
     #[test]
     fn balances_success_and_reuses_existing_apartment() {
