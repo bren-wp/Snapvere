@@ -117,9 +117,8 @@ impl Mixer {
         }
     }
 
-    /// Snapshot Pro-only preferences at recording start, never during mixing.
+    /// Snapshot local audio preferences at recording start, never during mixing.
     /// These values do not select or authorize any additional audio source.
-    #[cfg(feature = "pro")]
     pub(super) fn with_saved_gains(mut self, app: &tauri::AppHandle) -> Result<Self, String> {
         use tauri_plugin_store::StoreExt;
         let store = app
@@ -179,7 +178,6 @@ impl Mixer {
     }
 }
 
-#[cfg(any(feature = "pro", test))]
 fn gain_from_percent(value: Option<u64>) -> f32 {
     match value {
         Some(percent @ 0..=200) => percent as f32 / 100.0,

@@ -14,7 +14,7 @@ import { printScreenCopy } from "../lib/printScreenHelp";
 import type { ImageFormat, RecordFormat, PlatformCapabilities, LinuxAudioSnapshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import ProRecordingProfiles from "../components/ProRecordingProfiles";
-import { APP_NAME, IS_PRO } from "../lib/edition";
+import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
 import { DEFAULTS, normalizeSettings, type AppSettings } from "./settings/preferences";
@@ -218,7 +218,7 @@ export default function Settings() {
   };
 
   const applyProProfile = async (profile: Profile) => {
-    if (!IS_PRO || !store) throw new Error("Settings are unavailable");
+    if (!STUDIO_ENABLED || !store) throw new Error("Settings are unavailable");
     for (const key of PROFILE_KEYS) await store.set(key, profile[key]);
     await store.save();
     setS((prev) => ({ ...prev, ...profile }));
@@ -284,7 +284,7 @@ export default function Settings() {
   };
 
   return (
-    <WindowFrame title={IS_PRO ? "Snapvere Pro — Settings" : "Settings"}>
+    <WindowFrame title="Settings">
       <div className="snapvere-settings-layout flex min-h-0 flex-1">
         <nav
           aria-label={t("Settings")}
@@ -506,7 +506,7 @@ export default function Settings() {
                 onChange={(v) => set("recordSystemAudio", v)}
               />
             </Row>
-            {IS_PRO && platform?.os === "windows" && s.recordFormat === "mp4" && (
+            {STUDIO_ENABLED && platform?.os === "windows" && s.recordFormat === "mp4" && (
               <>
                 <Row label={proAudioCopy(language)[0]} hint={proAudioCopy(language)[2]}>
                   <div className="flex items-center gap-2">
@@ -579,7 +579,7 @@ export default function Settings() {
                 onChange={(v) => set("recordMaxSeconds", Number(v))}
               />
             </Row>
-            {IS_PRO && (
+            {STUDIO_ENABLED && (
               <ProRecordingProfiles store={store} current={s} linux={linuxGifOnly}
                 language={language} apply={applyProProfile} />
             )}

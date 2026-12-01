@@ -268,10 +268,7 @@ impl Db {
         Ok(())
     }
 
-    pub fn pending_media_by_id(
-        &self,
-        id: &str,
-    ) -> anyhow::Result<Option<(Screenshot, String)>> {
+    pub fn pending_media_by_id(&self, id: &str) -> anyhow::Result<Option<(Screenshot, String)>> {
         let row: Option<(String, String)> = self
             .conn
             .query_row(
@@ -971,8 +968,8 @@ mod gallery_tests {
         let bytes = b"finalized recording regression fixture";
         media.size_bytes = bytes.len() as u64;
         let digest = crate::media_journal::digest_bytes(bytes);
-        let staged = crate::media_journal::recording_write_path(&final_path)
-            .map_err(anyhow::Error::msg)?;
+        let staged =
+            crate::media_journal::recording_write_path(&final_path).map_err(anyhow::Error::msg)?;
         {
             let db = Db::open(&database)?;
             db.begin_recording("session", &media.file_path)?;

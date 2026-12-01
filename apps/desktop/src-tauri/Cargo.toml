@@ -84,7 +84,7 @@ windows = { version = "0.62", features = [
 [features]
 # Default produkcijski profil.
 default = []
-# Native-only feature, not a user-switchable frontend flag.
+# Legacy package/update identity only. All application tools are available by default.
 pro = []
 # Opt-in native Linux video backend, not enabled in distributed builds until QA.
 linux-native-media = ["dep:wayland-client", "dep:wayland-protocols"]

@@ -6,7 +6,7 @@ import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import type { Screenshot } from "../../lib/types";
 import { PLAYBACK_SPEEDS, readVolume } from "../../lib/playerPreferences";
 import StageError from "./StageError";
-import { IS_PRO } from "../../lib/edition";
+import { STUDIO_ENABLED } from "../../lib/edition";
 import { MIN_REVIEW_SECONDS, reviewLoopTarget, setReviewBoundary, validReviewRange, type ReviewRange } from "../../lib/proTimeline";
 import { proTimelineCopy } from "../../lib/proTimelineCopy";
 
@@ -36,7 +36,7 @@ export default function VideoStage({
   const [review, setReview] = useState<ReviewRange | null>(null);
   const [loop, setLoop] = useState(false);
   const reviewCopy = proTimelineCopy(language);
-  const reviewReady = IS_PRO && validReviewRange(review, duration);
+  const reviewReady = STUDIO_ENABLED && validReviewRange(review, duration);
   const [{ volume, muted }, setSound] = useState(readVolume);
 
   useEffect(() => onPlayingChange(playing), [playing, onPlayingChange]);
@@ -59,7 +59,7 @@ export default function VideoStage({
   }, [speed]);
 
   const syncTime = useCallback((v: HTMLVideoElement) => {
-    const target = IS_PRO && !v.paused && !v.seeking
+    const target = STUDIO_ENABLED && !v.paused && !v.seeking
       ? reviewLoopTarget(review, loop, v.currentTime, v.duration) : null;
     if (target !== null) v.currentTime = target;
     setTime(v.currentTime);
@@ -121,7 +121,7 @@ export default function VideoStage({
   const silent = muted || volume === 0;
 
   return (
-    <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${IS_PRO ? "pb-40" : "pb-24"}`}>
+    <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${STUDIO_ENABLED ? "pb-40" : "pb-24"}`}>
       <video
         ref={ref}
         src={convertFileSrc(shot.filePath)}
@@ -139,7 +139,7 @@ export default function VideoStage({
         onPause={() => setPlaying(false)}
         onEnded={(e) => {
           const v = e.currentTarget;
-          if (IS_PRO && loop && validReviewRange(review, v.duration)) {
+          if (STUDIO_ENABLED && loop && validReviewRange(review, v.duration)) {
             v.currentTime = review.start;
             void v.play().catch(() => { setPlaying(false); setEnded(true); });
             return;
@@ -175,7 +175,7 @@ export default function VideoStage({
           chromeHidden ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
       >
-        {IS_PRO && (
+        {STUDIO_ENABLED && (
           <section aria-label={reviewCopy[0]} className="mb-2 rounded-xl border border-white/15 bg-black/80 p-2 text-xs text-white">
             <div className="flex flex-wrap items-center gap-2">
               <strong>{reviewCopy[0]}</strong>

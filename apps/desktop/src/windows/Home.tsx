@@ -30,7 +30,7 @@ import { galleryStatusCopy } from "../lib/galleryStatusCopy";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
-import { APP_NAME, IS_PRO } from "../lib/edition";
+import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
 import { summarizeProGallery } from "../lib/proInsights";
@@ -57,10 +57,10 @@ export default function Home() {
   const [proSelected, setProSelected] = useState<Set<string>>(() => new Set());
   const [proExportBusy, setProExportBusy] = useState(false);
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
-  const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => IS_PRO ? readProExportPreset() : "original");
+  const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => STUDIO_ENABLED ? readProExportPreset() : "original");
   const proExportLock = useRef(false);
-  const [collections, setCollections] = useState(() => IS_PRO ? readCollections() : []);
-  const [exportProfiles, setExportProfiles] = useState(() => IS_PRO ? readExportProfiles() : []);
+  const [collections, setCollections] = useState(() => STUDIO_ENABLED ? readCollections() : []);
+  const [exportProfiles, setExportProfiles] = useState(() => STUDIO_ENABLED ? readExportProfiles() : []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -289,13 +289,13 @@ export default function Home() {
   // SQL applies the selected category before LIMIT/OFFSET, so older media
   // cannot disappear merely because recent captures belong to another kind.
   const visible = items;
-  const proInsights = IS_PRO ? summarizeProGallery(visible) : null;
-  const proBatchSummary = IS_PRO && proBatchMode ? summarizeProSelection(proSelected, visible) : null;
-  const incompatibleCount = IS_PRO && proBatchMode && proExportPreset !== "original"
+  const proInsights = STUDIO_ENABLED ? summarizeProGallery(visible) : null;
+  const proBatchSummary = STUDIO_ENABLED && proBatchMode ? summarizeProSelection(proSelected, visible) : null;
+  const incompatibleCount = STUDIO_ENABLED && proBatchMode && proExportPreset !== "original"
     ? incompatibleProImageIds(proSelected, visible).size : 0;
 
   const toggleProItem = (id: string) => {
-    if (!IS_PRO || proExportLock.current) return;
+    if (!STUDIO_ENABLED || proExportLock.current) return;
     setProSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -306,7 +306,7 @@ export default function Home() {
   };
 
   const exportProSelection = async () => {
-    if (!IS_PRO || proExportLock.current || !proSelected.size || incompatibleCount > 0) return;
+    if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size || incompatibleCount > 0) return;
     proExportLock.current = true;
     setProExportBusy(true);
     try {
@@ -468,13 +468,13 @@ export default function Home() {
   return (
     <WindowFrame title={APP_NAME}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
-      <header className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${IS_PRO ? "snapvere-pro-header" : ""}`}>
+      <header className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <div className="snapvere-workspace-heading">
           <div className="min-w-0">
-            <p className="snapvere-section-eyebrow">{IS_PRO ? "SNAPVERE PRO · STUDIO" : "SNAPVERE"}</p>
-            <h1 className="snapvere-workspace-title">{IS_PRO ? proText.studioTitle : t("Capture what matters.")}</h1>
+            <p className="snapvere-section-eyebrow">SNAPVERE</p>
+            <h1 className="snapvere-workspace-title">{STUDIO_ENABLED ? proText.studioTitle : t("Capture what matters.")}</h1>
             <p className="snapvere-workspace-subtitle">
-              {IS_PRO ? proText.studioSubtitle : t("Capture, record, and annotate your screen.")}
+              {STUDIO_ENABLED ? proText.studioSubtitle : t("Capture, record, and annotate your screen.")}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -559,7 +559,7 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
-        {IS_PRO && (
+        {STUDIO_ENABLED && (
           <div className="snapvere-pro-ribbon" role="group" aria-label={proText.studioTitle}>
             <span className="snapvere-pro-ribbon-label">{APP_NAME}</span>
             <button type="button" className="snapvere-pro-ribbon-action"
@@ -631,7 +631,7 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
-            {IS_PRO && (
+            {STUDIO_ENABLED && (
               <button type="button"
                 onClick={() => { if (!proExportLock.current) { setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
                 disabled={proExportBusy}
@@ -677,7 +677,7 @@ export default function Home() {
         </div>
       </section>
 
-      {IS_PRO && !proBatchMode && (
+      {STUDIO_ENABLED && !proBatchMode && (
         <div className="mx-5 mb-3">
           <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy}
             onSave={name => setCollections(saveCollection(name, activeSelection.snapshot()))}
@@ -685,7 +685,7 @@ export default function Home() {
             onDelete={name => setCollections(deleteCollection(name))} />
         </div>
       )}
-      {IS_PRO && proInsights && !proBatchMode && (
+      {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
           <span>{proText.insightsImages}: <strong>{proInsights.images}</strong></span>
@@ -694,7 +694,7 @@ export default function Home() {
           <span>{proText.insightsSize}: <strong>{formatMediaSize(proInsights.sizeBytes, language)}</strong></span>
         </section>
       )}
-      {IS_PRO && proBatchMode && proBatchSummary && (
+      {STUDIO_ENABLED && proBatchMode && proBatchSummary && (
         <div className="mx-5 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-elevated/85 px-4 py-3 text-sm">
           <div className="basis-full flex flex-wrap items-center gap-x-4 gap-y-1" aria-live="polite">
             <span className="font-medium">{proText.count(proSelected.size)}</span>
@@ -850,7 +850,7 @@ export default function Home() {
                 onShare={() => setShareCapture(s)}
                 onDelete={() => void onDelete(s)}
                 selected={proSelected.has(s.id)}
-                onToggleSelect={IS_PRO && proBatchMode && !proExportBusy ? () => toggleProItem(s.id) : undefined}
+                onToggleSelect={STUDIO_ENABLED && proBatchMode && !proExportBusy ? () => toggleProItem(s.id) : undefined}
                 selectLabel={proText.select}
               />
             ))}

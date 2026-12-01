@@ -178,7 +178,6 @@ impl Mixer {
         if (opts.mic && mic == 0) || (opts.system_audio && monitor == 0) {
             return Err("Select every requested audio device before recording".into());
         }
-        #[cfg(feature = "pro")]
         let gains = {
             use tauri_plugin_store::StoreExt;
             let store = _app.store("settings.json").map_err(|e| e.to_string())?;
@@ -188,8 +187,6 @@ impl Mixer {
             };
             [read("proMicGain"), read("proSystemGain")]
         };
-        #[cfg(not(feature = "pro"))]
-        let gains = [100; 2];
         Ok(Some(Self {
             mic,
             monitor,

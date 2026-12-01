@@ -9,7 +9,6 @@
 
 mod gallery_helpers;
 mod image_export;
-#[cfg(feature = "pro")]
 mod pro_batch;
 mod record_windows;
 
@@ -2348,7 +2347,7 @@ pub fn add_tag(
 }
 
 /// Export selected registered gallery items to a folder chosen in the OS
-/// picker. Free builds reject the IPC even if a modified WebView calls it.
+/// picker. Available in every build; the native picker and window boundary remain mandatory.
 #[tauri::command]
 pub async fn pro_export_batch(
     app: AppHandle,
@@ -2357,15 +2356,7 @@ pub async fn pro_export_batch(
     preset: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    #[cfg(feature = "pro")]
-    {
-        pro_batch::export(app, window, ids, preset).await
-    }
-    #[cfg(not(feature = "pro"))]
-    {
-        let _ = (app, ids, preset);
-        Err("Batch export is available in Snapvere Pro".into())
-    }
+    pro_batch::export(app, window, ids, preset).await
 }
 
 /// Otvori glavni prozor / galeriju (tray, hotkey, single-instance).

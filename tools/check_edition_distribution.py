@@ -23,8 +23,10 @@ assert re.search(r"(?m)^pro\s*=\s*\[\s*\]", cargo), "Native Pro feature missing"
 commands = read("apps/desktop/src-tauri/src/commands.rs")
 native = read("apps/desktop/src-tauri/src/commands/pro_batch.rs")
 lib = read("apps/desktop/src-tauri/src/lib.rs")
-assert '#[cfg(feature = "pro")]\nmod pro_batch;' in commands
-assert '#[cfg(not(feature = "pro"))]' in commands
+assert 'mod pro_batch;' in commands
+assert '#[cfg(feature = "pro")]\nmod pro_batch;' not in commands
+assert 'Batch export is available in Snapvere Pro' not in commands
+assert 'pro_batch::export(app, window, ids, preset).await' in commands
 assert 'require_window_label(window.label(), &["home"])?' in commands
 assert 'commands::pro_export_batch' in lib
 for required in ("blocking_pick_folder()", "persist_noclobber(destination)", "sync_all()",
@@ -95,4 +97,10 @@ assert "tests/latestPreviewRequest.test.mjs" in read("apps/desktop/package.json"
 frontend = read("apps/desktop/src/lib/edition.ts")
 assert 'VITE_SNAPVERE_EDITION === "pro"' in frontend
 assert "import.meta" in frontend
+assert "export const STUDIO_ENABLED = true;" in frontend
+for source in (pro_home, pro_settings, read("apps/desktop/src/components/viewer/VideoStage.tsx")):
+    assert "STUDIO_ENABLED" in source and "IS_PRO" not in source, "Tools must not depend on legacy edition"
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/audio.rs")
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/worker.rs")
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/linux_audio.rs")
 print("Free/Pro contracts verified: native security, explicit local export, ten packages, draft-first release")
