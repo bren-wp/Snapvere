@@ -42,20 +42,51 @@ pub(crate) fn digest_file(path: &Path, expected: u64) -> Result<(File, String), 
     Ok((file, format!("{:x}", hasher.finalize())))
 }
 
-/// The recording name includes a stable operation UUID and its codec extension.
-pub(crate) fn recording_id(path: &Path) -> Result<String, String> {
-    path.file_stem()
-        .and_then(|stem| stem.to_str())
-        .and_then(|stem| stem.rsplit_once(" - "))
-        .and_then(|(_, suffix)| uuid::Uuid::parse_str(suffix).ok())
-        .map(|id| id.to_string())
-        .ok_or_else(|| "Recording output lacks a valid operation identity".into())
+/// Rezerviraj fizički naziv bez prepisivanja postojećih datoteka.
+pub(crate) fn reserve_media_path(
+    db: &Db,
+    dir: &Path,
+    ext: &str,
+) -> Result<(String, std::path::PathBuf), String> {
+    if !dir.is_absolute() || !matches!(ext, "png" | "jpg" | "webp" | "mp4" | "gif") {
+        return Err("Invalid media destination".into());
+    }
+    for _ in 0..1024 {
+        let name = db.reserve_media_name().map_err(|error| error.to_string())?;
+        let mut occupied = false;
+        for extension in ["png", "jpg", "jpeg", "webp", "mp4", "gif"] {
+            match std::fs::symlink_metadata(dir.join(format!("{name}.{extension}"))) {
+                Ok(_) => occupied = true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        if !occupied {
+            let path = dir.join(format!("{name}.{ext}"));
+            return Ok((name, path));
+        }
+    }
+    Err("Too many existing media names; choose another capture folder".into())
 }
 
-pub(crate) fn recording_write_path(path: &Path) -> Result<std::path::PathBuf, String> {
+/// Interni identitet više ne ovisi o vidljivom nazivu datoteke.
+pub(crate) fn recording_write_path(
+    path: &Path,
+    operation_id: &str,
+) -> Result<std::path::PathBuf, String> {
+    let id = uuid::Uuid::parse_str(operation_id).map_err(|error| error.to_string())?;
+    // Legacy dnevnik ima UUID u nazivu: odbij nepodudarni identitet.
+    if let Some((_, suffix)) = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit_once(" - "))
+    {
+        if uuid::Uuid::parse_str(suffix).ok() != Some(id) {
+            return Err("Recording journal identity mismatch".into());
+        }
+    }
     #[cfg(any(target_os = "linux", windows))]
     {
-        let id = recording_id(path)?;
         let ext = path.extension().and_then(|ext| ext.to_str());
         let ext = match ext {
             Some(ext @ ("mp4" | "gif")) => ext,
@@ -91,10 +122,7 @@ pub(crate) fn publish_capture(shot: &Screenshot, digest: &str) -> Result<(), Str
     #[cfg(any(target_os = "linux", windows))]
     {
         let staged = if shot.source == crate::models::CaptureSource::Recording.as_str() {
-            if recording_id(path)? != shot.id {
-                return Err("Recording journal identity mismatch".into());
-            }
-            recording_write_path(path)?
+            recording_write_path(path, &shot.id)?
         } else {
             capture_write_path(shot)?
         };
@@ -155,6 +183,22 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_staging_identity_is_independent_of_visible_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let id = uuid::Uuid::new_v4();
+        let path = root.join("Snapvere_7.mp4");
+        let staged = recording_write_path(&path, &id.simple().to_string()).unwrap();
+        #[cfg(any(target_os = "linux", windows))]
+        assert_eq!(staged, root.join(format!(".snapvere-recording-{id}.mp4")));
+        #[cfg(not(any(target_os = "linux", windows)))]
+        assert_eq!(staged, path);
+        let legacy = root.join(format!("Snapvere recording - {id}.gif"));
+        assert!(recording_write_path(&legacy, &id.to_string()).is_ok());
+        assert!(recording_write_path(&legacy, &uuid::Uuid::new_v4().to_string()).is_err());
+    }
 
     #[test]
     fn digest_bytes_matches_standard_sha256() {

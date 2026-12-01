@@ -1071,7 +1071,8 @@ mod gallery_tests {
         media.size_bytes = bytes.len() as u64;
         let digest = crate::media_journal::digest_bytes(bytes);
         let staged =
-            crate::media_journal::recording_write_path(&final_path).map_err(anyhow::Error::msg)?;
+            crate::media_journal::recording_write_path(&final_path, &id)
+                .map_err(anyhow::Error::msg)?;
         {
             let db = Db::open(&database)?;
             db.begin_recording("session", &media.file_path)?;
@@ -1119,6 +1120,24 @@ mod gallery_tests {
         assert!(db
             .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
             .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn media_path_reservation_skips_existing_files_across_formats() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let db = Db::open_in_memory()?;
+        std::fs::write(root.join("Snapvere_1.mp4"), b"existing")?;
+        let (name, path) = crate::media_journal::reserve_media_path(&db, &root, "png")
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(name, "Snapvere_2");
+        assert_eq!(path, root.join("Snapvere_2.png"));
+        let (name, path) = crate::media_journal::reserve_media_path(&db, &root, "gif")
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(name, "Snapvere_3");
+        assert_eq!(path, root.join("Snapvere_3.gif"));
+        assert_eq!(std::fs::read(root.join("Snapvere_1.mp4"))?, b"existing");
         Ok(())
     }
 

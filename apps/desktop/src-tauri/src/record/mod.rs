@@ -50,7 +50,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::logging::log;
 use crate::models::{
-    CaptureSource, PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region,
+    PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region,
     Screenshot,
 };
 use crate::state::AppState;
@@ -806,7 +806,7 @@ fn finish_session(
     }
 
     let owned = ctl.output_owned.load(Ordering::Acquire);
-    let staged = crate::media_journal::recording_write_path(path).ok();
+    let staged = crate::media_journal::recording_write_path(path, &ctl.session_id).ok();
     let payload = match outcome {
         Err(e) => {
             // An encoder or journal failure may leave useful bytes. Preserve
@@ -847,9 +847,9 @@ fn finish_session(
                 match crate::commands::register_media(
                     app,
                     path,
+                    &ctl.session_id,
                     rec.width,
                     rec.height,
-                    CaptureSource::Recording,
                     ctl.format.ext(),
                     rec.thumb.as_ref(),
                 ) {
@@ -923,20 +923,17 @@ fn finish_session(
 
 // ─────────────────────────────── pomoćno ───────────────────────────────
 
-/// Odredišna datoteka s trajno rezerviranim rednim brojem i UUID identitetom.
+/// Odredišna datoteka s trajno rezerviranim rednim brojem.
 fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
     let dir = crate::commands::gallery_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
-    // Keep the full UUID: the former eight-character/32-bit suffix could
-    // collide during long recording sessions or across shared folders.
-    // Never intentionally target an existing user's recording.
-    let suffix = uuid::Uuid::new_v4().simple().to_string();
     let state = app.state::<AppState>();
-    let display = crate::state::lock(&state.db)
-        .reserve_media_name()
-        .map_err(|error| error.to_string())?;
-    let name = format!("{display} - {suffix}.{}", format.ext());
-    Ok(dir.join(name))
+    let (_, path) = crate::media_journal::reserve_media_path(
+        &crate::state::lock(&state.db),
+        &dir,
+        format.ext(),
+    )?;
+    Ok(path)
 }
 
 #[cfg(test)]

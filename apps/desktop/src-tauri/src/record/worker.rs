@@ -21,7 +21,7 @@ pub(super) fn run(
 ) -> Result<Recorded, String> {
     let (ox, oy, ow, oh) = crop;
     let t0 = Instant::now();
-    let staged = crate::media_journal::recording_write_path(final_path)?;
+    let staged = crate::media_journal::recording_write_path(final_path, &ctl.session_id)?;
     let path = &staged;
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -451,7 +451,14 @@ pub(super) fn run(
     if !cancelled && ctl.frames.load(Ordering::Relaxed) > 0 {
         // Persist the verified finalization before returning to the session
         // handler. A crash before gallery registration can now replay it.
-        crate::commands::journal_finalized_recording(app, final_path, ow, oh, opts.format.ext())?;
+        crate::commands::journal_finalized_recording(
+            app,
+            final_path,
+            &ctl.session_id,
+            ow,
+            oh,
+            opts.format.ext(),
+        )?;
     }
 
     Ok(Recorded {

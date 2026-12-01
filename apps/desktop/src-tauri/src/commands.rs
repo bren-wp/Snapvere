@@ -474,10 +474,8 @@ fn save_to_gallery(
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
-    // Brojač je zajednički slikama i snimkama. Zadržavamo postojeću
-    // UUID zaštitu fizičke datoteke i dnevnika oporavka.
-    let name = lock(&state.db).reserve_media_name().map_err(estr)?;
-    let path = dir.join(format!("{name}-{id}.{}", format.ext()));
+    let (name, path) =
+        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, format.ext())?;
     let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
@@ -555,6 +553,7 @@ fn notify_gallery_registration(app: &AppHandle, shot: &Screenshot) {
 pub(crate) fn journal_finalized_recording(
     app: &AppHandle,
     path: &Path,
+    operation_id: &str,
     width: u32,
     height: u32,
     ext: &str,
@@ -562,7 +561,7 @@ pub(crate) fn journal_finalized_recording(
     // Refuse zero-byte / truncated outputs and symlinks masquerading as
     // recordings; no database entry should point to an invalid or redirected
     // file. The user's original file is not deleted by this validation.
-    let staged = crate::media_journal::recording_write_path(path)?;
+    let staged = crate::media_journal::recording_write_path(path, operation_id)?;
     let metadata = fs::symlink_metadata(&staged).map_err(estr)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() < 12 {
         return Err("The recording file is missing, truncated, or not a regular file".into());
@@ -579,7 +578,7 @@ pub(crate) fn journal_finalized_recording(
     let (file, digest) = crate::media_journal::digest_file(&staged, size_bytes)?;
     // Release the verification handle before the native no-replace rename.
     drop(file);
-    let id = crate::media_journal::recording_id(path)?;
+    let id = Uuid::parse_str(operation_id).map_err(estr)?.to_string();
     // Novi naziv je rezerviran prije pokretanja enkodera. Za stare
     // nezavršene snimke zadrži izvorni naziv radi kompatibilnosti dnevnika.
     let stem = path
@@ -629,16 +628,13 @@ pub(crate) fn journal_finalized_recording(
 pub(crate) fn register_media(
     app: &AppHandle,
     path: &Path,
+    operation_id: &str,
     width: u32,
     height: u32,
-    source: CaptureSource,
     ext: &str,
     thumb: Option<&image::RgbaImage>,
 ) -> Result<Screenshot, String> {
-    if source.as_str() != CaptureSource::Recording.as_str() {
-        return Err("Invalid recording registration source".into());
-    }
-    let id = crate::media_journal::recording_id(path)?;
+    let id = Uuid::parse_str(operation_id).map_err(estr)?.to_string();
     let state = app.state::<AppState>();
     let (mut shot, digest) = {
         let db = lock(&state.db);
@@ -654,7 +650,7 @@ pub(crate) fn register_media(
         || shot.width != width
         || shot.height != height
         || shot.format != ext
-        || shot.source != source.as_str()
+        || shot.source != CaptureSource::Recording.as_str()
     {
         return Err("Recording journal metadata mismatch".into());
     }
