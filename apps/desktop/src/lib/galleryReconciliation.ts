@@ -1,6 +1,5 @@
 // Snapvere by Brendigo
 // https://snapvere.com
-// https://brendigo.com
 //
 // Modul: Usklađivanje prikaza galerije s trajnom revizijom baze.
 
