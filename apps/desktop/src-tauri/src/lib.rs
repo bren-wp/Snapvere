@@ -165,6 +165,7 @@ pub fn run() {
             commands::get_gallery_revision,
             commands::list_screenshots,
             commands::search_screenshots,
+            commands::recover_gallery_preview,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,
             commands::add_tag,

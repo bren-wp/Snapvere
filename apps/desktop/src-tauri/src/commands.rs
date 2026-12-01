@@ -2029,6 +2029,22 @@ pub fn search_screenshots(
     Ok(items)
 }
 
+/// Obnovi ograničenu WebP minijaturu registrirane slike ili GIF-a u memoriji.
+#[tauri::command]
+pub async fn recover_gallery_preview(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || gallery_helpers::recover_preview(&app, &id))
+        .await
+        .map_err(estr)?
+}
+
 /// Otvori datoteku u zadanom programu sustava (Photos, Media Player…).
 #[tauri::command]
 pub fn open_media(window: tauri::WebviewWindow, app: AppHandle, id: String) -> Result<(), String> {

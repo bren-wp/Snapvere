@@ -273,8 +273,12 @@ export default function Home() {
           setToast(t("Recording failed. Open Diagnostics for details."));
         }
         else if (!cancelled) {
-          if (screenshot) noteSaved(screenshot);
-          setToast(t("Recording saved"));
+          if (screenshot) {
+            noteSaved(screenshot);
+            setToast(t("Recording saved"));
+          } else {
+            setToast(t("Recording failed. Open Diagnostics for details."));
+          }
           void load();
         }
       }),

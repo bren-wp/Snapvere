@@ -11,6 +11,7 @@ import {
   galleryCursor,
   splitGalleryPage,
   latestRegisteredMedia,
+  canRecoverGalleryPreview,
   readGalleryLayout,
   writeGalleryLayout,
 } from "../src/lib/galleryPaging.ts";
@@ -180,4 +181,14 @@ test("saved media notifications prefer the newest registered capture and coalesc
   assert.equal(latestRegisteredMedia(image, video), video);
   assert.equal(latestRegisteredMedia(video, image), video);
   assert.equal(latestRegisteredMedia(video, { ...video, thumbPath: "poster.webp" }).thumbPath, "poster.webp");
+});
+
+test("preview recovery is available only for bounded supported image and GIF sources", () => {
+  for (const format of ["png", "jpg", "jpeg", "webp", "gif"]) {
+    assert.equal(canRecoverGalleryPreview(format, 4096), true);
+  }
+  assert.equal(canRecoverGalleryPreview("mp4", 4096), false);
+  assert.equal(canRecoverGalleryPreview("png", 64 * 1024 * 1024 + 1), false);
+  assert.equal(canRecoverGalleryPreview("png", 0), false);
+  assert.equal(canRecoverGalleryPreview("png", NaN), false);
 });

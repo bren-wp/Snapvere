@@ -93,3 +93,9 @@ export function latestRegisteredMedia<T extends { id: string; createdAt: number 
   return previous && previous.id !== incoming.id && previous.createdAt > incoming.createdAt
     ? previous : incoming;
 }
+
+// Samo formati koje native dekoder stvarno podržava, uz isti limit kao backend.
+export function canRecoverGalleryPreview(format: string, bytes: number): boolean {
+  return ["png", "jpg", "jpeg", "webp", "gif"].includes(format.toLowerCase())
+    && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 64 * 1024 * 1024;
+}
