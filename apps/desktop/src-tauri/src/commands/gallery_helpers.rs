@@ -34,10 +34,15 @@ pub(super) fn allow_media_dirs(app: &AppHandle, items: &[Screenshot]) {
 
 pub(super) fn media_path(app: &AppHandle, id: &str) -> Result<(PathBuf, fs::File), String> {
     let state = app.state::<AppState>();
-    let shot = lock(&state.db)
+    let db = lock(&state.db);
+    if db.has_pending_rename(id).map_err(estr)? {
+        return Err("Media rename recovery is pending".into());
+    }
+    let shot = db
         .get(id)
         .map_err(estr)?
         .ok_or("This item is no longer in the gallery")?;
+    drop(db);
     let path = PathBuf::from(shot.file_path);
     let file = verified_media_file(&path, shot.size_bytes)?;
     Ok((path, file))

@@ -669,6 +669,7 @@ fn cleanup_files(job: &PendingDeletion) -> Result<()> {
 }
 
 pub fn delete(db: &mut Db, id: &str) -> Result<()> {
+    ensure!(!db.has_pending_rename(id)?, "Media rename recovery is pending");
     let shot = db
         .get(id)?
         .context("This capture is no longer in the gallery")?;

@@ -134,6 +134,8 @@ export const ipc = {
   // ── galerija ──
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
+  renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
+  duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
   listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
   searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>

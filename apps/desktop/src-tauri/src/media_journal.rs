@@ -180,9 +180,132 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
     db.finish_media_intent(&shot)
 }
 
+/// Ograniči naziv na jedan prijenosni naziv datoteke bez ekstenzije.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn validate_media_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    let reserved = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let device = matches!(reserved.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || reserved.starts_with("COM") && reserved.len() == 4 && reserved.as_bytes()[3].is_ascii_digit()
+        || reserved.starts_with("LPT") && reserved.len() == 4 && reserved.as_bytes()[3].is_ascii_digit();
+    if name.is_empty()
+        || name.len() > 160
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.chars().any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
+        || device
+    {
+        return Err("Invalid media filename".into());
+    }
+    Ok(name)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) struct RenameIntent {
+    pub id: String,
+    pub source: String,
+    pub destination: String,
+    pub name: String,
+    pub digest: String,
+    pub identity: String,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn verify_rename_file(path: &Path, job: &RenameIntent, size: u64) -> anyhow::Result<()> {
+    let (file, digest) = digest_file(path, size).map_err(anyhow::Error::msg)?;
+    let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(digest == job.digest && identity == job.identity, "Rename identity differs");
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn rename_exists(path: &Path) -> anyhow::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn rename_media(db: &Db, id: &str, name: &str) -> anyhow::Result<Screenshot> {
+    let name = validate_media_name(name).map_err(anyhow::Error::msg)?;
+    let shot = db.get(id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+    anyhow::ensure!(!db.has_pending_rename(id)? && db.pending_delete(id)?.is_none(), "Media operation pending");
+    let source = Path::new(&shot.file_path);
+    let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+    anyhow::ensure!(matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4"), "Unsupported media extension");
+    let destination = source.with_file_name(format!("{name}.{extension}"));
+    if source == destination {
+        return Ok(shot);
+    }
+    anyhow::ensure!(!rename_exists(&destination)?, "Destination already exists");
+    let (file, digest) = digest_file(source, shot.size_bytes).map_err(anyhow::Error::msg)?;
+    let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+    drop(file);
+    let job = RenameIntent {
+        id: id.to_owned(),
+        source: shot.file_path.clone(),
+        destination: destination.to_str().ok_or_else(|| anyhow::anyhow!("Invalid destination path"))?.to_owned(),
+        name: name.to_owned(),
+        digest,
+        identity,
+    };
+    db.begin_rename(&job)?;
+    crate::gallery_delete::publish_verified_sibling(source, &destination, &job.digest)?;
+    verify_rename_file(&destination, &job, shot.size_bytes)?;
+    db.finish_rename(&job, true)?;
+    db.get(id)?.ok_or_else(|| anyhow::anyhow!("Renamed media unavailable"))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn recover_renames(db: &Db) -> anyhow::Result<()> {
+    let mut after = String::new();
+    loop {
+        let jobs = db.rename_jobs_after(&after)?;
+        if jobs.is_empty() {
+            return Ok(());
+        }
+        for job in jobs {
+            after.clone_from(&job.id);
+            let result = (|| -> anyhow::Result<()> {
+                let shot = db.get(&job.id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+                let source = Path::new(&job.source);
+                let destination = Path::new(&job.destination);
+                let name = validate_media_name(&job.name).map_err(anyhow::Error::msg)?;
+                let extension = source.extension().and_then(|ext| ext.to_str()).ok_or_else(|| anyhow::anyhow!("Missing media extension"))?;
+                anyhow::ensure!(shot.file_path == job.source && source.is_absolute()
+                    && destination == source.with_file_name(format!("{name}.{extension}"))
+                    && source != destination, "Invalid rename intent");
+                if rename_exists(source)? {
+                    // Ako izvor još postoji s istim identitetom, odustani od namjere.
+                    // Nikada ne briši drugu datoteku koja se pojavila na odredištu.
+                    verify_rename_file(source, &job, shot.size_bytes)?;
+                    db.finish_rename(&job, false)
+                } else {
+                    verify_rename_file(destination, &job, shot.size_bytes)?;
+                    db.finish_rename(&job, true)
+                }
+            })();
+            if let Err(error) = result {
+                crate::logging::log(&format!("Rename intent {} retained: {error}", job.id));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn rename_rejects_traversal_and_device_names() {
+        for name in ["", "../other", "a/b", "a\\b", "CON", "LPT1", "NUL.txt", ".hidden", "file.", "a\nb"] {
+            assert!(validate_media_name(name).is_err(), "{name}");
+        }
+        assert_eq!(validate_media_name(" Project 1 ").unwrap(), "Project 1");
+    }
 
     #[test]
     fn recording_staging_identity_is_independent_of_visible_name() {

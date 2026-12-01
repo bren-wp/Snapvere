@@ -46,6 +46,8 @@ impl Db {
         db.migrate()?;
         crate::gallery_delete::recover(&db)?;
         crate::media_journal::recover(&db)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        crate::media_journal::recover_renames(&db)?;
         Ok(db)
     }
 
@@ -201,6 +203,14 @@ impl Db {
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
                  digest TEXT NOT NULL CHECK (length(digest) = 64)
              );
+             CREATE TABLE IF NOT EXISTS pending_renames (
+                 id TEXT PRIMARY KEY NOT NULL REFERENCES screenshots(id) ON DELETE RESTRICT,
+                 source TEXT NOT NULL,
+                 destination TEXT NOT NULL UNIQUE,
+                 name TEXT NOT NULL,
+                 digest TEXT NOT NULL CHECK (length(digest) = 64),
+                 identity TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS recording_lifecycle (
                  session_id TEXT PRIMARY KEY NOT NULL,
                  file_path TEXT NOT NULL UNIQUE,
@@ -263,6 +273,73 @@ impl Db {
             "DELETE FROM recording_lifecycle WHERE session_id = ?1 AND phase = 'recording'",
             params![session_id],
         )?;
+        Ok(())
+    }
+
+    pub(crate) fn has_pending_rename(&self, id: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_renames WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn begin_rename(&self, job: &crate::media_journal::RenameIntent) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        anyhow::ensure!(self.pending_delete(&job.id)?.is_none(), "Media deletion is pending");
+        let shot = self.get(&job.id)?.ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+        anyhow::ensure!(shot.file_path == job.source, "Media path changed");
+        anyhow::ensure!(self.media_by_path(&job.destination)?.is_none(), "Destination already registered");
+        tx.execute(
+            "INSERT INTO pending_renames(id, source, destination, name, digest, identity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![job.id, job.source, job.destination, job.name, job.digest, job.identity],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn rename_jobs_after(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<crate::media_journal::RenameIntent>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, destination, name, digest, identity
+             FROM pending_renames WHERE id > ?1 ORDER BY id LIMIT 64",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok(crate::media_journal::RenameIntent {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                destination: row.get(2)?,
+                name: row.get(3)?,
+                digest: row.get(4)?,
+                identity: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn finish_rename(
+        &self,
+        job: &crate::media_journal::RenameIntent,
+        moved: bool,
+    ) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        if moved {
+            anyhow::ensure!(self.media_by_path(&job.destination)?.is_none(), "Destination already registered");
+            let changed = tx.execute(
+                "UPDATE screenshots SET file_path = ?1, name = ?2 WHERE id = ?3 AND file_path = ?4",
+                params![job.destination, job.name, job.id, job.source],
+            )?;
+            anyhow::ensure!(changed == 1, "Media identity changed");
+        }
+        let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
+        anyhow::ensure!(removed == 1, "Rename intent missing");
+        tx.commit()?;
         Ok(())
     }
 
