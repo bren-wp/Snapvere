@@ -665,7 +665,7 @@ export default function Home() {
             />
           </div>
           <div role="group" aria-label={t("Filter gallery")} className="snapvere-gallery-filters">
-            {(["all", "images", "videos"] as Filter[]).map((f) => (
+            {(["all", "images", "videos", "favorites"] as Filter[]).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -685,7 +685,7 @@ export default function Home() {
                 aria-pressed={filter === f}
                 className={`snapvere-gallery-filter ${filter === f ? "is-active" : ""}`}
               >
-                {t(f === "all" ? "All" : f === "images" ? "Images" : "Videos")}
+                {f === "favorites" ? galleryText.favorites : t(f === "all" ? "All" : f === "images" ? "Images" : "Videos")}
               </button>
             ))}
           </div>
@@ -936,6 +936,10 @@ export default function Home() {
                 onCopyPath={() => void copyPath(s)}
                 onShare={() => setShareCapture(s)}
                 onDelete={() => void onDelete(s)}
+                onFavorite={async favorite => {
+                  try { await ipc.setMediaFavorite(s.id, favorite); await load(); }
+                  catch { setToast(galleryText.favoriteFailed); }
+                }}
                 selected={proSelected.has(s.id)}
                 onToggleSelect={STUDIO_ENABLED && proBatchMode && !proExportBusy ? () => toggleProItem(s.id) : undefined}
                 selectLabel={proText.select}

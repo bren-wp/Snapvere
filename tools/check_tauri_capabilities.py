@@ -111,6 +111,7 @@ protected_ipc = {
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
     "add_tag": ["home"],
+    "set_media_favorite": ["home"],
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],

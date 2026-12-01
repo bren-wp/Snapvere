@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 // Pro-only gallery productivity actions. Never mutate a selection owned by React.
 import { isVideo, type Screenshot } from "./types.ts";
+import { userMediaTags } from "./galleryPaging.ts";
 
 export const PRO_BATCH_LIMIT = 100;
 export const PRO_LARGE_FILE_BYTES = 10 * 1024 * 1024;
@@ -32,7 +33,7 @@ export type ProSelectionAction = "all" | "images" | "videos" | "recent" | "tagge
 const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function hasTags(item: Screenshot): boolean {
-  return Array.isArray(item.tags) && item.tags.some(tag => typeof tag === "string" && tag.trim().length > 0);
+  return Array.isArray(item.tags) && userMediaTags(item.tags).some(tag => typeof tag === "string" && tag.trim().length > 0);
 }
 function within(item: Screenshot, nowMs: number, duration: number): boolean {
   return Number.isFinite(nowMs) && Number.isFinite(item.createdAt) &&

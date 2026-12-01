@@ -134,15 +134,16 @@ export const ipc = {
   // ── galerija ──
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
-  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
-  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind, cursor, order }),
   deleteScreenshot: (id: string) =>
     invoke<boolean>("delete_screenshot", { id }),
   restoreLatestQuarantinedCapture: () =>
     invoke<boolean>("restore_latest_quarantined_capture"),
   addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),
+  setMediaFavorite: (id: string, favorite: boolean) => invoke<void>("set_media_favorite", { id, favorite }),
 
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */

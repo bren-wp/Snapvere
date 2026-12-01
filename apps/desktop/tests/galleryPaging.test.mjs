@@ -13,6 +13,8 @@ import {
   splitGalleryPage,
   latestRegisteredMedia,
   canRecoverGalleryPreview,
+  isFavoriteMedia,
+  userMediaTags,
   sortedGalleryCursor,
   readGalleryOrder,
   writeGalleryOrder,
@@ -242,4 +244,14 @@ test("preview recovery continues after native rejection", async () => {
   const next = queue.run(async () => 42, signal);
   await assert.rejects(failing, /decode/);
   assert.equal(await next, 42);
+});
+
+test("favorite marker is separate from user-facing tags and favorite filter persists in selection", () => {
+  const tags = ["work", "snapvere:favorite"];
+  assert.equal(isFavoriteMedia(tags), true);
+  assert.deepEqual(userMediaTags(tags), ["work"]);
+  assert.deepEqual(tags, ["work", "snapvere:favorite"]);
+  const selection = createGallerySelectionStore();
+  selection.setFilter("favorites");
+  assert.equal(selection.snapshot().filter, "favorites");
 });

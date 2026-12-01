@@ -23,7 +23,7 @@ function collection(value: unknown): SavedCollection | null {
   const name = nameOf(entry?.name);
   if (!entry || !name || typeof entry.query !== "string" || entry.query.length > 128 ||
       /[\u0000-\u001f\u007f]/.test(entry.query) ||
-      (entry.filter !== "all" && entry.filter !== "images" && entry.filter !== "videos")) return null;
+      (entry.filter !== "all" && entry.filter !== "images" && entry.filter !== "videos" && entry.filter !== "favorites")) return null;
   return { name, query: entry.query, filter: entry.filter };
 }
 function profile(value: unknown): SavedExportProfile | null {

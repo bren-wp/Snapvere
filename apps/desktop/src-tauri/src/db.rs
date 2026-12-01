@@ -447,6 +447,9 @@ impl Db {
             "all" => "1",
             "images" => "NOT (s.source = 'recording' OR s.format = 'mp4')",
             "videos" => "(s.source = 'recording' OR s.format = 'mp4')",
+            "favorites" => "EXISTS (SELECT 1 FROM screenshot_tags f
+                JOIN tags t ON t.id = f.tag_id
+                WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')",
             _ => anyhow::bail!("Invalid gallery category"),
         };
         // Literal wildcard behavior must stay identical to legacy gallery search.
@@ -825,6 +828,29 @@ impl Db {
         Ok(())
     }
 
+    /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
+    pub(crate) fn set_favorite(&self, id: &str, favorite: bool) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let available: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM screenshots s WHERE s.id = ?1
+                AND NOT EXISTS (SELECT 1 FROM pending_deletions p WHERE p.id = s.id))",
+            params![id],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(available, "Gallery item is unavailable");
+        if favorite {
+            self.add_tag(id, "snapvere:favorite")?;
+        } else {
+            tx.execute(
+                "DELETE FROM screenshot_tags WHERE screenshot_id = ?1
+                    AND tag_id = (SELECT id FROM tags WHERE name = 'snapvere:favorite')",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Load tags for one page using one SQL query (avoids N+1 tag lookups).
     fn attach_tags(&self, items: &mut [Screenshot]) -> anyhow::Result<()> {
         if items.is_empty() {
@@ -1120,6 +1146,40 @@ mod gallery_tests {
         assert!(db
             .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
             .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn favorites_persist_and_filter_the_complete_gallery() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("favorites.sqlite");
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 30))?;
+            db.insert(&shot("b", 20))?;
+            db.insert(&shot("c", 10))?;
+            db.set_favorite("a", true)?;
+            db.set_favorite("c", true)?;
+            db.set_favorite("a", true)?;
+            assert!(db.set_favorite("missing", true).is_err());
+        }
+        let db = Db::open(&path)?;
+        let first = db.gallery_page_sorted("", "favorites", 1, 0, None, "newest")?;
+        assert_eq!(first[0].id, "a");
+        let rest = db.gallery_page_sorted(
+            "",
+            "favorites",
+            10,
+            0,
+            Some((30, "a")),
+            "newest",
+        )?;
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].id, "c");
+        db.set_favorite("a", false)?;
+        assert!(!db.get("a")?.unwrap().tags.iter().any(|tag| tag == "snapvere:favorite"));
+        assert_eq!(db.gallery_page_sorted("", "favorites", 10, 0, None, "newest")?.len(), 1);
+        assert!(db.get("b")?.is_some());
         Ok(())
     }
 

@@ -1,12 +1,12 @@
 // Snapvere by Brendigo
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Copy, FolderOpen, Trash2, Video, Play, Share2, Image as ImageIcon } from "lucide-react";
+import { Copy, FolderOpen, Trash2, Video, Play, Share2, Star, Image as ImageIcon } from "lucide-react";
 import type { Screenshot } from "../../lib/types";
 import { isVideo } from "../../lib/types";
 import { useLanguage } from "../../lib/LanguageProvider";
 import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
-import { canRecoverGalleryPreview, galleryPreviewPaths, type GalleryLayout } from "../../lib/galleryPaging";
+import { canRecoverGalleryPreview, galleryPreviewPaths, isFavoriteMedia, userMediaTags, type GalleryLayout } from "../../lib/galleryPaging";
 import { previewRecoveryQueue } from "../../lib/previewRecoveryQueue";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { shareCopy } from "../../lib/shareCapture";
@@ -94,6 +94,7 @@ export default function CaptureCard({
   onCopyPath,
   onShare,
   onDelete,
+  onFavorite,
   selected,
   onToggleSelect,
   selectLabel,
@@ -106,6 +107,7 @@ export default function CaptureCard({
   onCopyPath: () => void;
   onShare: () => void;
   onDelete: () => void;
+  onFavorite: (favorite: boolean) => Promise<void>;
   selected?: boolean;
   onToggleSelect?: () => void;
   selectLabel?: string;
@@ -115,6 +117,11 @@ export default function CaptureCard({
   const paths = galleryPreviewPaths(shot.thumbPath, shot.filePath, video);
   const date = formatMediaDate(shot.createdAt, language);
   const galleryText = galleryStatusCopy(language);
+  const favorite = isFavoriteMedia(shot.tags);
+  const tags = userMediaTags(shot.tags);
+  const favoriteLock = useRef(false);
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const favoriteLabel = favorite ? galleryText.removeFavorite : galleryText.addFavorite;
   return (
     <article
       role="group"
@@ -159,8 +166,21 @@ export default function CaptureCard({
           {shot.width}×{shot.height} · {formatMediaSize(shot.sizeBytes, language)}
         </div>
         <div className="truncate text-[11px] text-muted" title={date}>{date}</div>
-        {shot.tags.length > 0 && <div className="truncate text-[11px] text-muted" title={shot.tags.join(", ")}>{shot.tags.join(" · ")}</div>}
+        {tags.length > 0 && <div className="truncate text-[11px] text-muted" title={tags.join(", ")}>{tags.join(" · ")}</div>}
       </div>
+      <button type="button" disabled={favoriteBusy}
+        aria-label={favoriteLabel + ": " + shot.name} title={favoriteLabel} aria-pressed={favorite}
+        className={`absolute bottom-2 right-2 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/65 text-white focus-visible:ring-2 focus-visible:ring-accent ${favorite ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
+        onClick={async event => {
+          event.stopPropagation();
+          if (favoriteLock.current) return;
+          favoriteLock.current = true;
+          setFavoriteBusy(true);
+          try { await onFavorite(!favorite); }
+          finally { favoriteLock.current = false; setFavoriteBusy(false); }
+        }}>
+        <Star size={15} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
+      </button>
       <div
         className="snapvere-gallery-card-actions absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
         onKeyDown={(e) => e.stopPropagation()}

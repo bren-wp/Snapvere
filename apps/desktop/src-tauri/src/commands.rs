@@ -2062,7 +2062,7 @@ pub fn search_screenshots(
     Ok(items)
 }
 
-/// Obnovi ograničenu WebP minijaturu registrirane slike ili GIF-a u memoriji.
+/// Obnovi ograničenu WebP minijaturu registrirane slike, GIF-a ili podržanog MP4-a.
 #[tauri::command]
 pub async fn recover_gallery_preview(
     window: tauri::WebviewWindow,
@@ -2393,6 +2393,21 @@ pub fn add_tag(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     lock(&state.db).add_tag(&id, tag.trim()).map_err(estr)
+}
+
+/// Dodaj ili ukloni omiljeni medij bez mijenjanja datoteke.
+#[tauri::command]
+pub fn set_media_favorite(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+    favorite: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    lock(&state.db).set_favorite(&id, favorite).map_err(estr)
 }
 
 /// Export selected registered gallery items to a folder chosen in the OS

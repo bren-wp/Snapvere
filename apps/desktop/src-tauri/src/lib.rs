@@ -169,6 +169,7 @@ pub fn run() {
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,
             commands::add_tag,
+            commands::set_media_favorite,
             commands::open_media,
             commands::reveal_media,
             commands::copy_media_image,
