@@ -66,3 +66,30 @@ export function galleryPreviewPaths(thumbPath: string | null, filePath: string, 
   const candidates = video ? [thumbPath] : [thumbPath, filePath];
   return [...new Set(candidates.filter((path): path is string => typeof path === "string" && path.trim().length > 0))];
 }
+
+export type GalleryLayout = "grid" | "list";
+const LAYOUT_KEY = "snapvere.gallery.layout";
+
+/** Pohrana izgleda ne smije spriječiti pokretanje biblioteke. */
+export function readGalleryLayout(storage?: Pick<Storage, "getItem">): GalleryLayout {
+  try {
+    return (storage ?? localStorage).getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+}
+export function writeGalleryLayout(layout: GalleryLayout, storage?: Pick<Storage, "setItem">): void {
+  try {
+    (storage ?? localStorage).setItem(LAYOUT_KEY, layout);
+  } catch {
+    // Korisnik i dalje može promijeniti prikaz za trenutnu sesiju.
+  }
+}
+
+/** Kasni događaj ne smije zamijeniti noviji spremljeni medij. */
+export function latestRegisteredMedia<T extends { id: string; createdAt: number }>(
+  previous: T | null, incoming: T,
+): T {
+  return previous && previous.id !== incoming.id && previous.createdAt > incoming.createdAt
+    ? previous : incoming;
+}

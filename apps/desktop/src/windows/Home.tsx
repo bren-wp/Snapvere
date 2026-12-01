@@ -11,6 +11,8 @@ import {
   ClipboardPaste,
   FolderOpen,
   Monitor,
+  LayoutGrid,
+  List,
   RefreshCw,
   Undo2,
   Settings as SettingsIcon,
@@ -24,6 +26,10 @@ import {
   mergeUniqueById,
   galleryCursor,
   splitGalleryPage,
+  latestRegisteredMedia,
+  readGalleryLayout,
+  writeGalleryLayout,
+  type GalleryLayout,
 } from "../lib/galleryPaging";
 import type { GalleryFilter } from "../lib/galleryPaging";
 import { galleryStatusCopy } from "../lib/galleryStatusCopy";
@@ -54,6 +60,12 @@ export default function Home() {
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
   const [items, setItems] = useState<Screenshot[]>([]);
+  const [layout, setLayout] = useState<GalleryLayout>(readGalleryLayout);
+  const [recentSaved, setRecentSaved] = useState<Screenshot | null>(null);
+  const captureLock = useRef(false);
+  const noteSaved = useCallback((shot: Screenshot) => {
+    setRecentSaved(previous => latestRegisteredMedia(previous, shot));
+  }, []);
   const [proBatchMode, setProBatchMode] = useState(false);
   const [proSelected, setProSelected] = useState<Set<string>>(() => new Set());
   const [proExportBusy, setProExportBusy] = useState(false);
@@ -255,23 +267,24 @@ export default function Home() {
   useEffect(() => {
     const subs = [
       listen<RecordDone>("snapvere:rec-done", (e) => {
-        const { error, cancelled } = e.payload;
+        const { error, cancelled, screenshot } = e.payload;
         if (error) {
           console.error("Recording error stored locally", error);
           setToast(t("Recording failed. Open Diagnostics for details."));
         }
         else if (!cancelled) {
+          if (screenshot) noteSaved(screenshot);
           setToast(t("Recording saved"));
           void load();
         }
       }),
-      listen<Screenshot>("snapvere:shot-saved", () => void load()),
+      listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
       listen<string>("snapvere:toast", (e) => setToast(t(e.payload))),
     ];
     return () => {
-      subs.forEach((x) => void x.then((un) => un()));
+      subs.forEach((x) => void x.then((un) => un()).catch(() => undefined));
     };
-  }, [load, t]);
+  }, [load, t, noteSaved]);
 
   useEffect(() => {
     if (!toast) return;
@@ -282,6 +295,10 @@ export default function Home() {
   // SQL applies the selected category before LIMIT/OFFSET, so older media
   // cannot disappear merely because recent captures belong to another kind.
   const visible = items;
+  const hiddenRecent = !loading && !galleryError && recentSaved &&
+    (query.trim() || filter !== "all") && !visible.some(item => item.id === recentSaved.id)
+    ? recentSaved : null;
+  const changeLayout = (next: GalleryLayout) => { setLayout(next); writeGalleryLayout(next); };
   const proInsights = STUDIO_ENABLED ? summarizeProGallery(visible) : null;
   const proBatchSummary = STUDIO_ENABLED && proBatchMode ? summarizeProSelection(proSelected, visible) : null;
   const incompatibleCount = STUDIO_ENABLED && proBatchMode && proExportPreset !== "original"
@@ -323,6 +340,7 @@ export default function Home() {
     if (proExportLock.current) return false;
     try {
       if (!await ipc.deleteScreenshot(s.id)) return false;
+      setRecentSaved(previous => previous?.id === s.id ? null : previous);
       setProSelected((prev) => { const next = new Set(prev); next.delete(s.id); return next; });
       const currentlyLoaded = loadedItems.current;
       if (currentlyLoaded.some((item) => item.id === s.id)) {
@@ -363,6 +381,9 @@ export default function Home() {
   const closeViewer = useCallback(() => setViewId(null), []);
 
   const captureRegion = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
     try {
       await getCurrentWindow().hide();
       await ipc.beginRegionCapture();
@@ -370,10 +391,14 @@ export default function Home() {
       await getCurrentWindow().show().catch(console.error);
       console.error("Local capture error", e);
       setToast(t("Screen capture failed. Open Diagnostics for details."));
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
     }
   };
   const captureFull = async () => {
-    if (captureBusy) return;
+    if (captureLock.current) return;
+    captureLock.current = true;
     setCaptureBusy(true);
     const win = getCurrentWindow();
     try {
@@ -383,7 +408,7 @@ export default function Home() {
       await win.hide();
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      await ipc.captureFullscreen(format, quality);
+      noteSaved(await ipc.captureFullscreen(format, quality));
       await load();
       setToast(t("Full-screen screenshot saved."));
     } catch (e) {
@@ -392,11 +417,13 @@ export default function Home() {
     } finally {
       await win.show().catch(console.error);
       await win.setFocus().catch(console.error);
+      captureLock.current = false;
       setCaptureBusy(false);
     }
   };
   const importFromClipboard = async () => {
-    if (captureBusy) return;
+    if (captureLock.current) return;
+    captureLock.current = true;
     setCaptureBusy(true);
     try {
       await ipc.importClipboardImage();
@@ -406,11 +433,15 @@ export default function Home() {
       console.error("User-initiated clipboard import failed", error);
       setToast(clipboardText.failed);
     } finally {
+      captureLock.current = false;
       setCaptureBusy(false);
     }
   };
 
   const recordArea = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
     try {
       await getCurrentWindow().hide();
       await ipc.beginRegionCapture("record");
@@ -418,6 +449,9 @@ export default function Home() {
       await getCurrentWindow().show().catch(console.error);
       console.error("Local recording error", e);
       setToast(t("Recording could not start. Open Diagnostics for details."));
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
     }
   };
   const openCaptureFolder = async () => {
@@ -624,6 +658,16 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
+            <div className="snapvere-gallery-filters" role="group" aria-label={galleryText.layout}>
+              <button type="button" className={`snapvere-gallery-filter ${layout === "grid" ? "is-active" : ""}`}
+                aria-label={galleryText.grid} title={galleryText.grid} aria-pressed={layout === "grid"} onClick={() => changeLayout("grid")}>
+                <LayoutGrid size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className={`snapvere-gallery-filter ${layout === "list" ? "is-active" : ""}`}
+                aria-label={galleryText.list} title={galleryText.list} aria-pressed={layout === "list"} onClick={() => changeLayout("list")}>
+                <List size={16} aria-hidden="true" />
+              </button>
+            </div>
             {STUDIO_ENABLED && (
               <button type="button"
                 onClick={() => { if (!proExportLock.current) { setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
@@ -813,7 +857,18 @@ export default function Home() {
         </div>
       )}
       {/* galerija */}
-      <main className="min-h-0 flex-1 overflow-auto px-5 pb-5">
+      <main className="snapvere-manager-content min-h-0 flex-1 overflow-auto px-5 pb-5">
+        {hiddenRecent && (
+          <section className="snapvere-recent-media" aria-label={galleryText.recentSaved}>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-muted">{galleryText.recentSaved}</p>
+              <p className="truncate text-sm font-medium" title={hiddenRecent.name}>{hiddenRecent.name}</p>
+              <p className="text-xs text-muted">{galleryText.outsideFilter}</p>
+            </div>
+            <button type="button" disabled={proExportBusy} onClick={() => applyCollection({ name: "", query: "", filter: "all" })}
+              className="snapvere-btn-secondary shrink-0 rounded-full px-3 py-2 text-sm">{galleryText.showAll}</button>
+          </section>
+        )}
         {loading && items.length === 0 ? (
           <div className="grid h-full place-items-center text-muted">{t("Loading…")}</div>
         ) : galleryError && visible.length === 0 ? (
@@ -832,11 +887,12 @@ export default function Home() {
         ) : visible.length === 0 ? (
           <EmptyGallery onCapture={captureRegion} hasQuery={!!query.trim() || filter !== "all"} />
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className={layout === "list" ? "snapvere-manager-list" : "snapvere-manager-grid"}>
             {visible.map((s) => (
               <CaptureCard
                 key={s.id}
                 shot={s}
+                layout={layout}
                 onOpen={() => setViewId(s.id)}
                 onReveal={() => void reveal(s)}
                 onCopyPath={() => void copyPath(s)}

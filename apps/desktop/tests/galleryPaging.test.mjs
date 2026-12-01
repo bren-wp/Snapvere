@@ -10,6 +10,9 @@ import {
   mergeUniqueById,
   galleryCursor,
   splitGalleryPage,
+  latestRegisteredMedia,
+  readGalleryLayout,
+  writeGalleryLayout,
 } from "../src/lib/galleryPaging.ts";
 
 test("append new pages without replaying an overlapping capture", () => {
@@ -156,4 +159,25 @@ test("reconciliation retries transient errors and failed initial loads", async (
   assert.equal(refreshes, 0);
   await reconcile.check();
   assert.equal(refreshes, 1);
+});
+
+test("manager remembers a valid layout and tolerates unavailable storage", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(readGalleryLayout(storage), "grid");
+  writeGalleryLayout("list", storage);
+  assert.equal(readGalleryLayout(storage), "list");
+  writeGalleryLayout("grid", storage);
+  assert.equal(readGalleryLayout(storage), "grid");
+  assert.equal(readGalleryLayout({ getItem: () => "invalid" }), "grid");
+  assert.equal(readGalleryLayout({ getItem: () => { throw Error("unavailable"); } }), "grid");
+  assert.doesNotThrow(() => writeGalleryLayout("list", { setItem: () => { throw Error("unavailable"); } }));
+});
+test("saved media notifications prefer the newest registered capture and coalesce the same ID", () => {
+  const image = { id: "image", createdAt: 10, format: "png" };
+  const video = { id: "video", createdAt: 20, format: "mp4" };
+  assert.equal(latestRegisteredMedia(null, image), image);
+  assert.equal(latestRegisteredMedia(image, video), video);
+  assert.equal(latestRegisteredMedia(video, image), video);
+  assert.equal(latestRegisteredMedia(video, { ...video, thumbPath: "poster.webp" }).thumbPath, "poster.webp");
 });

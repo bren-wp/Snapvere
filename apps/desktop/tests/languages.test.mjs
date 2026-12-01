@@ -160,3 +160,13 @@ test("gallery load failures have a localized retry action in all twelve language
     }
   }
 });
+
+test("media manager layout and saved-media controls are localized in all twelve languages", () => {
+  for (const code of ["en","hr","de","es","fr","it","pt","nl","pl","cs","sk","sl"]) {
+    const words = galleryStatusCopy(code);
+    for (const key of ["layout","grid","list","recentSaved","outsideFilter","showAll"]) {
+      assert.ok(words[key].trim(), code + ": " + key);
+      if (code !== "en") assert.notEqual(words[key], galleryStatusCopy("en")[key]);
+    }
+  }
+});

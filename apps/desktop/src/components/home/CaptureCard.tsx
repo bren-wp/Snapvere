@@ -6,7 +6,7 @@ import type { Screenshot } from "../../lib/types";
 import { isVideo } from "../../lib/types";
 import { useLanguage } from "../../lib/LanguageProvider";
 import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
-import { galleryPreviewPaths } from "../../lib/galleryPaging";
+import { galleryPreviewPaths, type GalleryLayout } from "../../lib/galleryPaging";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { shareCopy } from "../../lib/shareCapture";
 
@@ -28,6 +28,7 @@ function CapturePreview({ paths, name, video, unavailable }: {
 
 export default function CaptureCard({
   shot,
+  layout = "grid",
   onOpen,
   onReveal,
   onCopyPath,
@@ -38,6 +39,7 @@ export default function CaptureCard({
   selectLabel,
 }: {
   shot: Screenshot;
+  layout?: GalleryLayout;
   onOpen: () => void;
   onReveal: () => void;
   onCopyPath: () => void;
@@ -56,7 +58,7 @@ export default function CaptureCard({
     <article
       role="group"
       aria-label={shot.name}
-      className="snapvere-gallery-card group relative overflow-hidden outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card focus-within:ring-2 focus-within:ring-accent"
+      className={`snapvere-gallery-card group relative overflow-hidden outline-none transition-all duration-200 hover:shadow-card focus-within:ring-2 focus-within:ring-accent ${layout === "list" ? "snapvere-gallery-card--list" : "hover:-translate-y-0.5"}`}
     >
       {onToggleSelect && (
         <button type="button" onClick={(event) => { event.stopPropagation(); onToggleSelect(); }}
@@ -72,7 +74,7 @@ export default function CaptureCard({
         aria-label={`${t(video ? "Play recording" : "View screenshot")}: ${shot.name}`}
         className="absolute inset-0 z-[1] cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       />
-      <div className="pointer-events-none relative aspect-video w-full bg-black/30">
+      <div className="snapvere-card-preview pointer-events-none relative aspect-video w-full bg-black/30">
         <CapturePreview key={JSON.stringify(paths)} paths={paths} name={shot.name}
           video={video} unavailable={galleryText.previewUnavailable} />
         {video && (
@@ -89,7 +91,7 @@ export default function CaptureCard({
           </>
         )}
       </div>
-      <div className="pointer-events-none relative px-3 py-2">
+      <div className="snapvere-card-meta pointer-events-none relative min-w-0 px-3 py-2">
         <div className="truncate text-[13px] font-medium" title={shot.name}>{shot.name}</div>
         <div className="font-mono text-[11px] text-muted">
           {shot.width}×{shot.height} · {formatMediaSize(shot.sizeBytes, language)}
