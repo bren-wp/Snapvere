@@ -354,7 +354,8 @@ mod tests {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .unwrap();
-        let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
+        let decoded =
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (480, 240));
         assert_eq!(fs::read(&path).unwrap(), original);
     }

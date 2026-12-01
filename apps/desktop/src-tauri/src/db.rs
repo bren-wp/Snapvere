@@ -1077,7 +1077,9 @@ mod gallery_tests {
                 expected[1..]
             );
         }
-        assert!(db.gallery_page_sorted("", "all", 2, 0, None, "invalid").is_err());
+        assert!(db
+            .gallery_page_sorted("", "all", 2, 0, None, "invalid")
+            .is_err());
         Ok(())
     }
 
