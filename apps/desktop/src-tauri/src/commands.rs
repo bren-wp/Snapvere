@@ -550,14 +550,12 @@ fn notify_gallery_registration(app: &AppHandle, shot: &Screenshot) {
 
 /// Upiši u galeriju datoteku koja je VEĆ na disku (snimka videa). Thumbnail se
 /// generira iz prvog framea koji je snimatelj sačuvao.
-pub(crate) fn register_media(
+pub(crate) fn journal_finalized_recording(
     app: &AppHandle,
     path: &Path,
     width: u32,
     height: u32,
-    source: CaptureSource,
     ext: &str,
-    thumb: Option<&image::RgbaImage>,
 ) -> Result<Screenshot, String> {
     // Refuse zero-byte / truncated outputs and symlinks masquerading as
     // recordings; no database entry should point to an invalid or redirected
@@ -590,7 +588,7 @@ pub(crate) fn register_media(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
 
-    let mut shot = Screenshot {
+    let shot = Screenshot {
         id,
         file_path: path_text,
         thumb_path: None,
@@ -599,7 +597,7 @@ pub(crate) fn register_media(
         width,
         height,
         size_bytes,
-        source: source.as_str().to_string(),
+        source: CaptureSource::Recording.as_str().to_string(),
         created_at: Utc::now().timestamp_millis(),
         is_uploaded: false,
         tags: Vec::new(),
@@ -613,7 +611,27 @@ pub(crate) fn register_media(
             }
             return Ok(existing);
         }
-        db.begin_media_intent(&shot, &digest).map_err(estr)?;
+        db.finalize_recording(&shot, &digest).map_err(estr)?;
+    }
+    Ok(shot)
+}
+
+pub(crate) fn register_media(
+    app: &AppHandle,
+    path: &Path,
+    width: u32,
+    height: u32,
+    source: CaptureSource,
+    ext: &str,
+    thumb: Option<&image::RgbaImage>,
+) -> Result<Screenshot, String> {
+    if source.as_str() != CaptureSource::Recording.as_str() {
+        return Err("Invalid recording registration source".into());
+    }
+    let mut shot = journal_finalized_recording(app, path, width, height, ext)?;
+    let state = app.state::<AppState>();
+    if let Some(existing) = lock(&state.db).get(&shot.id).map_err(estr)? {
+        return Ok(existing);
     }
     shot.thumb_path = thumb.and_then(|img| write_thumbnail(app, &shot.id, img));
     commit_gallery_registration(
@@ -1928,23 +1946,34 @@ pub async fn get_gallery_revision(
     .map_err(estr)?
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryCursor {
+    created_at: i64,
+    id: String,
+}
+
+impl GalleryCursor {
+    fn validated(&self) -> Result<(i64, &str), String> {
+        if self.id.is_empty() || self.id.len() > 128 {
+            return Err("Invalid gallery cursor".into());
+        }
+        Ok((self.created_at, &self.id))
+    }
+}
+
 #[tauri::command]
 pub fn list_screenshots(
     window: tauri::WebviewWindow,
     app: AppHandle,
-    state: State<AppState>,
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
-    before_created_at: Option<i64>,
-    before_id: Option<String>,
+    cursor: Option<GalleryCursor>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = match (before_created_at, before_id.as_deref()) {
-        (None, None) => None,
-        (Some(time), Some(id)) if !id.is_empty() && id.len() <= 128 => Some((time, id)),
-        _ => return Err("Invalid gallery cursor".into()),
-    };
+    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let state = app.state::<AppState>();
     let items = lock(&state.db)
         .gallery_page_after(
             "",
@@ -1962,20 +1991,15 @@ pub fn list_screenshots(
 pub fn search_screenshots(
     window: tauri::WebviewWindow,
     app: AppHandle,
-    state: State<AppState>,
     query: String,
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
-    before_created_at: Option<i64>,
-    before_id: Option<String>,
+    cursor: Option<GalleryCursor>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = match (before_created_at, before_id.as_deref()) {
-        (None, None) => None,
-        (Some(time), Some(id)) if !id.is_empty() && id.len() <= 128 => Some((time, id)),
-        _ => return Err("Invalid gallery cursor".into()),
-    };
+    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let state = app.state::<AppState>();
     let items = lock(&state.db)
         .gallery_page_after(
             query.trim(),

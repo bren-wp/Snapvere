@@ -338,6 +338,12 @@ pub fn start(
     });
 
     let out_path = output_path(app, opts.format)?;
+    {
+        let state = app.state::<AppState>();
+        crate::state::lock(&state.db)
+            .begin_recording(&ctl.session_id, &out_path.to_string_lossy())
+            .map_err(|error| error.to_string())?;
+    }
 
     // Handshake: enkoder i grabber se otvaraju NA radnoj dretvi (D3D/MF su thread-affine),
     // pa grešku otvaranja moramo dočekati ovdje da je korisnik vidi odmah.
@@ -802,7 +808,8 @@ fn finish_session(
     let owned = ctl.output_owned.load(Ordering::Acquire);
     let payload = match outcome {
         Err(e) => {
-            remove_owned_recording(path, owned);
+            // An encoder or journal failure may leave useful bytes. Preserve
+            // them rather than deleting an unverified recording on error.
             log(&format!("snimanje neuspješno: {e}"));
             Done {
                 session_id: ctl.session_id.clone(),
@@ -864,6 +871,15 @@ fn finish_session(
             }
         }
     };
+
+    if std::fs::symlink_metadata(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        let state = app.state::<AppState>();
+        if let Err(error) = crate::state::lock(&state.db).discard_recording_intent(&ctl.session_id) {
+            log(&format!("Recording lifecycle cleanup failed: {error}"));
+        };
+    }
 
     ctl.size_bytes.store(
         std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),

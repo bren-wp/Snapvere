@@ -442,6 +442,11 @@ pub(super) fn run(
         })
     };
     recording_completion(recording_error, durable_result)?;
+    if !cancelled && ctl.frames.load(Ordering::Relaxed) > 0 {
+        // Persist the verified finalization before returning to the session
+        // handler. A crash before gallery registration can now replay it.
+        crate::commands::journal_finalized_recording(app, path, ow, oh, opts.format.ext())?;
+    }
 
     Ok(Recorded {
         cancelled,

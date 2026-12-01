@@ -186,6 +186,11 @@ impl Db {
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
                  digest TEXT NOT NULL CHECK (length(digest) = 64)
              );
+             CREATE TABLE IF NOT EXISTS recording_lifecycle (
+                 session_id TEXT PRIMARY KEY NOT NULL,
+                 file_path TEXT NOT NULL UNIQUE,
+                 phase TEXT NOT NULL CHECK (phase IN ('recording', 'finalized'))
+             );
              CREATE INDEX IF NOT EXISTS idx_screenshots_file_path ON screenshots(file_path);
              PRAGMA user_version = 3;
              COMMIT;",
@@ -200,6 +205,37 @@ impl Db {
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Record the intended output before any encoder creates it.
+    pub fn begin_recording(&self, session_id: &str, path: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO recording_lifecycle(session_id, file_path, phase)
+             VALUES (?1, ?2, 'recording')",
+            params![session_id, path],
+        )?;
+        Ok(())
+    }
+
+    /// The finalized digest and lifecycle transition must survive together.
+    pub fn finalize_recording(&self, shot: &Screenshot, digest: &str) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.begin_media_intent(shot, digest)?;
+        let changed = tx.execute(
+            "UPDATE recording_lifecycle SET phase = 'finalized' WHERE file_path = ?1",
+            params![shot.file_path],
+        )?;
+        anyhow::ensure!(changed == 1, "Recording lifecycle intent missing");
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn discard_recording_intent(&self, session_id: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "DELETE FROM recording_lifecycle WHERE session_id = ?1 AND phase = 'recording'",
+            params![session_id],
+        )?;
+        Ok(())
     }
 
     /// Persist the exact intended media metadata before registration.
@@ -289,6 +325,10 @@ impl Db {
             self.insert(shot)?;
         }
         tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
+        tx.execute(
+            "DELETE FROM recording_lifecycle WHERE file_path = ?1 AND phase = 'finalized'",
+            params![shot.file_path],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -847,6 +887,28 @@ mod gallery_tests {
             assert!(changed_path.exists());
         }
         std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn recording_lifecycle_retires_with_verified_registration() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("recording", 100);
+        let digest = "a".repeat(64);
+        assert!(db.finalize_recording(&media, &digest).is_err());
+        assert!(db.pending_media_after("")?.is_empty());
+        db.begin_recording("session", &media.file_path)?;
+        db.finalize_recording(&media, &digest)?;
+        db.finalize_recording(&media, &digest)?;
+        db.finish_media_intent(&media)?;
+        let count: i64 = db.conn.query_row(
+            "SELECT COUNT(*) FROM recording_lifecycle",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 0);
+        assert!(db.pending_media_after("")?.is_empty());
+        assert!(db.get(&media.id)?.is_some());
         Ok(())
     }
 
