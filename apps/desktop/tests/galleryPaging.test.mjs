@@ -86,10 +86,10 @@ test("Home keyboard shortcuts avoid browser and editor modifier conflicts", () =
   assert.equal(get("F5", false, false, false, true), null);
 });
 
-test("Home intercepts gallery keyboard shortcuts before card controls stop bubbling", () => {
+test("Home captures global shortcuts while card context-menu keys remain local", () => {
   const home = readFileSync(new URL("../src/windows/Home.tsx", import.meta.url), "utf8");
   const card = readFileSync(new URL("../src/components/home/CaptureCard.tsx", import.meta.url), "utf8");
-  assert.match(card, /onKeyDown=\{\(e\) => e\.stopPropagation\(\)\}/);
+  assert.match(card, /onKeyDown=\{event => \{\s*if \(event\.key === "ContextMenu" \|\| \(event\.shiftKey && event\.key === "F10"\)\) \{\s*event\.preventDefault\(\); event\.stopPropagation\(\); onOpenMenu\(\);/);
   assert.match(home, /window\.addEventListener\("keydown", onShortcut, true\)/);
   assert.match(home, /window\.removeEventListener\("keydown", onShortcut, true\)/);
   assert.match(home, /aria-keyshortcuts="Control\+F Meta\+F"/);

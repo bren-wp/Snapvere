@@ -246,9 +246,8 @@ export default function Home() {
         }
       }
     };
-    // Capture phase is essential: CaptureCard's action row intentionally
-    // stops bubbling key events. F5 must still be prevented from hard-reloading
-    // the WebView when a card's Delete/Copy/Reveal button owns focus.
+    // Capture global shortcuts before local card or dialog handlers run.
+    // F5 must not hard-reload the WebView while a gallery control owns focus.
     window.addEventListener("keydown", onShortcut, true);
     return () => window.removeEventListener("keydown", onShortcut, true);
   }, [load, loading, viewId]);
