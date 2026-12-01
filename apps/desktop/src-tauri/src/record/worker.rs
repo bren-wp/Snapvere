@@ -9,7 +9,7 @@ use super::*;
 pub(super) fn run(
     app: &AppHandle,
     ctl: &Arc<Ctl>,
-    final_path: &PathBuf,
+    final_path: &Path,
     target: RecordTarget,
     opts: RecordOptions,
     fps: u32,

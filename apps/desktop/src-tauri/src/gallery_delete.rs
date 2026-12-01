@@ -428,9 +428,26 @@ pub(crate) fn publish_verified_sibling(
             .is_some_and(|(_, hash)| hash == digest),
         "Staged capture integrity mismatch"
     );
-    let source = source.to_str().context("Invalid staged capture path")?;
-    let destination = destination.to_str().context("Invalid capture path")?;
-    restore_one(destination, source, Some(&identity))
+    let directory = pin_parent(source)?;
+    let expected = checked_leaf(&directory, Some(&identity))?;
+    let source = pinned_path(&directory, source)?;
+    let destination = pinned_path(&directory, destination)?;
+    let (file, stamp) = open_leaf(&source, false)?;
+    ensure!(stamp == expected, "Staged capture identity changed");
+    let native_id = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+    drop(file);
+    rename_verified_noreplace(&directory, &source, &destination, expected)?;
+    // NTFS can inherit a recently deleted destination's creation timestamp
+    // during rename. Verify the native file ID and exact digest instead of
+    // requiring the destination's creation timestamp to remain unchanged.
+    let (published, stamp) = open_leaf(&destination, false)?;
+    ensure!(
+        crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)?
+            == native_id
+            && stamp.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+        "Published capture identity or digest changed"
+    );
+    directory.sync_entries().map_err(anyhow::Error::msg)
 }
 
 fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {

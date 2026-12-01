@@ -76,6 +76,8 @@ export default function Overlay() {
   const scaleRef = useRef(1);
   /** Token zadnjeg capture-a — handler starijeg (drugi brzi PrintScreen) ne smije prikazati prozor. */
   const latestToken = useRef(0);
+  const actionLock = useRef(false);
+  const [actionBusy, setActionBusy] = useState<"copy" | "save" | "export" | null>(null);
 
   const ratio = () =>
     frozenRef.current && frozenRef.current.width ? frozenRef.current.width / window.innerWidth : 1;
@@ -136,6 +138,9 @@ export default function Overlay() {
     const un = listen<CapturePayload>("snapvere:capture", async (e) => {
       const token = e.payload.token;
       latestToken.current = token;
+      actionLock.current = false;
+      setActionBusy(null);
+      setToast(null);
       setMode(e.payload.mode === "record" ? "record" : "shot");
       setMonId(e.payload.id);
       setStarting(false);
@@ -328,6 +333,7 @@ export default function Overlay() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (actionLock.current) return;
         if (textEdit) { setTextEdit(null); setTextValue(""); }
         else void ipc.cancelCapture();
         return;
@@ -474,7 +480,9 @@ export default function Overlay() {
     return ex.toDataURL("image/png").split(",")[1];
   };
 
-  const closeSoon = () => setTimeout(() => void ipc.cancelCapture(), 650);
+  const closeSoon = (token: number) => setTimeout(() => {
+    if (latestToken.current === token) void ipc.cancelCapture();
+  }, 650);
 
   // ── snimanje ekrana ──
   /** Selekcija u FIZIČKIM pikselima monitora — backend crop očekuje baš to. */
@@ -531,20 +539,34 @@ export default function Overlay() {
 
   const finish = useCallback(
     async (action: "copy" | "save") => {
-      if (!sel || !frozenRef.current) return;
+      if (!sel || !frozenRef.current || actionLock.current) return;
+      const token = latestToken.current;
+      actionLock.current = true;
+      setActionBusy(action);
+      setToast(null);
+      let succeeded = false;
       try {
         const b64 = exportPng();
-        if (action === "copy") { await ipc.copyBase64ToClipboard(b64); setToast(t("Copied to clipboard")); }
+        if (action === "copy") {
+          await ipc.copyBase64ToClipboard(b64);
+          if (latestToken.current === token) setToast(t("Copied to clipboard"));
+        }
         else {
           const { format, quality } = await readCapturePreferences();
           await ipc.saveEditedImage(b64, format, quality);
-          setToast(t("Saved to gallery"));
+          if (latestToken.current === token) setToast(t("Saved to gallery"));
         }
-        closeSoon();
+        succeeded = true;
+        closeSoon(token);
       } catch (err) {
         console.error(err);
         // Keep the frozen frame and annotations available for retry.
-        setToast(t("Export failed:"));
+        if (latestToken.current === token) setToast(t("Export failed:"));
+      } finally {
+        if (!succeeded && latestToken.current === token) {
+          actionLock.current = false;
+          setActionBusy(null);
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -552,18 +574,29 @@ export default function Overlay() {
   );
 
   const saveAs = async () => {
-    if (!sel) return;
+    if (!sel || actionLock.current) return;
+    const token = latestToken.current;
+    actionLock.current = true;
+    setActionBusy("export");
+    setToast(null);
+    let succeeded = false;
     try {
       const preferences = await readCapturePreferences();
       // The Rust backend shows the OS picker and selects the encoder based
       // on the extension chosen there; never forward a webview-provided path.
       const saved = await ipc.saveImageAs(exportPng(), preferences.format, preferences.quality);
       if (!saved) return;
-      setToast(t("Saved"));
-      closeSoon();
+      if (latestToken.current === token) setToast(t("Saved"));
+      succeeded = true;
+      closeSoon(token);
     } catch (err) {
       console.error(err);
-      setToast(t("Save failed:"));
+      if (latestToken.current === token) setToast(t("Save failed:"));
+    } finally {
+      if (!succeeded && latestToken.current === token) {
+        actionLock.current = false;
+        setActionBusy(null);
+      }
     }
   };
 
@@ -826,16 +859,16 @@ export default function Overlay() {
 
           {/* Grupa 2 — akcije */}
           <div className="lg lg-bar animate-pop">
-            <button title={`${t("Copy")} (Ctrl+C)`} aria-label={t("Copy")} onClick={() => finish("copy")} className="lg-btn">
-              <Copy size={16} />
+            <button title={`${t("Copy")} (Ctrl+C)`} aria-label={t("Copy")} onClick={() => finish("copy")} disabled={actionBusy !== null} aria-busy={actionBusy === "copy"} className="lg-btn">
+              {actionBusy === "copy" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Copy size={16} />}
             </button>
-            <button title={t("Save As")} aria-label={t("Save As")} onClick={saveAs} className="lg-btn">
-              <Save size={16} />
+            <button title={t("Save As")} aria-label={t("Save As")} onClick={saveAs} disabled={actionBusy !== null} aria-busy={actionBusy === "export"} className="lg-btn">
+              {actionBusy === "export" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Save size={16} />}
             </button>
-            <button title={`${t("Save to gallery")} (Ctrl+S)`} aria-label={t("Save to gallery")} onClick={() => finish("save")} className="lg-btn">
-              <Download size={16} />
+            <button title={`${t("Save to gallery")} (Ctrl+S)`} aria-label={t("Save to gallery")} onClick={() => finish("save")} disabled={actionBusy !== null} aria-busy={actionBusy === "save"} className="lg-btn snapvere-overlay-save">
+              {actionBusy === "save" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Download size={16} />}
             </button>
-            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} className="lg-btn">
+            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null} className="lg-btn">
               <X size={16} />
             </button>
           </div>
@@ -892,7 +925,7 @@ export default function Overlay() {
               {sysAudio && !gifFormat ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </button>
             <span className="lg-sep" />
-            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} className="lg-btn">
+            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null} className="lg-btn">
               <X size={16} />
             </button>
           </div>
