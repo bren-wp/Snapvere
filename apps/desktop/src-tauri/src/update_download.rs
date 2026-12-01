@@ -15,11 +15,9 @@ const IDLE: Duration = Duration::from_secs(120);
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
 
 fn expected_name() -> Option<&'static str> {
-    match (std::env::consts::OS, cfg!(feature = "pro")) {
-        ("windows", false) => Some("Snapvere-Update.exe"),
-        ("windows", true) => Some("Snapvere-Pro-Update.exe"),
-        ("linux", false) => Some("Snapvere-Linux-Update.svpatch"),
-        ("linux", true) => Some("Snapvere-Pro-Linux-Update.svpatch"),
+    match std::env::consts::OS {
+        "windows" => Some("Snapvere-Update.exe"),
+        "linux" => Some("Snapvere-Linux-Update.svpatch"),
         _ => None,
     }
 }

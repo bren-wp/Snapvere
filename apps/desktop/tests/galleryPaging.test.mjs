@@ -7,7 +7,7 @@ import {
   createGallerySelectionStore,
   galleryPreviewPaths,
   mergeUniqueById,
-  offsetAfterDeletingLoadedCapture,
+  galleryCursor,
   splitGalleryPage,
 } from "../src/lib/galleryPaging.ts";
 
@@ -27,12 +27,12 @@ test("deduplicates duplicate IDs inside the same incoming page", () => {
   );
 });
 
-test("deleting a loaded capture adjusts the next SQL OFFSET without skipping older media", () => {
-  const loaded = [{ id: "latest" }, { id: "middle" }, { id: "older" }];
-  assert.equal(offsetAfterDeletingLoadedCapture(loaded, "middle", 3), 2);
-  assert.equal(offsetAfterDeletingLoadedCapture(loaded, "missing", 3), 3);
-  assert.equal(offsetAfterDeletingLoadedCapture(loaded, "latest", 0), 0);
-  assert.deepEqual(loaded.map((item) => item.id), ["latest", "middle", "older"]);
+test("cursor retains timestamp and ID of the last returned row even after deletion", () => {
+  const loaded = [{ id: "latest", createdAt: 200 }, { id: "older", createdAt: 100 }];
+  const cursor = galleryCursor(loaded);
+  loaded.pop();
+  assert.deepEqual(cursor, { id: "older", createdAt: 100 });
+  assert.equal(galleryCursor([]), undefined);
 });
 
 test("look-ahead pagination shows Load more only when an older row exists", () => {

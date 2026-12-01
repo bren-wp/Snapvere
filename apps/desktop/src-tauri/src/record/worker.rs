@@ -9,7 +9,7 @@ use super::*;
 pub(super) fn run(
     app: &AppHandle,
     ctl: &Arc<Ctl>,
-    path: &PathBuf,
+    final_path: &Path,
     target: RecordTarget,
     opts: RecordOptions,
     fps: u32,
@@ -21,6 +21,13 @@ pub(super) fn run(
 ) -> Result<Recorded, String> {
     let (ox, oy, ow, oh) = crop;
     let t0 = Instant::now();
+    let staged = crate::media_journal::recording_write_path(final_path)?;
+    let path = &staged;
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+        Ok(_) => return Err("Recording staging destination already exists".into()),
+    }
 
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     let mut source = match portal {
@@ -60,7 +67,6 @@ pub(super) fn run(
             None
         } else {
             let m = audio::Mixer::start(&kinds);
-            #[cfg(feature = "pro")]
             let m = m.with_saved_gains(app)?;
             // Never start a video-only/single-source recording when the user
             // explicitly selected more audio inputs than WASAPI could open.
@@ -442,6 +448,11 @@ pub(super) fn run(
         })
     };
     recording_completion(recording_error, durable_result)?;
+    if !cancelled && ctl.frames.load(Ordering::Relaxed) > 0 {
+        // Persist the verified finalization before returning to the session
+        // handler. A crash before gallery registration can now replay it.
+        crate::commands::journal_finalized_recording(app, final_path, ow, oh, opts.format.ext())?;
+    }
 
     Ok(Recorded {
         cancelled,

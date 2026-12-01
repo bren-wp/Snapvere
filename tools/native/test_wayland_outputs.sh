@@ -39,4 +39,3 @@ done
 sleep 1
 cd "$root/apps/desktop/src-tauri"
 cargo test --locked --features linux-native-media native_wlroots_mixed_dpi_inventory -- --ignored
-cargo test --locked --features linux-native-media,pro native_wlroots_mixed_dpi_inventory -- --ignored

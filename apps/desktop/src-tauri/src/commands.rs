@@ -9,7 +9,6 @@
 
 mod gallery_helpers;
 mod image_export;
-#[cfg(feature = "pro")]
 mod pro_batch;
 mod record_windows;
 
@@ -478,14 +477,10 @@ fn save_to_gallery(
     let name = format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S"));
     // Stable display name, unique on-disk filename: never overwrite captures in the same second.
     let path = dir.join(format!("{name}-{id}.{}", format.ext()));
-    write_new_capture(&path, &bytes)?;
-
-    let thumb_path = write_thumbnail(app, &id, img);
-
-    let shot = Screenshot {
+    let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
-        thumb_path,
+        thumb_path: None,
         name,
         format: format.ext().to_string(),
         width: img.width(),
@@ -497,27 +492,127 @@ fn save_to_gallery(
         tags: Vec::new(),
     };
 
-    if let Err(error) = lock(&state.db).insert(&shot) {
-        // Clean up only newly generated media; never touch existing user files.
+    let write_path = crate::media_journal::capture_write_path(&shot)?;
+    let digest = crate::media_journal::digest_bytes(&bytes);
+    lock(&state.db)
+        .begin_media_intent(&shot, &digest)
+        .map_err(estr)?;
+    if let Err(error) = write_new_capture(&write_path, &bytes) {
+        if let Err(cleanup) = lock(&state.db).cancel_media_intent(&shot.id) {
+            log(&format!("Media intent cleanup failed: {cleanup}"));
+        }
+        return Err(error);
+    }
+    crate::media_journal::publish_capture(&shot, &digest)?;
+    let (_file, actual) = crate::media_journal::digest_file(&path, shot.size_bytes)?;
+    if actual != digest {
+        return Err("Persisted capture integrity mismatch; original retained".into());
+    }
+    shot.thumb_path = write_thumbnail(app, &shot.id, img);
+    commit_gallery_registration(
+        &shot,
+        || lock(&state.db).finish_media_intent(&shot),
+        || notify_gallery_registration(app, &shot),
+    )?;
+    Ok(shot)
+}
+
+/// Registration is complete only after SQLite accepts the row. A failed
+/// index write must not destroy an already persisted user media file.
+fn commit_gallery_registration(
+    shot: &Screenshot,
+    insert: impl FnOnce() -> anyhow::Result<()>,
+    on_commit: impl FnOnce(),
+) -> Result<(), String> {
+    if let Err(error) = insert() {
+        // Thumbnails are disposable; the original is not.
         if let Some(thumb) = &shot.thumb_path {
             if let Err(cleanup) = fs::remove_file(thumb) {
                 log(&format!("orphan thumbnail cleanup {thumb}: {cleanup}"));
             }
         }
-        if let Err(cleanup) = fs::remove_file(&path) {
-            log(&format!(
-                "orphan capture cleanup {}: {cleanup}",
-                path.display()
-            ));
-        }
-        return Err(format!("Could not index capture in gallery: {error}"));
+        return Err(format!(
+            "Could not index media: {error}. Original file retained at {}",
+            shot.file_path
+        ));
     }
-    allow_media_dirs(app, std::slice::from_ref(&shot));
-    Ok(shot)
+    on_commit();
+    Ok(())
+}
+
+fn notify_gallery_registration(app: &AppHandle, shot: &Screenshot) {
+    allow_media_dirs(app, std::slice::from_ref(shot));
+    // All capture, editor, clipboard and recording paths use this notification
+    // after the database write, regardless of which window initiated them.
+    if let Err(error) = app.emit("snapvere:shot-saved", shot) {
+        log(&format!("Gallery notification failed: {error}"));
+    }
 }
 
 /// Upiši u galeriju datoteku koja je VEĆ na disku (snimka videa). Thumbnail se
 /// generira iz prvog framea koji je snimatelj sačuvao.
+pub(crate) fn journal_finalized_recording(
+    app: &AppHandle,
+    path: &Path,
+    width: u32,
+    height: u32,
+    ext: &str,
+) -> Result<Screenshot, String> {
+    // Refuse zero-byte / truncated outputs and symlinks masquerading as
+    // recordings; no database entry should point to an invalid or redirected
+    // file. The user's original file is not deleted by this validation.
+    let staged = crate::media_journal::recording_write_path(path)?;
+    let metadata = fs::symlink_metadata(&staged).map_err(estr)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() < 12 {
+        return Err("The recording file is missing, truncated, or not a regular file".into());
+    }
+    let size_bytes = metadata.len();
+    let path_text = path.to_string_lossy().into_owned();
+    let state = app.state::<AppState>();
+    if let Some(existing) = lock(&state.db).media_by_path(&path_text).map_err(estr)? {
+        if existing.size_bytes != size_bytes {
+            return Err("Registered recording size changed".into());
+        }
+        return Ok(existing);
+    }
+    let (file, digest) = crate::media_journal::digest_file(&staged, size_bytes)?;
+    // Release the verification handle before the native no-replace rename.
+    drop(file);
+    let id = crate::media_journal::recording_id(path)?;
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
+
+    let shot = Screenshot {
+        id,
+        file_path: path_text,
+        thumb_path: None,
+        name,
+        format: ext.to_string(),
+        width,
+        height,
+        size_bytes,
+        source: CaptureSource::Recording.as_str().to_string(),
+        created_at: Utc::now().timestamp_millis(),
+        is_uploaded: false,
+        tags: Vec::new(),
+    };
+
+    {
+        let db = lock(&state.db);
+        if let Some(existing) = db.media_by_path(&shot.file_path).map_err(estr)? {
+            if existing.size_bytes != size_bytes {
+                return Err("Registered recording size changed".into());
+            }
+            return Ok(existing);
+        }
+        db.finalize_recording(&shot, &digest).map_err(estr)?;
+    }
+    crate::media_journal::publish_capture(&shot, &digest)?;
+    Ok(shot)
+}
+
 pub(crate) fn register_media(
     app: &AppHandle,
     path: &Path,
@@ -527,51 +622,39 @@ pub(crate) fn register_media(
     ext: &str,
     thumb: Option<&image::RgbaImage>,
 ) -> Result<Screenshot, String> {
-    // Refuse zero-byte / truncated outputs and symlinks masquerading as
-    // recordings; no database entry should point to an invalid or redirected
-    // file. The user's original file is not deleted by this validation.
-    let metadata = fs::symlink_metadata(path).map_err(estr)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() < 12 {
-        return Err("The recording file is missing, truncated, or not a regular file".into());
+    if source.as_str() != CaptureSource::Recording.as_str() {
+        return Err("Invalid recording registration source".into());
     }
-    let size_bytes = metadata.len();
-    let id = Uuid::new_v4().to_string();
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
-
-    let thumb_path = thumb.and_then(|img| write_thumbnail(app, &id, img));
-
-    let shot = Screenshot {
-        id,
-        file_path: path.to_string_lossy().into_owned(),
-        thumb_path,
-        name,
-        format: ext.to_string(),
-        width,
-        height,
-        size_bytes,
-        source: source.as_str().to_string(),
-        created_at: Utc::now().timestamp_millis(),
-        is_uploaded: false,
-        tags: Vec::new(),
-    };
-
+    let id = crate::media_journal::recording_id(path)?;
     let state = app.state::<AppState>();
-    if let Err(error) = lock(&state.db).insert(&shot) {
-        // Keep the original recording on disk even if gallery indexing fails.
-        if let Some(thumb) = &shot.thumb_path {
-            if let Err(cleanup) = fs::remove_file(thumb) {
-                log(&format!("orphan thumbnail cleanup {thumb}: {cleanup}"));
-            }
+    let (mut shot, digest) = {
+        let db = lock(&state.db);
+        if let Some(existing) = db.get(&id).map_err(estr)? {
+            return Ok(existing);
         }
-        return Err(format!(
-            "Could not index recording: {error}. Original file retained at {}",
-            path.display()
-        ));
+        db.pending_media_by_id(&id)
+            .map_err(estr)?
+            .ok_or("Finalized recording journal is missing")?
+    };
+    if shot.id != id
+        || shot.file_path != path.to_string_lossy()
+        || shot.width != width
+        || shot.height != height
+        || shot.format != ext
+        || shot.source != source.as_str()
+    {
+        return Err("Recording journal metadata mismatch".into());
     }
-    allow_media_dirs(app, std::slice::from_ref(&shot));
+    let (_file, actual) = crate::media_journal::digest_file(path, shot.size_bytes)?;
+    if actual != digest {
+        return Err("Finalized recording integrity mismatch".into());
+    }
+    shot.thumb_path = thumb.and_then(|img| write_thumbnail(app, &shot.id, img));
+    commit_gallery_registration(
+        &shot,
+        || lock(&state.db).finish_media_intent(&shot),
+        || notify_gallery_registration(app, &shot),
+    )?;
     Ok(shot)
 }
 
@@ -1252,9 +1335,7 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
                 )
             });
             match res {
-                Ok(shot) => {
-                    let _ = app.emit("snapvere:shot-saved", shot);
-                }
+                Ok(_) => {}
                 Err(e) => {
                     log(&format!("Capture failed locally: {e}"));
                     let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
@@ -1864,22 +1945,58 @@ pub fn close_rec_hud(
 
 // ──────────────────────────────── galerija ────────────────────────────────
 
+/// Home can reconcile a missed event without fetching the entire gallery.
+#[tauri::command]
+pub async fn get_gallery_revision(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let revision = lock(&state.db).gallery_revision().map_err(estr)?;
+        // A decimal string avoids precision loss at the JavaScript boundary.
+        Ok(revision.to_string())
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryCursor {
+    created_at: i64,
+    id: String,
+}
+
+impl GalleryCursor {
+    fn validated(&self) -> Result<(i64, &str), String> {
+        if self.id.is_empty() || self.id.len() > 128 {
+            return Err("Invalid gallery cursor".into());
+        }
+        Ok((self.created_at, &self.id))
+    }
+}
+
 #[tauri::command]
 pub fn list_screenshots(
     window: tauri::WebviewWindow,
     app: AppHandle,
-    state: State<AppState>,
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
+    cursor: Option<GalleryCursor>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
+    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page(
+        .gallery_page_after(
             "",
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(200),
             offset.unwrap_or(0),
+            cursor,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
@@ -1890,19 +2007,22 @@ pub fn list_screenshots(
 pub fn search_screenshots(
     window: tauri::WebviewWindow,
     app: AppHandle,
-    state: State<AppState>,
     query: String,
     limit: Option<u32>,
     offset: Option<u32>,
     kind: Option<String>,
+    cursor: Option<GalleryCursor>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
+    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page(
+        .gallery_page_after(
             query.trim(),
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(120),
             offset.unwrap_or(0),
+            cursor,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
@@ -2227,7 +2347,7 @@ pub fn add_tag(
 }
 
 /// Export selected registered gallery items to a folder chosen in the OS
-/// picker. Free builds reject the IPC even if a modified WebView calls it.
+/// picker. Available in every build; the native picker and window boundary remain mandatory.
 #[tauri::command]
 pub async fn pro_export_batch(
     app: AppHandle,
@@ -2236,15 +2356,7 @@ pub async fn pro_export_batch(
     preset: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    #[cfg(feature = "pro")]
-    {
-        pro_batch::export(app, window, ids, preset).await
-    }
-    #[cfg(not(feature = "pro"))]
-    {
-        let _ = (app, ids, preset);
-        Err("Batch export is available in Snapvere Pro".into())
-    }
+    pro_batch::export(app, window, ids, preset).await
 }
 
 /// Otvori glavni prozor / galeriju (tray, hotkey, single-instance).
@@ -2267,11 +2379,7 @@ pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
-        .title(if cfg!(feature = "pro") {
-            "Snapvere Pro"
-        } else {
-            "Snapvere"
-        })
+        .title("Snapvere")
         .inner_size(1120.0, 740.0)
         .min_inner_size(880.0, 560.0)
         .center()
@@ -2293,11 +2401,7 @@ pub fn open_settings(app: &AppHandle) -> Result<(), String> {
         "settings",
         WebviewUrl::App("index.html#settings".into()),
     )
-    .title(if cfg!(feature = "pro") {
-        "Snapvere Pro — Settings"
-    } else {
-        "Snapvere — Settings"
-    })
+    .title("Snapvere — Settings")
     .inner_size(880.0, 680.0)
     .center()
     .build()
@@ -2454,6 +2558,41 @@ mod export_safety_tests {
         assert_eq!(fs::read(&path).expect("read persisted capture"), bytes);
         assert!(write_new_capture(&path, b"other bytes").is_err());
         assert_eq!(fs::read(&path).expect("read unchanged capture"), bytes);
+        fs::remove_file(&path).expect("cleanup");
+    }
+
+    #[test]
+    fn failed_gallery_registration_preserves_media_without_notifying() {
+        let path = std::env::temp_dir().join(format!("snapvere-unindexed-{}.png", Uuid::new_v4()));
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = capture::encode(&img, ImageFormat::Png, 100).expect("encode capture");
+        write_new_capture(&path, &bytes).expect("persist capture");
+        let shot = Screenshot {
+            id: Uuid::new_v4().to_string(),
+            file_path: path.to_string_lossy().into_owned(),
+            thumb_path: None,
+            name: "Test capture".into(),
+            format: "png".into(),
+            width: 2,
+            height: 2,
+            size_bytes: bytes.len() as u64,
+            source: CaptureSource::Region.as_str().to_string(),
+            created_at: 0,
+            is_uploaded: false,
+            tags: Vec::new(),
+        };
+        let notified = std::cell::Cell::new(false);
+        let result = commit_gallery_registration(
+            &shot,
+            || anyhow::bail!("injected indexing failure"),
+            || notified.set(true),
+        );
+        assert!(result.is_err());
+        assert!(!notified.get());
+        assert_eq!(fs::read(&path).expect("retained capture"), bytes);
+        commit_gallery_registration(&shot, || Ok(()), || notified.set(true))
+            .expect("successful registration");
+        assert!(notified.get());
         fs::remove_file(&path).expect("cleanup");
     }
 

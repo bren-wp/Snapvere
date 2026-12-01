@@ -1,7 +1,7 @@
 # Snapvere by Brendigo
 [package]
 name = "snapvere"
-version = "1.0.1"
+version = "1.0.2"
 description = "Snapvere — brzi, privatni screenshot i screen-recording alat"
 authors = ["Brendigo <https://brendigo.com>"]
 edition = "2021"
@@ -84,8 +84,6 @@ windows = { version = "0.62", features = [
 [features]
 # Default produkcijski profil.
 default = []
-# Native-only feature, not a user-switchable frontend flag.
-pro = []
 # Opt-in native Linux video backend, not enabled in distributed builds until QA.
 linux-native-media = ["dep:wayland-client", "dep:wayland-protocols"]
 

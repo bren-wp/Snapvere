@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as temp:
     page=subprocess.check_output(["php",str(out/"index.php")],text=True)
     assert "No compatible update available" in page and "Snapvere-Setup.exe" not in page and "Download update</a>" not in page
     payload=b"test-only delta fixture"
-    name="Snapvere-Pro-Update.exe"
+    name="Snapvere-Update.exe"
     source=root/"patches/0.2.39/0.2.38"/name
     source.parent.mkdir(parents=True);source.write_bytes(payload)
     data["packages"]=[{"name":name,"kind":"delta","from":"0.2.38","size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}]
@@ -54,15 +54,15 @@ require $argv[1];
 if (update_catalog($argv[2])!==null) exit(5);
 $d=update_catalog($argv[2],$argv[3]);
 if (!$d || count($d['packages'])!==1) exit(1);
-$p=update_entry($d,'0.2.39','0.2.38','Snapvere-Pro-Update.exe');
+$p=update_entry($d,'0.2.39','0.2.38','Snapvere-Update.exe');
 if (!$p || !update_present($d,$p)) exit(2);
-foreach (['../bad','Snapvere-Portable.exe','Snapvere-Pro-Setup.exe','Snapvere-Linux-x86_64.AppImage'] as $name)
+foreach (['Snapvere-Pro-Update.exe','Snapvere-Pro-Linux-Update.svpatch','../bad','Snapvere-Portable.exe','Snapvere-Pro-Setup.exe','Snapvere-Linux-x86_64.AppImage'] as $name)
  if (update_entry($d,'0.2.39','0.2.38',$name)!==null) exit(3);
-if (update_entry($d,'0.2.39','0.2.37','Snapvere-Pro-Update.exe')!==null) exit(4);
+if (update_entry($d,'0.2.39','0.2.37','Snapvere-Update.exe')!==null) exit(4);
 """,str(verified/"catalog.php"),str(verified/"stable.json"),pin],check=True)
     data["packages"][0]["name"]="Snapvere-Pro-Setup.exe"
     manifest.write_text(json.dumps(data))
     try: prepare(manifest,root/"invalid",root/"patches")
     except ValueError: pass
     else: raise AssertionError("Full installer accepted as delta")
-    print("Verified update-only catalog and exact base/edition isolation; test delta is not a production updater")
+    print("Verified update-only catalog and exact base/platform isolation; test delta is not a production updater")

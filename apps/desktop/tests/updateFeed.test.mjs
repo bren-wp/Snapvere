@@ -151,9 +151,9 @@ test('version validation rejects extra characters and bounds the input', () => {
 });
 
 
-test("delta catalog isolates installed editions, platforms and exact base versions", async () => {
+test("delta catalog isolates platforms and exact base versions and rejects retired packages", async () => {
   const {PATCH_PRODUCT,updateTarget,packageNames,updateDownloadUrl}=await import('../src/lib/updateFeed.ts');
-  const targets=[updateTarget("windows",false,true),updateTarget("windows",true,true),updateTarget("linux",false,true),updateTarget("linux",true,true)];
+  const targets=[updateTarget("windows",true),updateTarget("linux",true)];
   const packages=targets.flatMap(target=>packageNames(target).map(name=>({name,size:1500000,sha256:"a".repeat(64),kind:"delta",from:"0.2.38"})));
   const manifest={product:PATCH_PRODUCT,version:"0.2.39",channel:"stable",packages};
   for(const target of targets){
@@ -165,8 +165,11 @@ test("delta catalog isolates installed editions, platforms and exact base versio
     assert.equal(url.searchParams.get("package"),update.packages[0].name);
     for(const name of ["Snapvere-Portable.exe","Snapvere-Pro-Setup.exe","Snapvere-Linux-x86_64.AppImage","Snapvere-Linux-amd64.deb","../evil.exe"]) assert.throws(()=>updateDownloadUrl("0.2.39",name,target,"0.2.38"));
   }
-  assert.equal(updateTarget("macos",false,true),null);
-  for(const os of ["windows","linux"]) for(const pro of [true,false]) assert.equal(updateTarget(os,pro,false),null);
+  assert.equal(updateTarget("macos",true),null);
+  for(const os of ["windows","linux"]) assert.equal(updateTarget(os,false),null);
+  for(const name of ["Snapvere-Pro-Update.exe","Snapvere-Pro-Linux-Update.svpatch"]){
+    assert.throws(()=>parseUpdateManifest({...manifest,packages:[{...packages[0],name}]},"0.2.38",targets[0]));
+  }
   assert.throws(()=>parseUpdateManifest({...manifest,product:UPDATE_PRODUCT},"0.2.38",targets[0]));
   assert.deepEqual(parseUpdateManifest({...manifest,packages:[]},"0.2.38",targets[0]).packages,[]);
   assert.deepEqual(parseUpdateManifest(manifest,"0.2.37",targets[0]).packages,[]);

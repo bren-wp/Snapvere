@@ -166,7 +166,7 @@ def signed_preview_catalog():
     installed=json.loads((ROOT / "apps/desktop/package.json").read_text(encoding="utf-8"))["version"]
     catalog={"product":"snapvere-installed-delta-v1","version":"999.0.0","channel":"stable",
              "packages":[{"name":prefix+suffix,"size":1500000,"sha256":"a"*64,"kind":"delta","from":installed}
-                         for prefix in ("Snapvere","Snapvere-Pro") for suffix in ("-Update.exe","-Linux-Update.svpatch")],
+                         for prefix in ("Snapvere",) for suffix in ("-Update.exe","-Linux-Update.svpatch")],
              "notes":"Preview of the update-notification design"}
     signed=json.dumps(catalog,separators=(",",":"))
     with tempfile.TemporaryDirectory() as work:
@@ -512,10 +512,10 @@ with sync_playwright() as p:
     compact_page.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     english_screenshot(compact_page, path=str(OUTPUT / "home-compact.png"))
     compact.close()
-    # Compare each edition with the same platform-specific IPC contract at the
+    # Compare the unified app with the same platform-specific IPC contract at the
     # same viewport. These are deterministic Chromium fixtures, NOT real OS QA.
     parity_report = []
-    for edition, port in (("free", 1420), ("pro", 1421)):
+    for edition, port in (("unified", 1420),):
         for theme in ("dark", "light"):
             card_paths = []
             geometry = []
@@ -552,15 +552,13 @@ with sync_playwright() as p:
                 assert video_card.get_by_role("img", name="Preview unavailable").count() == 1
                 assert video_card.get_by_text("2.5 GB", exact=False).count() == 1
                 assert not gallery.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
-                assert gallery.get_by_role("button", name="Batch workspace", exact=True).count() == (
-                    1 if edition == "pro" else 0
-                )
+                assert gallery.get_by_role("button", name="Batch workspace", exact=True).count() == 1
                 geometry.append([image_card.bounding_box(), video_card.bounding_box()])
                 gallery.screenshot(path=str(OUTPUT / f"parity-{edition}-{platform}-{theme}.png"))
                 card_path = OUTPUT / f"parity-card-{edition}-{platform}-{theme}.png"
                 image_card.screenshot(path=str(card_path), animations="disabled")
                 card_paths.append(card_path)
-                if edition == "pro":
+                if edition == "unified":
                     gallery.get_by_role("button", name="Select captures", exact=True).click()
                     gallery.get_by_role("button", name="Select loaded", exact=True).click()
                     export_button = gallery.get_by_role("button", name="Export to folder", exact=True)

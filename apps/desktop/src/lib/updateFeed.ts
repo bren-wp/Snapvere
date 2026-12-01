@@ -16,17 +16,16 @@ const MAX_MANIFEST_BYTES = 8192;
 const TIMEOUT_MS = 6500;
 
 type Version = readonly [number, number, number];
-export type UpdateTarget = Readonly<{ os: "windows" | "linux"; edition: "free" | "pro" }>;
+export type UpdateTarget = Readonly<{ os: "windows" | "linux"; edition: "free" }>;
 export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" }>;
 export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[] }>;
-export function updateTarget(os: string | null, pro: boolean, installed: boolean): UpdateTarget | null {
-  return installed && (os === "windows" || os === "linux") ? { os, edition: pro ? "pro" : "free" } : null;
+export function updateTarget(os: string | null, installed: boolean): UpdateTarget | null {
+  return installed && (os === "windows" || os === "linux") ? { os, edition: "free" } : null;
 }
 export function packageNames(target: UpdateTarget): string[] {
-  const prefix = target.edition === "pro" ? "Snapvere-Pro" : "Snapvere";
   return target.os === "windows"
-    ? [prefix+"-Update.exe"]
-    : [prefix+"-Linux-Update.svpatch"];
+    ? ["Snapvere-Update.exe"]
+    : ["Snapvere-Linux-Update.svpatch"];
 }
 export function updateDownloadUrl(version: string, name: string, target: UpdateTarget, from: string): string {
   if (!isNewerVersion(version, from) || !packageNames(target).includes(name)) throw new Error("Invalid update package");
@@ -72,12 +71,12 @@ export function parseUpdateManifest(raw: unknown, currentVersion: string, target
   if (!isNewerVersion(record.version, currentVersion)) return null;
   const result = { version: record.version, notes: (record.notes as string | undefined) ?? "" };
   if (!target) return result;
-  if (!Array.isArray(record.packages) || record.packages.length > 4 || record.channel !== "stable") {
+  if (!Array.isArray(record.packages) || record.packages.length > 2 || record.channel !== "stable") {
     throw new Error("No verified package catalog");
   }
   const names = new Set([
-    ...packageNames({os:"windows",edition:"free"}), ...packageNames({os:"windows",edition:"pro"}),
-    ...packageNames({os:"linux",edition:"free"}), ...packageNames({os:"linux",edition:"pro"}),
+    ...packageNames({os:"windows",edition:"free"}),
+    ...packageNames({os:"linux",edition:"free"}),
   ]);
   const packages: UpdatePackage[] = [];
   for (const rawPackage of record.packages) {

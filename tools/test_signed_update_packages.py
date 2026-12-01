@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
-"""Build and exercise genuine differential fixture packages for both editions."""
+"""Build and exercise genuine differential fixture packages for the unified distribution."""
 import os
 from pathlib import Path
 import random
@@ -36,7 +36,7 @@ def main():
         if os.name != "nt":
             runner.chmod(0o700)
         platform = "windows" if os.name == "nt" else "linux"
-        for edition in ("free","pro"):
+        for edition in ("free",):
             target = platform+"-"+edition
             folder=root/edition;folder.mkdir()
             base,new,out,staged = [folder/n for n in ("base.bin","target.bin",NAMES[target],"staged.bin")]
@@ -54,14 +54,14 @@ def main():
             assert staged.read_bytes()==updated
             assert run(staged).returncode!=0
             failed=folder/"failed"
-            other=platform+("-pro" if edition=="free" else "-free")
+            other=platform+"-pro"
             assert run(failed,other).returncode!=0
             base.write_bytes(b"X"+original[1:])
             assert run(failed).returncode!=0
             assert not failed.exists()
             base.write_bytes(original)
             assert new.read_bytes()==updated
-        print("Signed native Free/Pro differential package fixtures passed; no production artifacts published")
+        print("Signed native unified differential package fixtures passed; no production artifacts published")
 
 
 if __name__=="__main__":

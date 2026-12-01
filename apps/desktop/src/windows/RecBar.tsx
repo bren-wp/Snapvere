@@ -206,7 +206,9 @@ export default function RecBar() {
       )}
       {/* stanje + tajmer */}
       <span
-        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+        role="img"
+        aria-label={t(finishing ? "Saving…" : paused ? "Pause" : "Recording")}
+        className={`snapvere-rec-indicator h-2.5 w-2.5 shrink-0 rounded-full ${
           finishing ? "bg-white/50" : paused ? "bg-warn" : "animate-rec-pulse bg-danger"
         }`}
       />
@@ -277,9 +279,10 @@ export default function RecBar() {
         disabled={finishing || !status?.sessionId}
         title={t("Stop and save")}
         aria-label={t("Stop and save")}
+        aria-busy={finishing}
         className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-danger transition hover:brightness-110 active:scale-95 disabled:opacity-40"
       >
-        <Square size={13} fill="currentColor" />
+        {finishing ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Square size={13} fill="currentColor" />}
       </button>
       <button
         onClick={() => void finish(true)}
@@ -291,7 +294,7 @@ export default function RecBar() {
         <X size={15} />
       </button>
 
-      <span className="ml-auto min-w-0 shrink overflow-hidden whitespace-nowrap pl-1 text-right font-mono text-[10px] leading-tight text-white/45">
+      <span role="status" aria-live={finishing ? "polite" : "off"} className="ml-auto min-w-0 shrink overflow-hidden whitespace-nowrap pl-1 text-right font-mono text-[10px] leading-tight text-white/70">
         {finishing ? (
           t("Saving…")
         ) : (

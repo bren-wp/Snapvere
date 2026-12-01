@@ -6,11 +6,11 @@ const MAX_SECRET: usize = 1024;
 const MAX_BLOB: usize = 16384;
 
 fn entropy(scope: &str) -> Result<&'static [u8], String> {
-    match (cfg!(feature = "pro"), scope) {
-        (false, "history") => Ok(b"Snapvere Free share history DPAPI v1"),
-        (false, "transfer") => Ok(b"Snapvere Free transfer checkpoint DPAPI v1"),
-        (true, "history") => Ok(b"Snapvere Pro share history DPAPI v1"),
-        (true, "transfer") => Ok(b"Snapvere Pro transfer checkpoint DPAPI v1"),
+    // These are protocol constants, not product labels. Keep the existing
+    // standard installation's DPAPI entropy so saved credentials remain usable.
+    match scope {
+        "history" => Ok(b"Snapvere Free share history DPAPI v1"),
+        "transfer" => Ok(b"Snapvere Free transfer checkpoint DPAPI v1"),
         _ => Err("Invalid vault scope".into()),
     }
 }
@@ -187,6 +187,18 @@ pub fn unprotect(scope: &str, wrapped: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unified_entropy_preserves_standard_vault_and_scope_separation() -> Result<(), String> {
+        assert_eq!(entropy("history")?, b"Snapvere Free share history DPAPI v1");
+        assert_eq!(
+            entropy("transfer")?,
+            b"Snapvere Free transfer checkpoint DPAPI v1"
+        );
+        assert_ne!(entropy("history")?, entropy("transfer")?);
+        assert!(entropy("other").is_err());
+        Ok(())
+    }
 
     #[test]
     fn invalid_scope_and_short_secret_fail_closed() {

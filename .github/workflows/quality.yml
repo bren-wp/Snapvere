@@ -54,6 +54,8 @@ jobs:
           NODE
       - name: Regression-test release orchestration (mock GitHub API)
         run: python tools/test_release_preflight.py
+      - name: Verify unified and historical release inventories
+        run: python tools/test_release_inventory.py
       - name: Test private sharing service
         run: node --test snpv.re/server.test.mjs snpv.re/direct.test.mjs
       - name: Verify update website and all edition download routes
@@ -118,7 +120,7 @@ jobs:
         run: python tools/check_public_distribution.py
       - name: Verify all frontend IPC commands are registered by Rust
         run: python tools/check_ipc_contract.py
-      - name: Enforce separate Free/Pro identity, package and native security contracts
+      - name: Enforce single-edition package and native security contracts
         run: python tools/check_edition_distribution.py
       - name: Enforce per-window Tauri capability isolation
         run: python tools/check_tauri_capabilities.py
@@ -272,10 +274,10 @@ jobs:
       - name: Enforce Clippy correctness and dead-code checks
         working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Build Free Windows Portable / NSIS / MSI
+      - name: Build Windows Portable / NSIS / MSI
         working-directory: apps/desktop
         run: npm run tauri -- build --bundles nsis,msi
-      - name: Stage verified Free Windows packages before second build
+      - name: Stage and verify Windows packages
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -291,49 +293,12 @@ jobs:
           Copy-Item $exe (Join-Path $out 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $out 'Snapvere-Setup.exe')
           Copy-Item $msi[0].FullName (Join-Path $out 'Snapvere-Setup.msi')
-          Remove-Item (Join-Path $base 'bundle/nsis') -Recurse -Force
-          Remove-Item (Join-Path $base 'bundle/msi') -Recurse -Force
-      - name: Test native Pro Rust commands and filesystem security
-        working-directory: apps/desktop/src-tauri
-        run: |
-          cargo test --features pro --locked
-          cargo clippy --all-targets --features pro --locked -- -D warnings
-      - name: Build Pro Windows Portable / NSIS / MSI from same audited source
-        working-directory: apps/desktop
-        shell: pwsh
-        run: |
-          $env:VITE_SNAPVERE_EDITION = 'pro'
-          npm run tauri -- build --bundles nsis,msi --features pro --config src-tauri/tauri.pro.conf.json
-          if ($LASTEXITCODE -ne 0) { throw 'Pro native Windows build failed' }
-      - name: Stage and check both Windows editions
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $base = Join-Path $PWD 'apps/desktop/src-tauri/target/release'
-          $out = Join-Path $PWD 'dist-installers'
-          $exe = Join-Path $base 'snapvere.exe'
-          $nsis = @(Get-ChildItem (Join-Path $base 'bundle/nsis') -Filter '*.exe' -File)
-          $msi = @(Get-ChildItem (Join-Path $base 'bundle/msi') -Filter '*.msi' -File)
-          if (!(Test-Path $exe) -or $nsis.Count -ne 1 -or $msi.Count -ne 1) {
-            throw 'Missing or ambiguous Pro Windows artifact'
-          }
-          if ($nsis[0].Name -notmatch 'Pro' -or $msi[0].Name -notmatch 'Pro') {
-            throw 'Pro installers must embed the Pro product identity'
-          }
-          Copy-Item $exe (Join-Path $out 'Snapvere-Pro-Portable.exe')
-          Copy-Item $nsis[0].FullName (Join-Path $out 'Snapvere-Pro-Setup.exe')
-          Copy-Item $msi[0].FullName (Join-Path $out 'Snapvere-Pro-Setup.msi')
-          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi',
-                   'Snapvere-Pro-Portable.exe','Snapvere-Pro-Setup.exe','Snapvere-Pro-Setup.msi')
+          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi')
           foreach ($name in $all) {
             $file = Join-Path $out $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {
               throw "Missing or invalid edition package: $name"
             }
-          }
-          if ((Get-FileHash (Join-Path $out 'Snapvere-Portable.exe')).Hash -eq
-              (Get-FileHash (Join-Path $out 'Snapvere-Pro-Portable.exe')).Hash) {
-            throw 'Free/Pro executables are identical; edition configuration not applied'
           }
           Get-ChildItem $out -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
             "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)"
@@ -486,22 +451,18 @@ jobs:
       - name: Linux Clippy (warnings treated as errors)
         working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Exercise real X11 framebuffer capture in Free and Pro
+      - name: Exercise real X11 framebuffer capture
         working-directory: apps/desktop/src-tauri
         shell: bash
         run: |
           set -euo pipefail
           unset WAYLAND_DISPLAY
           export XDG_SESSION_TYPE=x11
-          for features in free pro; do
-            args=()
-            if [[ "$features" == pro ]]; then args=(--features pro); fi
-            xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp -noreset' bash -c '
-              set -e
-              xsetroot -solid "#123456"
-              cargo test --locked "$@" native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
-            ' bash "${args[@]}"
-          done
+          xvfb-run -a -s '-screen 0 640x480x24 -nolisten tcp -noreset' bash -c '
+            set -e
+            xsetroot -solid "#123456"
+            cargo test --locked native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
+          '
       - name: Encode and decode a real Linux H.264 MP4 (experimental backend)
         working-directory: apps/desktop/src-tauri
         shell: bash
@@ -525,13 +486,13 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = h264
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
-      - name: Native headless wlroots mixed-DPI geometry (Free and Pro)
+      - name: Native headless wlroots mixed-DPI geometry
         shell: bash
         run: bash tools/native/test_wayland_outputs.sh
-      - name: Build Free Linux DEB, RPM and AppImage for QA
+      - name: Build Linux DEB, RPM and AppImage for QA
         working-directory: apps/desktop
         run: npm run tauri -- build --bundles deb,rpm,appimage
-      - name: Stage Free Linux packages before building Pro
+      - name: Stage and verify Linux packages
         shell: bash
         run: |
           set -euo pipefail
@@ -545,39 +506,10 @@ jobs:
           cp -- "${deb[0]}" dist-linux/Snapvere-Linux-amd64.deb
           cp -- "${rpm[0]}" dist-linux/Snapvere-Linux-x86_64-UNTESTED.rpm
           cp -- "${image[0]}" dist-linux/Snapvere-Linux-x86_64.AppImage
-          rm -rf -- "$root/deb" "$root/rpm" "$root/appimage"
-      - name: Test native Pro Linux batch export and recording operations
-        working-directory: apps/desktop/src-tauri
-        run: |
-          cargo test --features pro --locked
-          cargo clippy --all-targets --features pro --locked -- -D warnings
-      - name: Build Pro Linux DEB, RPM and AppImage from same source
-        working-directory: apps/desktop
-        env:
-          VITE_SNAPVERE_EDITION: pro
-        run: npm run tauri -- build --bundles deb,rpm,appimage --features pro --config src-tauri/tauri.pro.conf.json
-      - name: Validate both Linux editions and SHA-256
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          root=apps/desktop/src-tauri/target/release/bundle
-          deb=("$root"/deb/*.deb)
-          rpm=("$root"/rpm/*.rpm)
-          image=("$root"/appimage/*.AppImage)
-          [[ ${#deb[@]} == 1 && ${#rpm[@]} == 1 && ${#image[@]} == 1 ]]
-          [[ "${deb[0]}" == *Pro* && "${rpm[0]}" == *Pro* && "${image[0]}" == *Pro* ]] || {
-            echo "::error::Pro Linux archives must contain the Pro product identity"
-            exit 1
-          }
-          cp -- "${deb[0]}" dist-linux/Snapvere-Pro-Linux-amd64.deb
-          cp -- "${rpm[0]}" dist-linux/Snapvere-Pro-Linux-x86_64-UNTESTED.rpm
-          cp -- "${image[0]}" dist-linux/Snapvere-Pro-Linux-x86_64.AppImage
-          for name in Snapvere-Linux-amd64.deb Snapvere-Linux-x86_64.AppImage \
-                      Snapvere-Pro-Linux-amd64.deb Snapvere-Pro-Linux-x86_64.AppImage; do
+          for name in Snapvere-Linux-amd64.deb Snapvere-Linux-x86_64.AppImage; do
             test "$(stat -c%s "dist-linux/$name")" -gt 1000000
           done
-          for name in Snapvere-Linux-x86_64-UNTESTED.rpm Snapvere-Pro-Linux-x86_64-UNTESTED.rpm; do
+          for name in Snapvere-Linux-x86_64-UNTESTED.rpm; do
             rpm -qp --queryformat '%{ARCH}\n' "dist-linux/$name" | grep -qx 'x86_64'
             if rpm -qp --requires "dist-linux/$name" | grep -E '(^|[^[:alnum:]])(libwebkit2gtk-4\.1-0|libayatana-appindicator3-1|libgtk-3-0)([[:space:]]|$)'; then
               echo "::error::RPM requires a Debian package: $name"
@@ -585,10 +517,6 @@ jobs:
             fi
           done
           chmod 755 dist-linux/*.AppImage
-          if cmp -s dist-linux/Snapvere-Linux-amd64.deb dist-linux/Snapvere-Pro-Linux-amd64.deb; then
-            echo "::error::Free and Pro Linux DEBs are identical"
-            exit 1
-          fi
           (cd dist-linux && sha256sum ./* > SHA256SUMS-Linux.txt)
           (cd dist-linux && sha256sum --check SHA256SUMS-Linux.txt)
       - name: Upload untested Linux preview and RPM QA artifacts (not public release)

@@ -17,9 +17,7 @@ from signed_delta import sign, public_der, key_fingerprint, bounded
 
 NAMES = {
     "windows-free": "Snapvere-Update.exe",
-    "windows-pro": "Snapvere-Pro-Update.exe",
     "linux-free": "Snapvere-Linux-Update.svpatch",
-    "linux-pro": "Snapvere-Pro-Linux-Update.svpatch",
 }
 
 

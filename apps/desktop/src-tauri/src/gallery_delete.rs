@@ -409,6 +409,49 @@ fn stage_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
     verify_leaf(&staged, expected)
 }
 
+/// Publish a verified staged capture using the same no-replace native rename
+/// as recovery. The expected digest is checked against the pinned leaf stamp.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn publish_verified_sibling(
+    source: &Path,
+    destination: &Path,
+    digest: &str,
+) -> Result<()> {
+    ensure!(
+        source.parent() == destination.parent() && source != destination,
+        "Expected distinct sibling paths"
+    );
+    let identity = capture_identity(source)?;
+    ensure!(
+        identity
+            .rsplit_once(':')
+            .is_some_and(|(_, hash)| hash == digest),
+        "Staged capture integrity mismatch"
+    );
+    let directory = pin_parent(source)?;
+    let expected = checked_leaf(&directory, Some(&identity))?;
+    let source = pinned_path(&directory, source)?;
+    let destination = pinned_path(&directory, destination)?;
+    let (file, stamp) = open_leaf(&source, false)?;
+    ensure!(stamp == expected, "Staged capture identity changed");
+    let native_id = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+    drop(file);
+    rename_verified_noreplace(&directory, &source, &destination, expected)?;
+    // NTFS can inherit a recently deleted destination's creation timestamp
+    // during rename. Verify the native file ID and exact digest instead of
+    // requiring the destination's creation timestamp to remain unchanged.
+    let (published, stamp) = open_leaf(&destination, false)?;
+    ensure!(
+        crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)?
+            == native_id
+            && stamp
+                .rsplit_once(':')
+                .is_some_and(|(_, hash)| hash == digest),
+        "Published capture identity or digest changed"
+    );
+    directory.sync_entries().map_err(anyhow::Error::msg)
+}
+
 fn restore_one(source: &str, staged: &str, identity: Option<&str>) -> Result<()> {
     let source = Path::new(source);
     let staged = Path::new(staged);

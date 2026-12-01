@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
-"""Fail CI if either edition silently loses native isolation or release assets.
+"""Fail CI if the unified distribution loses tools, native security or release assets.
 
 Source-level policy only: not a substitute for executable signature,
 filesystem sandbox, Fedora QA, or paid-license/hosted-backend validation.
@@ -11,20 +11,27 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 read = lambda p: (root / p).read_text(encoding="utf-8")
-free = json.loads(read("apps/desktop/src-tauri/tauri.conf.json"))
-pro = json.loads(read("apps/desktop/src-tauri/tauri.pro.conf.json"))
-assert free["productName"] == "Snapvere" and pro["productName"] == "Snapvere Pro"
-assert free["identifier"] == "com.brendigo.snapvere"
-assert pro["identifier"] == "com.brendigo.snapvere.pro"
-assert free["identifier"] != pro["identifier"]
-assert pro["app"]["windows"][0]["title"] == "Snapvere Pro"
-cargo = read("apps/desktop/src-tauri/Cargo.toml")
-assert re.search(r"(?m)^pro\s*=\s*\[\s*\]", cargo), "Native Pro feature missing"
+config = json.loads(read("apps/desktop/src-tauri/tauri.conf.json"))
+assert config["productName"] == "Snapvere"
+assert config["identifier"] == "com.brendigo.snapvere"
+assert not (root / "apps/desktop/src-tauri/tauri.pro.conf.json").exists()
+assert not re.search(r"(?m)^pro\s*=", read("apps/desktop/src-tauri/Cargo.toml")), "Retired edition build flag remains"
+# Catch retired Cargo feature references in all native sources, not only
+# the media modules that previously gated studio functionality.
+for source_path in (root / "apps/desktop/src-tauri").rglob("*.rs"):
+    if "target" in source_path.relative_to(root / "apps/desktop/src-tauri").parts:
+        continue
+    source = source_path.read_text(encoding="utf-8")
+    assert not re.search(r'\bfeature\s*=\s*"pro"', source), (
+        f"Retired Pro feature in {source_path.relative_to(root)}"
+    )
 commands = read("apps/desktop/src-tauri/src/commands.rs")
 native = read("apps/desktop/src-tauri/src/commands/pro_batch.rs")
 lib = read("apps/desktop/src-tauri/src/lib.rs")
-assert '#[cfg(feature = "pro")]\nmod pro_batch;' in commands
-assert '#[cfg(not(feature = "pro"))]' in commands
+assert 'mod pro_batch;' in commands
+assert '#[cfg(feature = "pro")]\nmod pro_batch;' not in commands
+assert 'Batch export is available in Snapvere Pro' not in commands
+assert 'pro_batch::export(app, window, ids, preset).await' in commands
 assert 'require_window_label(window.label(), &["home"])?' in commands
 assert 'commands::pro_export_batch' in lib
 for required in ("blocking_pick_folder()", "persist_noclobber(destination)", "sync_all()",
@@ -46,14 +53,11 @@ for forbidden in ("reqwest::", "TcpStream::", "HttpClient::", "std::net::",
 quality = read(".github/workflows/quality.yml")
 release = read(".github/workflows/release.yml")
 for name, source in (("quality", quality), ("release", release)):
-    assert "VITE_SNAPVERE_EDITION" in source, f"{name}: missing Pro frontend build"
-    assert "--features pro --config src-tauri/tauri.pro.conf.json" in source
-    assert "cargo test --features pro --locked" in source, f"{name}: no Pro native tests"
+    assert "Snapvere-Pro-" not in source, f"{name}: separate Pro packages remain"
+    assert "--config src-tauri/tauri.pro.conf.json" not in source
     for artifact in (
         "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi",
-        "Snapvere-Pro-Portable.exe", "Snapvere-Pro-Setup.exe", "Snapvere-Pro-Setup.msi",
         "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage",
-        "Snapvere-Pro-Linux-amd64.deb", "Snapvere-Pro-Linux-x86_64.AppImage",
     ):
         assert artifact in source, f"{name}: missing {artifact}"
 assert "draft: true" in release and "prerelease: true" in release
@@ -63,7 +67,7 @@ assert '$verified.tag_name -ne $tag' in release, "Verify identity after publicat
 assert "SHA256SUMS.txt" in release and "SHA256SUMS-Linux.txt" in release
 assert "Snapvere-update-stable.json" in release
 assert "Snapvere-Pro-update-stable.json" not in release, "No unaudited Pro update feed"
-# Pro Studio must be an actual separate workflow, not a label-only variant.
+# Studio tools must remain real workflows in the unified app.
 pro_profiles = read("apps/desktop/src/lib/proProfiles.ts")
 pro_selection = read("apps/desktop/src/lib/proSelection.ts")
 pro_frame = read("apps/desktop/src/components/WindowFrame.tsx")
@@ -75,7 +79,7 @@ assert "length: 6" in pro_profiles, "Pro must retain six local custom profiles"
 for action in ("all", "images", "videos", "recent", "tagged", "invert", "week", "large", "untagged"):
     assert f'"{action}"' in pro_selection, f"Missing Pro smart selection: {action}"
 assert "PRO_BATCH_LIMIT = 100" in pro_selection
-assert "IS_PRO ? \"snapvere-pro-shell\" : \"\"" in pro_frame, "Pro branding must appear on every main window"
+assert "IS_PRO" not in pro_frame and "snapvere-pro-edition-mark" not in pro_frame, "All windows must use the shared brand"
 assert 'openSettings("recording")' in pro_home, "Pro recording profiles shortcut must open the real settings tab"
 assert 'snapvere:settings-tab' in pro_settings, "Pro settings must honor tab navigation"
 assert "selectProBatch" in pro_home, "Pro smart selection must be accessible"
@@ -93,6 +97,13 @@ assert "BatchImageScratch" in native and "try_reserve_exact" in native
 assert "tests/proSavedWorkspaces.test.mjs" in read("apps/desktop/package.json")
 assert "tests/latestPreviewRequest.test.mjs" in read("apps/desktop/package.json")
 frontend = read("apps/desktop/src/lib/edition.ts")
-assert 'VITE_SNAPVERE_EDITION === "pro"' in frontend
-assert "import.meta" in frontend
-print("Free/Pro contracts verified: native security, explicit local export, ten packages, draft-first release")
+assert 'export const APP_NAME = "Snapvere";' in frontend
+assert "VITE_SNAPVERE_EDITION" not in frontend
+assert "IS_PRO" not in frontend
+assert "export const STUDIO_ENABLED = true;" in frontend
+for source in (pro_home, pro_settings, read("apps/desktop/src/components/viewer/VideoStage.tsx")):
+    assert "STUDIO_ENABLED" in source and "IS_PRO" not in source, "Tools must not depend on legacy edition"
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/audio.rs")
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/worker.rs")
+assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/linux_audio.rs")
+print("Unified distribution verified: native security, explicit local export, five packages, draft-first release")

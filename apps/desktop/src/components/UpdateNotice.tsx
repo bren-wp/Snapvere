@@ -1,7 +1,6 @@
 // Snapvere by Brendigo
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BellRing } from "lucide-react";
-import { IS_PRO } from "../lib/edition";
 import { ipc } from "../lib/ipc";
 import type { Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -245,7 +244,7 @@ export default function UpdateNotice({
   const lastAttemptAt = useRef(0);
 
   const check = useCallback(async () => {
-    if (!updateTarget(platformOs, IS_PRO, true)) {
+    if (!updateTarget(platformOs, true)) {
       controller.current?.abort();
       setAvailable(null);
       setState("idle");
@@ -258,7 +257,7 @@ export default function UpdateNotice({
     controller.current = active;
     setState("checking");
     try {
-      const target = updateTarget(platformOs, IS_PRO, true);
+      const target = updateTarget(platformOs, true);
       if (!target) return;
       const info = await checkForUpdates(installedVersion, active.signal, target);
       if (!active.signal.aborted) {
@@ -278,7 +277,7 @@ export default function UpdateNotice({
     }
   }, [platformOs, installed]);
   useEffect(() => {
-    if (!updateTarget(platformOs, IS_PRO, true)) {
+    if (!updateTarget(platformOs, true)) {
       controller.current?.abort();
       setAvailable(null);
       setState("idle");
@@ -358,7 +357,7 @@ export default function UpdateNotice({
 
   async function download(){
     if(!available||!installed||downloadController.current)return;
-    const target=updateTarget(platformOs,IS_PRO,true);
+    const target=updateTarget(platformOs,true);
     const chosen=available.packages?.find(item=>item.name===selectedPackage);
     if(!target||!chosen)return;
     const active=new AbortController();downloadController.current=active;
@@ -383,7 +382,7 @@ export default function UpdateNotice({
   }
 
   // Only an explicitly supported native platform may use the release catalog.
-  if (!updateTarget(platformOs, IS_PRO, true)) return null;
+  if (!updateTarget(platformOs, true)) return null;
   if (mode === "home" && !shouldShowReleaseNotice(available, dismissedVersion)) return null;
   return (
     <section

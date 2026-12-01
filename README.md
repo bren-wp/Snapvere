@@ -37,11 +37,11 @@ Snapvere gives you a simple sequence: **capture → annotate → save or copy**.
 | 🖥️ | **Ready when you are** | Launch quietly at Windows sign-in; capture from the icon beside the clock |
 | 🔒 | **Privacy by design** | No automatic capture upload; locally stored captures and gallery data |
 
-## Snapvere Free & Pro
+## Capture studio
 
-Free provides the core private screenshot, annotation, recording and local library workflow. Pro extends the workflow with recording presets, six locally saved recording profiles, a dedicated studio and native batch export of up to 100 captures.
+Snapvere brings private screenshots, annotation, recording, local library, recording presets, six locally saved recording profiles and native batch export of up to 100 captures together in one free workspace.
 
-| Pro image export | Maximum long edge |
+| Image export | Maximum long edge |
 |---|---|
 | Original files | Unchanged |
 | PNG | Original, 1280, 1920 or 3840 px |
@@ -49,11 +49,11 @@ Free provides the core private screenshot, annotation, recording and local libra
 
 Save up to twelve named smart collections with gallery search and category filters, and twelve named export profiles with the native export presets. Both are stored locally.
 
-On Windows, Pro provides independent microphone and system audio gain from 0% to 200%, applied at the start of the next recording. Source selection remains explicit. The experimental Linux backend includes independent gain processing, but public Linux MP4/audio recording remains disabled pending acceptance.
+On Windows, Snapvere provides independent microphone and system audio gain from 0% to 200%, applied at the start of the next recording. Source selection remains explicit. The experimental Linux backend includes independent gain processing, but public Linux MP4/audio recording remains disabled pending acceptance.
 
-Review MP4 segments with Pro A/B playback boundaries and repeat a selected range without changing the recording. This is a review tool, not a video trimming or rendering engine.
+Review MP4 segments with A/B playback boundaries and repeat a selected range without changing the recording. This is a review tool, not a video trimming or rendering engine.
 
-Image exports never enlarge the source, and original captures remain in the local library. The repository's Pro builds are previews, not paid-license-enforced distributions.
+Image exports never enlarge the source, and original captures remain in the local library. No subscription or activation is required for these local tools.
 
 ## See Snapvere in English
 
@@ -108,7 +108,7 @@ which shortcut was actually registered.
 
 **Local-first organization.** Images, recordings and gallery metadata stay
 on your computer unless you deliberately export or share them. Snapvere
-needs neither an account nor a cloud subscription for basic captures.
+needs neither an account nor a cloud subscription for local capture and studio tools.
 An optional update check retrieves version information only.
 
 **12 interface languages.** English, Hrvatski, Deutsch, Español, Français,
@@ -117,8 +117,11 @@ The Windows notification-area menu follows the selected language.
 
 ## Available native packages and privacy
 
-[Version 0.2.36](https://github.com/bren-wp/Snapvere/releases/tag/v0.2.36) is available as an unsigned preview. Free and Pro downloads include Windows x86_64
-Portable/Setup/MSI and Linux x86_64 DEB/AppImage packages. Experimental Fedora/RPM packaging is
+[Official releases](https://github.com/bren-wp/Snapvere/releases) include Windows x86_64
+Portable/Setup/MSI and Linux x86_64 DEB/AppImage packages. Starting with v1.0.2,
+all studio tools are included in one free distribution; no separate paid edition
+or activation is required. Check the release page for actual availability.
+Experimental Fedora/RPM packaging is
 under QA in the development branch and is not a supported download yet.
 The app's default mode keeps captures local, without automatic cloud uploads.
 See [platform and transfer security](docs/DISTRIBUTION-PRIVACY-AND-TRANSFERS.md)

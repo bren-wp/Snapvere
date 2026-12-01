@@ -45,6 +45,7 @@ impl Db {
         let db = Self { conn };
         db.migrate()?;
         crate::gallery_delete::recover(&db)?;
+        crate::media_journal::recover(&db)?;
         Ok(db)
     }
 
@@ -139,9 +140,209 @@ impl Db {
                  id TEXT PRIMARY KEY NOT NULL REFERENCES pending_deletions(id) ON DELETE RESTRICT,
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
              );
+             CREATE TABLE IF NOT EXISTS gallery_revision (
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                 revision INTEGER NOT NULL CHECK (typeof(revision) = 'integer' AND revision >= 0)
+             );
+             INSERT OR IGNORE INTO gallery_revision(singleton, revision) VALUES (1, 0);
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_insert
+                 AFTER INSERT ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_update
+                 AFTER UPDATE ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshots_delete
+                 AFTER DELETE ON screenshots BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_insert
+                 AFTER INSERT ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_update
+                 AFTER UPDATE ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_screenshot_tags_delete
+                 AFTER DELETE ON screenshot_tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_insert
+                 AFTER INSERT ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_update
+                 AFTER UPDATE ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TRIGGER IF NOT EXISTS gallery_revision_tags_delete
+                 AFTER DELETE ON tags BEGIN
+                     UPDATE gallery_revision SET revision = revision + 1 WHERE singleton = 1;
+                 END;
+             CREATE TABLE IF NOT EXISTS pending_media (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
+                 digest TEXT NOT NULL CHECK (length(digest) = 64)
+             );
+             CREATE TABLE IF NOT EXISTS recording_lifecycle (
+                 session_id TEXT PRIMARY KEY NOT NULL,
+                 file_path TEXT NOT NULL UNIQUE,
+                 phase TEXT NOT NULL CHECK (phase IN ('recording', 'finalized'))
+             );
+             CREATE INDEX IF NOT EXISTS idx_screenshots_file_path ON screenshots(file_path);
              PRAGMA user_version = 3;
              COMMIT;",
         )?;
+        Ok(())
+    }
+
+    /// Durable change token, advanced by SQLite in the same transaction as media changes.
+    pub fn gallery_revision(&self) -> anyhow::Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT revision FROM gallery_revision WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Record the intended output before any encoder creates it.
+    pub fn begin_recording(&self, session_id: &str, path: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO recording_lifecycle(session_id, file_path, phase)
+             VALUES (?1, ?2, 'recording')",
+            params![session_id, path],
+        )?;
+        Ok(())
+    }
+
+    /// The finalized digest and lifecycle transition must survive together.
+    pub fn finalize_recording(&self, shot: &Screenshot, digest: &str) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.begin_media_intent(shot, digest)?;
+        let changed = tx.execute(
+            "UPDATE recording_lifecycle SET phase = 'finalized' WHERE file_path = ?1",
+            params![shot.file_path],
+        )?;
+        anyhow::ensure!(changed == 1, "Recording lifecycle intent missing");
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn discard_recording_intent(&self, session_id: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "DELETE FROM recording_lifecycle WHERE session_id = ?1 AND phase = 'recording'",
+            params![session_id],
+        )?;
+        Ok(())
+    }
+
+    /// Persist the exact intended media metadata before registration.
+    pub fn begin_media_intent(&self, shot: &Screenshot, digest: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO pending_media(id, snapshot, digest) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO NOTHING",
+            params![shot.id, serde_json::to_string(shot)?, digest],
+        )?;
+        let (snapshot, expected): (String, String) = self.conn.query_row(
+            "SELECT snapshot, digest FROM pending_media WHERE id = ?1",
+            params![shot.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let intended: Screenshot = serde_json::from_str(&snapshot)?;
+        anyhow::ensure!(
+            intended.id == shot.id
+                && intended.file_path == shot.file_path
+                && intended.size_bytes == shot.size_bytes
+                && intended.format == shot.format
+                && expected == digest,
+            "Conflicting pending media identity"
+        );
+        Ok(())
+    }
+
+    pub fn cancel_media_intent(&self, id: &str) -> anyhow::Result<()> {
+        self.conn
+            .execute("DELETE FROM pending_media WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn pending_media_by_id(&self, id: &str) -> anyhow::Result<Option<(Screenshot, String)>> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT snapshot, digest FROM pending_media WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(snapshot, digest)| Ok((serde_json::from_str(&snapshot)?, digest)))
+            .transpose()
+    }
+
+    pub fn pending_media_after(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, snapshot, digest FROM pending_media WHERE id > ?1 ORDER BY id LIMIT 64",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn media_by_path(&self, path: &str) -> anyhow::Result<Option<Screenshot>> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM screenshots WHERE file_path = ?1 ORDER BY id LIMIT 1",
+                params![path],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get(&id),
+            None => Ok(None),
+        }
+    }
+
+    /// The gallery row and journal retirement commit together. Existing user
+    /// metadata is never overwritten by a retry.
+    pub fn finish_media_intent(&self, shot: &Screenshot) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some(existing) = self.get(&shot.id)? {
+            anyhow::ensure!(
+                existing.file_path == shot.file_path && existing.size_bytes == shot.size_bytes,
+                "Conflicting media identity"
+            );
+        } else {
+            anyhow::ensure!(
+                self.media_by_path(&shot.file_path)?.is_none(),
+                "Media path already registered"
+            );
+            let pending: String = tx.query_row(
+                "SELECT snapshot FROM pending_media WHERE id = ?1",
+                params![shot.id],
+                |row| row.get(0),
+            )?;
+            let intended: Screenshot = serde_json::from_str(&pending)?;
+            anyhow::ensure!(
+                intended.id == shot.id
+                    && intended.file_path == shot.file_path
+                    && intended.size_bytes == shot.size_bytes,
+                "Media intent mismatch"
+            );
+            self.insert(shot)?;
+        }
+        tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
+        tx.execute(
+            "DELETE FROM recording_lifecycle WHERE file_path = ?1 AND phase = 'finalized'",
+            params![shot.file_path],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -170,12 +371,24 @@ impl Db {
 
     /// The same paginated SQL result set powers All, Images, Videos and text search.
     /// Category fragments are selected from fixed literals, never user-supplied SQL.
+    #[cfg(test)]
     pub fn gallery_page(
         &self,
         query: &str,
         category: &str,
         limit: u32,
         offset: u32,
+    ) -> anyhow::Result<Vec<Screenshot>> {
+        self.gallery_page_after(query, category, limit, offset, None)
+    }
+
+    pub fn gallery_page_after(
+        &self,
+        query: &str,
+        category: &str,
+        limit: u32,
+        offset: u32,
+        cursor: Option<(i64, &str)>,
     ) -> anyhow::Result<Vec<Screenshot>> {
         anyhow::ensure!(
             query.chars().count() <= 128,
@@ -198,6 +411,11 @@ impl Db {
         } else {
             format!("%{escaped}%")
         };
+        let cursor_sql = if cursor.is_some() {
+            "AND (s.created_at, s.id) < (?4, ?5)"
+        } else {
+            ""
+        };
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
                       s.height, s.size_bytes, s.source, s.created_at, s.is_uploaded
@@ -209,11 +427,18 @@ impl Db {
                           JOIN tags t ON t.id = st.tag_id
                           WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
                       ))
+                 {cursor_sql}
                ORDER BY s.created_at DESC, s.id DESC
                LIMIT ?2 OFFSET ?3"#
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?;
+        let rows = match cursor {
+            Some((created_at, id)) => stmt.query_map(
+                params![pattern, limit.min(500), 0, created_at, id],
+                Self::map_row,
+            )?,
+            None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
+        };
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);
@@ -574,6 +799,227 @@ mod gallery_tests {
             tags: Vec::new(),
         }
     }
+    #[test]
+    fn gallery_revision_tracks_commits_and_ignores_rollbacks() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let initial = db.gallery_revision()?;
+        db.insert(&shot("first", 100))?;
+        let committed = db.gallery_revision()?;
+        assert!(committed > initial);
+        assert!(db.insert(&shot("first", 100)).is_err());
+        assert_eq!(db.gallery_revision()?, committed);
+        db.conn.execute_batch("BEGIN IMMEDIATE")?;
+        db.insert(&shot("rolled-back", 200))?;
+        assert!(db.gallery_revision()? > committed);
+        db.conn.execute_batch("ROLLBACK")?;
+        assert_eq!(db.gallery_revision()?, committed);
+        assert!(db.get("rolled-back")?.is_none());
+        db.add_tag("first", "test")?;
+        let tagged = db.gallery_revision()?;
+        assert!(tagged > committed);
+        db.add_tag("first", "test")?;
+        assert_eq!(db.gallery_revision()?, tagged);
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'first'", [])?;
+        assert!(db.gallery_revision()? > tagged);
+        Ok(())
+    }
+
+    #[test]
+    fn gallery_revision_survives_database_reopen() -> anyhow::Result<()> {
+        let folder =
+            std::env::temp_dir().join(format!("snapvere-revision-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder)?;
+        let path = folder.join("gallery.sqlite");
+        let revision = {
+            let db = Db::open(&path)?;
+            db.insert(&shot("persisted", 100))?;
+            db.gallery_revision()?
+        };
+        {
+            let db = Db::open(&path)?;
+            assert_eq!(db.gallery_revision()?, revision);
+            assert!(db.get("persisted")?.is_some());
+        }
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn media_intent_commit_is_idempotent_and_retires_journal() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("journal-media", 100);
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        assert!(db.begin_media_intent(&media, &"b".repeat(64)).is_err());
+        assert_eq!(db.pending_media_after("")?.len(), 1);
+        assert!(db.get(&media.id)?.is_none());
+        db.finish_media_intent(&media)?;
+        let revision = db.gallery_revision()?;
+        db.finish_media_intent(&media)?;
+        assert_eq!(db.gallery_revision()?, revision);
+        assert!(db.pending_media_after("")?.is_empty());
+        assert_eq!(db.gallery_page("", "all", 10, 0)?.len(), 1);
+        let mut conflict = media.clone();
+        conflict.id = "different-id".into();
+        db.begin_media_intent(&conflict, &"a".repeat(64))?;
+        assert!(db.finish_media_intent(&conflict).is_err());
+        assert_eq!(db.pending_media_after("")?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn journal_recovery_reopens_verified_file_and_retains_changed_file() -> anyhow::Result<()> {
+        let folder = std::env::temp_dir().join(format!("snapvere-media-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder)?;
+        let folder = folder.canonicalize()?;
+        let path = folder.join("gallery.sqlite");
+        let mut good = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        let mut changed = shot(&uuid::Uuid::new_v4().to_string(), 200);
+        let good_path = folder.join("good.png");
+        let changed_path = folder.join("changed.png");
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        image.save(&good_path)?;
+        let bytes = std::fs::read(&good_path)?;
+        std::fs::write(&changed_path, vec![0; bytes.len()])?;
+        good.file_path = good_path.to_string_lossy().into_owned();
+        changed.file_path = changed_path.to_string_lossy().into_owned();
+        good.size_bytes = bytes.len() as u64;
+        changed.size_bytes = good.size_bytes;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&good, &digest)?;
+            db.begin_media_intent(&changed, &digest)?;
+        }
+        {
+            let db = Db::open(&path)?;
+            assert!(db.get(&good.id)?.is_some());
+            assert!(db.get(&changed.id)?.is_none());
+            assert_eq!(db.pending_media_after("")?.len(), 1);
+            assert!(changed_path.exists());
+        }
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn recording_lifecycle_retires_with_verified_registration() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("recording", 100);
+        let digest = "a".repeat(64);
+        assert!(db.finalize_recording(&media, &digest).is_err());
+        assert!(db.pending_media_after("")?.is_empty());
+        db.begin_recording("session", &media.file_path)?;
+        db.finalize_recording(&media, &digest)?;
+        db.finalize_recording(&media, &digest)?;
+        db.finish_media_intent(&media)?;
+        let count: i64 =
+            db.conn
+                .query_row("SELECT COUNT(*) FROM recording_lifecycle", [], |row| {
+                    row.get(0)
+                })?;
+        assert_eq!(count, 0);
+        assert!(db.pending_media_after("")?.is_empty());
+        assert!(db.get(&media.id)?.is_some());
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_publishes_verified_staged_capture() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let bytes = b"staged capture regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, bytes)?;
+        }
+        {
+            let db = Db::open(&path)?;
+            assert!(db.get(&media.id)?.is_some());
+            assert!(db.pending_media_after("")?.is_empty());
+            assert_eq!(std::fs::read(&media.file_path)?, bytes);
+            assert!(!staged.exists());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_publishes_finalized_recording_without_overwriting() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let database = root.join("gallery.sqlite");
+        let id = uuid::Uuid::new_v4().to_string();
+        let final_path = root.join(format!("Snapvere recording - {id}.gif"));
+        let mut media = shot(&id, 100);
+        media.file_path = final_path.to_string_lossy().into_owned();
+        media.source = "recording".into();
+        media.format = "gif".into();
+        let bytes = b"finalized recording regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged =
+            crate::media_journal::recording_write_path(&final_path).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&database)?;
+            db.begin_recording("session", &media.file_path)?;
+            std::fs::write(&staged, bytes)?;
+            db.finalize_recording(&media, &digest)?;
+            std::fs::write(&final_path, b"existing user file")?;
+        }
+        {
+            let db = Db::open(&database)?;
+            assert!(db.get(&id)?.is_none());
+            assert!(db.pending_media_by_id(&id)?.is_some());
+            assert_eq!(std::fs::read(&final_path)?, b"existing user file");
+            assert_eq!(std::fs::read(&staged)?, bytes);
+        }
+        std::fs::remove_file(&final_path)?;
+        {
+            let db = Db::open(&database)?;
+            assert!(db.get(&id)?.is_some());
+            assert!(db.pending_media_by_id(&id)?.is_none());
+            assert_eq!(std::fs::read(&final_path)?, bytes);
+            assert!(!staged.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cursor_survives_insert_and_boundary_deletion_with_timestamp_ties() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for id in ["a", "b", "c", "d"] {
+            db.insert(&shot(id, 100))?;
+        }
+        let first = db.gallery_page_after("", "all", 2, 0, None)?;
+        assert_eq!(
+            first.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["d", "c"]
+        );
+        db.insert(&shot("new", 200))?;
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'c'", [])?;
+        let next = db.gallery_page_after("", "all", 2, 0, Some((100, "c")))?;
+        assert_eq!(
+            next.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert!(db
+            .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
+            .is_empty());
+        Ok(())
+    }
+
     #[test]
     fn list_search_pagination_and_tag_loading() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
