@@ -136,6 +136,7 @@ export const ipc = {
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
+  verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
   listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),

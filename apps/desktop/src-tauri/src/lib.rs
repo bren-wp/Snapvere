@@ -168,6 +168,7 @@ pub fn run() {
             commands::recover_gallery_preview,
             commands::rename_gallery_media,
             commands::move_gallery_media,
+            commands::verify_gallery_media,
             commands::duplicate_gallery_media,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,

@@ -52,6 +52,7 @@ import { readCollections, readExportProfiles, saveCollection, saveExportProfile,
 import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
+import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -93,6 +94,7 @@ export default function Home() {
   const [captureBusy, setCaptureBusy] = useState(false);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
+  const [nativeFileOperations, setNativeFileOperations] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
   const recoveryText = quarantineCopy(language);
@@ -102,6 +104,7 @@ export default function Home() {
       if (active) {
         setLinuxQuarantine(platform?.os === "linux");
         setNativeMp4Preview(platform?.os === "windows");
+        setNativeFileOperations(platform?.os === "windows" || platform?.os === "linux");
       }
     }).catch(() => undefined);
     return () => { active = false; };
@@ -109,6 +112,7 @@ export default function Home() {
   /** Otvoren u pregledniku (id, ne indeks — lista se osvježava ispod njega). */
   const [viewId, setViewId] = useState<string | null>(null);
   const [shareCapture, setShareCapture] = useState<Screenshot | null>(null);
+  const [mediaActions, setMediaActions] = useState<Screenshot | null>(null);
   const galleryRequest = useRef(0);
   const loadedRevision = useRef<string | null>(null);
   const pagingBusy = useRef(false);
@@ -932,10 +936,7 @@ export default function Home() {
                 layout={layout}
                 nativeMp4={nativeMp4Preview}
                 onOpen={() => setViewId(s.id)}
-                onReveal={() => void reveal(s)}
-                onCopyPath={() => void copyPath(s)}
-                onShare={() => setShareCapture(s)}
-                onDelete={() => void onDelete(s)}
+                onOpenMenu={() => setMediaActions(s)}
                 onFavorite={async favorite => {
                   try { await ipc.setMediaFavorite(s.id, favorite); await load(); }
                   catch { setToast(galleryText.favoriteFailed); }
@@ -964,6 +965,22 @@ export default function Home() {
 
       <UpdateNotice mode="home" onAction={() => openSettings("about")} raised={toast !== null} />
 
+      {mediaActions && <MediaActionsDialog
+        shot={mediaActions}
+        nativeFileOperations={nativeFileOperations}
+        onClose={() => setMediaActions(null)}
+        onOpen={() => { setMediaActions(null); setViewId(mediaActions.id); }}
+        onReveal={() => { setMediaActions(null); void reveal(mediaActions); }}
+        onCopyPath={() => { setMediaActions(null); void copyPath(mediaActions); }}
+        onShare={() => { setMediaActions(null); setShareCapture(mediaActions); }}
+        onDelete={() => { setMediaActions(null); void onDelete(mediaActions); }}
+        onChanged={(shot, duplicate) => {
+          if (duplicate) noteSaved(shot);
+          else setRecentSaved(previous => previous?.id === shot.id ? shot : previous);
+          setMediaActions(null);
+          void load();
+        }}
+      />}
       {shareCapture && <ShareCaptureDialog shot={shareCapture} language={language} onClose={() => setShareCapture(null)} />}
       {viewId && (
         <Viewer

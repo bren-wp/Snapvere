@@ -2131,6 +2131,40 @@ pub async fn move_gallery_media(
     .map_err(estr)?
 }
 
+/// Izračunaj SHA-256 iz verificirane lokalne datoteke, bez slanja sadržaja.
+#[tauri::command]
+pub async fn verify_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let state = app.state::<AppState>();
+        let shot = {
+            let db = lock(&state.db);
+            if db.has_pending_rename(&id).map_err(estr)? {
+                return Err("Media operation pending".into());
+            }
+            db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
+        };
+        if shot.size_bytes == 0 || shot.size_bytes > 16 * 1024 * 1024 * 1024 {
+            return Err("Media exceeds verification limit".into());
+        }
+        let (_, digest) = crate::media_journal::digest_file(
+            Path::new(&shot.file_path),
+            shot.size_bytes,
+        )?;
+        Ok(digest)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Stvori novu verificiranu kopiju s vlastitim rednim brojem i dnevnikom.
 #[tauri::command]
 pub async fn duplicate_gallery_media(

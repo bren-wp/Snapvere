@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Copy, FolderOpen, Trash2, Video, Play, Share2, Star, Image as ImageIcon } from "lucide-react";
+import { MoreHorizontal, Video, Play, Star, Image as ImageIcon } from "lucide-react";
 import type { Screenshot } from "../../lib/types";
 import { isVideo } from "../../lib/types";
 import { useLanguage } from "../../lib/LanguageProvider";
@@ -9,7 +9,7 @@ import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
 import { canRecoverGalleryPreview, galleryPreviewPaths, isFavoriteMedia, userMediaTags, type GalleryLayout } from "../../lib/galleryPaging";
 import { previewRecoveryQueue } from "../../lib/previewRecoveryQueue";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
-import { shareCopy } from "../../lib/shareCapture";
+import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
 import { ipc } from "../../lib/ipc";
 
 function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel, failureLabel, nativeMp4 }: {
@@ -90,10 +90,7 @@ export default function CaptureCard({
   layout = "grid",
   nativeMp4 = false,
   onOpen,
-  onReveal,
-  onCopyPath,
-  onShare,
-  onDelete,
+  onOpenMenu,
   onFavorite,
   selected,
   onToggleSelect,
@@ -103,10 +100,7 @@ export default function CaptureCard({
   layout?: GalleryLayout;
   nativeMp4?: boolean;
   onOpen: () => void;
-  onReveal: () => void;
-  onCopyPath: () => void;
-  onShare: () => void;
-  onDelete: () => void;
+  onOpenMenu: () => void;
   onFavorite: (favorite: boolean) => Promise<void>;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -126,6 +120,12 @@ export default function CaptureCard({
     <article
       role="group"
       aria-label={shot.name}
+      onContextMenu={event => { event.preventDefault(); onOpenMenu(); }}
+      onKeyDown={event => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault(); event.stopPropagation(); onOpenMenu();
+        }
+      }}
       className={`snapvere-gallery-card group relative overflow-hidden outline-none transition-all duration-200 hover:shadow-card focus-within:ring-2 focus-within:ring-accent ${layout === "list" ? "snapvere-gallery-card--list" : "hover:-translate-y-0.5"}`}
     >
       {onToggleSelect && (
@@ -181,50 +181,12 @@ export default function CaptureCard({
         }}>
         <Star size={15} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
       </button>
-      <div
-        className="snapvere-gallery-card-actions absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onReveal();
-          }}
-          title={t("Show in folder")}
-          aria-label={`${t("Show in folder")}: ${shot.name}`}
-          className="grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
-        >
-          <FolderOpen size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onCopyPath();
-          }}
-          title={t("Copy file path")}
-          aria-label={`${t("Copy file path")}: ${shot.name}`}
-          className="grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
-        >
-          <Copy size={15} />
-        </button>
-        <button type="button" onClick={(e) => { e.stopPropagation(); onShare(); }}
-          title={shareCopy(language).title} aria-label={shareCopy(language).title}
-          className="grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white transition hover:bg-black/75">
-          <Share2 size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          title={t("Delete")}
-          aria-label={`${t("Delete")}: ${shot.name}`}
-          className="grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white transition hover:bg-danger"
-        >
-          <Trash2 size={15} />
+      <div className="snapvere-gallery-card-actions absolute right-2 top-2 z-10 flex gap-1">
+        <button type="button" onClick={event => { event.stopPropagation(); onOpenMenu(); }}
+          aria-haspopup="dialog" title={mediaActionsCopy(language).actions}
+          aria-label={mediaActionsCopy(language).actions + ": " + shot.name}
+          className="grid h-8 w-8 place-items-center rounded-full bg-black/65 text-white hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-accent">
+          <MoreHorizontal size={17} aria-hidden="true" />
         </button>
       </div>
     </article>

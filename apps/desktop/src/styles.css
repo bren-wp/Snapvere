@@ -969,3 +969,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-gallery-actions select { max-width: 100%; color: var(--brand-text); background: var(--brand-elevated); }
 .snapvere-gallery-actions select option { color: var(--brand-text); background: var(--brand-surface); }
 .snapvere-gallery-actions button { min-height: 36px; }
+
+/* Jedinstveni kontekstni panel: sve akcije imaju stvarnu native implementaciju. */
+.snapvere-media-actions { width: min(94vw, 480px); }
+.snapvere-media-action-list { display: grid; gap: 4px; }
+.snapvere-media-action-list button { display: flex; align-items: center; gap: 12px; text-align: start; width: 100%; padding: 10px 12px; border-radius: var(--brand-control-radius); color: var(--brand-text); }
+.snapvere-media-action-list button:hover, .snapvere-media-action-list button:focus-visible { background: var(--brand-elevated); outline: 1px solid var(--brand-border); }
+.snapvere-media-action-list button:disabled { opacity: .5; }
+.snapvere-media-properties { display: grid; grid-template-columns: minmax(78px, .7fr) minmax(0, 1.3fr); gap: 10px 12px; font-size: 13px; }
+.snapvere-media-properties dt { color: var(--brand-muted); }
+.snapvere-media-properties dd { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.snapvere-gallery-card--list > button[aria-pressed]:last-of-type { bottom: 4px; right: 4px; }

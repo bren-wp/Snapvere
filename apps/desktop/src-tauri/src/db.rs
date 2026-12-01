@@ -1226,6 +1226,37 @@ mod gallery_tests {
         Ok(())
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn native_rename_and_move_preserve_media_identity_and_reject_collision() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("destination");
+        std::fs::create_dir(&target)?;
+        let db = Db::open(&root.join("gallery.sqlite"))?;
+        let mut item = shot("relocate", 10);
+        let source = root.join("Snapvere_1.png");
+        let bytes = b"media operation fixture";
+        std::fs::write(&source, bytes)?;
+        item.file_path = source.to_string_lossy().into_owned();
+        item.size_bytes = bytes.len() as u64;
+        db.insert(&item)?;
+        db.add_tag(&item.id, "project")?;
+        std::fs::write(root.join("occupied.png"), b"keep")?;
+        assert!(crate::media_journal::rename_media(&db, &item.id, "occupied").is_err());
+        let renamed = crate::media_journal::rename_media(&db, &item.id, "Project")?;
+        assert_eq!(renamed.id, item.id);
+        assert!(renamed.tags.contains(&"project".to_owned()));
+        assert!(!source.exists());
+        assert_eq!(std::fs::read(root.join("occupied.png"))?, b"keep");
+        let moved = crate::media_journal::move_media(&db, &item.id, &target)?;
+        assert_eq!(moved.file_path, target.join("Project.png").to_string_lossy());
+        assert_eq!(std::fs::read(&moved.file_path)?, bytes);
+        assert!(!root.join("Project.png").exists());
+        assert!(!db.has_pending_rename(&item.id)?);
+        Ok(())
+    }
+
     #[test]
     fn favorites_persist_and_filter_the_complete_gallery() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
