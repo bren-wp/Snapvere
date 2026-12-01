@@ -16,6 +16,15 @@ assert config["productName"] == "Snapvere"
 assert config["identifier"] == "com.brendigo.snapvere"
 assert not (root / "apps/desktop/src-tauri/tauri.pro.conf.json").exists()
 assert not re.search(r"(?m)^pro\s*=", read("apps/desktop/src-tauri/Cargo.toml")), "Retired edition build flag remains"
+# Catch retired Cargo feature references in all native sources, not only
+# the media modules that previously gated studio functionality.
+for source_path in (root / "apps/desktop/src-tauri").rglob("*.rs"):
+    if "target" in source_path.relative_to(root / "apps/desktop/src-tauri").parts:
+        continue
+    source = source_path.read_text(encoding="utf-8")
+    assert not re.search(r'\bfeature\s*=\s*"pro"', source), (
+        f"Retired Pro feature in {source_path.relative_to(root)}"
+    )
 commands = read("apps/desktop/src-tauri/src/commands.rs")
 native = read("apps/desktop/src-tauri/src/commands/pro_batch.rs")
 lib = read("apps/desktop/src-tauri/src/lib.rs")
