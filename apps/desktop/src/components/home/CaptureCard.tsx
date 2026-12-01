@@ -1,16 +1,16 @@
 // Snapvere by Brendigo
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Copy, FolderOpen, Trash2, Video, Play, Share2, Image as ImageIcon } from "lucide-react";
 import type { Screenshot } from "../../lib/types";
 import { isVideo } from "../../lib/types";
 import { useLanguage } from "../../lib/LanguageProvider";
 import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
-import { galleryPreviewPaths, type GalleryLayout } from "../../lib/galleryPaging";
+import { canRecoverGalleryPreview, galleryPreviewPaths, type GalleryLayout } from "../../lib/galleryPaging";
+import { previewRecoveryQueue } from "../../lib/previewRecoveryQueue";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { shareCopy } from "../../lib/shareCapture";
 import { ipc } from "../../lib/ipc";
-import { canRecoverGalleryPreview } from "../../lib/galleryPaging";
 
 function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, loadingLabel, failureLabel }: {
   paths: string[]; name: string; video: boolean; unavailable: string;
@@ -20,25 +20,52 @@ function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, l
   const [recovered, setRecovered] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const lock = useRef(false);
+  const fallback = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
   const source = paths[attempt];
-  const recover = async () => {
-    if (lock.current) return;
-    lock.current = true;
+  const eligible = canRecoverGalleryPreview(shot.format, shot.sizeBytes);
+  const recover = useCallback(async () => {
+    if (request.current || !eligible) return;
+    const controller = new AbortController();
+    request.current = controller;
     setBusy(true);
     setFailed(false);
     try {
-      const encoded = await ipc.recoverGalleryPreview(shot.id);
+      const encoded = await previewRecoveryQueue.run(
+        () => ipc.recoverGalleryPreview(shot.id), controller.signal,
+      );
+      if (controller.signal.aborted) return;
       if (encoded.length > 2796204 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Invalid preview");
       setRecovered(encoded);
     } catch {
-      setRecovered(null);
-      setFailed(true);
+      if (!controller.signal.aborted) {
+        setRecovered(null);
+        setFailed(true);
+      }
     } finally {
-      lock.current = false;
-      setBusy(false);
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
-  };
+  }, [eligible, shot.id]);
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
+  // Samo vidljive kartice bez dostupne slike pokreću jedan automatski pokušaj.
+  useEffect(() => {
+    const target = fallback.current;
+    if (source || recovered || failed || !eligible || !target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        void recover();
+      }
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [source, recovered, failed, eligible, recover]);
   if (recovered) return <img src={`data:image/webp;base64,${recovered}`} alt={name}
     className="h-full w-full object-contain" draggable={false} onError={() => { setRecovered(null); setFailed(true); }} />;
   return source ? (
@@ -46,10 +73,10 @@ function CapturePreview({ paths, name, video, unavailable, shot, recoverLabel, l
       className="h-full w-full object-contain" loading="lazy" decoding="async" draggable={false}
       onError={() => setAttempt(current => current === attempt ? current + 1 : current)} />
   ) : (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted">
+    <div ref={fallback} className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted">
       <span role="img" aria-label={unavailable}>{video ? <Video size={24} aria-hidden="true" /> : <ImageIcon size={24} aria-hidden="true" />}</span>
       {failed && <span role="status" className="px-1 text-center text-[10px]">{failureLabel}</span>}
-      {canRecoverGalleryPreview(shot.format, shot.sizeBytes) && (
+      {eligible && (
         <button type="button" disabled={busy} onClick={(event) => { event.stopPropagation(); void recover(); }}
           className="pointer-events-auto relative z-[2] rounded-md border border-border bg-elevated px-2 py-1 text-xs focus-visible:ring-2 focus-visible:ring-accent"
           aria-label={recoverLabel} title={recoverLabel}>{busy ? loadingLabel : recoverLabel}</button>
@@ -107,7 +134,7 @@ export default function CaptureCard({
         className="absolute inset-0 z-[1] cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       />
       <div className="snapvere-card-preview pointer-events-none relative aspect-video w-full bg-black/30">
-        <CapturePreview key={JSON.stringify(paths)} paths={paths} name={shot.name}
+        <CapturePreview key={JSON.stringify([shot.id, shot.sizeBytes, shot.createdAt, paths])} paths={paths} name={shot.name}
           video={video} unavailable={galleryText.previewUnavailable} shot={shot}
           recoverLabel={galleryText.recoverPreview} loadingLabel={t("Loading…")} failureLabel={galleryText.recoveryFailed} />
         {video && (

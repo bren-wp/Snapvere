@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createGalleryReconciler } from "../src/lib/galleryReconciliation.ts";
 import { galleryKeyboardShortcut } from "../src/lib/galleryKeyboard.ts";
+import { createPreviewRecoveryQueue } from "../src/lib/previewRecoveryQueue.ts";
 import {
   createGallerySelectionStore,
   galleryPreviewPaths,
@@ -211,4 +212,32 @@ test("gallery sort preference rejects unsupported values and survives storage er
   assert.equal(isGalleryOrder("DROP TABLE"), false);
   assert.equal(readGalleryOrder({ getItem: () => "invalid" }), "newest");
   assert.doesNotThrow(() => writeGalleryOrder("smallest", { setItem: () => { throw Error("unavailable"); } }));
+});
+
+test("preview recovery queue serializes native work and skips cancelled pending cards", async () => {
+  const queue = createPreviewRecoveryQueue(2);
+  const controller = new AbortController();
+  const cancelled = new AbortController();
+  let release;
+  const calls = [];
+  const first = queue.run(() => new Promise(resolve => { release = resolve; calls.push("first"); }), controller.signal);
+  const second = queue.run(async () => { calls.push("cancelled"); }, cancelled.signal);
+  const third = queue.run(async () => { calls.push("third"); return "ok"; }, controller.signal);
+  await assert.rejects(queue.run(async () => "overflow", controller.signal), /full/);
+  cancelled.abort();
+  await assert.rejects(second, /cancelled/);
+  assert.deepEqual(calls, ["first"]);
+  release("done");
+  assert.equal(await first, "done");
+  assert.equal(await third, "ok");
+  assert.deepEqual(calls, ["first", "third"]);
+});
+
+test("preview recovery continues after native rejection", async () => {
+  const queue = createPreviewRecoveryQueue();
+  const { signal } = new AbortController();
+  const failing = queue.run(async () => { throw Error("decode"); }, signal);
+  const next = queue.run(async () => 42, signal);
+  await assert.rejects(failing, /decode/);
+  assert.equal(await next, 42);
 });

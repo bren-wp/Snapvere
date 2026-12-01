@@ -485,15 +485,18 @@ impl Db {
         digest: &str,
     ) -> anyhow::Result<Option<Vec<u8>>> {
         let size = i64::try_from(size)?;
-        Ok(self.conn.query_row(
-            "SELECT p.webp FROM recovered_previews p
-             JOIN screenshots s ON s.id = p.screenshot_id
-             WHERE s.id = ?1 AND s.file_path = ?2 AND s.size_bytes = ?3
-               AND p.source_digest = ?4 AND length(p.webp) BETWEEN 12 AND 2097152
-               AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = s.id)",
-            params![id, path, size, digest],
-            |row| row.get(0),
-        ).optional()?)
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT p.webp FROM recovered_previews p
+                 JOIN screenshots s ON s.id = p.screenshot_id
+                 WHERE s.id = ?1 AND s.file_path = ?2 AND s.size_bytes = ?3
+                   AND p.source_digest = ?4 AND length(p.webp) BETWEEN 12 AND 2097152
+                   AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = s.id)",
+                params![id, path, size, digest],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Ograniči trajnu predmemoriju na 32 zapisa (najviše 64 MiB BLOB sadržaja).
@@ -1120,11 +1123,22 @@ mod gallery_tests {
             db.cached_preview(&item.id, &item.file_path, 64, &digest)?,
             Some(bytes.to_vec())
         );
-        assert!(db.cached_preview(&item.id, &item.file_path, 64, &other)?.is_none());
-        assert!(db.cached_preview(&item.id, &item.file_path, 63, &digest)?.is_none());
-        db.conn.execute("DELETE FROM screenshots WHERE id = ?1", params![item.id])?;
+        assert!(db
+            .cached_preview(&item.id, &item.file_path, 64, &other)?
+            .is_none());
+        assert!(db
+            .cached_preview(&item.id, &item.file_path, 63, &digest)?
+            .is_none());
+        db.conn.execute(
+            "DELETE FROM screenshots WHERE id = ?1",
+            params![item.id],
+        )?;
         assert_eq!(
-            db.conn.query_row("SELECT count(*) FROM recovered_previews", [], |row| row.get::<_, i64>(0))?,
+            db.conn.query_row(
+                "SELECT count(*) FROM recovered_previews",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?,
             0
         );
         Ok(())
@@ -1141,12 +1155,20 @@ mod gallery_tests {
             assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
         }
         assert_eq!(
-            db.conn.query_row("SELECT count(*) FROM recovered_previews", [], |row| row.get::<_, i64>(0))?,
+            db.conn.query_row(
+                "SELECT count(*) FROM recovered_previews",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?,
             32
         );
         assert!(db.get("item-0")?.is_some());
-        assert!(db.cached_preview("item-0", "/tmp/item-0.png", 64, &digest)?.is_none());
-        assert!(db.cached_preview("item-34", "/tmp/item-34.png", 64, &digest)?.is_some());
+        assert!(db
+            .cached_preview("item-0", "/tmp/item-0.png", 64, &digest)?
+            .is_none());
+        assert!(db
+            .cached_preview("item-34", "/tmp/item-34.png", 64, &digest)?
+            .is_some());
         Ok(())
     }
 

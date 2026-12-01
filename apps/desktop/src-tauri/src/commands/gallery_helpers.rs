@@ -261,13 +261,18 @@ pub(super) fn can_copy_image(file_bytes: u64, width: u32, height: u32) -> bool {
 
 /// Read once from a bounded source. Header validation and decoding
 /// consume the same bytes rather than reopening a mutable pathname.
-pub(super) fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String> {
-    let (file, expected) =
+#[cfg(test)]
+fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String> {
+    let (file, _) =
         crate::pinned_directory::open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)?;
-    decode_image_source(file, expected)
+    decode_copy_image_file(file)
 }
 
-fn decode_image_source(file: fs::File, expected: u64) -> Result<image::RgbaImage, String> {
+pub(super) fn decode_copy_image_file(file: fs::File) -> Result<image::RgbaImage, String> {
+    let expected = file.metadata().map_err(estr)?.len();
+    if expected == 0 || expected > MAX_CLIPBOARD_FILE_BYTES {
+        return Err("Clipboard image exceeds supported size".into());
+    }
     let bytes = read_image_source(file, expected)?;
     decode_image_bytes(&bytes, expected)
 }
@@ -361,9 +366,24 @@ fn read_preview_source(file: fs::File, size: u64) -> Result<Vec<u8>, String> {
 }
 
 fn valid_preview(bytes: &[u8]) -> bool {
-    (12..=2 * 1024 * 1024).contains(&bytes.len())
-        && bytes.starts_with(b"RIFF")
-        && &bytes[8..12] == b"WEBP"
+    if !(12..=2 * 1024 * 1024).contains(&bytes.len())
+        || !bytes.starts_with(b"RIFF")
+        || &bytes[8..12] != b"WEBP"
+    {
+        return false;
+    }
+    let mut reader = image::ImageReader::with_format(
+        std::io::Cursor::new(bytes),
+        image::ImageFormat::WebP,
+    );
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(480);
+    limits.max_image_height = Some(480);
+    limits.max_alloc = Some(8 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().is_ok_and(|image| {
+        image.width() > 0 && image.height() > 0 && image.width() <= 480 && image.height() <= 480
+    })
 }
 
 fn preview_from_bytes(source: &[u8], size: u64) -> Result<Vec<u8>, String> {
@@ -403,6 +423,34 @@ mod tests {
             image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (480, 240));
         assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn preview_cache_rejects_truncated_webp_and_oversized_dimensions() {
+        assert!(!valid_preview(b"RIFF1234WEBP"));
+        let image = image::RgbaImage::from_pixel(481, 1, image::Rgba([1, 2, 3, 255]));
+        let encoded = capture::encode(&image, ImageFormat::Webp, 80).unwrap();
+        assert!(!valid_preview(&encoded));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn clipboard_decodes_the_verified_handle_after_path_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        let saved = dir.path().join("original.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&path)
+            .unwrap();
+        let file = verified_media_file(&path, fs::metadata(&path).unwrap().len()).unwrap();
+        fs::rename(&path, &saved).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 8, 7, 255]))
+            .save(&path)
+            .unwrap();
+        assert_eq!(
+            *decode_copy_image_file(file).unwrap().get_pixel(0, 0),
+            image::Rgba([1, 2, 3, 255])
+        );
     }
 
     #[test]

@@ -14,7 +14,7 @@ mod record_windows;
 
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
-use gallery_helpers::{allow_media_dirs, decode_copy_image, media_path};
+use gallery_helpers::{allow_media_dirs, decode_copy_image_file, media_path};
 #[cfg(test)]
 use gallery_helpers::{can_copy_image, MAX_CLIPBOARD_FILE_BYTES};
 
@@ -2112,9 +2112,9 @@ pub async fn copy_media_image(
     id: String,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
-    let (path, _verified_file) = media_path(&app, &id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let img = decode_copy_image(&path)?;
+        let (_path, file) = media_path(&app, &id)?;
+        let img = decode_copy_image_file(file)?;
         copy_rgba_to_clipboard(&app, &img)
     })
     .await
