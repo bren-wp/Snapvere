@@ -44,7 +44,19 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const baseImg = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [operation, setOperation] = useState<"save" | "export" | "copy" | null>(null);
+  const operationLock = useRef(false);
+  const beginOperation = (action: "save" | "export" | "copy") => {
+    if (!ready || operationLock.current) return false;
+    operationLock.current = true;
+    setOperation(action);
+    setNotice(null);
+    return true;
+  };
+  const endOperation = () => {
+    operationLock.current = false;
+    setOperation(null);
+  };
 
   const [tool, setTool] = useState<EditorTool>("arrow");
   const [color, setColor] = useState("#ef4444");
@@ -203,6 +215,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     return canvasRef.current!.toDataURL("image/png").split(",")[1];
   };
   const onSave = async () => {
+    if (!beginOperation("save")) return;
     try {
       const { format, quality } = await readCapturePreferences();
       await ipc.saveEditedImage(exportBase64(), format, quality);
@@ -210,11 +223,12 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     } catch (e) {
       setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
       console.error(e);
+    } finally {
+      endOperation();
     }
   };
   const onSaveAs = async () => {
-    if (exporting) return;
-    setExporting(true);
+    if (!beginOperation("export")) return;
     try {
       const { format, quality } = await readCapturePreferences();
       // The native backend owns the file picker; the webview never supplies a path.
@@ -224,16 +238,19 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
       console.error(e);
     } finally {
-      setExporting(false);
+      endOperation();
     }
   };
   const onCopy = async () => {
+    if (!beginOperation("copy")) return;
     try {
       await ipc.copyBase64ToClipboard(exportBase64());
       setNotice(t("Image copied to clipboard."));
     } catch (e) {
       setNotice(`${t("Could not copy image:")} ${String(e)}`);
       console.error(e);
+    } finally {
+      endOperation();
     }
   };
 
@@ -290,14 +307,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
             <Redo2 size={18} />
           </IconBtn>
           <div className="mx-1 h-5 w-px bg-border" />
-          <button type="button" onClick={onCopy} disabled={!ready} className="snapvere-btn-secondary flex items-center gap-2 rounded-full px-3 py-1.5 text-sm hover:bg-elevated">
-            <Copy size={16} /> {t("Copy")}
+          <button type="button" onClick={onCopy} disabled={!ready || operation !== null} aria-busy={operation === "copy"} className="snapvere-btn-secondary flex items-center gap-2 rounded-full px-3 py-1.5 text-sm hover:bg-elevated">
+            {operation === "copy" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Copy size={16} />} {t("Copy")}
           </button>
-          <button type="button" onClick={onSaveAs} disabled={!ready || exporting} aria-label={t("Save image as a new file")} className="snapvere-btn-secondary flex items-center gap-2 rounded-full px-3 py-1.5 text-sm hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-40">
-            <FileDown size={16} /> {t(exporting ? "Exporting…" : "Save As")}
+          <button type="button" onClick={onSaveAs} disabled={!ready || operation !== null} aria-busy={operation === "export"} aria-label={t("Save image as a new file")} className="snapvere-btn-secondary flex items-center gap-2 rounded-full px-3 py-1.5 text-sm hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-40">
+            {operation === "export" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <FileDown size={16} />} {t(operation === "export" ? "Exporting…" : "Save As")}
           </button>
-          <button type="button" onClick={onSave} disabled={!ready} className="snapvere-btn-primary flex items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-sm text-white hover:opacity-90">
-            <Save size={16} /> {t("Save")}
+          <button type="button" onClick={onSave} disabled={!ready || operation !== null} aria-busy={operation === "save"} className="snapvere-btn-primary flex items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-sm text-white hover:opacity-90">
+            {operation === "save" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Save size={16} />} {t(operation === "save" ? "Saving…" : "Save")}
           </button>
         </div>
       </div>

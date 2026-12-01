@@ -77,7 +77,7 @@ assert "length: 6" in pro_profiles, "Pro must retain six local custom profiles"
 for action in ("all", "images", "videos", "recent", "tagged", "invert", "week", "large", "untagged"):
     assert f'"{action}"' in pro_selection, f"Missing Pro smart selection: {action}"
 assert "PRO_BATCH_LIMIT = 100" in pro_selection
-assert "IS_PRO ? \"snapvere-pro-shell\" : \"\"" in pro_frame, "Pro branding must appear on every main window"
+assert "IS_PRO" not in pro_frame and "snapvere-pro-edition-mark" not in pro_frame, "All windows must use the shared brand"
 assert 'openSettings("recording")' in pro_home, "Pro recording profiles shortcut must open the real settings tab"
 assert 'snapvere:settings-tab' in pro_settings, "Pro settings must honor tab navigation"
 assert "selectProBatch" in pro_home, "Pro smart selection must be accessible"
