@@ -24,8 +24,13 @@ def release_catalog(release):
             or not SEMVER.fullmatch(tag[1:]) or any(int(p)>999999 for p in tag[1:].split("."))):
         raise ValueError("Expected published stable release")
     assets = release.get("assets", [])
-    expected = set(PACKAGE_NAMES) | EXTRA
-    if len(assets) != 13 or {a["name"] for a in assets} != expected:
+    # Old published releases have a separate package inventory. Never
+    # require those historical packages for the unified 1.0.2+ release.
+    package_names = set(PACKAGE_NAMES)
+    if tuple(map(int, tag[1:].split("."))) < (1, 0, 2):
+        package_names |= {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
+    expected = package_names | EXTRA
+    if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
         raise ValueError("Release asset inventory incomplete")
     for a in assets:
         if (a.get("state") != "uploaded" or type(a.get("size")) is not int or a["size"] < 1
@@ -33,7 +38,7 @@ def release_catalog(release):
                 or a.get("browser_download_url") != f"https://github.com/bren-wp/Snapvere/releases/download/{tag}/{a['name']}"):
             raise ValueError("Missing or unexpected asset metadata")
     packages = [{"name": a["name"], "size": a["size"], "sha256": a["digest"][7:]}
-                for a in assets if a["name"] in PACKAGE_NAMES]
+                for a in assets if a["name"] in package_names]
     if any(p["size"] < 1000000 for p in packages):
         raise ValueError("Unexpectedly small binary")
     # Full-release inventory is verified above, but none of those binaries
