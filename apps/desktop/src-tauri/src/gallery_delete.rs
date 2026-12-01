@@ -444,7 +444,9 @@ pub(crate) fn publish_verified_sibling(
     ensure!(
         crate::pinned_directory::file_identity(&published).map_err(anyhow::Error::msg)?
             == native_id
-            && stamp.rsplit_once(':').is_some_and(|(_, hash)| hash == digest),
+            && stamp
+                .rsplit_once(':')
+                .is_some_and(|(_, hash)| hash == digest),
         "Published capture identity or digest changed"
     );
     directory.sync_entries().map_err(anyhow::Error::msg)

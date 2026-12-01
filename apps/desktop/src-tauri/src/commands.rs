@@ -2379,11 +2379,7 @@ pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
-        .title(if cfg!(feature = "pro") {
-            "Snapvere Pro"
-        } else {
-            "Snapvere"
-        })
+        .title("Snapvere")
         .inner_size(1120.0, 740.0)
         .min_inner_size(880.0, 560.0)
         .center()
@@ -2405,11 +2401,7 @@ pub fn open_settings(app: &AppHandle) -> Result<(), String> {
         "settings",
         WebviewUrl::App("index.html#settings".into()),
     )
-    .title(if cfg!(feature = "pro") {
-        "Snapvere Pro — Settings"
-    } else {
-        "Snapvere — Settings"
-    })
+    .title("Snapvere — Settings")
     .inner_size(880.0, 680.0)
     .center()
     .build()

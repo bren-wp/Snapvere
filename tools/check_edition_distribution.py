@@ -11,15 +11,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 read = lambda p: (root / p).read_text(encoding="utf-8")
-free = json.loads(read("apps/desktop/src-tauri/tauri.conf.json"))
-pro = json.loads(read("apps/desktop/src-tauri/tauri.pro.conf.json"))
-assert free["productName"] == "Snapvere" and pro["productName"] == "Snapvere Pro"
-assert free["identifier"] == "com.brendigo.snapvere"
-assert pro["identifier"] == "com.brendigo.snapvere.pro"
-assert free["identifier"] != pro["identifier"]
-assert pro["app"]["windows"][0]["title"] == "Snapvere Pro"
-cargo = read("apps/desktop/src-tauri/Cargo.toml")
-assert re.search(r"(?m)^pro\s*=\s*\[\s*\]", cargo), "Native Pro feature missing"
+config = json.loads(read("apps/desktop/src-tauri/tauri.conf.json"))
+assert config["productName"] == "Snapvere"
+assert config["identifier"] == "com.brendigo.snapvere"
+assert not (root / "apps/desktop/src-tauri/tauri.pro.conf.json").exists()
 commands = read("apps/desktop/src-tauri/src/commands.rs")
 native = read("apps/desktop/src-tauri/src/commands/pro_batch.rs")
 lib = read("apps/desktop/src-tauri/src/lib.rs")
@@ -92,8 +87,9 @@ assert "BatchImageScratch" in native and "try_reserve_exact" in native
 assert "tests/proSavedWorkspaces.test.mjs" in read("apps/desktop/package.json")
 assert "tests/latestPreviewRequest.test.mjs" in read("apps/desktop/package.json")
 frontend = read("apps/desktop/src/lib/edition.ts")
-assert 'VITE_SNAPVERE_EDITION === "pro"' in frontend
-assert "import.meta" in frontend
+assert 'export const APP_NAME = "Snapvere";' in frontend
+assert "VITE_SNAPVERE_EDITION" not in frontend
+assert "IS_PRO" not in frontend
 assert "export const STUDIO_ENABLED = true;" in frontend
 for source in (pro_home, pro_settings, read("apps/desktop/src/components/viewer/VideoStage.tsx")):
     assert "STUDIO_ENABLED" in source and "IS_PRO" not in source, "Tools must not depend on legacy edition"

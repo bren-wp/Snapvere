@@ -2,7 +2,7 @@
 // Snapvere by Brendigo
 declare(strict_types=1);
 function update_names(): array {
-    return ['Snapvere-Update.exe','Snapvere-Pro-Update.exe','Snapvere-Linux-Update.svpatch','Snapvere-Pro-Linux-Update.svpatch'];
+    return ['Snapvere-Update.exe','Snapvere-Linux-Update.svpatch'];
 }
 function update_version(mixed $v): bool {
     return is_string($v) && preg_match('/\A(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\z/',$v)===1;
@@ -26,7 +26,7 @@ function update_catalog(string $path,string $trustedKey=UPDATE_PUBLIC_KEY_HEX): 
     }
     if (!is_array($d)||($d['product']??'')!=='snapvere-installed-delta-v1'||
         ($d['channel']??'')!=='stable'||!update_version($d['version']??null)||
-        !is_array($d['packages']??null)||count($d['packages'])>4) return null;
+        !is_array($d['packages']??null)||count($d['packages'])>2) return null;
     if ($d['packages']!==[]&&!$authenticated) return null;
     $remaining=array_fill_keys(update_names(),true);
     foreach ($d['packages'] as $p) {
