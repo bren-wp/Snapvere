@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
-"""Fail CI if either edition silently loses native isolation or release assets.
+"""Fail CI if the unified distribution loses tools, native security or release assets.
 
 Source-level policy only: not a substitute for executable signature,
 filesystem sandbox, Fedora QA, or paid-license/hosted-backend validation.
@@ -48,14 +48,11 @@ for forbidden in ("reqwest::", "TcpStream::", "HttpClient::", "std::net::",
 quality = read(".github/workflows/quality.yml")
 release = read(".github/workflows/release.yml")
 for name, source in (("quality", quality), ("release", release)):
-    assert "VITE_SNAPVERE_EDITION" in source, f"{name}: missing Pro frontend build"
-    assert "--features pro --config src-tauri/tauri.pro.conf.json" in source
-    assert "cargo test --features pro --locked" in source, f"{name}: no Pro native tests"
+    assert "Snapvere-Pro-" not in source, f"{name}: separate Pro packages remain"
+    assert "--config src-tauri/tauri.pro.conf.json" not in source
     for artifact in (
         "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi",
-        "Snapvere-Pro-Portable.exe", "Snapvere-Pro-Setup.exe", "Snapvere-Pro-Setup.msi",
         "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage",
-        "Snapvere-Pro-Linux-amd64.deb", "Snapvere-Pro-Linux-x86_64.AppImage",
     ):
         assert artifact in source, f"{name}: missing {artifact}"
 assert "draft: true" in release and "prerelease: true" in release
@@ -103,4 +100,4 @@ for source in (pro_home, pro_settings, read("apps/desktop/src/components/viewer/
 assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/audio.rs")
 assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/worker.rs")
 assert '#[cfg(feature = "pro")]' not in read("apps/desktop/src-tauri/src/record/linux_audio.rs")
-print("Free/Pro contracts verified: native security, explicit local export, ten packages, draft-first release")
+print("Unified distribution verified: native security, explicit local export, five packages, draft-first release")

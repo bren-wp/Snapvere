@@ -2,7 +2,7 @@
 # Snapvere by Brendigo
 """Generate the informational release catalog for the official update server.
 
-With --packages-dir, include all ten exact package sizes and SHA-256 digests.
+With --packages-dir, include all five exact package sizes and SHA-256 digests.
 Without packages, generate a legacy version-only rehearsal notice.
 Neither form is a signed updater payload or proof of deployment.
 """
@@ -19,7 +19,7 @@ SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 
 PACKAGE_NAMES = tuple(
     prefix + suffix
-    for prefix in ("Snapvere", "Snapvere-Pro")
+    for prefix in ("Snapvere",)
     for suffix in ("-Setup.exe", "-Setup.msi", "-Portable.exe",
                    "-Linux-amd64.deb", "-Linux-x86_64.AppImage")
 )
