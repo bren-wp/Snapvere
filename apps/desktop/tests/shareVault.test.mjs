@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SHARE_VAULT_KEY, sealShareVault, openShareVault, editShareVault, TRANSFER_VAULT_KEY, saveTransferCheckpoint, loadTransferCheckpoint, removeTransferCheckpoint, checkpointMatchesCapture, captureDigest } from "../src/lib/shareVault.ts";
+import { protectedPassphraseKey, forgetProtectedPassphrase, SHARE_VAULT_KEY, sealShareVault, openShareVault, editShareVault, TRANSFER_VAULT_KEY, saveTransferCheckpoint, loadTransferCheckpoint, removeTransferCheckpoint, checkpointMatchesCapture, captureDigest } from "../src/lib/shareVault.ts";
 const password="fixture passphrase only";
 const record={url:"https://snpv.re/"+"a".repeat(43),revocation:"b".repeat(43),expiresAt:1700003600000};
 test("local share vault encrypts links and revocation secrets and rejects tampering",async()=>{
@@ -53,4 +53,17 @@ test("encrypted checkpoint binds capture and digest and refuses overwriting a di
  assert.equal(values.get(TRANSFER_VAULT_KEY),raw);
  await removeTransferCheckpoint(store,password,capture);
  assert.equal(await loadTransferCheckpoint(store,password),null);
+});
+
+test("forgetting a protected passphrase is scope-bound and preserves encrypted records",()=>{
+ const history=protectedPassphraseKey("history"), transfer=protectedPassphraseKey("transfer");
+ const values=new Map([[history,"wrapped-history"],[transfer,"wrapped-transfer"],[SHARE_VAULT_KEY,"encrypted-history"],[TRANSFER_VAULT_KEY,"encrypted-transfer"]]);
+ const store={getItem:k=>values.get(k)??null,removeItem:k=>values.delete(k)};
+ assert.throws(()=>forgetProtectedPassphrase(store,"history","stale"));
+ assert.equal(values.get(history),"wrapped-history");
+ forgetProtectedPassphrase(store,"history","wrapped-history");
+ assert.equal(values.has(history),false);
+ assert.equal(values.get(transfer),"wrapped-transfer");
+ assert.equal(values.get(SHARE_VAULT_KEY),"encrypted-history");
+ assert.equal(values.get(TRANSFER_VAULT_KEY),"encrypted-transfer");
 });

@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "./BrandNotice";
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import BrandMark from "./BrandMark";
@@ -307,7 +308,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   <label className="mb-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={stun} disabled={directBusy} onChange={e=>setStun(e.target.checked)}/>{discovery}</label>
   <div className="mb-4 space-y-3"><button type="button" disabled={directBusy||busy||checkpointBusy||vaultBusy||shot.sizeBytes<1||shot.sizeBytes>8*1024**3} className="snapvere-btn-primary rounded-full px-4 py-2 text-sm disabled:opacity-50" onClick={()=>void direct()}>{createLink}</button>
    {directLink&&<><label className="block text-sm">{t.link}<input readOnly value={directLink} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label><button type="button" className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>void navigator.clipboard.writeText(directLink).then(()=>setDirectCopied(true)).catch(()=>setError(true))}>{directCopied?t.copied:t.copy}</button></>}
-   {(directBusy||directEvent)&&<p role="status" className="text-sm text-muted">{directEvent?({waiting,connected,sending,complete:finished,failed})[directEvent.phase]:preparing}</p>}
+   {(directBusy||directEvent)&&<BrandNotice severity={directEvent?.phase==="failed"?"error":"info"}>{directEvent?({waiting,connected,sending,complete:finished,failed})[directEvent.phase]:preparing}</BrandNotice>}
    {directEvent?.phase==="sending"&&<progress className="w-full" aria-label={sending} value={directEvent.sent} max={directEvent.total}/>}
    {directBusy&&<button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm" onClick={()=>directAbort.current?.abort()}>{actions.cancel}</button>}
   </div>
@@ -333,9 +334,9 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
    onRestore={saved=>{setPendingGrant(saved.grant);setGrant(saved.grant);setError(false);setNotice("");}}/>
   <ShareVaultPanel language={language} result={result} disabled={busy||checkpointBusy||Boolean(pendingGrant)} onBusy={setVaultBusy} onSelect={record=>{setResult(record);setRecovered(true);setRevoked(false);setConfirmRevoke(false);setCopied(false);setError(false);setNotice("");}}/>
   </fieldset>
-  {notice&&<p role="status" className="mt-3 text-sm text-muted">{notice}</p>}
+  {notice&&<BrandNotice className="mt-3">{notice}</BrandNotice>}
   {busy&&!result&&<button type="button" onClick={()=>controller.current?.abort()} className="snapvere-btn-secondary mt-3 rounded-full px-4 py-2 text-sm">{actions.cancel}</button>}
-  {error&&<p role="alert" className="mt-3 text-sm text-danger">{recovery.failed}</p>}
+  {error&&<BrandNotice severity="error" className="mt-3">{recovery.failed}</BrandNotice>}
   <button type="button" disabled={busy||checkpointBusy||vaultBusy||directBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
  </dialog>;
 }

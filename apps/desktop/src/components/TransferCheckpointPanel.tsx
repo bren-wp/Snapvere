@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "./BrandNotice";
 import { useRef, useState } from "react";
 import WindowsVaultPassphrase from "./WindowsVaultPassphrase";
 import { checkpointMatchesCapture, loadTransferCheckpoint, removeTransferCheckpoint, saveTransferCheckpoint, type TransferCheckpoint } from "../lib/shareVault";
@@ -48,6 +49,6 @@ export default function TransferCheckpointPanel({shot,language,checkpoint,passwo
    <button type="button" disabled={disabled||busy||password.length<12} onClick={()=>void act("remove")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{remove}</button>
   </div>
   <WindowsVaultPassphrase scope="transfer" language={language} password={password} disabled={disabled||busy} onPassword={setPassword} onBusy={value=>{setBusy(value);onBusy(value);}} validate={async secret=>{const saved=await loadTransferCheckpoint(localStorage,secret);if(!saved||!checkpointMatchesCapture(saved,shot))throw new Error();}}/>
-  {message&&<p role={error?"alert":"status"} className={error?"mt-2 text-xs text-danger":"mt-2 text-xs text-muted"}>{message}</p>}
+  {message&&<BrandNotice severity={error?"error":"info"} className="mt-2">{message}</BrandNotice>}
  </details>;
 }

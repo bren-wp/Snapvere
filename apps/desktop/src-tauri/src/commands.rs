@@ -2383,7 +2383,7 @@ pub async fn begin_share_media(
                 shot.size_bytes as f64 / 1048576.0,
                 labels[1]
             ))
-            .title(labels[0])
+            .title(format!("Snapvere — {}", labels[0]))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
                 labels[2].to_owned(),
@@ -2467,7 +2467,7 @@ pub async fn unprotect_vault_passphrase(
         let confirmed = app
             .dialog()
             .message(labels[1])
-            .title(labels[0])
+            .title(format!("Snapvere — {}", labels[0]))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
                 labels[2].to_owned(),
@@ -2516,13 +2516,16 @@ pub async fn delete_screenshot(
         let name: String = shot
             .name
             .chars()
-            .filter(|ch| !ch.is_control())
+            .filter(|ch| {
+                !ch.is_control()
+                    && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
             .take(200)
             .collect();
         let confirmed = app
             .dialog()
             .message(format!("\"{name}\" — {warning}"))
-            .title(title)
+            .title(format!("Snapvere — {title}"))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
                 labels[3].to_owned(),
@@ -2569,13 +2572,16 @@ pub async fn restore_latest_quarantined_capture(
             let title = crate::tray_locale::quarantine_restore_title(&language);
             let name: String = name
                 .chars()
-                .filter(|ch| !ch.is_control())
+                .filter(|ch| {
+                !ch.is_control()
+                    && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
                 .take(200)
                 .collect();
             let confirmed = app
                 .dialog()
                 .message(name)
-                .title(title)
+                .title(format!("Snapvere — {title}"))
                 .kind(MessageDialogKind::Info)
                 .buttons(MessageDialogButtons::OkCancel)
                 .parent(&window)
