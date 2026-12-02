@@ -205,3 +205,14 @@ test("monitor selection and cursor zoom controls are translated in all shipped l
     if (code !== "en") assert.notEqual(labels.regionHint, recordingSetupCopy("en").regionHint);
   }
 });
+
+test("recording startup and no-frame failures have actionable localized text", () => {
+  const keys = ["No screen frame received within five active seconds. Restart recording or select another monitor.","Recording selection monitor is unavailable","Recording ended during startup","Could not start capture worker.","A recording or capture is already in progress.","Recording contains no frames."];
+  for (const { code } of LANGUAGES) {
+    for (const key of keys) {
+      assert.ok(hasTranslationKey(key));
+      assert.ok(translate(code, key).trim());
+      if (code !== "en") assert.notEqual(translate(code, key), key);
+    }
+  }
+});
