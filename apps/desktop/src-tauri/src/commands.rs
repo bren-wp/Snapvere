@@ -53,10 +53,6 @@ fn estr<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn capture_failure_toast(error: &str) -> &'static str {
-    #[cfg(target_os = "macos")]
-    if error == crate::macos_permissions::SCREEN_CAPTURE_DENIED {
-        return crate::macos_permissions::SCREEN_CAPTURE_DENIED;
-    }
     let _ = error;
     "Screen capture failed. Open Diagnostics for details."
 }
@@ -87,10 +83,8 @@ fn platform_capabilities() -> PlatformCapabilities {
     PlatformCapabilities {
         os: if cfg!(windows) {
             "windows"
-        } else if cfg!(target_os = "linux") {
-            "linux"
         } else {
-            "macos"
+            "linux"
         },
         mp4: cfg!(windows),
         microphone: cfg!(windows),
@@ -749,7 +743,6 @@ fn cursor_pos(app: &AppHandle) -> (i32, i32) {
 /// Izuzmi prozor iz SVAKOG snimanja/capture-a ekrana (Windows 10 2004+).
 ///
 /// Bez ovoga bi HUD s tajmerom i sam overlay završili u snimci cijelog monitora —
-/// macOS svoju traku skriva na isti način.
 #[cfg(windows)]
 fn exclude_from_capture(win: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::HWND;
@@ -1090,8 +1083,6 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
 /// Never write a transient frozen.png to disk or depend on asset:// grants:
 /// the overlay receives the pixels over a scoped Tauri IPC command.
 fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    crate::macos_permissions::request_for_user_capture()?;
     let (cx, cy) = cursor_pos(app);
     let t = std::time::Instant::now();
     let token = Utc::now().timestamp_millis();

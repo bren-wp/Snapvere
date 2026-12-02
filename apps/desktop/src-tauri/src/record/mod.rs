@@ -305,8 +305,6 @@ pub fn start(
     if cursor_zoom && !cfg!(windows) {
         return Err("Cursor zoom is currently supported on Windows only".into());
     }
-    #[cfg(target_os = "macos")]
-    crate::macos_permissions::require_screen_capture()?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     if opts.format == RecordFormat::Mp4 && opts.capture_cursor {
         return Err("Experimental Linux MP4 requires cursor capture to be disabled".into());

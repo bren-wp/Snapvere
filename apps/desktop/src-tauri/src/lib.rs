@@ -1,14 +1,15 @@
 //! Snapvere by Brendigo — Tauri 2 desktop core.
 //! Initializes the native capture services, notification-area icon and command boundary.
 
+#[cfg(not(any(windows, target_os = "linux")))]
+compile_error!("Snapvere supports Windows and Linux only.");
+
 mod capture;
 mod commands;
 mod credential_vault;
 mod db;
 mod gallery_delete;
 mod logging;
-#[cfg(target_os = "macos")]
-mod macos_permissions;
 mod media_journal;
 mod models;
 mod pinned_directory;
@@ -27,7 +28,6 @@ use db::Db;
 use logging::log;
 use state::AppState;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Panic hook prije svega ostalog — inače prvi panic prođe bez traga.
     logging::install_panic_hook();
@@ -61,10 +61,11 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![startup::BACKGROUND_START_ARG]),
-        ))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args([startup::BACKGROUND_START_ARG])
+                .build(),
+        )
         // ── setup: log, baza, tray, hotkeyi ──────────────────────
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
