@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "../components/BrandNotice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -321,9 +322,9 @@ function RecordingOverlay({ sessionId }: { sessionId: string }) {
       onMouseLeave={onUp}
     >
       {redactError && (
-        <div role="alert" className="absolute left-4 top-4 z-50 rounded-lg bg-black/90 px-3 py-2 text-sm text-white">
+        <BrandNotice severity="error" className="absolute left-4 top-4 z-50 pointer-events-none">
           {t("Redaction update failed. Check recording before resuming.")}
-        </div>
+        </BrandNotice>
       )}
       <canvas
         ref={canvasRef}

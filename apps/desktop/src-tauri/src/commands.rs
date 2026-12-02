@@ -2172,7 +2172,9 @@ pub async fn verify_gallery_media(
         let state = app.state::<AppState>();
         let shot = {
             let db = lock(&state.db);
-            if db.has_pending_rename(&id).map_err(estr)? {
+            if db.has_pending_rename(&id).map_err(estr)?
+                || db.pending_delete(&id).map_err(estr)?.is_some()
+            {
                 return Err("Media operation pending".into());
             }
             db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
@@ -2351,8 +2353,6 @@ pub async fn begin_share_media(
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-
         // Hold the local media operation guard, not the database mutex,
         // during the native consent dialog. Bind consent to the same handle.
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -2374,21 +2374,14 @@ pub async fn begin_share_media(
             })
             .take(200)
             .collect();
-        let confirmed = app
-            .dialog()
-            .message(format!(
-                "\"{name}\" — {:.2} MiB\n\n{}",
-                shot.size_bytes as f64 / 1048576.0,
-                labels[1]
-            ))
-            .title(labels[0])
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                labels[2].to_owned(),
-                labels[3].to_owned(),
-            ))
-            .parent(&window)
-            .blocking_show();
+        let message = format!(
+            "\"{name}\" — {:.2} MiB\n\n{}",
+            shot.size_bytes as f64 / 1048576.0,
+            labels[1]
+        );
+        let confirmed = crate::native_consent::confirm(
+            &app, &window, labels[0], &message, labels[2], labels[3],
+        )?;
         if !confirmed {
             return Err("Share cancelled".into());
         }
@@ -2458,21 +2451,11 @@ pub async fn unprotect_vault_passphrase(
         return Err("Windows credential protection unavailable".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-
         let language = get_app_language(window.clone(), app.clone())?;
         let labels = crate::tray_locale::vault_unlock_labels(&language);
-        let confirmed = app
-            .dialog()
-            .message(labels[1])
-            .title(labels[0])
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                labels[2].to_owned(),
-                labels[3].to_owned(),
-            ))
-            .parent(&window)
-            .blocking_show();
+        let confirmed = crate::native_consent::confirm(
+            &app, &window, labels[0], labels[1], labels[2], labels[3],
+        )?;
         if !confirmed {
             return Err("Vault unlock cancelled".into());
         }
@@ -2490,8 +2473,6 @@ pub async fn delete_screenshot(
 ) -> Result<bool, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-
         // Serialize with Save As and native batch export, without holding a
         // database lock while the user decides.
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -2514,20 +2495,15 @@ pub async fn delete_screenshot(
         let name: String = shot
             .name
             .chars()
-            .filter(|ch| !ch.is_control())
+            .filter(|ch| {
+                !ch.is_control()
+                    && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
             .take(200)
             .collect();
-        let confirmed = app
-            .dialog()
-            .message(format!("\"{name}\" — {warning}"))
-            .title(title)
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                labels[3].to_owned(),
-                labels[4].to_owned(),
-            ))
-            .parent(&window)
-            .blocking_show();
+        let message = format!("\"{name}\" — {warning}");
+        let confirmed =
+            crate::native_consent::confirm(&app, &window, title, &message, labels[3], labels[4])?;
         if !confirmed {
             return Ok(false);
         }
@@ -2556,8 +2532,6 @@ pub async fn restore_latest_quarantined_capture(
     #[cfg(target_os = "linux")]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-
             let _guard = image_export::SaveAsGuard::acquire()?;
             let state = app.state::<AppState>();
             let Some((id, name)) = lock(&state.db).latest_quarantine().map_err(estr)? else {
@@ -2567,17 +2541,16 @@ pub async fn restore_latest_quarantined_capture(
             let title = crate::tray_locale::quarantine_restore_title(&language);
             let name: String = name
                 .chars()
-                .filter(|ch| !ch.is_control())
+                .filter(|ch| {
+                    !ch.is_control()
+                        && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
                 .take(200)
                 .collect();
-            let confirmed = app
-                .dialog()
-                .message(name)
-                .title(title)
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancel)
-                .parent(&window)
-                .blocking_show();
+            let accept = crate::tray_locale::quarantine_restore_action(&language);
+            let cancel = crate::tray_locale::deletion_labels(&language)[4];
+            let confirmed =
+                crate::native_consent::confirm(&app, &window, title, &name, accept, cancel)?;
             if !confirmed {
                 return Ok(false);
             }

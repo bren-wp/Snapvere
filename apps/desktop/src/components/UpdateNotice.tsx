@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "./BrandNotice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BellRing } from "lucide-react";
 import { ipc } from "../lib/ipc";
@@ -422,7 +423,7 @@ export default function UpdateNotice({
         <p className="text-muted">{state === "checking" ? w.checking : state === "error" ? w.unreachable : state === "idle" ? w.disabled : w.upToDate}</p>
       )}
       {mode === "settings" && available&&!selectedPackage&&<p className="mt-2 text-xs text-muted">{noPackage}</p>}
-      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><p role="status">{downloadState==="saving"?saving:downloadState==="saved"?saved:failed}</p>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}</div>}
+      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="saved"?saved:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}</div>}
       {mode === "settings" && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <button type="button" disabled={state === "checking"||downloadState==="saving"} onClick={() => void check()}

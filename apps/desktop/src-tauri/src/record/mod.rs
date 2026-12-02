@@ -846,7 +846,7 @@ fn finish_session(
                 Done {
                     session_id: ctl.session_id.clone(),
                     screenshot: None,
-                    error: Some("Snimka nema nijedan frame".into()),
+                    error: Some("Recording contains no frames.".into()),
                     cancelled: false,
                 }
             } else {

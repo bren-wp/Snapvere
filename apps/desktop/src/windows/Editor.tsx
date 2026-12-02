@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "../components/BrandNotice";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
@@ -273,7 +274,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   return (
     <WindowFrame title={`Snapvere — ${t("Editor")}`}>
       <div className="flex min-h-0 flex-1 flex-col text-text">
-      {notice && <p role="status" aria-live="polite" className="snapvere-editor-notice px-4 py-2 text-xs">{notice}</p>}
+      {notice && <BrandNotice className="snapvere-editor-notice">{notice}</BrandNotice>}
       {/* kontekstni bar */}
       <div className="snapvere-editor-toolbar flex flex-wrap items-center gap-3 px-3 py-2">
         <div className="snapvere-editor-heading" aria-label={t("Image editor")}>

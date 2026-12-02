@@ -35,8 +35,8 @@ pub(super) fn allow_media_dirs(app: &AppHandle, items: &[Screenshot]) {
 pub(super) fn media_path(app: &AppHandle, id: &str) -> Result<(PathBuf, fs::File), String> {
     let state = app.state::<AppState>();
     let db = lock(&state.db);
-    if db.has_pending_rename(id).map_err(estr)? {
-        return Err("Media rename recovery is pending".into());
+    if db.has_pending_rename(id).map_err(estr)? || db.pending_delete(id).map_err(estr)?.is_some() {
+        return Err("Media operation recovery is pending".into());
     }
     let shot = db
         .get(id)

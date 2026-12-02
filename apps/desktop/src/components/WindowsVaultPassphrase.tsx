@@ -1,7 +1,9 @@
 // Snapvere by Brendigo
+import BrandNotice from "./BrandNotice";
 import { useEffect, useRef, useState } from "react";
 import { ipc } from "../lib/ipc";
-import { SHARE_VAULT_KEY, TRANSFER_VAULT_KEY } from "../lib/shareVault";
+import { SHARE_VAULT_KEY, TRANSFER_VAULT_KEY, protectedPassphraseKey, forgetProtectedPassphrase } from "../lib/shareVault";
+import { normalizeLanguage, translate } from "../lib/i18n";
 
 const copy:Record<string,readonly [string,string,string,string,string,string]>={
  en:["Remember with Windows","Use Windows saved passphrase","Forget saved passphrase","Windows protection unavailable or passphrase incorrect.","Forget the Windows-protected passphrase? Your encrypted records will remain.","Passphrase protected by your Windows user account."],
@@ -25,20 +27,32 @@ export default function WindowsVaultPassphrase({scope,language,password,disabled
  const [remember,useSaved,forget,failed,confirmForget,protectedText]=copy[language]??copy.en;
  const [supported,setSupported]=useState(false),[saved,setSaved]=useState(false),[error,setError]=useState(false);
  const running=useRef(false),element=useRef<HTMLDivElement>(null);
- const key="snapvere-dpapi-"+scope+"-v1";
+ const pendingForget=useRef<string|null>(null);
+ const [confirming,setConfirming]=useState(false);
+ const key=protectedPassphraseKey(scope);
  const recordKey=scope==="history"?SHARE_VAULT_KEY:TRANSFER_VAULT_KEY;
  useEffect(()=>{
   let active=true;
+  pendingForget.current=null;setConfirming(false);
   void ipc.getPlatformCapabilities().then(cap=>{
    if(active&&cap.os==="windows"){
     setSaved(localStorage.getItem(key)!==null);setSupported(true);
    }
   }).catch(()=>{});
-  return()=>{active=false;};
+  return()=>{active=false;pendingForget.current=null;};
  },[key]);
  if(!supported)return null;
  let hasRecord=false;
  try{hasRecord=localStorage.getItem(recordKey)!==null;}catch{/* no storage fallback */}
+ function requestForget(){
+  if(running.current||disabled)return;
+  try{
+   const previous=localStorage.getItem(key);
+   if(previous===null){setSaved(false);return;}
+   pendingForget.current=previous;setConfirming(true);setError(false);
+  }catch{setError(true);}
+ }
+ function cancelForget(){pendingForget.current=null;setConfirming(false);}
  async function act(action:"remember"|"use"|"forget"){
   if(running.current||disabled)return;
   running.current=true;onBusy(true);setError(false);
@@ -57,9 +71,12 @@ export default function WindowsVaultPassphrase({scope,language,password,disabled
     await validate(secret);
     if(localStorage.getItem(key)!==previous)throw new Error();
     if(element.current?.closest("details")?.open)onPassword(secret);
-   }else if(previous!==null&&window.confirm(confirmForget)){
-    if(localStorage.getItem(key)!==previous)throw new Error();
-    localStorage.removeItem(key);setSaved(false);onPassword("");
+   }else if(action==="forget"){
+    const confirmed=pendingForget.current;
+    cancelForget();
+    if(confirmed===null)throw new Error();
+    forgetProtectedPassphrase(localStorage,scope,confirmed);
+    setSaved(false);onPassword("");
    }
   }catch{setError(true);}
   finally{running.current=false;onBusy(false);}
@@ -68,9 +85,16 @@ export default function WindowsVaultPassphrase({scope,language,password,disabled
   {saved&&<p className="text-xs text-muted">{protectedText}</p>}
   <div className="flex flex-wrap gap-2">
    {!saved&&hasRecord&&<button type="button" disabled={disabled||password.length<12} onClick={()=>void act("remember")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{remember}</button>}
-   {saved&&hasRecord&&<button type="button" disabled={disabled} onClick={()=>void act("use")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{useSaved}</button>}
-   {saved&&<button type="button" disabled={disabled} onClick={()=>void act("forget")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{forget}</button>}
+   {saved&&hasRecord&&<button type="button" disabled={disabled||confirming} onClick={()=>void act("use")} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{useSaved}</button>}
+   {saved&&!confirming&&<button type="button" disabled={disabled} onClick={requestForget} className="snapvere-btn-secondary rounded-full px-3 py-1 text-xs disabled:opacity-50">{forget}</button>}
   </div>
-  {error&&<p role="alert" className="text-xs text-danger">{failed}</p>}
+  {confirming&&<div className="rounded-xl border border-border p-3" role="group" aria-label={confirmForget}>
+   <BrandNotice>{confirmForget}</BrandNotice>
+   <div className="mt-2 flex flex-wrap gap-2">
+    <button type="button" disabled={disabled} onClick={()=>void act("forget")} className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs">{forget}</button>
+    <button type="button" onClick={cancelForget} className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs">{translate(normalizeLanguage(language),"Cancel")}</button>
+   </div>
+  </div>}
+  {error&&<BrandNotice severity="error">{failed}</BrandNotice>}
  </div>;
 }

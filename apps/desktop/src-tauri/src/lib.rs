@@ -12,6 +12,7 @@ mod gallery_delete;
 mod logging;
 mod media_journal;
 mod models;
+mod native_consent;
 mod pinned_directory;
 mod record;
 mod shortcuts;

@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "../components/BrandNotice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
@@ -63,6 +64,7 @@ export default function RecBar() {
   const [size, setSize] = useState(6);
   const [palette, setPalette] = useState(false);
   const closing = useRef({ current: false });
+  const pauseRequest = useRef<string | null>(null);
   const sessionRef = useRef<string | null>(null);
   const latestSession = useRef<string | null>(null);
 
@@ -96,6 +98,7 @@ export default function RecBar() {
         if (nextSession !== sessionRef.current) {
           // A pending action keeps its original lock object, never the next session's.
           closing.current = { current: false };
+          pauseRequest.current = null;
           setBusy(false);
           setActionError(null);
         }
@@ -155,8 +158,10 @@ export default function RecBar() {
   const finishing = status?.phase === "finishing";
 
   const togglePause = useCallback(async () => {
-    if (busy || finishing || !status?.sessionId) return;
+    if (busy || finishing || !status?.sessionId || pauseRequest.current || closing.current.current) return;
     const sessionId = status.sessionId;
+    if (sessionRef.current !== sessionId) return;
+    pauseRequest.current = sessionId;
     setBusy(true);
     try {
       const next = await ipc.pauseRecording(!paused, sessionId);
@@ -168,13 +173,16 @@ export default function RecBar() {
       console.error(error);
       if (sessionRef.current === sessionId) setActionError(t("Could not change pause state. Try again."));
     } finally {
-      if (sessionRef.current === sessionId) setBusy(false);
+      if (pauseRequest.current === sessionId) {
+        pauseRequest.current = null;
+        if (sessionRef.current === sessionId) setBusy(false);
+      }
     }
   }, [busy, finishing, paused, status?.sessionId, t]);
 
   const finish = useCallback(async (discard: boolean) => {
     const sessionId = status?.sessionId;
-    if (!sessionId || sessionId !== sessionRef.current || finishing) return;
+    if (!sessionId || sessionId !== sessionRef.current || finishing || pauseRequest.current) return;
     const lock = closing.current;
     try {
       const completed = await runRecordingAction(lock, () =>
@@ -200,9 +208,9 @@ export default function RecBar() {
       className="absolute bottom-0 left-0 flex h-[58px] w-full cursor-grab select-none items-center gap-1.5 rounded-2xl bg-black/85 px-3 text-white shadow-[0_10px_40px_rgba(0,0,0,0.55)] ring-1 ring-white/15 backdrop-blur-xl active:cursor-grabbing"
     >
       {actionError && (
-        <div role="alert" className="absolute bottom-[calc(100%+8px)] left-3 right-3 rounded-xl border border-red-400/50 bg-[#301719] px-3 py-2 text-xs font-medium text-white shadow-lg">
+        <BrandNotice severity="error" className="absolute bottom-[calc(100%+8px)] left-3 right-3">
           {actionError}
-        </div>
+        </BrandNotice>
       )}
       {/* stanje + tajmer */}
       <span
@@ -276,7 +284,7 @@ export default function RecBar() {
       </button>
       <button
         onClick={() => void finish(false)}
-        disabled={finishing || !status?.sessionId}
+        disabled={busy || finishing || !status?.sessionId}
         title={t("Stop and save")}
         aria-label={t("Stop and save")}
         aria-busy={finishing}
@@ -286,7 +294,7 @@ export default function RecBar() {
       </button>
       <button
         onClick={() => void finish(true)}
-        disabled={finishing || !status?.sessionId}
+        disabled={busy || finishing || !status?.sessionId}
         title={t("Discard")}
         aria-label={t("Discard")}
         className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition hover:bg-white/15 active:scale-95 disabled:opacity-40"

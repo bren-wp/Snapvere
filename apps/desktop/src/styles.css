@@ -986,3 +986,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-record-error { display: flex; align-items: flex-start; gap: 12px; margin: 8px 12px; padding: 10px 12px; border: 1px solid var(--brand-border); border-radius: var(--brand-control-radius); background: var(--brand-surface); color: var(--brand-text); overflow-wrap: anywhere; }
 .snapvere-record-error svg { flex: 0 0 20px; }
 .snapvere-record-error p { max-height: 120px; overflow: auto; user-select: text; }
+
+/* Jedinstveni vizualni identitet za trajne poruke i statusne obavijesti. */
+.snapvere-brand-notice { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid var(--brand-border); border-radius:12px; background:var(--brand-surface); color:var(--brand-text); font-size:12px; line-height:1.45; overflow-wrap:anywhere; box-shadow:0 6px 18px rgba(0,0,0,.12); }
+.snapvere-brand-notice--error { border-inline-start:3px solid #ef626b; }
+.snapvere-brand-notice__mark { width:24px; height:24px; flex:0 0 24px; }
+.snapvere-brand-notice__content { min-width:0; flex:1; }

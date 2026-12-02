@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import BrandNotice from "../components/BrandNotice";
 import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
 import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info } from "lucide-react";
 import { load, type Store } from "@tauri-apps/plugin-store";
@@ -320,8 +321,8 @@ export default function Settings() {
             <p className="snapvere-section-eyebrow">{t("PREFERENCES")} / {t(TABS.find((item) => item.id === tab)?.label ?? tab).toLocaleUpperCase(language)}</p>
             <p>{t(TAB_DESCRIPTIONS[tab])}</p>
           </div>
-          {notice && <p role="alert" className="mb-4 rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm">{notice}</p>}
-          {status && <p role="status" aria-live="polite" className="mb-4 rounded-xl border border-accent/30 bg-accent/10 p-3 text-sm">{status}</p>}
+          {notice && <BrandNotice severity="error" className="mb-4">{notice}</BrandNotice>}
+          {status && <BrandNotice className="mb-4">{status}</BrandNotice>}
         {tab === "general" && (
           <Section title={t("General")}>
             <Row label={t("Theme")} hint={t("Light or dark interface scheme.")}>

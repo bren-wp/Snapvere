@@ -9,6 +9,23 @@ const MAX_TEXT = 65_536;
 const AAD = new TextEncoder().encode("Snapvere local share vault v1");
 const TRANSFER_AAD = new TextEncoder().encode("Snapvere pending transfer v1");
 export const TRANSFER_VAULT_KEY = "snapvere-pending-transfer-v1";
+
+// Briše se samo lokalni zaštićeni omot lozinke, nikad šifrirani zapisi.
+export function protectedPassphraseKey(scope: "history" | "transfer"): string {
+  return `snapvere-dpapi-${scope}-v1`;
+}
+
+export function forgetProtectedPassphrase(
+  storage: Pick<Storage, "getItem" | "removeItem">,
+  scope: "history" | "transfer",
+  confirmedWrapped: string,
+): void {
+  const key = protectedPassphraseKey(scope);
+  if (!confirmedWrapped || storage.getItem(key) !== confirmedWrapped) {
+    throw new Error("Saved passphrase changed during confirmation");
+  }
+  storage.removeItem(key);
+}
 export type SavedShare = Readonly<{ url: string; revocation: string; expiresAt: number }>;
 
 function validateRecords(raw: unknown): SavedShare[] {
