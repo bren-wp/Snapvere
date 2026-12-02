@@ -42,3 +42,9 @@ test("Pro audio gains retain explicit silence and reject corrupt or out-of-range
     assert.equal(normalizeSettings({ proMicGain: value }).proMicGain, 100);
   }
 });
+
+test("recording duration defaults to manual stop and preserves a saved timer", () => {
+  assert.equal(DEFAULTS.recordMaxSeconds, 0);
+  assert.equal(normalizeSettings({ recordMaxSeconds: 0 }).recordMaxSeconds, 0);
+  assert.equal(normalizeSettings({ recordMaxSeconds: 1800 }).recordMaxSeconds, 1800);
+});

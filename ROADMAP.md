@@ -1,17 +1,85 @@
-# Snapvere by Brendigo — product roadmap
+# Snapvere — product roadmap and release acceptance
 
-Baseline: v0.2.36 unsigned Windows/Linux Free and Pro preview. v0.2.37 is a candidate, not a delivered release. Windows 10/11 x64 is primary; Linux x64 is secondary. No browser extensions, Android or iOS. Development and distribution are limited to Windows and Linux. English-first, 12 languages, dark default with functional light theme. Free core capability stays intact.
+Baseline: v1.0.3 is the last verified published release (eight assets). PR #71 merged into main at `93abc77c8c4f14b890b8ecb33d33cc9916269259`; its post-merge quality gates failed. The sole successor PR #74 targets v1.0.4. No production certification is implied by a merged PR or a compiled binary.
 
-| Phase | Scope | Exit evidence |
+## Product contract
+
+- Windows and Linux only; original Snapvere design, English primary, free single edition, offline capture/editor/library. No account, telemetry, mandatory server or automatic media upload. Preserve existing user data and upstream license rights.
+- Keep one active development PR. Never disable a test, suppress a security finding, misrepresent a placeholder as functionality, or publish a package that did not pass its exact-revision gate.
+- Capture and recording use real native devices; every visible control must have a working handler, validated input, progress, failure and cancellation states where applicable. Unavailable capabilities are clearly disclosed.
+- Recording must support short and long sessions, with an explicit optional timer, streaming encoders and no arbitrary product-level file-size or duration cap. Storage capacity, filesystem limits, codec limits, RAM, CPU/GPU and failure handling remain real constraints. Do not remove resource limits on untrusted decoding, IPC payloads or image allocation; use streaming/seekable readers for large media instead.
+
+## 30 mandatory development phases
+
+Each phase is open until its exit evidence is attached to the exact commit and verified on applicable operating systems. Existing partial implementations must be audited before new development. The evidence column is a minimum, not a claim of completion.
+
+| Phase | Implementation scope | Acceptance evidence |
 |---|---|---|
-| 1 — Security and release stabilization | Close native IPC, gallery filesystem identity, durable recovery, Rust/C ownership and dependency findings; update docs | Exact-revision CI, regression tests, no known unresolved release-blocking defects, physical QA separately tracked |
-| 2 — Secure capture and recording | Original modular capture, DXGI, MP4/GIF encoding, session-bound recording privacy, multi-monitor/DPI, device loss, permission consent, safe recording finalization, Linux portal/audio gating | Windows 10/11 and X11/Wayland hardware matrix, interrupted recording and disk-full recovery |
-| 3 — Professional media studio | Non-destructive timeline, trim/split/crop, original-safe native export, independent mic/system controls, Peak/RMS/dBFS/clipping | Real render/decode, A/V sync and quality measurements, cancellation/rollback, no fabricated meters |
-| 4 — Offline multilingual OCR | Local model packaging/licensing, region extraction, language detection/selection, text copy/search, image processing | Offline multilingual corpus, resource bounds, accuracy benchmarks, no network upload |
-| 5 — Smart media library | Search/index, safe metadata, saved collections, batch workflows, retention and recovery | Migration/restore tests, bounded indexing, large library and non-destructive export |
-| 6 — Premium UI and web | All real English screens, reference matching, responsive/DPI layout, accessibility, shared theme, honest marketing | Physical screenshots and measured deltas, keyboard/focus, actual device testing |
-| 7 — Verified production distribution | 13 exact-revision assets, SBOM, checksums, signed distribution, update-channel isolation; entitlement only if separately designed and audited | Independent package verification, install/upgrade/uninstall, signature and physical QA; unsigned builds remain previews |
+| 01 Repository & architecture | Inventory every source, window, command, dependency and public web endpoint; domain modules and ownership | Complete option-to-handler-to-test matrix; no inaccessible controls or untracked code |
+| 02 Unified media asset engine | Durable IDs, real metadata, shared image/video lifecycle and SQLite migration | Restart, migration and large-library tests; preserve old assets |
+| 03 Automatic registration | Every full screen, region, clipboard capture and recording registers after durable write | Actual files, database records, gallery event and restart visibility |
+| 04 Transactional media storage | Sequential names, collision-safe create, journaled rename/move/duplicate | Concurrency, existing files, Unicode, multi-volume and cancellation tests |
+| 05 Recovery & reconciliation | Resolve pending capture, delete, rename, duplicate and restore intents | Forced shutdown and power-loss fixtures; no silent data loss |
+| 06 Professional Media Manager | Grid/list, filters, stable SQL paging, favorites, smart collections, context menu, file properties | Every action against real files; 10k+ item load and keyboard tests |
+| 07 Thumbnail & preview | Native still/GIF/MP4 frames, bounded persistent cache and automatic regeneration | Windows and Linux real decoders, corrupt/missing previews, large video seek and cache eviction |
+| 08 Screenshot engine | Monitor/region selection, multi-DPI, overlays, annotations and file formats | Real one/multi-monitor Windows and X11/Wayland captures; pixel and dimensions verified |
+| 09 Recording engine | MP4/GIF, first-frame timeout, real errors, pause/resume/stop, long sessions, audio | Seconds, minutes, hours, >64 MiB, >4 GiB on capable filesystem, disk-full and finalization tests |
+| 10 Native platform parity | Windows DXGI/alternative capture; Linux X11, PipeWire/portal and GStreamer | Actual devices on supported versions, permission cancellation and disconnected monitors |
+| 11 Image editor | Crop, resize, text, drawing, blur/redaction, undo, export | Pixel comparison of saved outputs and non-destructive original preservation |
+| 12 Video editor | Timeline, trim/split/crop, audio, export and cancellation | Real playable renders with A/V sync and exact intended time range |
+| 13 Offline OCR | Licensed local models, selection, text copy/search | Offline multilingual corpus, accuracy and memory benchmarks |
+| 14 Recording studio | Device selection, levels, presets, annotations, privacy masks, cursor zoom | Actual encoded frames, 2× zoom at edges, privacy redaction before zoom, real audio levels |
+| 15 Native P2P sharing | Explicit consent, authenticated transport, cancel/retry, receiving integrity | Cross-network real transfer, no plaintext storage on server, abuse/timeout tests |
+| 16 Link shortener | Consistent app and snpv.re create/manage/revoke, validation and expiry | Real HTTPS round trip, no open redirect abuse, token and rate-limit tests |
+| 17 Free single edition | Remove paid restrictions, retired entitlement UI and code; preserve provenance | Distribution inspection, all features accessible without subscription |
+| 18 Encrypted backup | Native authenticated streaming backup of DB, settings and media | Large-file backup, wrong key rejection, tamper detection and recovery-key export |
+| 19 Transactional restore | Independent recovery catalog, atomic staging/rollback and writer coordination | Crash interruption, disk full, existing user files and authenticated restore tests |
+| 20 Signed updater | Independent native trust anchor, signed catalog, staged packages, anti-rollback | Wrong signer, stale version, substitution, interrupted install/rollback; no auto-execution of untrusted artifacts |
+| 21 Premium UI/UX | Original branding, all states/windows/dialogs/context menus, responsive design | Real English screenshots, reference diff and focus/contrast tests at multiple DPIs |
+| 22 Settings/accessibility | Every setting persisted and effective; native hotkeys, keyboard and screen reader support | Restart, conflicting hotkeys, permission failures and actual behavior tests |
+| 23 Full security audit | Threat model, IPC, TOCTOU, native FFI, SQLite, updater, sharing, dependency/SBOM | Prior findings resolved or explicitly accepted; reproducible attack/regression tests |
+| 24 Dead code & clone audit | Compiler warnings, unreachable Rust/TS, unused dependencies, structural duplicates | Complete source inventory, reachability and semantic review; justified retention |
+| 25 Performance | CPU/GPU/RAM/disk profiling, bounded queues, large libraries and long media | Reproducible baseline and regression thresholds; no unbounded memory growth |
+| 26 Localization & marketing | Finish original locales and add at least 12 new; real localized screenshots; English marketing README | No untranslated user-facing labels/errors/tray text; native-speaker review, RTL if later added |
+| 27 Web acceptance | Original design on snapvere.com, snpv.re and update.snapvere.com | Deployment integrity, CSP, HTTPS, real download and short-link flows |
+| 28 Native functional acceptance | All option matrix rows tested, especially reported recording failure | Physical single and dual-monitor sessions, MP4/GIF, pause/resume/stop, saved file and preview; no false pass |
+| 29 CI/CD & distribution | Exact-commit build, test, signing, packaging, architecture matrix | Platform-specific artifacts and checksums, clean install/upgrade/uninstall and portable tests |
+| 30 Verified release | Publish only after gates; independently confirm tag, release assets, checksums and install | v1.0.4 release URL, exact commit and downloaded verified packages; later versions only after equivalent evidence |
 
-The owner confirms original first-party code. Competitors are functional references only. Refactoring is driven by maintainability, safety and measured behavior, not by line similarity alone. Preserve third-party rights and prior MIT grants; see [source provenance](SOURCE-PROVENANCE.md).
+## Recording and large media acceptance
 
-Every phase: one active PR, no disabled tests, complete source/CI/audit evidence, security and dead-code review, no new modules without justified need, release only after exact revision passes. No dates promised. See [audit register](docs/AUDIT-2026-11-26.md), [QA](docs/TASK-BREAKDOWN.md) and [specification](docs/SPECIFICATION.md).
+Mandatory scenarios: startup with one and multiple monitors; monitor 1/2 selection, negative coordinates, mixed DPI; region and full screen; permission denied, no first frame, device lost, disk full; MP4 and GIF; optional microphone/system audio when genuinely supported; pause, resume, stop, cancel and retry; 2× follow-cursor zoom and mask privacy. Verify output in an independent player and gallery, exact sequential filename, dimensions, duration, audio sync and poster.
+
+Test 2 seconds, 30 seconds, 30 minutes and at least 2 hours; target multi-hour endurance with memory and disk metrics. Include >64 MiB, >2 GiB and >4 GiB MP4 files on NTFS/ext4 or another suitable filesystem. GIF is subject to practical format/encoder constraints. Large still images need bounded, scaled previews and safe decode; do not load an entire oversized source merely to display a thumbnail. Operations on large files (including duplicate, move, share, backup, checksum and preview recovery) must stream or seek and report errors/progress. FAT32 single-file limit remains a filesystem constraint. Current 64 MiB preview recovery and 16 GiB operation bounds are not claims of unlimited handling; replace them only with audited streaming equivalents. Preserve explicit existing timer preferences; fresh defaults record until manually stopped.
+
+## Distribution and architecture matrix
+
+The currently published baseline contains Windows x64 EXE setup/MSI/portable, Linux x86_64 DEB/AppImage, SHA256SUMS, SBOM and update catalog (eight assets). Add architecture-specific filenames and authenticated metadata before expanding.
+
+| Target | Required packages and verification | Current release state |
+|---|---|---|
+| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing baseline; 1.0.4 pending |
+| Windows 10 x86 (32-bit/i686) | EXE, MSI where toolchain supports it, portable; memory bounds, 32-bit native APIs | Planned; no verified package |
+| Windows 11 ARM64 | Native ARM64 EXE/MSI/portable where supported; real ARM device and codec tests | Planned; no verified package |
+| Windows 7 SP1, 8, 8.1 | Separate audited legacy runtime/backend, per-OS x86/x64 installer and portable where feasible | Unsupported by current verified build |
+| Windows Vista SP2 | Separate feasibility track: Win32 renderer/capture alternatives, compatible build tools, OS-specific APIs and secure offline behavior | Unsupported; no promise of full parity |
+| Linux Debian/Ubuntu/Mint | DEB and portable AppImage, dependency and glibc floor | x86_64 baseline |
+| Fedora/RHEL/openSUSE | RPM and portable AppImage; tested distro versions | Planned |
+| Arch/Manjaro | Native package or audited PKGBUILD, portable AppImage | Planned |
+| Linux ARM64 | DEB/RPM/AppImage as available; hardware and native-media parity | Planned |
+| Linux x86 (i686) | Feasibility and distro-specific native dependency checks | Planned, may be limited by dependency support |
+| Other Linux | Portable archive or Flatpak where feasible; verify supported distro families, glibc/musl, Wayland/X11 and portal permissions | Planned, not universal compatibility |
+
+"x32" is interpreted as x86/32-bit; "x84" is not a standard architecture and is treated as a request to cover x86, x86-64 and ARM64, not a fictitious package. Never publish an x64 executable under an x86 or ARM64 label. AppImage is portable packaging, not a promise of zero native dependencies. No blanket "all distributions" claim without testing.
+
+Legacy Windows risk: Microsoft WebView2 109 was the final version for Windows 7/8/8.1 and Tauri 2.12 dropped Windows 7 support. Vista is not a supported current WebView2 host. Evaluate a separate native renderer/capture path and toolchain without weakening modern security; legacy systems have ended mainstream security support. Offline use and no automatic network/update claims until independently secured. See [Microsoft support notice](https://blogs.windows.com/msedgedev/2022/12/09/microsoft-edge-and-webview2-ending-support-for-windows-7-and-windows-8-8-1/) and [Tauri 2.12 announcement](https://tauri.app/blog/tauri-2.12/).
+
+## Localization expansion
+
+Retain en, hr, de, es, fr, it, pt, nl, pl, cs, sk, sl. Target at least 12 additional locales: Swedish (sv), Danish (da), Norwegian Bokmål (nb), Finnish (fi), Estonian (et), Latvian (lv), Lithuanian (lt), Hungarian (hu), Romanian (ro), Bulgarian (bg), Greek (el), Ukrainian (uk). Total target: 24 locales.
+
+Before enabling each locale, inventory core/general/editor/help/feedback/misc keys, gallery/media actions, recording setup, updater, backup/recovery, tray and native error/consent messages; translate all user-visible text, validate placeholders/plurals, language and date/number formats, layout, font rendering and persisted language preference. Keep English fallback for unexpected runtime failures, not as evidence of completed translation. Native speaker review and real screenshot evidence are required before calling a locale complete. New locales are not shipped by this roadmap.
+
+## Release gate and audit evidence
+
+First repair the post-merge failures: exact CSP hashes in both host configurations, Rust format, then full quality, screenshot, native update authentication, differential package, and web acceptance. Do not publish from a failing revision. Require actual physical capture acceptance before describing the reported issue as resolved. See [audit register](docs/AUDIT-2026-12-01-v1.0.4.md), [QA](docs/TASK-BREAKDOWN.md), [specification](docs/SPECIFICATION.md) and [source provenance](SOURCE-PROVENANCE.md). Keep a single active PR and record each finding, fix, test, commit and remaining blocker. 

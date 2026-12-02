@@ -566,7 +566,7 @@ export default function Settings() {
             )}
             <Row
               label={t("Stop after")}
-              hint={t("Limit recording duration to protect disk space.")}
+              hint={t("Choose a stop time or record until manually stopped.")}
             >
               <Segmented
                 value={String(s.recordMaxSeconds)}
@@ -574,6 +574,7 @@ export default function Settings() {
                   { v: "300", l: `5 ${t("min")}` },
                   { v: "1800", l: `30 ${t("min")}` },
                   { v: "7200", l: `2 ${t("h")}` },
+                  { v: "0", l: t("Until stopped") },
                   { v: "0", l: t("Never") },
                 ]}
                 onChange={(v) => set("recordMaxSeconds", Number(v))}
