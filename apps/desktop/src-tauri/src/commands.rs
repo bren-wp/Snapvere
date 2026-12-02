@@ -2172,7 +2172,9 @@ pub async fn verify_gallery_media(
         let state = app.state::<AppState>();
         let shot = {
             let db = lock(&state.db);
-            if db.has_pending_rename(&id).map_err(estr)? {
+            if db.has_pending_rename(&id).map_err(estr)?
+                || db.pending_delete(&id).map_err(estr)?.is_some()
+            {
                 return Err("Media operation pending".into());
             }
             db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
