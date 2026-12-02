@@ -2379,8 +2379,9 @@ pub async fn begin_share_media(
             shot.size_bytes as f64 / 1048576.0,
             labels[1]
         );
-        let confirmed =
-            crate::native_consent::confirm(&app, &window, labels[0], &message, labels[2], labels[3])?;
+        let confirmed = crate::native_consent::confirm(
+            &app, &window, labels[0], &message, labels[2], labels[3],
+        )?;
         if !confirmed {
             return Err("Share cancelled".into());
         }
@@ -2452,8 +2453,9 @@ pub async fn unprotect_vault_passphrase(
     tauri::async_runtime::spawn_blocking(move || {
         let language = get_app_language(window.clone(), app.clone())?;
         let labels = crate::tray_locale::vault_unlock_labels(&language);
-        let confirmed =
-            crate::native_consent::confirm(&app, &window, labels[0], labels[1], labels[2], labels[3])?;
+        let confirmed = crate::native_consent::confirm(
+            &app, &window, labels[0], labels[1], labels[2], labels[3],
+        )?;
         if !confirmed {
             return Err("Vault unlock cancelled".into());
         }

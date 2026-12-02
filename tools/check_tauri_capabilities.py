@@ -186,7 +186,7 @@ assert "crate::native_consent::confirm(" in vault_source and "if !confirmed" in 
 assert vault_source.index("if !confirmed") < vault_source.index("crate::credential_vault::unprotect(")
 
 # The common native implementation must remain outside the renderer.
-native_consent = (root / "apps/desktop/src-tauri/src/native_consent.rs").read_text(encoding="utf-8")
+native_consent = (root.parent / "src/native_consent.rs").read_text(encoding="utf-8")
 assert "TaskDialogIndirect(" in native_consent and "LoadIconW(" in native_consent
 assert "nDefaultButton: CANCEL_BUTTON" in native_consent
 assert "Ok(selected == ACCEPT_BUTTON)" in native_consent
