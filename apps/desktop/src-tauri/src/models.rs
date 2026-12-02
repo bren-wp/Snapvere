@@ -173,7 +173,7 @@ pub struct RecordOptions {
     pub quality: u8,
     /// Ucrtaj pokazivač miša u snimku.
     pub capture_cursor: bool,
-    /// Tvrdi limit trajanja u sekundama (0 = bez limita). Štiti od punjenja diska.
+    /// Opcionalni limit trajanja u sekundama (0 = do ručnog zaustavljanja).
     pub max_seconds: u32,
     /// Snimaj mikrofon (zadani capture uređaj). Samo MP4.
     #[serde(default)]
@@ -190,7 +190,7 @@ impl Default for RecordOptions {
             format: RecordFormat::default(),
             quality: 80,
             capture_cursor: true,
-            max_seconds: 30 * 60,
+            max_seconds: 0,
             mic: false,
             system_audio: false,
         }
@@ -289,4 +289,14 @@ pub struct LinuxAudioSnapshot {
     pub devices: Vec<LinuxAudioDevice>,
     pub microphone: Option<String>,
     pub monitor: Option<String>,
+}
+
+#[cfg(test)]
+mod recording_defaults_tests {
+    use super::RecordOptions;
+
+    #[test]
+    fn recording_duration_is_unlimited_by_default() {
+        assert_eq!(RecordOptions::default().max_seconds, 0);
+    }
 }

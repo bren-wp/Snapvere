@@ -81,11 +81,7 @@ pub struct PlatformCapabilities {
 /// Linux recorder features while the Windows encoder remains Media Foundation.
 fn platform_capabilities() -> PlatformCapabilities {
     PlatformCapabilities {
-        os: if cfg!(windows) {
-            "windows"
-        } else {
-            "linux"
-        },
+        os: if cfg!(windows) { "windows" } else { "linux" },
         mp4: cfg!(windows),
         microphone: cfg!(windows),
         system_audio: cfg!(windows),

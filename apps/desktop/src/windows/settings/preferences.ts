@@ -33,7 +33,7 @@ export const DEFAULTS: AppSettings = {
   recordSystemAudio: false,
   proMicGain: 100,
   proSystemGain: 100,
-  recordMaxSeconds: 1800,
+  recordMaxSeconds: 0,
   saveFolder: "Pictures/Snapvere",
 };
 

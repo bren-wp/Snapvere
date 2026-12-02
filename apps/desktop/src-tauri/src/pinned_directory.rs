@@ -3,7 +3,6 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-
 // Hold each Linux directory by descriptor; do not follow any path-component
 // symlink. On Windows, hold ancestor directory handles without delete sharing
 // and reject reparse points. The picker and initial open are still separate.
