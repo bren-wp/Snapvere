@@ -170,17 +170,26 @@ print(f"Rust IPC origin boundary OK: {len(protected_ipc)} sensitive commands")
 
 # Destructive IPC owns confirmation rather than trusting a renderer boolean.
 delete_source = commands.split("pub async fn delete_screenshot(", 1)[1].split("#[tauri::command]", 1)[0]
-assert ".blocking_show()" in delete_source and "if !confirmed" in delete_source
+assert "crate::native_consent::confirm(" in delete_source and "if !confirmed" in delete_source
 assert delete_source.index("if !confirmed") < delete_source.index("crate::gallery_delete::delete(")
 assert "dialog:allow-ask" not in home["permissions"]
 
 # Sharing original gallery bytes also requires trusted native confirmation.
 share_source = commands.split("pub async fn begin_share_media(", 1)[1].split("#[tauri::command]", 1)[0]
-assert ".blocking_show()" in share_source and "if !confirmed" in share_source
+assert "crate::native_consent::confirm(" in share_source and "if !confirmed" in share_source
 assert share_source.index("if !confirmed") < share_source.index("gallery_helpers::begin_confirmed_share(")
 assert "ShareSource::open(&path, shot.size_bytes)" in share_source
 
 # OS-protected passphrases may only be recovered after native consent.
 vault_source = commands.split("pub async fn unprotect_vault_passphrase(", 1)[1].split("#[tauri::command]", 1)[0]
-assert ".blocking_show()" in vault_source and "if !confirmed" in vault_source
+assert "crate::native_consent::confirm(" in vault_source and "if !confirmed" in vault_source
 assert vault_source.index("if !confirmed") < vault_source.index("crate::credential_vault::unprotect(")
+
+# The common native implementation must remain outside the renderer.
+native_consent = (root / "apps/desktop/src-tauri/src/native_consent.rs").read_text(encoding="utf-8")
+assert "TaskDialogIndirect(" in native_consent and "LoadIconW(" in native_consent
+assert "nDefaultButton: CANCEL_BUTTON" in native_consent
+assert "Ok(selected == ACCEPT_BUTTON)" in native_consent
+assert ".blocking_show()" in native_consent
+restore_source = commands.split("pub async fn restore_latest_quarantined_capture(", 1)[1].split("#[tauri::command]", 1)[0]
+assert restore_source.index("crate::native_consent::confirm(") < restore_source.index("if !confirmed") < restore_source.index("crate::gallery_delete::restore_quarantined(")

@@ -352,6 +352,25 @@ pub fn quarantine_restore_title(language: &str) -> &'static str {
     }
 }
 
+/// Lokalizirana potvrdna akcija za oporavak na Linuxu.
+#[cfg(target_os = "linux")]
+pub fn quarantine_restore_action(language: &str) -> &'static str {
+    match language {
+        "hr" => "Vrati",
+        "de" => "Wiederherstellen",
+        "es" => "Restaurar",
+        "fr" => "Restaurer",
+        "it" => "Ripristina",
+        "pt" => "Restaurar",
+        "nl" => "Herstellen",
+        "pl" => "Przywróć",
+        "cs" => "Obnovit",
+        "sk" => "Obnoviť",
+        "sl" => "Obnovi",
+        _ => "Restore",
+    }
+}
+
 /// Native consent for releasing original gallery bytes to the sharing UI.
 pub fn sharing_labels(language: &str) -> [&'static str; 4] {
     match language {
