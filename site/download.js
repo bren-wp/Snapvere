@@ -10,7 +10,7 @@
    Mobitel / OS bez builda → bez auto-downloada, jasna poruka.
    ───────────────────────────────────────────────────────────── */
 const CFG = window.SNAPVERE || { version: "", downloads: {} };
-const OS_LABEL = Object.freeze({ windows: "Windows", mac: "macOS" });
+const OS_LABEL = Object.freeze({ windows: "Windows", linux: "Linux" });
 
 // URL parameters must match explicit keys: objects also inherit names such as
 // "constructor", "toString" and "__proto__", which are not operating systems.
@@ -24,9 +24,9 @@ function detectOS() {
     .toLowerCase();
   const ua = navigator.userAgent.toLowerCase();
   if (/iphone|ipad|ipod|android/.test(ua)) return "mobile";
-  if (p.includes("mac") || ua.includes("mac")) return "mac";
   if (p.includes("win") || ua.includes("win")) return "windows";
-  return null;
+  if (p.includes("linux") || ua.includes("linux")) return "linux";
+  return "unsupported";
 }
 
 const $ = (id) => document.getElementById(id);
@@ -73,25 +73,35 @@ function render() {
     title.textContent = "Thanks for downloading!";
   };
 
-  // Traženi OS bez builda (zasad macOS) → poruka + Windows kao alternativa.
-  const target = wanted || (device === "mac" ? "mac" : "windows");
-  if (!CFG.downloads[target]) {
-    card.dataset.state = "soon";
-    title.textContent = `Snapvere for ${OS_LABEL[target]} is in testing`;
-    sub.textContent =
-      "It lands here as soon as it’s cleared for release. The Windows build is ready today.";
-    const winUrl = setButton("windows");
-    note.textContent = "Windows editions are available below. Other platforms will appear here after release testing.";
-    $("dl-btn").addEventListener("click", () => {
-      started();
+  // Linux koristi postojeći native vodič, bez miješanja WinUI i Tauri paketa.
+  const target = wanted || (device === "linux" ? "linux" : "windows");
+  if (target === "linux") {
+    card.dataset.state = "ready";
+    title.textContent = "Download Snapvere for Linux";
+    sub.textContent = "Choose a native Debian or AppImage package in the download guide.";
+    $("dl-btn").href = "/download/tauri/";
+    $("dl-btn-text").textContent = "Open Linux download guide";
+    $("dl-file").textContent = "DEB / AppImage";
+    document.querySelectorAll("#dl-btn [data-icon]").forEach(svg => {
+      svg.hidden = svg.dataset.icon !== "linux";
     });
+    note.textContent = "Use the checksums from the same release.";
+    return;
+  }
+  if (!CFG.downloads.windows) {
+    card.dataset.state = "soon";
+    title.textContent = "Windows download unavailable";
+    sub.textContent = "Check the native download guide for available packages.";
+    $("dl-btn").href = "/download/tauri/";
+    $("dl-btn-text").textContent = "Open download guide";
+    $("dl-file").textContent = "";
     return;
   }
 
   const url = setButton(target);
   // Auto-download samo kad je posjetitelj kliknuo gumb za taj OS i nije na mobitelu
-  // ni na očito drugom OS-u (Mac korisnik koji klikne Windows dobije gumb, ne fajl).
-  const auto = wanted === target && device !== "mobile" && (device === target || device === null);
+  // ni na drugom ili nepoznatom OS-u.
+  const auto = wanted === target && device === target;
 
   if (auto) {
     card.dataset.state = "starting";
@@ -112,6 +122,8 @@ function render() {
     card.dataset.state = "ready";
     if (device === "mobile") {
       sub.textContent = `Snapvere is a desktop app. Open this page on your ${OS_LABEL[target]} computer to install it.`;
+    } else if (device === "unsupported") {
+      sub.textContent = "Snapvere supports Windows and Linux only.";
     } else if (wanted && device && device !== target) {
       sub.textContent = `This looks like a ${OS_LABEL[device]} computer — the installer below is for ${OS_LABEL[target]}.`;
     }

@@ -7,7 +7,7 @@
    Nema analitike, praćenja klikova ni slanja korisničkih podataka.
    ───────────────────────────────────────────────────────────── */
 const CFG = window.SNAPVERE || { version: "", downloads: {} };
-const OS_LABEL = { windows: "Windows", mac: "macOS" };
+const OS_LABEL = { windows: "Windows", linux: "Linux" };
 
 /* ── detekcija operativnog sustava posjetitelja ──────────────── */
 function detectOS() {
@@ -15,21 +15,21 @@ function detectOS() {
     .toLowerCase();
   const ua = navigator.userAgent.toLowerCase();
   if (/iphone|ipad|ipod|android/.test(ua)) return null; // mobitel → ne nameći ništa
-  if (p.includes("mac") || ua.includes("mac")) return "mac";
   if (p.includes("win") || ua.includes("win")) return "windows";
-  return null; // Linux / nepoznato
+  if (p.includes("linux") || ua.includes("linux")) return "linux";
+  return null;
 }
 
 /* ── poveži download gumbe ───────────────────────────────────── */
 function wireDownloads() {
   const os = detectOS();
-  const ready = (target) => Boolean(CFG.downloads[target]);
+  const ready = (target) => target === "linux" || (target === "windows" && Boolean(CFG.downloads.windows));
 
   document.querySelectorAll("[data-os]").forEach((el) => {
     const target = el.dataset.os;
 
     if (ready(target)) {
-      el.setAttribute("href", `/download/?os=${target}`);
+      el.setAttribute("href", target === "linux" ? "/download/tauri/" : `/download/?os=${target}`);
     } else {
       // Unreleased platform: show only a local message.
       el.addEventListener("click", (e) => {
@@ -59,10 +59,8 @@ function wireDownloads() {
     const v = CFG.version ? `v${CFG.version} · ` : "";
     if (os && ready(os)) {
       hint.textContent = `Detected: ${OS_LABEL[os]} · ${v}free, no account`;
-    } else if (os === "mac") {
-      hint.textContent = "The macOS build is in testing — Windows 10/11 is ready now.";
     } else {
-      hint.textContent = `${v}Windows 10/11, 64-bit · free, no account`;
+      hint.textContent = `${v}Windows 10/11 and Linux, 64-bit · free, no account`;
     }
   }
 }
