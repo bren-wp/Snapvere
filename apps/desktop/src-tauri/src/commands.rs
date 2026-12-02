@@ -2379,9 +2379,8 @@ pub async fn begin_share_media(
             shot.size_bytes as f64 / 1048576.0,
             labels[1]
         );
-        let confirmed = crate::native_consent::confirm(
-            &app, &window, labels[0], &message, labels[2], labels[3],
-        )?;
+        let confirmed =
+            crate::native_consent::confirm(&app, &window, labels[0], &message, labels[2], labels[3])?;
         if !confirmed {
             return Err("Share cancelled".into());
         }
@@ -2453,9 +2452,8 @@ pub async fn unprotect_vault_passphrase(
     tauri::async_runtime::spawn_blocking(move || {
         let language = get_app_language(window.clone(), app.clone())?;
         let labels = crate::tray_locale::vault_unlock_labels(&language);
-        let confirmed = crate::native_consent::confirm(
-            &app, &window, labels[0], labels[1], labels[2], labels[3],
-        )?;
+        let confirmed =
+            crate::native_consent::confirm(&app, &window, labels[0], labels[1], labels[2], labels[3])?;
         if !confirmed {
             return Err("Vault unlock cancelled".into());
         }
@@ -2532,7 +2530,7 @@ pub async fn restore_latest_quarantined_capture(
     #[cfg(target_os = "linux")]
     {
         tauri::async_runtime::spawn_blocking(move || {
-                let _guard = image_export::SaveAsGuard::acquire()?;
+            let _guard = image_export::SaveAsGuard::acquire()?;
             let state = app.state::<AppState>();
             let Some((id, name)) = lock(&state.db).latest_quarantine().map_err(estr)? else {
                 return Ok(false);
@@ -2542,9 +2540,9 @@ pub async fn restore_latest_quarantined_capture(
             let name: String = name
                 .chars()
                 .filter(|ch| {
-                !ch.is_control()
-                    && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            })
+                    !ch.is_control()
+                        && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
                 .take(200)
                 .collect();
             let accept = crate::tray_locale::quarantine_restore_action(&language);

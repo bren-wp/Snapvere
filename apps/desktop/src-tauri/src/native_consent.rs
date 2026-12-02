@@ -49,11 +49,8 @@ pub(crate) fn confirm(
     // dijeljeni resurs procesa i ne smije se ručno osloboditi.
     unsafe {
         let module = GetModuleHandleW(PCWSTR::null()).map_err(|error| error.to_string())?;
-        let icon = LoadIconW(
-            Some(HINSTANCE(module.0)),
-            PCWSTR(APP_ICON as *const u16),
-        )
-        .map_err(|error| error.to_string())?;
+        let icon = LoadIconW(Some(HINSTANCE(module.0)), PCWSTR(APP_ICON as *const u16))
+            .map_err(|error| error.to_string())?;
         let config = TASKDIALOGCONFIG {
             cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
             hwndParent: HWND(parent.0),

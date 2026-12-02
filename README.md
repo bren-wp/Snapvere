@@ -81,4 +81,6 @@ The source is available under the [MIT license](LICENSE). Existing open-source r
 
 *Capture what matters. Keep it yours.*
 
+[Official website](https://snapvere.com/)
+
 </div>
