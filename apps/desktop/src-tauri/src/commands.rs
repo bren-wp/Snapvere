@@ -1078,7 +1078,10 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
         CAPTURE_BUSY.store(false, Ordering::SeqCst);
         log("ne mogu pokrenuti capture dretvu");
         if mode == CaptureMode::Record {
-            let _ = failure_app.emit("snapvere:recording-error", "Could not start capture worker.");
+            let _ = failure_app.emit(
+                "snapvere:recording-error",
+                "Could not start capture worker.",
+            );
         }
     }
 }

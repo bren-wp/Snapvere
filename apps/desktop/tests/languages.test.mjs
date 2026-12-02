@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { galleryStatusCopy } from "../src/lib/galleryStatusCopy.ts";
 import { mediaActionsCopy } from "../src/lib/mediaActionsCopy.ts";
+import { recordingSetupCopy } from "../src/lib/recordingSetupCopy.ts";
 import {
   ACTION_STRINGS,
   CORE_STRINGS,
@@ -193,5 +194,14 @@ test("media actions and properties are localized in every shipped language", () 
     const labels = mediaActionsCopy(code);
     assert.deepEqual(Object.keys(labels), Object.keys(mediaActionsCopy("en")));
     for (const value of Object.values(labels)) assert.ok(value.trim());
+  }
+});
+
+test("monitor selection and cursor zoom controls are translated in all shipped locales", () => {
+  for (const { code } of LANGUAGES) {
+    const labels = recordingSetupCopy(code);
+    assert.deepEqual(Object.keys(labels), ["monitor", "current", "zoom", "regionHint"]);
+    for (const value of Object.values(labels)) assert.ok(value.trim());
+    if (code !== "en") assert.notEqual(labels.regionHint, recordingSetupCopy("en").regionHint);
   }
 });

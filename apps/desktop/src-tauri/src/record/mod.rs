@@ -21,6 +21,8 @@ pub(crate) use mp4::decode_mp4_preview;
 
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod audio_clock;
+#[cfg(any(windows, test))]
+mod cursor_zoom;
 mod gifenc;
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 pub(crate) mod linux_audio;
@@ -35,8 +37,6 @@ pub(crate) mod wayland;
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod wayland_outputs;
 mod worker;
-#[cfg(any(windows, test))]
-mod cursor_zoom;
 
 pub use pixels::crop_rect;
 use transport::Encoder;
@@ -917,7 +917,9 @@ fn finish_session(
     let _ = app.emit("snapvere:rec-state", terminal);
     // Greška tijekom rada mora biti vidljiva čak i kad je galerija skrivena.
     if payload.error.is_some()
-        && !app.get_webview_window("overlay").is_some_and(|window| window.is_visible().unwrap_or(false))
+        && !app
+            .get_webview_window("overlay")
+            .is_some_and(|window| window.is_visible().unwrap_or(false))
     {
         let _ = crate::commands::show_home_native(app.clone());
     }

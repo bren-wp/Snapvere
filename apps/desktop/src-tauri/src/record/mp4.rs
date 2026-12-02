@@ -584,7 +584,12 @@ fn rgb32_preview(
             y
         };
         let source = &bytes[source_y * pitch..source_y * pitch + row];
-        for (src, dst) in source.as_chunks::<4>().0.iter().zip(target.as_chunks_mut::<4>().0) {
+        for (src, dst) in source
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(target.as_chunks_mut::<4>().0)
+        {
             *dst = [src[2], src[1], src[0], 255];
         }
     }

@@ -47,7 +47,12 @@ pub(super) fn zoom2x(
     for (y, row) in destination.chunks_exact_mut(width * 4).enumerate() {
         let start = ((top + y / 2) * width + left) * 4;
         let pixels = &source[start..start + width * 2];
-        for (src, dst) in pixels.as_chunks::<4>().0.iter().zip(row.as_chunks_mut::<8>().0) {
+        for (src, dst) in pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(row.as_chunks_mut::<8>().0)
+        {
             dst[..4].copy_from_slice(src);
             dst[4..].copy_from_slice(src);
         }
@@ -58,6 +63,33 @@ pub(super) fn zoom2x(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zoomed_frames_are_encoded_into_a_real_gif() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("zoomed.gif");
+        let (width, height) = (128_u32, 96_u32);
+        let mut source = vec![255; (width * height * 4) as usize];
+        for y in 0..height / 2 {
+            for x in 0..width / 2 {
+                let index = ((y * width + x) * 4) as usize;
+                source[index..index + 4].copy_from_slice(&[0, 0, 0, 255]);
+            }
+        }
+        let mut output = vec![0; source.len()];
+        zoom2x(&source, &mut output, width, height, (0, 0)).unwrap();
+        let mut encoder =
+            super::super::gifenc::GifEncoder::new(&path, width, height, 10, 100).unwrap();
+        for _ in 0..3 {
+            encoder.write(&output).unwrap();
+        }
+        encoder.finish().unwrap();
+        drop(encoder);
+        let decoded = image::open(&path).unwrap().to_rgb8();
+        assert_eq!(decoded.dimensions(), (width, height));
+        assert!(decoded.pixels().all(|pixel| pixel.0 == [0, 0, 0]));
+        assert_eq!(source.last(), Some(&255));
+    }
+
     #[test]
     fn cursor_zoom_clamps_edges_and_preserves_output_dimensions() {
         let source: Vec<u8> = (0..16).flat_map(|i| [i, i, i, 255]).collect();

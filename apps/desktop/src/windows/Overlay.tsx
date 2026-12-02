@@ -160,6 +160,7 @@ export default function Overlay() {
       setMonitors([]);
       setFullMonitor(e.payload.id);
       setCursorZoom(false);
+      setZoomSupported(false);
       setPhase("select");
       setSel(null);
       setAnnotations([]);
@@ -669,6 +670,7 @@ export default function Overlay() {
   })();
 
   const hex = loupeVisible && imgReady ? pixelHex(cursor.x, cursor.y) : "#000000";
+  const currentMonitorListed = monitors.some(m => m.id === monId);
 
   return (
     <div
@@ -717,7 +719,7 @@ export default function Overlay() {
             <label className="text-sm" htmlFor="record-monitor">{setup.monitor}</label>
             <select id="record-monitor" className="snapvere-dialog-input !mt-0 !w-auto max-w-full"
               disabled={starting} value={fullMonitor} onChange={event => setFullMonitor(Number(event.target.value))}>
-              {!monitors.some(m => m.id === monId) && <option value={monId}>{setup.current}</option>}
+              {!currentMonitorListed && <option value={monId}>{setup.current}</option>}
               {monitors.map((m, index) => <option key={m.id} value={m.id}>{setup.monitor} {index + 1} · {m.name} · {m.width} × {m.height}</option>)}
             </select>
             <button type="button" className="snapvere-btn-primary rounded-lg px-3 py-2 text-sm text-white"

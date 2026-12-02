@@ -5,6 +5,12 @@ use super::pixels::{allocate_bgra, bgra_to_rgba_image, crop_bgra, validate_sourc
 use super::transport::Source;
 use super::*;
 
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn first_frame_timed_out(has_frame: bool, active_time: Duration) -> bool {
+    !has_frame && active_time >= FIRST_FRAME_TIMEOUT
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     app: &AppHandle,
@@ -281,8 +287,17 @@ pub(super) fn run(
             break;
         }
         crop_bgra(full, src_w, src_h, ox, oy, ow, oh, &mut frame_buf);
-        if !source.has_frame() {
-            // Statičan ekran odmah nakon starta: bolje kasniji prvi frame nego crni.
+        let has_frame = source.has_frame();
+        let active_time = started.elapsed().saturating_sub(paused_total);
+        if first_frame_timed_out(has_frame, active_time) {
+            recording_error = Some(
+                "No screen frame received within five active seconds. Restart recording or select another monitor."
+                    .into(),
+            );
+            break;
+        }
+        if !has_frame {
+            // Ne šalji crne zamjenske kadrove prije stvarne slike.
             continue;
         }
 
@@ -488,4 +503,20 @@ pub(super) fn run(
         height: oh,
         thumb,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_frame_deadline_rejects_empty_source_but_not_static_valid_frames() {
+        assert!(!first_frame_timed_out(false, Duration::ZERO));
+        assert!(!first_frame_timed_out(
+            false,
+            FIRST_FRAME_TIMEOUT - Duration::from_millis(1)
+        ));
+        assert!(first_frame_timed_out(false, FIRST_FRAME_TIMEOUT));
+        assert!(!first_frame_timed_out(true, Duration::from_secs(3600)));
+    }
 }
