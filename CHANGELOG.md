@@ -1,6 +1,13 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.3 — Gallery reconciliation (candidate)
+## v1.0.4 — Media manager and recovery (candidate)
+
+- Persistent grid/list layout and native database sorting, stable page boundaries, saved-media visibility and sequential display and physical filenames, with UUID-only staging identity.
+- Local WebP recovery with bounded SQLite cache, content digest validation, queued visible-card regeneration and clipboard verified-handle decoding.
+- Branded editor text dialog, sharing panel and capture notifications; security-sensitive OS confirmation retained pending independent consent implementation.
+- Prevent overwrite of existing thumbnail files and align all version manifests. Exact-revision CI, native acceptance and publication remain pending.
+
+## v1.0.3 — Gallery reconciliation
 
 - Preserve loaded gallery pages when returning to an unchanged library.
 - Coalesce focus and periodic revision checks, ignore superseded results, and retry transient failures.

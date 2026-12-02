@@ -46,6 +46,8 @@ impl Db {
         db.migrate()?;
         crate::gallery_delete::recover(&db)?;
         crate::media_journal::recover(&db)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        crate::media_journal::recover_renames(&db)?;
         Ok(db)
     }
 
@@ -136,6 +138,21 @@ impl Db {
                  ON screenshots(created_at DESC, id DESC);
              DROP INDEX IF EXISTS idx_screenshots_created;
              CREATE INDEX IF NOT EXISTS idx_screenshots_name ON screenshots(name);
+             CREATE INDEX IF NOT EXISTS idx_screenshots_size
+                 ON screenshots(size_bytes DESC, id DESC);
+             CREATE TABLE IF NOT EXISTS media_name_sequence (
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                 last_value INTEGER NOT NULL CHECK (typeof(last_value) = 'integer' AND last_value >= 0)
+             );
+             INSERT OR IGNORE INTO media_name_sequence(singleton, last_value)
+                 SELECT 1, COALESCE(MAX(CAST(substr(name, 10) AS INTEGER)), 0)
+                 FROM screenshots WHERE name GLOB 'Snapvere_[0-9]*';
+             CREATE TABLE IF NOT EXISTS recovered_previews (
+                 screenshot_id TEXT PRIMARY KEY NOT NULL
+                     REFERENCES screenshots(id) ON DELETE CASCADE,
+                 source_digest TEXT NOT NULL CHECK (length(source_digest) = 64),
+                 webp BLOB NOT NULL CHECK (length(webp) BETWEEN 12 AND 2097152)
+             );
              CREATE TABLE IF NOT EXISTS quarantine_metadata (
                  id TEXT PRIMARY KEY NOT NULL REFERENCES pending_deletions(id) ON DELETE RESTRICT,
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
@@ -186,6 +203,14 @@ impl Db {
                  snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
                  digest TEXT NOT NULL CHECK (length(digest) = 64)
              );
+             CREATE TABLE IF NOT EXISTS pending_renames (
+                 id TEXT PRIMARY KEY NOT NULL REFERENCES screenshots(id) ON DELETE RESTRICT,
+                 source TEXT NOT NULL,
+                 destination TEXT NOT NULL UNIQUE,
+                 name TEXT NOT NULL,
+                 digest TEXT NOT NULL CHECK (length(digest) = 64),
+                 identity TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS recording_lifecycle (
                  session_id TEXT PRIMARY KEY NOT NULL,
                  file_path TEXT NOT NULL UNIQUE,
@@ -205,6 +230,19 @@ impl Db {
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Rezerviraj broj prije stvaranja datoteke. Broj se ne vraća nakon brisanja
+    /// ili otkazivanja snimanja, tako da ponovni pokušaj ne prepisuje stare medije.
+    pub(crate) fn reserve_media_name(&self) -> anyhow::Result<String> {
+        let next: i64 = self.conn.query_row(
+            "UPDATE media_name_sequence SET last_value = last_value + 1
+             WHERE singleton = 1 AND last_value < 9223372036854775807
+             RETURNING last_value",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(format!("Snapvere_{next}"))
     }
 
     /// Record the intended output before any encoder creates it.
@@ -235,6 +273,94 @@ impl Db {
             "DELETE FROM recording_lifecycle WHERE session_id = ?1 AND phase = 'recording'",
             params![session_id],
         )?;
+        Ok(())
+    }
+
+    pub(crate) fn has_pending_rename(&self, id: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_renames WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn begin_rename(
+        &self,
+        job: &crate::media_journal::RenameIntent,
+    ) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        anyhow::ensure!(
+            self.pending_delete(&job.id)?.is_none(),
+            "Media deletion is pending"
+        );
+        let shot = self
+            .get(&job.id)?
+            .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
+        anyhow::ensure!(shot.file_path == job.source, "Media path changed");
+        anyhow::ensure!(
+            self.media_by_path(&job.destination)?.is_none(),
+            "Destination already registered"
+        );
+        tx.execute(
+            "INSERT INTO pending_renames(id, source, destination, name, digest, identity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                job.id,
+                job.source,
+                job.destination,
+                job.name,
+                job.digest,
+                job.identity
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn rename_jobs_after(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<crate::media_journal::RenameIntent>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, destination, name, digest, identity
+             FROM pending_renames WHERE id > ?1 ORDER BY id LIMIT 64",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok(crate::media_journal::RenameIntent {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                destination: row.get(2)?,
+                name: row.get(3)?,
+                digest: row.get(4)?,
+                identity: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn finish_rename(
+        &self,
+        job: &crate::media_journal::RenameIntent,
+        moved: bool,
+    ) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        if moved {
+            anyhow::ensure!(
+                self.media_by_path(&job.destination)?.is_none(),
+                "Destination already registered"
+            );
+            let changed = tx.execute(
+                "UPDATE screenshots SET file_path = ?1, name = ?2 WHERE id = ?3 AND file_path = ?4",
+                params![job.destination, job.name, job.id, job.source],
+            )?;
+            anyhow::ensure!(changed == 1, "Media identity changed");
+        }
+        let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
+        anyhow::ensure!(removed == 1, "Rename intent missing");
+        tx.commit()?;
         Ok(())
     }
 
@@ -382,6 +508,7 @@ impl Db {
         self.gallery_page_after(query, category, limit, offset, None)
     }
 
+    #[cfg(test)]
     pub fn gallery_page_after(
         &self,
         query: &str,
@@ -390,6 +517,26 @@ impl Db {
         offset: u32,
         cursor: Option<(i64, &str)>,
     ) -> anyhow::Result<Vec<Screenshot>> {
+        self.gallery_page_sorted(query, category, limit, offset, cursor, "newest")
+    }
+
+    /// Sort the complete SQL result before pagination, using fixed SQL fragments.
+    pub fn gallery_page_sorted(
+        &self,
+        query: &str,
+        category: &str,
+        limit: u32,
+        offset: u32,
+        cursor: Option<(i64, &str)>,
+        order: &str,
+    ) -> anyhow::Result<Vec<Screenshot>> {
+        let (column, direction, comparison) = match order {
+            "newest" => ("s.created_at", "DESC", "<"),
+            "oldest" => ("s.created_at", "ASC", ">"),
+            "largest" => ("s.size_bytes", "DESC", "<"),
+            "smallest" => ("s.size_bytes", "ASC", ">"),
+            _ => anyhow::bail!("Invalid gallery order"),
+        };
         anyhow::ensure!(
             query.chars().count() <= 128,
             "Search query exceeds 128 characters"
@@ -398,6 +545,11 @@ impl Db {
             "all" => "1",
             "images" => "NOT (s.source = 'recording' OR s.format = 'mp4')",
             "videos" => "(s.source = 'recording' OR s.format = 'mp4')",
+            "favorites" => {
+                "EXISTS (SELECT 1 FROM screenshot_tags f
+                JOIN tags t ON t.id = f.tag_id
+                WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')"
+            }
             _ => anyhow::bail!("Invalid gallery category"),
         };
         // Literal wildcard behavior must stay identical to legacy gallery search.
@@ -412,9 +564,9 @@ impl Db {
             format!("%{escaped}%")
         };
         let cursor_sql = if cursor.is_some() {
-            "AND (s.created_at, s.id) < (?4, ?5)"
+            format!("AND ({column}, s.id) {comparison} (?4, ?5)")
         } else {
-            ""
+            String::new()
         };
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
@@ -428,13 +580,13 @@ impl Db {
                           WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
                       ))
                  {cursor_sql}
-               ORDER BY s.created_at DESC, s.id DESC
+               ORDER BY {column} {direction}, s.id {direction}
                LIMIT ?2 OFFSET ?3"#
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
-            Some((created_at, id)) => stmt.query_map(
-                params![pattern, limit.min(500), 0, created_at, id],
+            Some((sort_value, id)) => stmt.query_map(
+                params![pattern, limit.min(500), 0, sort_value, id],
                 Self::map_row,
             )?,
             None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
@@ -445,6 +597,59 @@ impl Db {
         }
         self.attach_tags(&mut out)?;
         Ok(out)
+    }
+
+    /// Predmemorija je izvedeni sadržaj, ne mijenja reviziju galerije.
+    pub(crate) fn cached_preview(
+        &self,
+        id: &str,
+        path: &str,
+        size: u64,
+        digest: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let size = i64::try_from(size)?;
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT p.webp FROM recovered_previews p
+                 JOIN screenshots s ON s.id = p.screenshot_id
+                 WHERE s.id = ?1 AND s.file_path = ?2 AND s.size_bytes = ?3
+                   AND p.source_digest = ?4 AND length(p.webp) BETWEEN 12 AND 2097152
+                   AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = s.id)",
+                params![id, path, size, digest],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Ograniči trajnu predmemoriju na 32 zapisa (najviše 64 MiB BLOB sadržaja).
+    /// Upis i uklanjanje starih zapisa pripadaju istoj SQLite transakciji.
+    pub(crate) fn cache_preview(
+        &self,
+        id: &str,
+        path: &str,
+        size: u64,
+        digest: &str,
+        webp: &[u8],
+    ) -> anyhow::Result<bool> {
+        let size = i64::try_from(size)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let written = tx.execute(
+            "INSERT OR REPLACE INTO recovered_previews(screenshot_id, source_digest, webp)
+             SELECT id, ?4, ?5 FROM screenshots
+             WHERE id = ?1 AND file_path = ?2 AND size_bytes = ?3
+               AND NOT EXISTS (SELECT 1 FROM pending_deletions d WHERE d.id = screenshots.id)",
+            params![id, path, size, digest, webp],
+        )?;
+        if written == 1 {
+            tx.execute(
+                "DELETE FROM recovered_previews WHERE rowid NOT IN
+                    (SELECT rowid FROM recovered_previews ORDER BY rowid DESC LIMIT 32)",
+                [],
+            )?;
+        }
+        tx.commit()?;
+        Ok(written == 1)
     }
 
     /// Jedan zapis po id-u (preglednik u galeriji).
@@ -723,6 +928,29 @@ impl Db {
         Ok(())
     }
 
+    /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
+    pub(crate) fn set_favorite(&self, id: &str, favorite: bool) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let available: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM screenshots s WHERE s.id = ?1
+                AND NOT EXISTS (SELECT 1 FROM pending_deletions p WHERE p.id = s.id))",
+            params![id],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(available, "Gallery item is unavailable");
+        if favorite {
+            self.add_tag(id, "snapvere:favorite")?;
+        } else {
+            tx.execute(
+                "DELETE FROM screenshot_tags WHERE screenshot_id = ?1
+                    AND tag_id = (SELECT id FROM tags WHERE name = 'snapvere:favorite')",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Load tags for one page using one SQL query (avoids N+1 tag lookups).
     fn attach_tags(&self, items: &mut [Screenshot]) -> anyhow::Result<()> {
         if items.is_empty() {
@@ -968,8 +1196,8 @@ mod gallery_tests {
         let bytes = b"finalized recording regression fixture";
         media.size_bytes = bytes.len() as u64;
         let digest = crate::media_journal::digest_bytes(bytes);
-        let staged =
-            crate::media_journal::recording_write_path(&final_path).map_err(anyhow::Error::msg)?;
+        let staged = crate::media_journal::recording_write_path(&final_path, &id)
+            .map_err(anyhow::Error::msg)?;
         {
             let db = Db::open(&database)?;
             db.begin_recording("session", &media.file_path)?;
@@ -1017,6 +1245,218 @@ mod gallery_tests {
         assert!(db
             .gallery_page_after("", "all", 2, 0, Some((100, "a")))?
             .is_empty());
+        Ok(())
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn native_rename_and_move_preserve_media_identity_and_reject_collision() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("destination");
+        std::fs::create_dir(&target)?;
+        let db = Db::open(&root.join("gallery.sqlite"))?;
+        let mut item = shot("relocate", 10);
+        let source = root.join("Snapvere_1.png");
+        let bytes = b"media operation fixture";
+        std::fs::write(&source, bytes)?;
+        item.file_path = source.to_string_lossy().into_owned();
+        item.size_bytes = bytes.len() as u64;
+        db.insert(&item)?;
+        db.add_tag(&item.id, "project")?;
+        std::fs::write(root.join("occupied.png"), b"keep")?;
+        assert!(crate::media_journal::rename_media(&db, &item.id, "occupied").is_err());
+        let renamed = crate::media_journal::rename_media(&db, &item.id, "Project")?;
+        assert_eq!(renamed.id, item.id);
+        assert!(renamed.tags.contains(&"project".to_owned()));
+        assert!(!source.exists());
+        assert_eq!(std::fs::read(root.join("occupied.png"))?, b"keep");
+        let moved = crate::media_journal::move_media(&db, &item.id, &target)?;
+        assert_eq!(
+            moved.file_path,
+            target.join("Project.png").to_string_lossy()
+        );
+        assert_eq!(std::fs::read(&moved.file_path)?, bytes);
+        assert!(!root.join("Project.png").exists());
+        assert!(!db.has_pending_rename(&item.id)?);
+        Ok(())
+    }
+
+    #[test]
+    fn favorites_persist_and_filter_the_complete_gallery() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("favorites.sqlite");
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 30))?;
+            db.insert(&shot("b", 20))?;
+            db.insert(&shot("c", 10))?;
+            db.set_favorite("a", true)?;
+            db.set_favorite("c", true)?;
+            db.set_favorite("a", true)?;
+            assert!(db.set_favorite("missing", true).is_err());
+        }
+        let db = Db::open(&path)?;
+        let first = db.gallery_page_sorted("", "favorites", 1, 0, None, "newest")?;
+        assert_eq!(first[0].id, "a");
+        let rest = db.gallery_page_sorted("", "favorites", 10, 0, Some((30, "a")), "newest")?;
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].id, "c");
+        db.set_favorite("a", false)?;
+        assert!(!db
+            .get("a")?
+            .unwrap()
+            .tags
+            .iter()
+            .any(|tag| tag == "snapvere:favorite"));
+        assert_eq!(
+            db.gallery_page_sorted("", "favorites", 10, 0, None, "newest")?
+                .len(),
+            1
+        );
+        assert!(db.get("b")?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn media_path_reservation_skips_existing_files_across_formats() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let db = Db::open_in_memory()?;
+        std::fs::write(root.join("Snapvere_1.mp4"), b"existing")?;
+        let (name, path) = crate::media_journal::reserve_media_path(&db, &root, "png")
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(name, "Snapvere_2");
+        assert_eq!(path, root.join("Snapvere_2.png"));
+        let (name, path) = crate::media_journal::reserve_media_path(&db, &root, "gif")
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(name, "Snapvere_3");
+        assert_eq!(path, root.join("Snapvere_3.gif"));
+        assert_eq!(std::fs::read(root.join("Snapvere_1.mp4"))?, b"existing");
+        Ok(())
+    }
+
+    #[test]
+    fn media_names_are_monotonic_across_restart_and_deletion() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("names.sqlite");
+        {
+            let db = Db::open(&path)?;
+            let mut item = shot("named", 1);
+            item.name = db.reserve_media_name()?;
+            assert_eq!(item.name, "Snapvere_1");
+            db.insert(&item)?;
+            assert_eq!(db.reserve_media_name()?, "Snapvere_2");
+            db.conn.execute("DELETE FROM screenshots", [])?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.reserve_media_name()?, "Snapvere_3");
+        Ok(())
+    }
+
+    #[test]
+    fn preview_cache_survives_reopen_and_rejects_stale_sources() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("gallery.sqlite");
+        let digest = "a".repeat(64);
+        let other = "b".repeat(64);
+        let bytes = b"RIFF1234WEBP";
+        let item = shot("cached", 1);
+        {
+            let db = Db::open(&path)?;
+            db.insert(&item)?;
+            let revision = db.gallery_revision()?;
+            assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
+            assert_eq!(db.gallery_revision()?, revision);
+            assert!(!db.cache_preview(&item.id, "other.png", 64, &digest, bytes)?);
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.cached_preview(&item.id, &item.file_path, 64, &digest)?,
+            Some(bytes.to_vec())
+        );
+        assert!(db
+            .cached_preview(&item.id, &item.file_path, 64, &other)?
+            .is_none());
+        assert!(db
+            .cached_preview(&item.id, &item.file_path, 63, &digest)?
+            .is_none());
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = ?1", params![item.id])?;
+        assert_eq!(
+            db.conn
+                .query_row("SELECT count(*) FROM recovered_previews", [], |row| row
+                    .get::<_, i64>(0),)?,
+            0
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn preview_cache_evicts_oldest_entries_without_removing_media() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let digest = "a".repeat(64);
+        let bytes = b"RIFF1234WEBP";
+        for i in 0..35 {
+            let item = shot(&format!("item-{i}"), i);
+            db.insert(&item)?;
+            assert!(db.cache_preview(&item.id, &item.file_path, 64, &digest, bytes)?);
+        }
+        assert_eq!(
+            db.conn
+                .query_row("SELECT count(*) FROM recovered_previews", [], |row| row
+                    .get::<_, i64>(0),)?,
+            32
+        );
+        assert!(db.get("item-0")?.is_some());
+        assert!(db
+            .cached_preview("item-0", "/tmp/item-0.png", 64, &digest)?
+            .is_none());
+        assert!(db
+            .cached_preview("item-34", "/tmp/item-34.png", 64, &digest)?
+            .is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn sorted_gallery_pages_apply_category_search_and_stable_size_cursor() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for (id, time, size) in [("a", 30, 200), ("b", 20, 100), ("c", 10, 200)] {
+            let mut item = shot(id, time);
+            item.size_bytes = size;
+            db.insert(&item)?;
+            db.add_tag(id, "project")?;
+        }
+        let mut video = shot("video", 40);
+        video.source = "recording".into();
+        video.format = "mp4".into();
+        video.size_bytes = 900;
+        db.insert(&video)?;
+        db.add_tag("video", "project")?;
+        for (order, expected, boundary) in [
+            ("newest", ["a", "b", "c"], 30),
+            ("oldest", ["c", "b", "a"], 10),
+            ("largest", ["c", "a", "b"], 200),
+            ("smallest", ["b", "a", "c"], 100),
+        ] {
+            let first = db.gallery_page_sorted("project", "images", 1, 0, None, order)?;
+            assert_eq!(first[0].id, expected[0]);
+            let rest = db.gallery_page_sorted(
+                "project",
+                "images",
+                2,
+                0,
+                Some((boundary, expected[0])),
+                order,
+            )?;
+            assert_eq!(
+                rest.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+                expected[1..]
+            );
+        }
+        assert!(db
+            .gallery_page_sorted("", "all", 2, 0, None, "invalid")
+            .is_err());
         Ok(())
     }
 

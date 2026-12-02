@@ -4,12 +4,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createGalleryReconciler } from "../src/lib/galleryReconciliation.ts";
 import { galleryKeyboardShortcut } from "../src/lib/galleryKeyboard.ts";
+import { createPreviewRecoveryQueue } from "../src/lib/previewRecoveryQueue.ts";
 import {
   createGallerySelectionStore,
   galleryPreviewPaths,
   mergeUniqueById,
   galleryCursor,
   splitGalleryPage,
+  latestRegisteredMedia,
+  canRecoverGalleryPreview,
+  isFavoriteMedia,
+  userMediaTags,
+  sortedGalleryCursor,
+  readGalleryOrder,
+  writeGalleryOrder,
+  isGalleryOrder,
+  readGalleryLayout,
+  writeGalleryLayout,
 } from "../src/lib/galleryPaging.ts";
 
 test("append new pages without replaying an overlapping capture", () => {
@@ -75,10 +86,10 @@ test("Home keyboard shortcuts avoid browser and editor modifier conflicts", () =
   assert.equal(get("F5", false, false, false, true), null);
 });
 
-test("Home intercepts gallery keyboard shortcuts before card controls stop bubbling", () => {
+test("Home captures global shortcuts while card context-menu keys remain local", () => {
   const home = readFileSync(new URL("../src/windows/Home.tsx", import.meta.url), "utf8");
   const card = readFileSync(new URL("../src/components/home/CaptureCard.tsx", import.meta.url), "utf8");
-  assert.match(card, /onKeyDown=\{\(e\) => e\.stopPropagation\(\)\}/);
+  assert.match(card, /onKeyDown=\{event => \{\s*if \(event\.key === "ContextMenu" \|\| \(event\.shiftKey && event\.key === "F10"\)\) \{\s*event\.preventDefault\(\); event\.stopPropagation\(\); onOpenMenu\(\);/);
   assert.match(home, /window\.addEventListener\("keydown", onShortcut, true\)/);
   assert.match(home, /window\.removeEventListener\("keydown", onShortcut, true\)/);
   assert.match(home, /aria-keyshortcuts="Control\+F Meta\+F"/);
@@ -156,4 +167,91 @@ test("reconciliation retries transient errors and failed initial loads", async (
   assert.equal(refreshes, 0);
   await reconcile.check();
   assert.equal(refreshes, 1);
+});
+
+test("manager remembers a valid layout and tolerates unavailable storage", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(readGalleryLayout(storage), "grid");
+  writeGalleryLayout("list", storage);
+  assert.equal(readGalleryLayout(storage), "list");
+  writeGalleryLayout("grid", storage);
+  assert.equal(readGalleryLayout(storage), "grid");
+  assert.equal(readGalleryLayout({ getItem: () => "invalid" }), "grid");
+  assert.equal(readGalleryLayout({ getItem: () => { throw Error("unavailable"); } }), "grid");
+  assert.doesNotThrow(() => writeGalleryLayout("list", { setItem: () => { throw Error("unavailable"); } }));
+});
+test("saved media notifications prefer the newest registered capture and coalesce the same ID", () => {
+  const image = { id: "image", createdAt: 10, format: "png" };
+  const video = { id: "video", createdAt: 20, format: "mp4" };
+  assert.equal(latestRegisteredMedia(null, image), image);
+  assert.equal(latestRegisteredMedia(image, video), video);
+  assert.equal(latestRegisteredMedia(video, image), video);
+  assert.equal(latestRegisteredMedia(video, { ...video, thumbPath: "poster.webp" }).thumbPath, "poster.webp");
+});
+
+test("preview recovery is available only for bounded supported image and GIF sources", () => {
+  for (const format of ["png", "jpg", "jpeg", "webp", "gif"]) {
+    assert.equal(canRecoverGalleryPreview(format, 4096), true);
+  }
+  assert.equal(canRecoverGalleryPreview("mp4", 4096), false);
+  assert.equal(canRecoverGalleryPreview("mp4", 4096, true), true);
+  assert.equal(canRecoverGalleryPreview("mp4", 64 * 1024 * 1024 + 1, true), false);
+  assert.equal(canRecoverGalleryPreview("png", 64 * 1024 * 1024 + 1), false);
+  assert.equal(canRecoverGalleryPreview("png", 0), false);
+  assert.equal(canRecoverGalleryPreview("png", NaN), false);
+});
+
+test("sorted gallery cursor retains the exact timestamp, size and id of the boundary", () => {
+  const page = [{ id: "a", createdAt: 20, sizeBytes: 300 }, { id: "b", createdAt: 10, sizeBytes: 100 }];
+  assert.deepEqual(sortedGalleryCursor(page), { id: "b", createdAt: 10, sizeBytes: 100 });
+  assert.equal(sortedGalleryCursor([]), undefined);
+});
+test("gallery sort preference rejects unsupported values and survives storage errors", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  assert.equal(readGalleryOrder(storage), "newest");
+  writeGalleryOrder("largest", storage);
+  assert.equal(readGalleryOrder(storage), "largest");
+  assert.equal(isGalleryOrder("DROP TABLE"), false);
+  assert.equal(readGalleryOrder({ getItem: () => "invalid" }), "newest");
+  assert.doesNotThrow(() => writeGalleryOrder("smallest", { setItem: () => { throw Error("unavailable"); } }));
+});
+
+test("preview recovery queue serializes native work and skips cancelled pending cards", async () => {
+  const queue = createPreviewRecoveryQueue(2);
+  const controller = new AbortController();
+  const cancelled = new AbortController();
+  let release;
+  const calls = [];
+  const first = queue.run(() => new Promise(resolve => { release = resolve; calls.push("first"); }), controller.signal);
+  const second = queue.run(async () => { calls.push("cancelled"); }, cancelled.signal);
+  const third = queue.run(async () => { calls.push("third"); return "ok"; }, controller.signal);
+  await assert.rejects(queue.run(async () => "overflow", controller.signal), /full/);
+  cancelled.abort();
+  await assert.rejects(second, /cancelled/);
+  assert.deepEqual(calls, ["first"]);
+  release("done");
+  assert.equal(await first, "done");
+  assert.equal(await third, "ok");
+  assert.deepEqual(calls, ["first", "third"]);
+});
+
+test("preview recovery continues after native rejection", async () => {
+  const queue = createPreviewRecoveryQueue();
+  const { signal } = new AbortController();
+  const failing = queue.run(async () => { throw Error("decode"); }, signal);
+  const next = queue.run(async () => 42, signal);
+  await assert.rejects(failing, /decode/);
+  assert.equal(await next, 42);
+});
+
+test("favorite marker is separate from user-facing tags and favorite filter persists in selection", () => {
+  const tags = ["work", "snapvere:favorite"];
+  assert.equal(isFavoriteMedia(tags), true);
+  assert.deepEqual(userMediaTags(tags), ["work"]);
+  assert.deepEqual(tags, ["work", "snapvere:favorite"]);
+  const selection = createGallerySelectionStore();
+  selection.setFilter("favorites");
+  assert.equal(selection.snapshot().filter, "favorites");
 });

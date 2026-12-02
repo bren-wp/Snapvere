@@ -34,10 +34,15 @@ pub(super) fn allow_media_dirs(app: &AppHandle, items: &[Screenshot]) {
 
 pub(super) fn media_path(app: &AppHandle, id: &str) -> Result<(PathBuf, fs::File), String> {
     let state = app.state::<AppState>();
-    let shot = lock(&state.db)
+    let db = lock(&state.db);
+    if db.has_pending_rename(id).map_err(estr)? {
+        return Err("Media rename recovery is pending".into());
+    }
+    let shot = db
         .get(id)
         .map_err(estr)?
         .ok_or("This item is no longer in the gallery")?;
+    drop(db);
     let path = PathBuf::from(shot.file_path);
     let file = verified_media_file(&path, shot.size_bytes)?;
     Ok((path, file))
@@ -261,11 +266,24 @@ pub(super) fn can_copy_image(file_bytes: u64, width: u32, height: u32) -> bool {
 
 /// Read once from a bounded source. Header validation and decoding
 /// consume the same bytes rather than reopening a mutable pathname.
-pub(super) fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String> {
-    use std::io::{Cursor, Read};
+#[cfg(test)]
+fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String> {
+    let (file, _) = crate::pinned_directory::open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)?;
+    decode_copy_image_file(file)
+}
 
-    let (mut file, expected) =
-        crate::pinned_directory::open_bounded_source(path, MAX_CLIPBOARD_FILE_BYTES)?;
+pub(super) fn decode_copy_image_file(file: fs::File) -> Result<image::RgbaImage, String> {
+    let expected = file.metadata().map_err(estr)?.len();
+    if expected == 0 || expected > MAX_CLIPBOARD_FILE_BYTES {
+        return Err("Clipboard image exceeds supported size".into());
+    }
+    let bytes = read_image_source(file, expected)?;
+    decode_image_bytes(&bytes, expected)
+}
+
+fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+
     let size = usize::try_from(expected).map_err(estr)?;
     let mut bytes = Vec::new();
     bytes
@@ -277,7 +295,13 @@ pub(super) fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String>
     if file.read(&mut extra).map_err(estr)? != 0 {
         return Err("Clipboard source changed size".into());
     }
-    let mut header = image::ImageReader::new(Cursor::new(bytes.as_slice()))
+    Ok(bytes)
+}
+
+fn decode_image_bytes(bytes: &[u8], expected: u64) -> Result<image::RgbaImage, String> {
+    use std::io::Cursor;
+
+    let mut header = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(estr)?;
     let format = header
@@ -299,16 +323,165 @@ pub(super) fn decode_copy_image(path: &Path) -> Result<image::RgbaImage, String>
     if !can_copy_image(expected, width, height) {
         return Err("Clipboard image exceeds supported dimensions".into());
     }
-    let mut reader = image::ImageReader::with_format(Cursor::new(bytes.as_slice()), format);
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     Ok(reader.decode().map_err(estr)?.into_rgba8())
 }
 
+// Obnova pretpregleda čita isti verificirani handle. Samo izvedena WebP
+// minijatura ulazi u ograničenu SQLite predmemoriju, bez izmjene izvornika.
+const MAX_THUMBNAIL_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+static THUMBNAIL_RECOVERY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(super) fn recover_preview(app: &AppHandle, id: &str) -> Result<String, String> {
+    let _guard = THUMBNAIL_RECOVERY
+        .try_lock()
+        .map_err(|_| "Another preview recovery is active")?;
+    let _operation = image_export::SaveAsGuard::acquire()?;
+    let (path, file) = media_path(app, id)?;
+    let size = file.metadata().map_err(estr)?.len();
+    let source = read_preview_source(file, size)?;
+    let digest = crate::media_journal::digest_bytes(&source);
+    let path = path.to_str().ok_or("Invalid gallery path")?;
+    let state = app.state::<AppState>();
+    let cached = lock(&state.db)
+        .cached_preview(id, path, size, &digest)
+        .map_err(estr)?;
+    if let Some(bytes) = cached.filter(|bytes| valid_preview(bytes)) {
+        return Ok(base64::engine::general_purpose::STANDARD.encode(bytes));
+    }
+    let bytes = if path.to_ascii_lowercase().ends_with(".mp4") {
+        #[cfg(windows)]
+        {
+            encode_preview(&crate::record::decode_mp4_preview(&source)?)?
+        }
+        #[cfg(not(windows))]
+        {
+            return Err("Native MP4 preview recovery is unavailable on this platform".into());
+        }
+    } else {
+        preview_from_bytes(&source, size)?
+    };
+    if !lock(&state.db)
+        .cache_preview(id, path, size, &digest, &bytes)
+        .map_err(estr)?
+    {
+        return Err("Gallery item changed during preview recovery".into());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+fn read_preview_source(file: fs::File, size: u64) -> Result<Vec<u8>, String> {
+    if size == 0 || size > MAX_THUMBNAIL_SOURCE_BYTES {
+        return Err("Preview source exceeds the recovery limit".into());
+    }
+    read_image_source(file, size)
+}
+
+fn valid_preview(bytes: &[u8]) -> bool {
+    if !(12..=2 * 1024 * 1024).contains(&bytes.len())
+        || !bytes.starts_with(b"RIFF")
+        || &bytes[8..12] != b"WEBP"
+    {
+        return false;
+    }
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::WebP);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(480);
+    limits.max_image_height = Some(480);
+    limits.max_alloc = Some(8 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().is_ok_and(|image| {
+        image.width() > 0 && image.height() > 0 && image.width() <= 480 && image.height() <= 480
+    })
+}
+
+fn preview_from_bytes(source: &[u8], size: u64) -> Result<Vec<u8>, String> {
+    let image = decode_image_bytes(source, size)?;
+    encode_preview(&image)
+}
+
+fn encode_preview(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let thumb = capture::thumbnail(image, 480);
+    let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).map_err(estr)?;
+    if !valid_preview(&bytes) {
+        return Err("Invalid recovered preview".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+fn preview_from_source(file: fs::File, size: u64) -> Result<String, String> {
+    let source = read_preview_source(file, size)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(preview_from_bytes(&source, size)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_recovery_generates_webp_without_changing_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        image::RgbaImage::from_pixel(800, 400, image::Rgba([1, 2, 3, 255]))
+            .save(&path)
+            .unwrap();
+        let original = fs::read(&path).unwrap();
+        let file = verified_media_file(&path, original.len() as u64).unwrap();
+        let encoded = preview_from_source(file, original.len() as u64).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let decoded =
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (480, 240));
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn preview_cache_rejects_truncated_webp_and_oversized_dimensions() {
+        assert!(!valid_preview(b"RIFF1234WEBP"));
+        let image = image::RgbaImage::from_pixel(481, 1, image::Rgba([1, 2, 3, 255]));
+        let encoded = capture::encode(&image, ImageFormat::Webp, 80).unwrap();
+        assert!(!valid_preview(&encoded));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn clipboard_decodes_the_verified_handle_after_path_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        let saved = dir.path().join("original.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&path)
+            .unwrap();
+        let file = verified_media_file(&path, fs::metadata(&path).unwrap().len()).unwrap();
+        fs::rename(&path, &saved).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 8, 7, 255]))
+            .save(&path)
+            .unwrap();
+        assert_eq!(
+            *decode_copy_image_file(file).unwrap().get_pixel(0, 0),
+            image::Rgba([1, 2, 3, 255])
+        );
+    }
+
+    #[test]
+    fn preview_recovery_refuses_invalid_and_oversized_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invalid.png");
+        fs::write(&path, b"not an image").unwrap();
+        assert!(preview_from_source(fs::File::open(&path).unwrap(), 12).is_err());
+        assert!(preview_from_source(
+            fs::File::open(&path).unwrap(),
+            MAX_THUMBNAIL_SOURCE_BYTES + 1
+        )
+        .is_err());
+    }
 
     #[cfg(any(windows, target_os = "linux"))]
     #[test]

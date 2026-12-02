@@ -3,8 +3,6 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "macos")]
-mod macos_read;
 
 // Hold each Linux directory by descriptor; do not follow any path-component
 // symlink. On Windows, hold ancestor directory handles without delete sharing
@@ -42,6 +40,34 @@ impl PinnedDirectory {
             &self._directory,
             source,
             &self._directory,
+            destination,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|error| error.to_string())
+    }
+
+    /// Premjesti samo unutar istog datotečnog sustava, između dva otvorena direktorija.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn rename_between_noreplace(
+        &self,
+        source: &Path,
+        target_dir: &Self,
+        destination: &Path,
+    ) -> Result<(), String> {
+        use rustix::fs::{renameat_with, RenameFlags};
+        if source.parent() != Some(self.path.as_path())
+            || destination.parent() != Some(target_dir.path.as_path())
+        {
+            return Err("Invalid pinned relocation paths".into());
+        }
+        let source = source.file_name().ok_or("Missing source filename")?;
+        let destination = destination
+            .file_name()
+            .ok_or("Missing destination filename")?;
+        renameat_with(
+            &self._directory,
+            source,
+            &target_dir._directory,
             destination,
             RenameFlags::NOREPLACE,
         )
@@ -141,12 +167,6 @@ impl PinnedDirectory {
 }
 
 /// Open a registered local media file without following redirected ancestors or leaf links.
-#[cfg(target_os = "macos")]
-pub(crate) fn open_bounded_source(source: &Path, max: u64) -> Result<(File, u64), String> {
-    macos_read::open_bounded_source(source, max)
-}
-
-#[cfg(not(target_os = "macos"))]
 pub(crate) fn open_bounded_source(source: &Path, max: u64) -> Result<(File, u64), String> {
     let parent = PinnedDirectory::open(source.parent().ok_or("Missing source directory")?)?;
     let name = source.file_name().ok_or("Missing source filename")?;
@@ -223,13 +243,7 @@ pub(crate) fn file_identity(file: &File) -> Result<String, String> {
             info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
         ))
     }
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let meta = file.metadata().map_err(|error| error.to_string())?;
-        Ok(format!("macos:{:x}:{:x}", meta.dev(), meta.ino()))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = file;
         Err("Filesystem identity unsupported".into())

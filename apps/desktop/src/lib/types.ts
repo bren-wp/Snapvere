@@ -75,7 +75,7 @@ export interface Annotation {
 
 /** Native features exposed by Rust. The React components/design tokens are shared. */
 export interface PlatformCapabilities {
-  os: "windows" | "linux" | "macos";
+  os: "windows" | "linux";
   mp4: boolean;
   microphone: boolean;
   systemAudio: boolean;

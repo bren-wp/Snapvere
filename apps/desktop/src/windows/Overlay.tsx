@@ -18,6 +18,9 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
+import BrandToast from "../components/BrandToast";
+import RecordingError from "../components/RecordingError";
+import { recordingSetupCopy } from "../lib/recordingSetupCopy";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { renderAnnotations } from "../lib/canvas";
 import { clampRect, applyResize } from "../lib/selectionGeometry";
@@ -27,6 +30,7 @@ import type {
   Annotation,
   AnnotationTool,
   CapturePayload,
+  MonitorInfo,
   EditorTool,
   Point,
 } from "../lib/types";
@@ -35,13 +39,20 @@ import type { Rect, ResizeDirection as Dir } from "../lib/selectionGeometry";
 type DragOp = { type: "move" | "resize"; dir: Dir; sx: number; sy: number; start: Rect };
 
 export default function Overlay() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const setup = recordingSetupCopy(language);
   const [imgReady, setImgReady] = useState(false);
   const [phase, setPhase] = useState<"select" | "edit">("select");
   /** "shot" = snimka zaslona s anotacijama, "record" = odabir područja za video. */
   const [mode, setMode] = useState<"shot" | "record">("shot");
   const [monId, setMonId] = useState(0);
   const [starting, setStarting] = useState(false);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [fullMonitor, setFullMonitor] = useState(0);
+  const [cursorZoom, setCursorZoom] = useState(false);
+  const [zoomSupported, setZoomSupported] = useState(false);
+  const recordingLock = useRef(false);
   // Zvuk se bira po snimci, a izbor se pamti u settings.json (isti ključevi kao u Settings).
   const [mic, setMic] = useState(false);
   const [sysAudio, setSysAudio] = useState(false);
@@ -143,7 +154,13 @@ export default function Overlay() {
       setToast(null);
       setMode(e.payload.mode === "record" ? "record" : "shot");
       setMonId(e.payload.id);
+      recordingLock.current = false;
       setStarting(false);
+      setRecordingError(null);
+      setMonitors([]);
+      setFullMonitor(e.payload.id);
+      setCursorZoom(false);
+      setZoomSupported(false);
       setPhase("select");
       setSel(null);
       setAnnotations([]);
@@ -163,6 +180,14 @@ export default function Overlay() {
         // Record mode ne zamrzava ekran: prozor je proziran, ispod je živi desktop,
         // pa nema ni screenshota ni učitavanja — overlay se pojavi odmah.
         document.body.classList.add("rec-live");
+        void ipc.listMonitors().then(items => {
+          if (latestToken.current === token) setMonitors(items);
+        }).catch(error => {
+          if (latestToken.current === token) setRecordingError(String(error));
+        });
+        void ipc.getPlatformCapabilities().then(platform => {
+          if (latestToken.current === token) setZoomSupported(platform.os === "windows");
+        }).catch(() => { if (latestToken.current === token) setZoomSupported(false); });
         void ipc.getOverlayRecordingPreferences()
           .then((settings) => {
             setMic(settings.recordMic);
@@ -333,7 +358,7 @@ export default function Overlay() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (actionLock.current) return;
+        if (actionLock.current || recordingLock.current) return;
         if (textEdit) { setTextEdit(null); setTextValue(""); }
         else void ipc.cancelCapture();
         return;
@@ -360,6 +385,7 @@ export default function Overlay() {
         return;
       }
       if (mode === "record") {
+        if (target instanceof HTMLElement && target.closest("input, select, button")) return;
         if (e.key === "Enter") {
           e.preventDefault();
           void beginRecording(phase !== "edit" || !sel);
@@ -510,8 +536,11 @@ export default function Overlay() {
 
   const beginRecording = useCallback(
     async (fullScreen: boolean) => {
-      if (starting) return;
+      if (recordingLock.current) return;
+      recordingLock.current = true;
+      const token = latestToken.current;
       setStarting(true);
+      setRecordingError(null);
       try {
         const region = fullScreen ? null : selToRegion();
         // Preserve the CSS selection independently of the legacy DPI-scaled
@@ -525,16 +554,20 @@ export default function Overlay() {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
         } : undefined;
-        await ipc.startRecording(region, monId, undefined, logical);
+        await ipc.startRecording(region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
         // Backend sakriva overlay i diže HUD; ovdje nema više posla.
       } catch (err) {
         console.error(err);
-        setToast(t("Recording could not start. Open Diagnostics for details."));
-        setStarting(false);
+        if (latestToken.current === token) setRecordingError(String(err));
+      } finally {
+        if (latestToken.current === token) {
+          recordingLock.current = false;
+          setStarting(false);
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sel, monId, starting],
+    [sel, monId, fullMonitor, cursorZoom, zoomSupported],
   );
 
   const finish = useCallback(
@@ -637,6 +670,7 @@ export default function Overlay() {
   })();
 
   const hex = loupeVisible && imgReady ? pixelHex(cursor.x, cursor.y) : "#000000";
+  const currentMonitorListed = monitors.some(m => m.id === monId);
 
   return (
     <div
@@ -674,6 +708,28 @@ export default function Overlay() {
               {t("Drag to select")} &nbsp;·&nbsp; <kbd className="font-mono">Esc</kbd> {t("to cancel")}
             </>
           )}
+        </div>
+      )}
+
+      {mode === "record" && (
+        <div className="snapvere-record-setup" onMouseDown={event => event.stopPropagation()}
+          onMouseUp={event => event.stopPropagation()}>
+          {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <label className="text-sm" htmlFor="record-monitor">{setup.monitor}</label>
+            <select id="record-monitor" className="snapvere-dialog-input !mt-0 !w-auto max-w-full"
+              disabled={starting} value={fullMonitor} onChange={event => setFullMonitor(Number(event.target.value))}>
+              {!currentMonitorListed && <option value={monId}>{setup.current}</option>}
+              {monitors.map((m, index) => <option key={m.id} value={m.id}>{setup.monitor} {index + 1} · {m.name} · {m.width} × {m.height}</option>)}
+            </select>
+            <button type="button" className="snapvere-btn-primary rounded-lg px-3 py-2 text-sm text-white"
+              disabled={starting} onClick={() => void beginRecording(true)}>{t(starting ? "Starting…" : "Record the whole screen")}</button>
+            {zoomSupported && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={cursorZoom} disabled={starting} onChange={event => setCursorZoom(event.target.checked)} />
+              {setup.zoom}
+            </label>}
+          </div>
+          <p className="mt-1 text-center text-xs text-muted">{setup.regionHint}</p>
         </div>
       )}
 
@@ -793,11 +849,7 @@ export default function Overlay() {
       )}
 
       {/* Toast */}
-      {toast && (
-        <div className="lg-chip pointer-events-none absolute left-1/2 top-7 z-50 -translate-x-1/2 text-sm text-white animate-pop">
-          {toast}
-        </div>
-      )}
+      {toast && <BrandToast message={toast} placement="top" />}
 
 
       {/* Liquid-glass toolbar — dvije grupe: alati | akcije */}
@@ -868,7 +920,7 @@ export default function Overlay() {
             <button title={`${t("Save to gallery")} (Ctrl+S)`} aria-label={t("Save to gallery")} onClick={() => finish("save")} disabled={actionBusy !== null} aria-busy={actionBusy === "save"} className="lg-btn snapvere-overlay-save">
               {actionBusy === "save" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Download size={16} />}
             </button>
-            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null} className="lg-btn">
+            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null || starting} className="lg-btn">
               <X size={16} />
             </button>
           </div>

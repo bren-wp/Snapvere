@@ -96,6 +96,8 @@ TAURI_PREVIEW = r"""
       }
       if (command === "plugin:window|scale_factor") return 1;
       if (command === "list_screenshots" || command === "search_screenshots") {
+        window.__SNAPVERE_TEST_GALLERY_REQUESTS = (window.__SNAPVERE_TEST_GALLERY_REQUESTS || 0) + 1;
+        window.__SNAPVERE_TEST_GALLERY_KIND = args?.kind || "all";
         if (!new URL(window.location.href).searchParams.has("previewGalleryParity")) return [];
         return [
           { id:"parity-image", name:"Parity capture", filePath:"/preview/original.png",
@@ -199,7 +201,18 @@ with sync_playwright() as p:
     assert [capture_actions.nth(i).get_attribute("aria-label") for i in range(3)] == [
         "Capture region", "Record screen", "Full screen"
     ], "Web-aligned capture workflow/action order drifted"
-    assert page.get_by_role("group", name="Filter gallery").get_by_role("button").count() == 3
+    filters = page.get_by_role("group", name="Filter gallery").get_by_role("button")
+    assert filters.all_text_contents() == ["All", "Images", "Videos", "Favorites"], (
+        "Media Manager filters or their ordering drifted"
+    )
+    for kind, label in (("favorites", "Favorites"), ("images", "Images"), ("videos", "Videos"), ("all", "All")):
+        selected_filter = page.get_by_role("group", name="Filter gallery").get_by_role(
+            "button", name=label, exact=True
+        )
+        selected_filter.click()
+        page.wait_for_function("(kind) => window.__SNAPVERE_TEST_GALLERY_KIND === kind", arg=kind)
+        assert selected_filter.get_attribute("aria-pressed") == "true"
+        assert page.get_by_role("group", name="Filter gallery").locator("button[aria-pressed=true]").count() == 1
     assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 2"), (
         "Desktop capture workspace overflows horizontally"
     )
@@ -558,6 +571,26 @@ with sync_playwright() as p:
                 card_path = OUTPUT / f"parity-card-{edition}-{platform}-{theme}.png"
                 image_card.screenshot(path=str(card_path), animations="disabled")
                 card_paths.append(card_path)
+                # Exercise actual keyboard dispatch, not just a source-code pattern.
+                open_capture = image_card.get_by_role("button", name="View screenshot: Parity capture", exact=True)
+                open_capture.focus()
+                gallery.keyboard.press("Control+f")
+                assert gallery.locator('[aria-keyshortcuts="Control+F Meta+F"]').evaluate(
+                    "(element) => document.activeElement === element"
+                ), "Global search shortcut failed with a gallery card focused"
+                open_capture.focus()
+                before_refresh = gallery.evaluate("() => window.__SNAPVERE_TEST_GALLERY_REQUESTS")
+                gallery.keyboard.press("F5")
+                gallery.wait_for_function(
+                    "(before) => window.__SNAPVERE_TEST_GALLERY_REQUESTS > before", arg=before_refresh
+                )
+                open_capture.wait_for()
+                open_capture.focus()
+                gallery.keyboard.press("Shift+F10")
+                actions_dialog = gallery.get_by_role("dialog")
+                actions_dialog.wait_for()
+                actions_dialog.get_by_role("button", name="Cancel", exact=True).click()
+                actions_dialog.wait_for(state="hidden")
                 if edition == "unified":
                     gallery.get_by_role("button", name="Select captures", exact=True).click()
                     gallery.get_by_role("button", name="Select loaded", exact=True).click()

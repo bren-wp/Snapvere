@@ -10,7 +10,6 @@ window.SNAPVERE = Object.freeze({
     windowsPortable: "/files/Snapvere-Portable.exe",
     windowsSetupExe: "/files/Snapvere-Setup.exe",
     windowsSetupMsi: "/files/Snapvere-Setup.msi",
-    checksums: "/files/SHA256SUMS.txt",
-    mac: ""
+    checksums: "/files/SHA256SUMS.txt"
   })
 });

@@ -14,7 +14,7 @@ mod record_windows;
 
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
-use gallery_helpers::{allow_media_dirs, decode_copy_image, media_path};
+use gallery_helpers::{allow_media_dirs, decode_copy_image_file, media_path};
 #[cfg(test)]
 use gallery_helpers::{can_copy_image, MAX_CLIPBOARD_FILE_BYTES};
 
@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
-use chrono::{Local, Utc};
+use chrono::Utc;
 use tauri::ipc::Response;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
@@ -53,10 +53,6 @@ fn estr<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn capture_failure_toast(error: &str) -> &'static str {
-    #[cfg(target_os = "macos")]
-    if error == crate::macos_permissions::SCREEN_CAPTURE_DENIED {
-        return crate::macos_permissions::SCREEN_CAPTURE_DENIED;
-    }
     let _ = error;
     "Screen capture failed. Open Diagnostics for details."
 }
@@ -87,10 +83,8 @@ fn platform_capabilities() -> PlatformCapabilities {
     PlatformCapabilities {
         os: if cfg!(windows) {
             "windows"
-        } else if cfg!(target_os = "linux") {
-            "linux"
         } else {
-            "macos"
+            "linux"
         },
         mp4: cfg!(windows),
         microphone: cfg!(windows),
@@ -474,9 +468,8 @@ fn save_to_gallery(
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
-    let name = format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S"));
-    // Stable display name, unique on-disk filename: never overwrite captures in the same second.
-    let path = dir.join(format!("{name}-{id}.{}", format.ext()));
+    let (name, path) =
+        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, format.ext())?;
     let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
@@ -554,6 +547,7 @@ fn notify_gallery_registration(app: &AppHandle, shot: &Screenshot) {
 pub(crate) fn journal_finalized_recording(
     app: &AppHandle,
     path: &Path,
+    operation_id: &str,
     width: u32,
     height: u32,
     ext: &str,
@@ -561,7 +555,7 @@ pub(crate) fn journal_finalized_recording(
     // Refuse zero-byte / truncated outputs and symlinks masquerading as
     // recordings; no database entry should point to an invalid or redirected
     // file. The user's original file is not deleted by this validation.
-    let staged = crate::media_journal::recording_write_path(path)?;
+    let staged = crate::media_journal::recording_write_path(path, operation_id)?;
     let metadata = fs::symlink_metadata(&staged).map_err(estr)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() < 12 {
         return Err("The recording file is missing, truncated, or not a regular file".into());
@@ -578,11 +572,23 @@ pub(crate) fn journal_finalized_recording(
     let (file, digest) = crate::media_journal::digest_file(&staged, size_bytes)?;
     // Release the verification handle before the native no-replace rename.
     drop(file);
-    let id = crate::media_journal::recording_id(path)?;
-    let name = path
+    let id = Uuid::parse_str(operation_id).map_err(estr)?.to_string();
+    // Novi naziv je rezerviran prije pokretanja enkodera. Za stare
+    // nezavršene snimke zadrži izvorni naziv radi kompatibilnosti dnevnika.
+    let stem = path
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("Snapvere {}", Local::now().format("%Y-%m-%d %H.%M.%S")));
+        .and_then(|s| s.to_str())
+        .unwrap_or("Snapvere");
+    let name = stem
+        .rsplit_once(" - ")
+        .map(|(prefix, _)| prefix)
+        .filter(|prefix| {
+            prefix.strip_prefix("Snapvere_").is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+        .unwrap_or(stem)
+        .to_owned();
 
     let shot = Screenshot {
         id,
@@ -616,16 +622,13 @@ pub(crate) fn journal_finalized_recording(
 pub(crate) fn register_media(
     app: &AppHandle,
     path: &Path,
+    operation_id: &str,
     width: u32,
     height: u32,
-    source: CaptureSource,
     ext: &str,
     thumb: Option<&image::RgbaImage>,
 ) -> Result<Screenshot, String> {
-    if source.as_str() != CaptureSource::Recording.as_str() {
-        return Err("Invalid recording registration source".into());
-    }
-    let id = crate::media_journal::recording_id(path)?;
+    let id = Uuid::parse_str(operation_id).map_err(estr)?.to_string();
     let state = app.state::<AppState>();
     let (mut shot, digest) = {
         let db = lock(&state.db);
@@ -641,7 +644,7 @@ pub(crate) fn register_media(
         || shot.width != width
         || shot.height != height
         || shot.format != ext
-        || shot.source != source.as_str()
+        || shot.source != CaptureSource::Recording.as_str()
     {
         return Err("Recording journal metadata mismatch".into());
     }
@@ -665,7 +668,9 @@ fn write_thumbnail(app: &AppHandle, id: &str, img: &image::RgbaImage) -> Option<
     let thumb = capture::thumbnail(img, 480);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).ok()?;
     let path = tdir.join(format!("{id}.webp"));
-    fs::write(&path, &bytes).ok()?;
+    // Minijatura je izvedeni sadržaj. Ne prepisuj postojeću datoteku,
+    // uključujući simboličku poveznicu na tuđi sadržaj.
+    write_new_capture(&path, &bytes).ok()?;
     Some(path.to_string_lossy().into_owned())
 }
 
@@ -738,7 +743,6 @@ fn cursor_pos(app: &AppHandle) -> (i32, i32) {
 /// Izuzmi prozor iz SVAKOG snimanja/capture-a ekrana (Windows 10 2004+).
 ///
 /// Bez ovoga bi HUD s tajmerom i sam overlay završili u snimci cijelog monitora —
-/// macOS svoju traku skriva na isti način.
 #[cfg(windows)]
 fn exclude_from_capture(win: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::HWND;
@@ -991,7 +995,13 @@ pub fn begin_region_capture(
     mode: Option<CaptureMode>,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
-    dispatch_region_capture(&app, mode.unwrap_or(CaptureMode::Shot));
+    let mode = mode.unwrap_or(CaptureMode::Shot);
+    if mode == CaptureMode::Record
+        && (record::is_active(&app) || CAPTURE_BUSY.load(Ordering::Acquire))
+    {
+        return Err("A recording or capture is already in progress.".into());
+    }
+    dispatch_region_capture(&app, mode);
     Ok(())
 }
 
@@ -1018,6 +1028,7 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
         return;
     }
 
+    let failure_app = app.clone();
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("snapvere-capture".into())
@@ -1048,13 +1059,23 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                     ));
                 }
                 log(&format!("Capture failed locally: {e}"));
-                let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
+                if mode == CaptureMode::Record {
+                    let _ = app.emit("snapvere:recording-error", &e);
+                } else {
+                    let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
+                }
             }
         });
 
     if spawned.is_err() {
         CAPTURE_BUSY.store(false, Ordering::SeqCst);
         log("ne mogu pokrenuti capture dretvu");
+        if mode == CaptureMode::Record {
+            let _ = failure_app.emit(
+                "snapvere:recording-error",
+                "Could not start capture worker.",
+            );
+        }
     }
 }
 
@@ -1062,8 +1083,6 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
 /// Never write a transient frozen.png to disk or depend on asset:// grants:
 /// the overlay receives the pixels over a scoped Tauri IPC command.
 fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    crate::macos_permissions::request_for_user_capture()?;
     let (cx, cy) = cursor_pos(app);
     let t = std::time::Instant::now();
     let token = Utc::now().timestamp_millis();
@@ -1482,6 +1501,7 @@ pub async fn import_clipboard_image(
 /// snima se cijeli monitor pod mišem.
 /// Async jer `record::start` čeka da radna dretva otvori DXGI + Media Foundation.
 /// Na glavnoj dretvi bi to zamrznulo UI na par stotina milisekundi.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn start_recording(
     window: tauri::WebviewWindow,
@@ -1490,11 +1510,23 @@ pub async fn start_recording(
     monitor_id: Option<u32>,
     options: Option<RecordOptions>,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
+    cursor_zoom: Option<bool>,
 ) -> Result<RecordStatus, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let opts = options.unwrap_or_else(|| record_options(&app));
-        start_recording_inner(&app, region, monitor_id, opts, logical_selection)
+        let result = start_recording_inner(
+            &app,
+            region,
+            monitor_id,
+            opts,
+            logical_selection,
+            cursor_zoom.unwrap_or(false),
+        );
+        if let Err(error) = &result {
+            log(&format!("Recording start failed: {error}"));
+        }
+        result
     })
     .await
     .map_err(|e| format!("start_recording task: {e}"))?
@@ -1506,6 +1538,7 @@ fn start_recording_inner(
     monitor_id: Option<u32>,
     opts: RecordOptions,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
+    cursor_zoom: bool,
 ) -> Result<RecordStatus, String> {
     let target = resolve_target(app, region, monitor_id)?;
     #[cfg(not(all(target_os = "linux", feature = "linux-native-media")))]
@@ -1565,9 +1598,13 @@ fn start_recording_inner(
         app,
         target,
         opts,
+        cursor_zoom,
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         portal,
     )?;
+    if !record::is_active(app) {
+        return Err("Recording ended during startup".into());
+    }
     hide_overlays(app);
     lock(&app.state::<AppState>().frozen).clear();
 
@@ -1722,11 +1759,9 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                 return;
             }
             let opts = record_options(&app);
-            if let Err(e) = start_recording_inner(&app, None, None, opts, None) {
-                let _ = app.emit(
-                    "snapvere:toast",
-                    "Recording could not start. Open Diagnostics for details.",
-                );
+            if let Err(e) = start_recording_inner(&app, None, None, opts, None, false) {
+                let _ = show_home_native(app.clone());
+                let _ = app.emit("snapvere:recording-error", &e);
                 log(&format!("dispatch_record_fullscreen: {e}"));
             }
         });
@@ -1967,14 +2002,23 @@ pub async fn get_gallery_revision(
 pub struct GalleryCursor {
     created_at: i64,
     id: String,
+    size_bytes: Option<i64>,
 }
 
 impl GalleryCursor {
-    fn validated(&self) -> Result<(i64, &str), String> {
+    fn validated(&self, order: &str) -> Result<(i64, &str), String> {
         if self.id.is_empty() || self.id.len() > 128 {
             return Err("Invalid gallery cursor".into());
         }
-        Ok((self.created_at, &self.id))
+        let value = match order {
+            "newest" | "oldest" => self.created_at,
+            "largest" | "smallest" => self
+                .size_bytes
+                .filter(|size| *size >= 0)
+                .ok_or("Invalid gallery size cursor")?,
+            _ => return Err("Invalid gallery order".into()),
+        };
+        Ok((value, &self.id))
     }
 }
 
@@ -1986,23 +2030,30 @@ pub fn list_screenshots(
     offset: Option<u32>,
     kind: Option<String>,
     cursor: Option<GalleryCursor>,
+    order: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let order = order.as_deref().unwrap_or("newest");
+    let cursor = cursor
+        .as_ref()
+        .map(|cursor| cursor.validated(order))
+        .transpose()?;
     let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page_after(
+        .gallery_page_sorted(
             "",
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(200),
             offset.unwrap_or(0),
             cursor,
+            order,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
     Ok(items)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn search_screenshots(
     window: tauri::WebviewWindow,
@@ -2012,21 +2063,233 @@ pub fn search_screenshots(
     offset: Option<u32>,
     kind: Option<String>,
     cursor: Option<GalleryCursor>,
+    order: Option<String>,
 ) -> Result<Vec<Screenshot>, String> {
     require_window_label(window.label(), &["home"])?;
-    let cursor = cursor.as_ref().map(GalleryCursor::validated).transpose()?;
+    let order = order.as_deref().unwrap_or("newest");
+    let cursor = cursor
+        .as_ref()
+        .map(|cursor| cursor.validated(order))
+        .transpose()?;
     let state = app.state::<AppState>();
     let items = lock(&state.db)
-        .gallery_page_after(
+        .gallery_page_sorted(
             query.trim(),
             kind.as_deref().unwrap_or("all"),
             limit.unwrap_or(120),
             offset.unwrap_or(0),
             cursor,
+            order,
         )
         .map_err(estr)?;
     allow_media_dirs(&app, &items);
     Ok(items)
+}
+
+/// Native preimenovanje registriranog medija; korisnik daje samo naziv.
+#[tauri::command]
+pub async fn rename_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    name: String,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let state = app.state::<AppState>();
+            let shot =
+                crate::media_journal::rename_media(&lock(&state.db), &id, &name).map_err(estr)?;
+            allow_media_dirs(&app, std::slice::from_ref(&shot));
+            Ok(shot)
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (app, id, name);
+            Err("Native rename is unsupported on this platform".into())
+        }
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Odaberi odredište kroz native picker; ne prihvaćaj putanju iz renderera.
+#[tauri::command]
+pub async fn move_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<Screenshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            use tauri_plugin_dialog::DialogExt;
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let selected = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Snapvere")
+                .blocking_pick_folder();
+            let Some(selected) = selected else {
+                return Ok(None);
+            };
+            let folder = selected.into_path().map_err(estr)?;
+            let state = app.state::<AppState>();
+            let shot =
+                crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
+            allow_media_dirs(&app, std::slice::from_ref(&shot));
+            Ok(Some(shot))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (app, id, window);
+            Err("Native move is unsupported on this platform".into())
+        }
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Izračunaj SHA-256 iz verificirane lokalne datoteke, bez slanja sadržaja.
+#[tauri::command]
+pub async fn verify_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let state = app.state::<AppState>();
+        let shot = {
+            let db = lock(&state.db);
+            if db.has_pending_rename(&id).map_err(estr)? {
+                return Err("Media operation pending".into());
+            }
+            db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
+        };
+        if shot.size_bytes == 0 || shot.size_bytes > 16 * 1024 * 1024 * 1024 {
+            return Err("Media exceeds verification limit".into());
+        }
+        let (_, digest) =
+            crate::media_journal::digest_file(Path::new(&shot.file_path), shot.size_bytes)?;
+        Ok(digest)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Stvori novu verificiranu kopiju s vlastitim rednim brojem i dnevnikom.
+#[tauri::command]
+pub async fn duplicate_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::{Read, Seek, SeekFrom};
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let state = app.state::<AppState>();
+        let original = {
+            let db = lock(&state.db);
+            if db.has_pending_rename(&id).map_err(estr)?
+                || db.pending_delete(&id).map_err(estr)?.is_some()
+            {
+                return Err("Media operation pending".into());
+            }
+            db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
+        };
+        if original.size_bytes == 0 || original.size_bytes > 16 * 1024 * 1024 * 1024 {
+            return Err("Media exceeds duplication limit".into());
+        }
+        let source = Path::new(&original.file_path);
+        let extension = match original.format.as_str() {
+            "jpeg" => "jpg",
+            ext @ ("png" | "jpg" | "webp" | "gif" | "mp4") => ext,
+            _ => return Err("Unsupported media format".into()),
+        };
+        let dir = gallery_dir(&app)?;
+        fs::create_dir_all(&dir).map_err(estr)?;
+        let (name, destination) =
+            crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
+        let mut copy = original.clone();
+        copy.id = Uuid::new_v4().to_string();
+        copy.name = name;
+        copy.format = extension.to_owned();
+        copy.file_path = destination
+            .to_str()
+            .ok_or("Invalid destination path")?
+            .to_owned();
+        copy.thumb_path = None;
+        copy.created_at = Utc::now().timestamp_millis();
+        copy.is_uploaded = false;
+        copy.tags.clear();
+        let (mut reader, digest) = crate::media_journal::digest_file(source, original.size_bytes)?;
+        reader.seek(SeekFrom::Start(0)).map_err(estr)?;
+        let staged = if copy.source == CaptureSource::Recording.as_str() {
+            crate::media_journal::recording_write_path(&destination, &copy.id)?
+        } else {
+            crate::media_journal::capture_write_path(&copy)?
+        };
+        lock(&state.db)
+            .begin_media_intent(&copy, &digest)
+            .map_err(estr)?;
+        let mut writer = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)
+            .map_err(estr)?;
+        let copied =
+            std::io::copy(&mut (&mut reader).take(copy.size_bytes), &mut writer).map_err(estr)?;
+        if copied != copy.size_bytes || reader.read(&mut [0_u8; 1]).map_err(estr)? != 0 {
+            return Err("Media changed during duplication".into());
+        }
+        writer.sync_all().map_err(estr)?;
+        drop(writer);
+        drop(reader);
+        crate::media_journal::publish_capture(&copy, &digest)?;
+        commit_gallery_registration(
+            &copy,
+            || lock(&state.db).finish_media_intent(&copy),
+            || notify_gallery_registration(&app, &copy),
+        )?;
+        Ok(copy)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Obnovi ograničenu WebP minijaturu registrirane slike, GIF-a ili podržanog MP4-a.
+#[tauri::command]
+pub async fn recover_gallery_preview(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || gallery_helpers::recover_preview(&app, &id))
+        .await
+        .map_err(estr)?
 }
 
 /// Otvori datoteku u zadanom programu sustava (Photos, Media Player…).
@@ -2074,9 +2337,9 @@ pub async fn copy_media_image(
     id: String,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
-    let (path, _verified_file) = media_path(&app, &id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let img = decode_copy_image(&path)?;
+        let (_path, file) = media_path(&app, &id)?;
+        let img = decode_copy_image_file(file)?;
         copy_rgba_to_clipboard(&app, &img)
     })
     .await
@@ -2344,6 +2607,21 @@ pub fn add_tag(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     lock(&state.db).add_tag(&id, tag.trim()).map_err(estr)
+}
+
+/// Dodaj ili ukloni omiljeni medij bez mijenjanja datoteke.
+#[tauri::command]
+pub fn set_media_favorite(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+    favorite: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    lock(&state.db).set_favorite(&id, favorite).map_err(estr)
 }
 
 /// Export selected registered gallery items to a folder chosen in the OS

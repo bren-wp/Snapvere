@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
+import BrandMark from "./BrandMark";
 import { ipc } from "../lib/ipc";
 import { startDirectShare, type DirectEvent } from "../lib/directShare";
 import { recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareRecoveryCopy, shareResumeCopy, abortResumableCapture } from "../lib/shareCapture";
@@ -251,13 +252,21 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   try{
    const session=await ipc.beginShareMedia(shot.id);token=session.token;abort.signal.throwIfAborted();
    if(session.size!==shot.sizeBytes)throw new Error("Source changed");
-   const name=shot.filePath.split(/[\\\\/]/).pop()||shot.name;
+   // Redni naziv koristi se i na primateljevoj strani; legacy datoteke
+   // zadržavaju svoje izvorne nazive.
+   const name=/^Snapvere_[1-9][0-9]*$/.test(shot.name)&&/^(png|jpe?g|webp|gif|mp4)$/i.test(shot.format)
+    ? `${shot.name}.${shot.format.toLowerCase()}` : shot.filePath.split(/[\\\\/]/).pop()||shot.name;
    const link=await startDirectShare({name,size:session.size,read:offset=>ipc.readShareChunk(session.token,offset),close:()=>ipc.closeShareMedia(session.token)},stun,abort.signal,event=>{
     setDirectEvent(event);
     if(event.phase==="complete"||event.phase==="failed"){directAbort.current=null;setDirectBusy(false);if(event.phase==="failed")setDirectLink("");}
    });
    if(!abort.signal.aborted&&directAbort.current===abort)setDirectLink(link);
-  }catch{if(token)await ipc.closeShareMedia(token).catch(()=>{});setDirectEvent({phase:"failed",sent:0,total:shot.sizeBytes});setDirectBusy(false);directAbort.current=null;}
+  }catch(error){if(token)await ipc.closeShareMedia(token).catch(()=>{});
+   // Otkazivanje native sigurnosne potvrde nije neuspješan prijenos.
+   if(!abort.signal.aborted&&String(error)!=="Share cancelled"&&String(error)!=="Error: Share cancelled")
+    setDirectEvent({phase:"failed",sent:0,total:shot.sizeBytes});
+   setDirectBusy(false);directAbort.current=null;
+  }
  }
  async function discard(){
   if(controller.current||checkpointBusy||vaultBusy||!pendingGrant)return;
@@ -289,8 +298,9 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   }catch{setNotice(actions.revokeFailed);}
   finally{clearTimeout(timeout);controller.current=null;setBusy(false);setConfirmRevoke(false);}
  }
- return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} className="fixed inset-0 m-auto w-[min(94vw,480px)] max-h-[90vh] overflow-auto rounded-2xl border border-border bg-elevated p-6 text-text shadow-card backdrop:bg-black/65">
-  <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19}/>{t.title}</h2>
+ return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} aria-labelledby="snapvere-share-title" className="snapvere-brand-dialog snapvere-brand-dialog--share">
+  <div className="snapvere-dialog-identity"><BrandMark className="snapvere-dialog-mark"/><span>SNAPVERE</span></div>
+  <h2 id="snapvere-share-title" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19} aria-hidden="true"/>{t.title}</h2>
   {!recovered&&<p className="mb-3 truncate text-sm font-medium">{shot.name}</p>}
   {recovered&&<p className="mb-3 text-sm text-muted">{recovery.explanation}</p>}
   <p className="mb-3 text-sm text-muted">{keepOpen}</p>

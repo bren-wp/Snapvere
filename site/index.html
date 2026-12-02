@@ -83,7 +83,7 @@
             "name": "Is Snapvere free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Snapvere is completely free: no account, no ads and no trial. It runs on Windows 10 and 11; a macOS build is in testing."
+              "text": "Yes. Snapvere is completely free: no account, no ads and no trial. It runs on Windows 10 and 11 and Linux x86_64."
             }
           },
           {
@@ -128,10 +128,10 @@
           },
           {
             "@type": "Question",
-            "name": "Does Snapvere work on both Windows and Mac?",
+            "name": "Does Snapvere work on both Windows and Linux?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Snapvere runs on Windows 10 and 11 (64-bit) today. The macOS build for Apple Silicon and Intel is in testing and will be available on the download page as soon as it is ready."
+              "text": "Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64. Linux packages are listed in the native download guide."
             }
           },
           {
@@ -167,8 +167,8 @@
         <symbol id="os-windows" viewBox="0 0 24 24">
           <path d="M3 5.6 10.3 4.6v6.9H3V5.6Zm0 12.8 7.3 1V12.5H3v5.9Zm8.2 1.1L21 21V12.5h-9.8v7Zm0-15.2v7h9.8V3l-9.8 1.3Z" />
         </symbol>
-        <symbol id="os-apple" viewBox="0 0 24 24">
-          <path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.2c.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.8ZM14.2 5.8c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3Z" />
+        <symbol id="os-linux" viewBox="0 0 24 24">
+          <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 5h16v12H4zM8 21h8M12 17v4M8 9l2 2-2 2m4 0h4"/>
         </symbol>
         <symbol id="win-ctl" viewBox="0 0 64 10">
           <path d="M2 5h8" />
@@ -259,9 +259,9 @@
               <svg class="btn__os" aria-hidden="true"><use href="#os-windows" /></svg>
               Download for Windows
             </a>
-            <a class="btn btn--ghost btn--lg" data-os="mac" href="#download">
-              <svg class="btn__os" aria-hidden="true"><use href="#os-apple" /></svg>
-              macOS <span class="btn__note">In testing</span>
+            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/tauri/">
+              <svg class="btn__os" aria-hidden="true"><use href="#os-linux" /></svg>
+              Download for Linux
             </a>
           </div>
           <p class="hero__meta">Portable EXE · Setup EXE · MSI · Windows 10 &amp; 11, 64-bit</p>
@@ -660,7 +660,7 @@
             </div>
             <div class="specs__row">
               <dt>System</dt>
-              <dd>Windows 10 and 11, 64-bit <span>&middot; macOS in testing</span></dd>
+              <dd>Windows 10 and 11, 64-bit &middot; Linux x86_64</dd>
             </div>
             <div class="specs__row">
               <dt>Download</dt>
@@ -686,9 +686,9 @@
               <svg class="btn__os" aria-hidden="true"><use href="#os-windows" /></svg>
               Download for Windows
             </a>
-            <a class="btn btn--ghost btn--lg" data-os="mac" href="#download">
-              <svg class="btn__os" aria-hidden="true"><use href="#os-apple" /></svg>
-              macOS <span class="btn__note">In testing</span>
+            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/tauri/">
+              <svg class="btn__os" aria-hidden="true"><use href="#os-linux" /></svg>
+              Download for Linux
             </a>
           </div>
           <p class="get__hint" id="os-hint"></p>
@@ -712,7 +712,7 @@
               <summary>Is Snapvere free?</summary>
               <p>
                 Yes. Snapvere is completely free: no account, no ads and no trial. It runs
-                on Windows 10 and 11; a macOS build is in testing.
+                on Windows 10 and 11 and Linux x86_64.
               </p>
             </details>
             <details class="faq__item">
@@ -762,11 +762,10 @@
               </p>
             </details>
             <details class="faq__item">
-              <summary>Does Snapvere work on both Windows and Mac?</summary>
+              <summary>Does Snapvere work on both Windows and Linux?</summary>
               <p>
-                Snapvere runs on Windows 10 and 11 (64-bit) today. The macOS build for Apple
-                Silicon and Intel is in testing and goes up on the download page as soon as
-                it&rsquo;s ready.
+                Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64.
+                See the native download guide for platform-specific packages.
               </p>
             </details>
             <details class="faq__item">

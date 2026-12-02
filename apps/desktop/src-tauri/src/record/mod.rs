@@ -16,9 +16,13 @@ mod cursor;
 mod dxgi;
 #[cfg(windows)]
 mod mp4;
+#[cfg(windows)]
+pub(crate) use mp4::decode_mp4_preview;
 
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod audio_clock;
+#[cfg(any(windows, test))]
+mod cursor_zoom;
 mod gifenc;
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 pub(crate) mod linux_audio;
@@ -50,8 +54,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::logging::log;
 use crate::models::{
-    CaptureSource, PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region,
-    Screenshot,
+    PixelRect, RecordFormat, RecordOptions, RecordPhase, RecordStatus, Region, Screenshot,
 };
 use crate::state::AppState;
 
@@ -289,6 +292,7 @@ pub fn start(
     app: &AppHandle,
     target: RecordTarget,
     opts: RecordOptions,
+    cursor_zoom: bool,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
         wayland::OutputGeometry,
     >,
@@ -298,8 +302,9 @@ pub fn start(
         return Err("Snimanje je već u tijeku".into());
     }
     validate_audio_options(&opts)?;
-    #[cfg(target_os = "macos")]
-    crate::macos_permissions::require_screen_capture()?;
+    if cursor_zoom && !cfg!(windows) {
+        return Err("Cursor zoom is currently supported on Windows only".into());
+    }
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     if opts.format == RecordFormat::Mp4 && opts.capture_cursor {
         return Err("Experimental Linux MP4 requires cursor capture to be disabled".into());
@@ -365,6 +370,7 @@ pub fn start(
                     target,
                     opts,
                     fps,
+                    cursor_zoom,
                     (ox, oy, ow, oh),
                     ready_tx.clone(),
                     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
@@ -806,7 +812,7 @@ fn finish_session(
     }
 
     let owned = ctl.output_owned.load(Ordering::Acquire);
-    let staged = crate::media_journal::recording_write_path(path).ok();
+    let staged = crate::media_journal::recording_write_path(path, &ctl.session_id).ok();
     let payload = match outcome {
         Err(e) => {
             // An encoder or journal failure may leave useful bytes. Preserve
@@ -847,9 +853,9 @@ fn finish_session(
                 match crate::commands::register_media(
                     app,
                     path,
+                    &ctl.session_id,
                     rec.width,
                     rec.height,
-                    CaptureSource::Recording,
                     ctl.format.ext(),
                     rec.thumb.as_ref(),
                 ) {
@@ -907,6 +913,14 @@ fn finish_session(
     let mut terminal = RecordStatus::idle();
     terminal.session_id = Some(ctl.session_id.clone());
     let _ = app.emit("snapvere:rec-state", terminal);
+    // Greška tijekom rada mora biti vidljiva čak i kad je galerija skrivena.
+    if payload.error.is_some()
+        && !app
+            .get_webview_window("overlay")
+            .is_some_and(|window| window.is_visible().unwrap_or(false))
+    {
+        let _ = crate::commands::show_home_native(app.clone());
+    }
     let _ = app.emit("snapvere:rec-done", payload);
 
     let state = app.state::<AppState>();
@@ -923,21 +937,17 @@ fn finish_session(
 
 // ─────────────────────────────── pomoćno ───────────────────────────────
 
-/// Odredišna datoteka u galeriji, s vremenskim pečatom u imenu.
+/// Odredišna datoteka s trajno rezerviranim rednim brojem.
 fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
     let dir = crate::commands::gallery_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
-    // Keep the full UUID: the former eight-character/32-bit suffix could
-    // collide during long recording sessions or across shared folders.
-    // Never intentionally target an existing user's recording.
-    let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let name = format!(
-        "Snapvere {} - {}.{}",
-        chrono::Local::now().format("%Y-%m-%d %H.%M.%S"),
-        suffix,
-        format.ext()
-    );
-    Ok(dir.join(name))
+    let state = app.state::<AppState>();
+    let (_, path) = crate::media_journal::reserve_media_path(
+        &crate::state::lock(&state.db),
+        &dir,
+        format.ext(),
+    )?;
+    Ok(path)
 }
 
 #[cfg(test)]

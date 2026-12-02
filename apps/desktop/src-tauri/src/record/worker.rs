@@ -5,6 +5,12 @@ use super::pixels::{allocate_bgra, bgra_to_rgba_image, crop_bgra, validate_sourc
 use super::transport::Source;
 use super::*;
 
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn first_frame_timed_out(has_frame: bool, active_time: Duration) -> bool {
+    !has_frame && active_time >= FIRST_FRAME_TIMEOUT
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     app: &AppHandle,
@@ -13,6 +19,7 @@ pub(super) fn run(
     target: RecordTarget,
     opts: RecordOptions,
     fps: u32,
+    cursor_zoom: bool,
     crop: (u32, u32, u32, u32),
     ready: std::sync::mpsc::Sender<Result<(), String>>,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
@@ -21,7 +28,7 @@ pub(super) fn run(
 ) -> Result<Recorded, String> {
     let (ox, oy, ow, oh) = crop;
     let t0 = Instant::now();
-    let staged = crate::media_journal::recording_write_path(final_path)?;
+    let staged = crate::media_journal::recording_write_path(final_path, &ctl.session_id)?;
     let path = &staged;
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -146,6 +153,14 @@ pub(super) fn run(
     let mut last_time_100ns = -1i64;
 
     let mut frame_buf = allocate_bgra(ow, oh)?;
+    #[cfg(windows)]
+    let mut zoom_buffer = if cursor_zoom {
+        Some(allocate_bgra(ow, oh)?)
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let _ = cursor_zoom;
     // Do not report READY before DXGI, Media Foundation, mixer, encoder and
     // frame buffers exist. A timed-out caller must not leave a live session.
     if ctl.cancel.load(Ordering::Acquire) {
@@ -272,8 +287,17 @@ pub(super) fn run(
             break;
         }
         crop_bgra(full, src_w, src_h, ox, oy, ow, oh, &mut frame_buf);
-        if !source.has_frame() {
-            // Statičan ekran odmah nakon starta: bolje kasniji prvi frame nego crni.
+        let has_frame = source.has_frame();
+        let active_time = started.elapsed().saturating_sub(paused_total);
+        if first_frame_timed_out(has_frame, active_time) {
+            recording_error = Some(
+                "No screen frame received within five active seconds. Restart recording or select another monitor."
+                    .into(),
+            );
+            break;
+        }
+        if !has_frame {
+            // Ne šalji crne zamjenske kadrove prije stvarne slike.
             continue;
         }
 
@@ -295,6 +319,18 @@ pub(super) fn run(
             if let Err(error) = crate::state::lock(preview).compose(&mut frame_buf) {
                 recording_error = Some(error);
                 break;
+            }
+        }
+
+        // Zumiranje čita samo već maskirane piksele, nikad sirovi izvor.
+        #[cfg(windows)]
+        if let Some(buffer) = zoom_buffer.as_mut() {
+            if let Some(point) = cursor_zoom::local_cursor(&target, ox, oy, ow, oh) {
+                if let Err(error) = cursor_zoom::zoom2x(&frame_buf, buffer, ow, oh, point) {
+                    recording_error = Some(error);
+                    break;
+                }
+                std::mem::swap(&mut frame_buf, buffer);
             }
         }
 
@@ -451,7 +487,14 @@ pub(super) fn run(
     if !cancelled && ctl.frames.load(Ordering::Relaxed) > 0 {
         // Persist the verified finalization before returning to the session
         // handler. A crash before gallery registration can now replay it.
-        crate::commands::journal_finalized_recording(app, final_path, ow, oh, opts.format.ext())?;
+        crate::commands::journal_finalized_recording(
+            app,
+            final_path,
+            &ctl.session_id,
+            ow,
+            oh,
+            opts.format.ext(),
+        )?;
     }
 
     Ok(Recorded {
@@ -460,4 +503,20 @@ pub(super) fn run(
         height: oh,
         thumb,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_frame_deadline_rejects_empty_source_but_not_static_valid_frames() {
+        assert!(!first_frame_timed_out(false, Duration::ZERO));
+        assert!(!first_frame_timed_out(
+            false,
+            FIRST_FRAME_TIMEOUT - Duration::from_millis(1)
+        ));
+        assert!(first_frame_timed_out(false, FIRST_FRAME_TIMEOUT));
+        assert!(!first_frame_timed_out(true, Duration::from_secs(3600)));
+    }
 }

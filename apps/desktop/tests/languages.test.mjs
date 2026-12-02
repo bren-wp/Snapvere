@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { galleryStatusCopy } from "../src/lib/galleryStatusCopy.ts";
+import { mediaActionsCopy } from "../src/lib/mediaActionsCopy.ts";
+import { recordingSetupCopy } from "../src/lib/recordingSetupCopy.ts";
 import {
   ACTION_STRINGS,
   CORE_STRINGS,
@@ -158,5 +160,48 @@ test("gallery load failures have a localized retry action in all twelve language
       assert.notEqual(retry, galleryStatusCopy("en").retry);
       assert.notEqual(refresh, galleryStatusCopy("en").refresh);
     }
+  }
+});
+
+test("media manager layout and saved-media controls are localized in all twelve languages", () => {
+  for (const code of ["en","hr","de","es","fr","it","pt","nl","pl","cs","sk","sl"]) {
+    const words = galleryStatusCopy(code);
+    for (const key of ["layout","grid","list","recentSaved","outsideFilter","showAll","recoverPreview","sort","newest","oldest","largest","smallest","recoveryFailed","favorites","addFavorite","removeFavorite","favoriteFailed"]) {
+      assert.ok(words[key].trim(), code + ": " + key);
+      if (code !== "en") assert.notEqual(words[key], galleryStatusCopy("en")[key]);
+    }
+  }
+});
+
+test("branded annotation dialog uses localized labels and no browser prompt", () => {
+  for (const { code } of LANGUAGES) {
+    for (const label of ["Add annotation text", "Add text", "Cancel", "Type…"]) {
+      assert.ok(hasTranslationKey(label));
+      assert.ok(translate(code, label).trim());
+      if (code !== "en") assert.notEqual(translate(code, label), label);
+    }
+  }
+  const editor = readFileSync(new URL("../src/windows/Editor.tsx", import.meta.url), "utf8");
+  const dialog = readFileSync(new URL("../src/components/AnnotationTextDialog.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(editor, /window\.prompt\(/);
+  assert.match(editor, /if \(pendingText \|\| e\.defaultPrevented/);
+  assert.match(dialog, /showModal\(\)/);
+  assert.match(dialog, /onCancel=/);
+});
+
+test("media actions and properties are localized in every shipped language", () => {
+  for (const { code } of LANGUAGES) {
+    const labels = mediaActionsCopy(code);
+    assert.deepEqual(Object.keys(labels), Object.keys(mediaActionsCopy("en")));
+    for (const value of Object.values(labels)) assert.ok(value.trim());
+  }
+});
+
+test("monitor selection and cursor zoom controls are translated in all shipped locales", () => {
+  for (const { code } of LANGUAGES) {
+    const labels = recordingSetupCopy(code);
+    assert.deepEqual(Object.keys(labels), ["monitor", "current", "zoom", "regionHint"]);
+    for (const value of Object.values(labels)) assert.ok(value.trim());
+    if (code !== "en") assert.notEqual(labels.regionHint, recordingSetupCopy("en").regionHint);
   }
 });

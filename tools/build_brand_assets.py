@@ -4,7 +4,7 @@
 
 Dependencies: pip install cairosvg pillow
 Exports the same symbol to the website, Windows native icon, PNG sizes,
-macOS icon and social preview so no obsolete product logo survives.
+Windows and Linux icons and social preview so no obsolete product logo survives.
 """
 from io import BytesIO
 from pathlib import Path
@@ -32,7 +32,6 @@ rgba_icon(256).save(ICONS / "128x128@2x.png", optimize=True)
 base.save(ICONS / "icon.ico", format="ICO",
           sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64),
                  (128, 128), (256, 256)])
-base.save(ICONS / "icon.icns", format="ICNS")
 
 # This is marketing artwork built from the actual brand SVG, never a fake
 # screenshot of the product or its recording engine.
@@ -68,4 +67,4 @@ for filename in ("site/icon.png", "site/og.png"):
 for size, filename in ((32, "32x32.png"), (128, "128x128.png"), (256, "128x128@2x.png")):
     with Image.open(ICONS / filename) as image:
         assert image.size == (size, size), filename
-print("SNAPVERE: SVG, native Windows/macOS icons, web icons and OG artwork synchronized")
+print("SNAPVERE: SVG, native Windows/Linux icons, web icons and OG artwork synchronized")

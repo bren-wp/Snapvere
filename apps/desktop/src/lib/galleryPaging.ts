@@ -1,5 +1,12 @@
 // Snapvere by Brendigo
-export type GalleryFilter = "all" | "images" | "videos";
+export type GalleryFilter = "all" | "images" | "videos" | "favorites";
+const FAVORITE_TAG = "snapvere:favorite";
+export function isFavoriteMedia(tags: readonly string[]): boolean {
+  return tags.includes(FAVORITE_TAG);
+}
+export function userMediaTags(tags: readonly string[]): string[] {
+  return tags.filter(tag => tag !== FAVORITE_TAG);
+}
 export type GallerySelection = Readonly<{ query: string; filter: GalleryFilter }>;
 
 /**
@@ -65,4 +72,62 @@ export function mergeUniqueById<T extends { id: string }>(
 export function galleryPreviewPaths(thumbPath: string | null, filePath: string, video: boolean): string[] {
   const candidates = video ? [thumbPath] : [thumbPath, filePath];
   return [...new Set(candidates.filter((path): path is string => typeof path === "string" && path.trim().length > 0))];
+}
+
+export type GalleryLayout = "grid" | "list";
+const LAYOUT_KEY = "snapvere.gallery.layout";
+
+/** Pohrana izgleda ne smije spriječiti pokretanje biblioteke. */
+export function readGalleryLayout(storage?: Pick<Storage, "getItem">): GalleryLayout {
+  try {
+    return (storage ?? localStorage).getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+}
+export function writeGalleryLayout(layout: GalleryLayout, storage?: Pick<Storage, "setItem">): void {
+  try {
+    (storage ?? localStorage).setItem(LAYOUT_KEY, layout);
+  } catch {
+    // Korisnik i dalje može promijeniti prikaz za trenutnu sesiju.
+  }
+}
+
+/** Kasni događaj ne smije zamijeniti noviji spremljeni medij. */
+export function latestRegisteredMedia<T extends { id: string; createdAt: number }>(
+  previous: T | null, incoming: T,
+): T {
+  return previous && previous.id !== incoming.id && previous.createdAt > incoming.createdAt
+    ? previous : incoming;
+}
+
+// Samo formati koje native dekoder stvarno podržava, uz isti limit kao backend.
+export function canRecoverGalleryPreview(format: string, bytes: number, nativeMp4 = false): boolean {
+  const normalized = format.toLowerCase();
+  return (["png", "jpg", "jpeg", "webp", "gif"].includes(normalized) || (nativeMp4 && normalized === "mp4"))
+    && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 64 * 1024 * 1024;
+}
+
+// Sort criteria describe the whole library, never just the visible page.
+export const GALLERY_ORDERS = ["newest", "oldest", "largest", "smallest"] as const;
+export type GalleryOrder = typeof GALLERY_ORDERS[number];
+const ORDER_KEY = "snapvere.gallery.order";
+export function isGalleryOrder(value: unknown): value is GalleryOrder {
+  return typeof value === "string" && GALLERY_ORDERS.some(order => order === value);
+}
+export function readGalleryOrder(storage?: Pick<Storage, "getItem">): GalleryOrder {
+  try {
+    const value = (storage ?? localStorage).getItem(ORDER_KEY);
+    return isGalleryOrder(value) ? value : "newest";
+  } catch { return "newest"; }
+}
+export function writeGalleryOrder(order: GalleryOrder, storage?: Pick<Storage, "setItem">): void {
+  try { (storage ?? localStorage).setItem(ORDER_KEY, order); } catch { /* Session remains usable. */ }
+}
+export function sortedGalleryCursor<T extends { id: string; createdAt: number; sizeBytes: number }>(
+  page: readonly T[],
+): { id: string; createdAt: number; sizeBytes: number } | undefined {
+  const last = page[page.length - 1];
+  const cursor = galleryCursor(page);
+  return last && cursor ? { ...cursor, sizeBytes: last.sizeBytes } : undefined;
 }

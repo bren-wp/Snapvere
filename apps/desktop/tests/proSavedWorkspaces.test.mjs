@@ -32,3 +32,10 @@ test("storage failure is explicit rather than reporting an unsaved profile as sa
   const store = { getItem: () => null, setItem: () => { throw Error("quota"); } };
   assert.throws(() => saveExportProfile("Work", "png", store), /quota/);
 });
+
+test("smart collections can retain the favorites category", () => {
+  const values = new Map();
+  const store = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  saveCollection("Pinned", { query: "", filter: "favorites" }, store);
+  assert.deepEqual(readCollections(store), [{ name: "Pinned", query: "", filter: "favorites" }]);
+});

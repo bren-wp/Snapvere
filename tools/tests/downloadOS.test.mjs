@@ -24,8 +24,8 @@ function loadOSValidator() {
 test("download OS query accepts only the two advertised targets", () => {
   const supportedOS = loadOSValidator();
   assert.equal(supportedOS("windows"), "windows");
-  assert.equal(supportedOS("mac"), "mac");
-  for (const value of [null, "", "linux", "Windows", "mobile", 1]) {
+  assert.equal(supportedOS("linux"), "linux");
+  for (const value of [null, "", "unsupported", "Windows", "mobile", 1]) {
     assert.equal(supportedOS(value), null, String(value));
   }
 });
