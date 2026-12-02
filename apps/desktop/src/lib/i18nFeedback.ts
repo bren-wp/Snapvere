@@ -55,7 +55,13 @@ export const FEEDBACK_KEYS = [
   "Paused preview. Edits apply to future frames only.",
   "Opaque mask",
   "Recording preview unavailable. Try again or resume from the tray.",
-  "Opacity"
+  "Opacity",
+  "No screen frame received within five active seconds. Restart recording or select another monitor.",
+  "Recording selection monitor is unavailable",
+  "Recording ended during startup",
+  "Could not start capture worker.",
+  "A recording or capture is already in progress.",
+  "Recording contains no frames.",
 ] as const;
 export const FEEDBACK_TRANSLATIONS = {
   hr: ["GALERIJA SNIMKI","Nije moguće otvoriti mapu snimki:","Nije moguće otvoriti mapu podataka:","Nije moguće otvoriti licencu:","Nije moguće pokrenuti snimanje:","Nije moguće promijeniti jezik:","Nije moguće promijeniti pokretanje pri prijavi:","Nije moguće kopirati sliku:","Nije moguće izbrisati snimku:","Nije moguće izvesti snimku zaslona:","Nije moguće učitati starije snimke:","Nije moguće učitati postavke:","Nije moguće učitati galeriju","Nije moguće otvoriti sliku. Neispravna referenca snimke.","Nije moguće vratiti pokretanje pri prijavi:","Nije moguće spremiti snimku zaslona:","Nije moguće spremiti postavku:","Nije moguće odabrati mapu snimki:","Izvoz nije uspio:","Spremljena je snimka cijelog zaslona.","Slika je kopirana u međuspremnik.","Slika je uspješno izvezena.","Pritisnite kombinaciju tipki…","Nije moguće pokrenuti video snimanje:","Snimanje nije uspjelo:","Snimka je spremljena","Spremanje nije uspjelo:","Snimka zaslona nije uspjela:","Postavke još nisu spremne. Pokušajte ponovno.","Prečac nije promijenjen:","Tema nije spremljena.","Prečac za snimku zaslona ažuriran.","Prečac za snimanje ažuriran.","stavka učitana","stavki učitano","Izvoz u tijeku…","Pokretanje…","Snimi","GIF ne podržava zvuk","Mikrofon: uključen","Mikrofon: isključen","Zvuk sustava: uključen","Zvuk sustava: isključen","Snimanje je već u tijeku.","Snimka zaslona nije uspjela. Pojedinosti su u dijagnostici.","Snimanje se nije moglo pokrenuti. Pojedinosti su u dijagnostici.","Snimanje je počelo. Za zaustavljanje ponovno pritisnite prečac.","Snimanje nije uspjelo. Pojedinosti su u dijagnostici.","Stranicu nije moguće otvoriti.","Ažuriranje redakcije nije uspjelo. Provjerite snimanje prije nastavka.","Pregled snimanja","Snimanje je pauzirano. Izmjene vrijede samo za buduće kadrove.","Neprozirna maska","Pregled snimanja nije dostupan. Pokušajte ponovno ili nastavite iz sistemske trake.","Neprozirnost","Nije primljen nijedan kadar zaslona unutar pet aktivnih sekundi. Ponovno pokrenite snimanje ili odaberite drugi monitor.","Odabrani monitor za snimanje nije dostupan.","Snimanje je završilo tijekom pokretanja.","Nije moguće pokrenuti snimanje zaslona.","Snimanje ili snimanje zaslona već je u tijeku.","Videozapis ne sadrži nijedan kadar."],
