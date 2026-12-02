@@ -980,3 +980,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-media-properties dt { color: var(--brand-muted); }
 .snapvere-media-properties dd { min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .snapvere-gallery-card--list > button[aria-pressed]:last-of-type { bottom: 4px; right: 4px; }
+
+/* Trajna poruka pogreške i kompaktna priprema snimanja. */
+.snapvere-record-setup { position: absolute; z-index: 45; top: 72px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 12px 16px; border: 1px solid var(--brand-border); border-radius: var(--brand-card-radius); background: var(--brand-surface); color: var(--brand-text); box-shadow: 0 10px 30px rgba(0,0,0,.24); cursor: default; }
+.snapvere-record-error { display: flex; align-items: flex-start; gap: 12px; margin: 8px 12px; padding: 10px 12px; border: 1px solid var(--brand-border); border-radius: var(--brand-control-radius); background: var(--brand-surface); color: var(--brand-text); overflow-wrap: anywhere; }
+.snapvere-record-error svg { flex: 0 0 20px; }
+.snapvere-record-error p { max-height: 120px; overflow: auto; user-select: text; }

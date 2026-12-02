@@ -1002,7 +1002,13 @@ pub fn begin_region_capture(
     mode: Option<CaptureMode>,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
-    dispatch_region_capture(&app, mode.unwrap_or(CaptureMode::Shot));
+    let mode = mode.unwrap_or(CaptureMode::Shot);
+    if mode == CaptureMode::Record
+        && (record::is_active(&app) || CAPTURE_BUSY.load(Ordering::Acquire))
+    {
+        return Err("A recording or capture is already in progress.".into());
+    }
+    dispatch_region_capture(&app, mode);
     Ok(())
 }
 
@@ -1029,6 +1035,7 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
         return;
     }
 
+    let failure_app = app.clone();
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("snapvere-capture".into())
@@ -1059,13 +1066,20 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                     ));
                 }
                 log(&format!("Capture failed locally: {e}"));
-                let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
+                if mode == CaptureMode::Record {
+                    let _ = app.emit("snapvere:recording-error", &e);
+                } else {
+                    let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
+                }
             }
         });
 
     if spawned.is_err() {
         CAPTURE_BUSY.store(false, Ordering::SeqCst);
         log("ne mogu pokrenuti capture dretvu");
+        if mode == CaptureMode::Record {
+            let _ = failure_app.emit("snapvere:recording-error", "Could not start capture worker.");
+        }
     }
 }
 
@@ -1493,6 +1507,7 @@ pub async fn import_clipboard_image(
 /// snima se cijeli monitor pod mišem.
 /// Async jer `record::start` čeka da radna dretva otvori DXGI + Media Foundation.
 /// Na glavnoj dretvi bi to zamrznulo UI na par stotina milisekundi.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn start_recording(
     window: tauri::WebviewWindow,
@@ -1501,11 +1516,23 @@ pub async fn start_recording(
     monitor_id: Option<u32>,
     options: Option<RecordOptions>,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
+    cursor_zoom: Option<bool>,
 ) -> Result<RecordStatus, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let opts = options.unwrap_or_else(|| record_options(&app));
-        start_recording_inner(&app, region, monitor_id, opts, logical_selection)
+        let result = start_recording_inner(
+            &app,
+            region,
+            monitor_id,
+            opts,
+            logical_selection,
+            cursor_zoom.unwrap_or(false),
+        );
+        if let Err(error) = &result {
+            log(&format!("Recording start failed: {error}"));
+        }
+        result
     })
     .await
     .map_err(|e| format!("start_recording task: {e}"))?
@@ -1517,6 +1544,7 @@ fn start_recording_inner(
     monitor_id: Option<u32>,
     opts: RecordOptions,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
+    cursor_zoom: bool,
 ) -> Result<RecordStatus, String> {
     let target = resolve_target(app, region, monitor_id)?;
     #[cfg(not(all(target_os = "linux", feature = "linux-native-media")))]
@@ -1576,9 +1604,13 @@ fn start_recording_inner(
         app,
         target,
         opts,
+        cursor_zoom,
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         portal,
     )?;
+    if !record::is_active(app) {
+        return Err("Recording ended during startup".into());
+    }
     hide_overlays(app);
     lock(&app.state::<AppState>().frozen).clear();
 
@@ -1733,11 +1765,9 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                 return;
             }
             let opts = record_options(&app);
-            if let Err(e) = start_recording_inner(&app, None, None, opts, None) {
-                let _ = app.emit(
-                    "snapvere:toast",
-                    "Recording could not start. Open Diagnostics for details.",
-                );
+            if let Err(e) = start_recording_inner(&app, None, None, opts, None, false) {
+                let _ = show_home_native(app.clone());
+                let _ = app.emit("snapvere:recording-error", &e);
                 log(&format!("dispatch_record_fullscreen: {e}"));
             }
         });

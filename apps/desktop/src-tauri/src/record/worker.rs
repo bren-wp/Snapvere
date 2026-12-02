@@ -13,6 +13,7 @@ pub(super) fn run(
     target: RecordTarget,
     opts: RecordOptions,
     fps: u32,
+    cursor_zoom: bool,
     crop: (u32, u32, u32, u32),
     ready: std::sync::mpsc::Sender<Result<(), String>>,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
@@ -146,6 +147,14 @@ pub(super) fn run(
     let mut last_time_100ns = -1i64;
 
     let mut frame_buf = allocate_bgra(ow, oh)?;
+    #[cfg(windows)]
+    let mut zoom_buffer = if cursor_zoom {
+        Some(allocate_bgra(ow, oh)?)
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let _ = cursor_zoom;
     // Do not report READY before DXGI, Media Foundation, mixer, encoder and
     // frame buffers exist. A timed-out caller must not leave a live session.
     if ctl.cancel.load(Ordering::Acquire) {
@@ -295,6 +304,18 @@ pub(super) fn run(
             if let Err(error) = crate::state::lock(preview).compose(&mut frame_buf) {
                 recording_error = Some(error);
                 break;
+            }
+        }
+
+        // Zumiranje čita samo već maskirane piksele, nikad sirovi izvor.
+        #[cfg(windows)]
+        if let Some(buffer) = zoom_buffer.as_mut() {
+            if let Some(point) = cursor_zoom::local_cursor(&target, ox, oy, ow, oh) {
+                if let Err(error) = cursor_zoom::zoom2x(&frame_buf, buffer, ow, oh, point) {
+                    recording_error = Some(error);
+                    break;
+                }
+                std::mem::swap(&mut frame_buf, buffer);
             }
         }
 

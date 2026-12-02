@@ -92,8 +92,9 @@ export const ipc = {
     monitorId?: number,
     options?: Partial<RecordOptions>,
     logicalSelection?: LogicalRecordingSelection,
+    cursorZoom?: boolean,
   ) =>
-    invoke<RecordStatus>("start_recording", { region, monitorId, options, logicalSelection }),
+    invoke<RecordStatus>("start_recording", { region, monitorId, options, logicalSelection, cursorZoom }),
   stopRecording: (sessionId: string) => invoke<void>("stop_recording", { sessionId }),
   cancelRecording: (sessionId: string) => invoke<void>("cancel_recording", { sessionId }),
   pauseRecording: (paused: boolean, sessionId: string) =>

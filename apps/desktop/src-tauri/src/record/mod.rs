@@ -35,6 +35,8 @@ pub(crate) mod wayland;
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod wayland_outputs;
 mod worker;
+#[cfg(any(windows, test))]
+mod cursor_zoom;
 
 pub use pixels::crop_rect;
 use transport::Encoder;
@@ -290,6 +292,7 @@ pub fn start(
     app: &AppHandle,
     target: RecordTarget,
     opts: RecordOptions,
+    cursor_zoom: bool,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
         wayland::OutputGeometry,
     >,
@@ -299,6 +302,9 @@ pub fn start(
         return Err("Snimanje je već u tijeku".into());
     }
     validate_audio_options(&opts)?;
+    if cursor_zoom && !cfg!(windows) {
+        return Err("Cursor zoom is currently supported on Windows only".into());
+    }
     #[cfg(target_os = "macos")]
     crate::macos_permissions::require_screen_capture()?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
@@ -366,6 +372,7 @@ pub fn start(
                     target,
                     opts,
                     fps,
+                    cursor_zoom,
                     (ox, oy, ow, oh),
                     ready_tx.clone(),
                     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
@@ -908,6 +915,12 @@ fn finish_session(
     let mut terminal = RecordStatus::idle();
     terminal.session_id = Some(ctl.session_id.clone());
     let _ = app.emit("snapvere:rec-state", terminal);
+    // Greška tijekom rada mora biti vidljiva čak i kad je galerija skrivena.
+    if payload.error.is_some()
+        && !app.get_webview_window("overlay").is_some_and(|window| window.is_visible().unwrap_or(false))
+    {
+        let _ = crate::commands::show_home_native(app.clone());
+    }
     let _ = app.emit("snapvere:rec-done", payload);
 
     let state = app.state::<AppState>();

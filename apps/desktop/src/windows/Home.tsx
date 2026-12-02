@@ -43,6 +43,7 @@ import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import BrandToast from "../components/BrandToast";
+import RecordingError from "../components/RecordingError";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -91,6 +92,7 @@ export default function Home() {
   const [filter, setFilter] = useState<Filter>("all");
   const [activeSelection] = useState(createGallerySelectionStore);
   const [toast, setToast] = useState<string | null>(null);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
@@ -287,20 +289,21 @@ export default function Home() {
         const { error, cancelled, screenshot } = e.payload;
         if (error) {
           console.error("Recording error stored locally", error);
-          setToast(t("Recording failed. Open Diagnostics for details."));
+          setRecordingError(error);
         }
         else if (!cancelled) {
           if (screenshot) {
             noteSaved(screenshot);
             setToast(t("Recording saved"));
           } else {
-            setToast(t("Recording failed. Open Diagnostics for details."));
+            setRecordingError(t("Recording failed. Open Diagnostics for details."));
           }
           void load();
         }
       }),
       listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
       listen<string>("snapvere:toast", (e) => setToast(t(e.payload))),
+      listen<string>("snapvere:recording-error", (e) => setRecordingError(e.payload)),
     ];
     return () => {
       subs.forEach((x) => void x.then((un) => un()).catch(() => undefined));
@@ -478,12 +481,13 @@ export default function Home() {
     captureLock.current = true;
     setCaptureBusy(true);
     try {
-      await getCurrentWindow().hide();
+      setRecordingError(null);
+      // Native dispatcher hides Home only after it accepts the request.
       await ipc.beginRegionCapture("record");
     } catch (e) {
       await getCurrentWindow().show().catch(console.error);
       console.error("Local recording error", e);
-      setToast(t("Recording could not start. Open Diagnostics for details."));
+      setRecordingError(String(e));
     } finally {
       captureLock.current = false;
       setCaptureBusy(false);
@@ -530,6 +534,7 @@ export default function Home() {
   return (
     <WindowFrame title={APP_NAME}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
+      {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <header className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <div className="snapvere-workspace-heading">
           <div className="min-w-0">
