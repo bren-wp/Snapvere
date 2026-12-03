@@ -128,3 +128,17 @@ test("Registration uses bounded fixed-origin public requests and confirmed succe
  await cloudAccountChange("registration_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
  await assert.rejects(cloudAccountChange("registration_start","a".repeat(64),base,signal,transport),/authorization/);
 });
+
+import {readCloudCopyPlan,saveCloudCopyPlan,forgetCloudCopyPlan} from "../src/lib/cloudCopyPlan.ts";
+test("Cloud copy selection is account-scoped, bounded and contains no credentials or paths",()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const a="a".repeat(32),b="b".repeat(32),id="12345678-1234-4234-8234-123456789abc";
+ saveCloudCopyPlan(store,a,[id]);
+ assert.deepEqual(readCloudCopyPlan(store,a),[id]);
+ assert.deepEqual(readCloudCopyPlan(store,b),[]);
+ assert.throws(()=>saveCloudCopyPlan(store,a,[id,id]),/Invalid/);
+ assert.throws(()=>saveCloudCopyPlan(store,a,["a".repeat(64)]),/Invalid/);
+ assert.throws(()=>saveCloudCopyPlan(store,a,["/private/file.png"]),/Invalid/);
+ assert.deepEqual(readCloudCopyPlan(store,a),[id]);
+ forgetCloudCopyPlan(store,a);assert.deepEqual(readCloudCopyPlan(store,a),[]);
+});

@@ -57,7 +57,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
       {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession)await cloudAccountChange("session_logout",token.current,{},signal);token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");if(deviceSession)forgetCloudSession(localStorage);})}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
-    {files&&<CloudCopySession language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
+    {files&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>

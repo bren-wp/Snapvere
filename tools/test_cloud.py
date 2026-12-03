@@ -355,9 +355,24 @@ with tempfile.TemporaryDirectory() as directory:
         signup_mail,=storage.glob("test-mail-*.json")
         signup_code=json.loads(signup_mail.read_text())["code"]
         signup_mail.unlink()
+        identity_request("registration_start",signup)
+        assert not list(storage.glob("test-mail-*.json"))
+        identity_request("registration_start",dict(signup,email="changed@example.invalid"),expected=409)
+        # Simulate expiry, then retry with the same ID and a fresh challenge.
+        signup_path=storage/"registration.json"
+        signup_state=json.loads(signup_path.read_text())
+        signup_state["pending"][signup["account"]]["expires"]=1
+        signup_path.write_text(json.dumps(signup_state))
+        identity_request("registration_start",signup)
+        signup_mail,=storage.glob("test-mail-*.json")
+        old_signup_code=signup_code
+        signup_code=json.loads(signup_mail.read_text())["code"]
+        signup_mail.unlink()
+        assert old_signup_code!=signup_code
         assert signup_code not in (storage/"registration.json").read_text()
         identity_request("registration_start",dict(signup,account="f2"*16),expected=429)
         signup_finish=dict(signup,code=signup_code,password="new verified test password",token="f3"*32)
+        identity_request("registration_finish",dict(signup_finish,code=old_signup_code),expected=401)
         identity_request("registration_finish",dict(signup_finish,code="b"*64),expected=401)
         identity_request("registration_finish",dict(signup_finish,token=signup_code),expected=409)
         identity_request("registration_finish",dict(signup_finish,email="other@example.invalid"),expected=401)

@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import {useEffect,useRef,useState} from "react";
+import {readCloudCopyPlan,saveCloudCopyPlan,forgetCloudCopyPlan} from "../../lib/cloudCopyPlan";
 import {ipc} from "../../lib/ipc";
 import {CLOUD_MAX,listCloudMedia,downloadCloudMedia,syncCloudCapture} from "../../lib/cloudSync";
 import type {Screenshot} from "../../lib/types";
@@ -18,6 +19,20 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
   sk:["Automatické kópie Cloud","Vyberte najviac 20 načítaných originálov. Kontrola každých päť minút najviac jednu hodinu.","Spustiť reláciu","Zastaviť reláciu","Nahrávanie","Sťahovanie","Ďalšia kontrola o päť minút","Relácia zastavená","Prenos zlyhal; ďalší pokus pri nasledujúcej kontrole","Dokončené"],
   sl:["Samodejne kopije Cloud","Izberite do 20 naloženih izvirnikov. Preverjanje vsakih pet minut največ eno uro.","Zaženi sejo","Ustavi sejo","Nalaganje","Prenos","Naslednji pregled čez pet minut","Seja ustavljena","Prenos ni uspel; nov poskus ob naslednjem pregledu","Končano"],
 };
+const planLabels:Record<Language,readonly [string,string,string,string]>={
+ en:["Save selection","Clear saved selection","Selection saved. Starting still requires approval and a destination.","Saved selection unavailable or invalid."],
+ hr:["Spremi odabir","Obriši spremljeni odabir","Odabir spremljen. Pokretanje i dalje zahtijeva odobrenje i odredište.","Spremljeni odabir nije dostupan ili nije valjan."],
+ de:["Auswahl speichern","Gespeicherte Auswahl löschen","Auswahl gespeichert. Start erfordert weiterhin Zustimmung und Zielordner.","Gespeicherte Auswahl nicht verfügbar oder ungültig."],
+ es:["Guardar selección","Borrar selección guardada","Selección guardada. Iniciar requiere aprobación y destino.","Selección guardada no disponible o inválida."],
+ fr:["Enregistrer la sélection","Effacer la sélection enregistrée","Sélection enregistrée. Le démarrage exige toujours une autorisation et une destination.","Sélection enregistrée indisponible ou invalide."],
+ it:["Salva selezione","Cancella selezione salvata","Selezione salvata. L’avvio richiede approvazione e destinazione.","Selezione salvata non disponibile o non valida."],
+ pt:["Guardar seleção","Limpar seleção guardada","Seleção guardada. Iniciar exige aprovação e destino.","Seleção guardada indisponível ou inválida."],
+ nl:["Selectie opslaan","Opgeslagen selectie wissen","Selectie opgeslagen. Starten vereist nog toestemming en bestemming.","Opgeslagen selectie niet beschikbaar of ongeldig."],
+ pl:["Zapisz wybór","Wyczyść zapisany wybór","Wybór zapisany. Uruchomienie nadal wymaga zgody i miejsca docelowego.","Zapisany wybór jest niedostępny lub nieprawidłowy."],
+ cs:["Uložit výběr","Vymazat uložený výběr","Výběr uložen. Spuštění stále vyžaduje souhlas a cíl.","Uložený výběr je nedostupný nebo neplatný."],
+ sk:["Uložiť výber","Vymazať uložený výber","Výber uložený. Spustenie stále vyžaduje súhlas a cieľ.","Uložený výber je nedostupný alebo neplatný."],
+ sl:["Shrani izbor","Počisti shranjeni izbor","Izbor shranjen. Začetek še vedno zahteva odobritev in cilj.","Shranjeni izbor ni na voljo ali ni veljaven."]
+};
 function wait(ms:number,signal:AbortSignal){
   return new Promise<void>(resolve=>{
     if(signal.aborted){resolve();return;}
@@ -25,9 +40,11 @@ function wait(ms:number,signal:AbortSignal){
     const timer=setTimeout(done,ms);signal.addEventListener("abort",done,{once:true});
   });
 }
-export default function CloudCopySession({language,disabled,items,accessToken,onRunning}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string;onRunning:(value:boolean)=>void}){
+export default function CloudCopySession({language,disabled,items,accessToken,accountId,onRunning}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string;accountId:string;onRunning:(value:boolean)=>void}){
   const [title,description,startText,stopText,uploading,downloading,waiting,stopped,failed,completed]=labels[language];
   const [selected,setSelected]=useState<Set<string>>(new Set()),[running,setRunning]=useState(false),[status,setStatus]=useState("");
+  const [savePlan,clearPlan,planSaved,planFailed]=planLabels[language];
+  useEffect(()=>{try{setSelected(new Set(readCloudCopyPlan(localStorage,accountId)));}catch{setSelected(new Set());setStatus(planFailed);}},[accountId,planFailed]);
   const active=useRef<AbortController|null>(null);
   const remoteCursor=useRef(0);
   useEffect(()=>()=>{active.current?.abort();},[]);
@@ -92,6 +109,10 @@ export default function CloudCopySession({language,disabled,items,accessToken,on
       {items.filter(item=>item.sizeBytes>0&&item.sizeBytes<=CLOUD_MAX).map(item=><label key={item.id} className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={selected.has(item.id)} disabled={running||disabled||(!selected.has(item.id)&&selected.size>=20)} onChange={event=>setSelected(current=>{const next=new Set(current);if(event.target.checked)next.add(item.id);else next.delete(item.id);return next;})}/><span className="break-all">{item.name}</span>
       </label>)}
+    </div>
+    <div className="mt-2 flex flex-wrap gap-2">
+      <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs" disabled={disabled||running} onClick={()=>{try{saveCloudCopyPlan(localStorage,accountId,[...selected]);setStatus(planSaved);}catch{setStatus(planFailed);}}}>{savePlan}</button>
+      <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs" disabled={disabled||running} onClick={()=>{try{forgetCloudCopyPlan(localStorage,accountId);setSelected(new Set());setStatus("");}catch{setStatus(planFailed);}}}>{clearPlan}</button>
     </div>
     <button type="button" className="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs" disabled={disabled||running} onClick={()=>void start()}>{startText}</button>
     {running&&<button type="button" className="snapvere-btn-secondary ml-2 rounded-full px-3 py-2 text-xs" onClick={()=>active.current?.abort()}>{stopText}</button>}

@@ -17,6 +17,20 @@ const labels:Record<Language,Copy>={
  sk:["Vytvoriť účet","E-mail","Odoslať overovací kód","Skontrolujte e-mail. Kód vyprší za 15 minút.","ID účtu","Overovací kód","Heslo (12–72 bajtov)","Prístupový token","ID a token bezpečne uložte. Cloudové úložisko vyžaduje samostatné predplatné.","Oba údaje som uložil.","Overiť a vytvoriť účet","Účet vytvorený."],
  sl:["Ustvari račun","E-pošta","Pošlji potrditveno kodo","Preverite e-pošto. Koda poteče po 15 minutah.","ID računa","Potrditvena koda","Geslo (12–72 bajtov)","Dostopni žeton","ID in žeton varno shranite. Shramba Cloud zahteva ločeno naročnino.","Oba podatka sem shranil.","Potrdi in ustvari račun","Račun ustvarjen."]
 };
+const retryLabels:Record<Language,readonly [string,string,string]>={
+ en:["Check or resend code","Start over","If the previous code is still valid, use it. A new code is sent only after expiry."],
+ hr:["Provjeri ili ponovno zatraži kod","Počni ispočetka","Ako prethodni kod još vrijedi, koristite ga. Novi se šalje tek nakon isteka."],
+ de:["Code prüfen oder erneut anfordern","Neu beginnen","Wenn der vorige Code noch gültig ist, verwenden Sie ihn. Ein neuer wird erst nach Ablauf gesendet."],
+ es:["Comprobar o reenviar código","Empezar de nuevo","Si el código anterior sigue vigente, úsalo. Solo se envía otro al caducar."],
+ fr:["Vérifier ou renvoyer le code","Recommencer","Utilisez le code précédent s’il est encore valide. Un nouveau code est envoyé après expiration."],
+ it:["Controlla o reinvia codice","Ricomincia","Usa il codice precedente se valido. Un nuovo codice viene inviato dopo la scadenza."],
+ pt:["Verificar ou reenviar código","Recomeçar","Use o código anterior se ainda for válido. Um novo código só é enviado após expirar."],
+ nl:["Code controleren of opnieuw sturen","Opnieuw beginnen","Gebruik de vorige code als die nog geldig is. Een nieuwe wordt pas na afloop verzonden."],
+ pl:["Sprawdź lub wyślij kod ponownie","Zacznij od nowa","Użyj poprzedniego kodu, jeśli jest ważny. Nowy jest wysyłany dopiero po wygaśnięciu."],
+ cs:["Zkontrolovat nebo znovu odeslat kód","Začít znovu","Použijte předchozí platný kód. Nový se odešle až po vypršení."],
+ sk:["Skontrolovať alebo znova odoslať kód","Začať odznova","Použite predchádzajúci platný kód. Nový sa odošle až po vypršaní."],
+ sl:["Preveri ali ponovno pošlji kodo","Začni znova","Uporabite prejšnjo veljavno kodo. Nova se pošlje šele po poteku."]
+};
 type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;report:(message:string)=>void};
 export default function CloudRegistration({language,disabled,execute,connect,report}:Props){
@@ -25,22 +39,25 @@ export default function CloudRegistration({language,disabled,execute,connect,rep
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const bytes=new TextEncoder().encode(password).length;
+ const [retry,restart,retryHint]=retryLabels[language];
  return <details className="space-y-2"><summary className="cursor-pointer">{title}</summary>
   <fieldset disabled={disabled} className="min-w-0">
    <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
-    const id=newCloudSecret().slice(0,32),fresh=newCloudSecret();
+    const id=account||newCloudSecret().slice(0,32),fresh=token||newCloudSecret();
+    if(!account){setAccount(id);setToken(fresh);setSaved(false);}
     await cloudAccountChange("registration_start","",{account:id,email:email.trim()},signal);
-    setAccount(id);setToken(fresh);setSaved(false);report(sent);
+    report(account?retryHint:sent);
    });}}>
     <label className="block">{emailLabel}<input className={field} required type="email" maxLength={254} autoComplete="email" value={email} readOnly={!!account} onChange={event=>setEmail(event.target.value)}/></label>
-    {!account&&<button className={button} disabled={!email.trim()}>{send}</button>}
+    <button className={button} disabled={!email.trim()}>{account?retry:send}</button>
+    {account&&<button type="button" className={button+" ml-2"} onClick={()=>{setAccount("");setToken("");setSaved(false);setCode("");setPassword("");report("");}}>{restart}</button>}
    </form>
    {account&&<form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
      const secret=password,challenge=code.trim();setPassword("");setCode("");
      await cloudAccountChange("registration_finish","",{account,email:email.trim(),code:challenge,password:secret,token},signal);
      await connect(token,signal);report(done);setToken("");setSaved(false);
    });}}>
-    <p className="mt-2 text-xs text-muted">{sent}</p>
+    <p className="mt-2 text-xs text-muted">{retryHint}</p>
     <label className="block">{codeLabel}<input className={field} required type="password" maxLength={64} autoComplete="one-time-code" value={code} onChange={event=>setCode(event.target.value)}/></label>
     <label className="block">{passwordLabel}<input className={field} required type="password" maxLength={72} autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
     <p className="mt-2 text-xs text-muted">{warning}</p>

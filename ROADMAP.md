@@ -153,3 +153,5 @@ Verified email password reset now has an in-app localized request/finish form; a
 ## v1.0.7 continuation
 
 Public registration API is opt-in and creates a managed unpaid account only after verified email proof. Bounded shared pending ledger and hourly send budget prevent unbounded unauthenticated account creation. Preserve account-scoped identity compatibility; no global unique-email migration is implied. Native form, production mail delivery, persistent synchronization, update activation/rollback and all 30 phase exit criteria remain required.
+
+Registration lifecycle now supports retry after lost response and expiry, with localized restart controls. Cloud copy selections can be saved per account and restored after restart; only media IDs persist. Each transfer session still requires explicit native consent and fresh destination selection. Persistent unattended scheduling, Linux secure sessions, production mail and sharing acceptance remain open.

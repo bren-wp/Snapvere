@@ -50,9 +50,18 @@ function cloud_registration_start(string $root): never {
     if (!is_string($id)||!cloud_id($id)) cloud_reply(400,['error'=>'Invalid registration']);
     $lock=cloud_registration_lock($root);
     $state=cloud_registration_state($root);
-    if ($state['sent']>=20 || count($state['pending'])>=20) cloud_reply(429,['error'=>'Registration temporarily unavailable']);
-    if (isset($state['pending'][$id]) || file_exists($root.'/account-'.$id)||is_link($root.'/account-'.$id))
+    if (file_exists($root.'/account-'.$id)||is_link($root.'/account-'.$id))
         cloud_reply(409,['error'=>'Use a fresh registration']);
+    // A lost response must not trigger repeated mail or invalidate a valid code.
+    // Retry with the same random ID and exact mailbox until its proof expires.
+    if (isset($state['pending'][$id])) {
+        if (!hash_equals($state['pending'][$id]['email'],$email))
+            cloud_reply(409,['error'=>'Use a fresh registration']);
+        if ($state['pending'][$id]['attempts']>=5)
+            cloud_reply(429,['error'=>'Wait for previous verification to expire']);
+        cloud_reply(200,['sent'=>true]);
+    }
+    if ($state['sent']>=20 || count($state['pending'])>=20) cloud_reply(429,['error'=>'Registration temporarily unavailable']);
     foreach ($state['pending'] as $item) {
         if (strcasecmp($item['email'],$email)===0) cloud_reply(429,['error'=>'Wait for previous verification to expire']);
     }
