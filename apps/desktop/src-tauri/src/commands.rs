@@ -7,8 +7,8 @@
 //! bilo kojoj od njih zna blokirati petlju poruka ili paničariti u tuđem FFI kodu,
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
-mod cloud_copy;
 mod batch_control;
+mod cloud_copy;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
@@ -2677,6 +2677,7 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
         gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
     })
     .await
@@ -3081,6 +3082,7 @@ pub async fn write_cloud_download(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
         crate::update_download::cloud_write(&token, offset, &block)
     })
     .await
@@ -3093,7 +3095,10 @@ pub async fn finish_cloud_download(
     token: String,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || crate::update_download::cloud_finish(&token))
+    tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
+        crate::update_download::cloud_finish(&token)
+    })
         .await
         .map_err(estr)?
 }

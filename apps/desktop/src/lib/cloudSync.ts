@@ -88,7 +88,7 @@ export async function listCloudMedia(token:string,signal:AbortSignal,transport:T
     const {id,name,size,sha256,mime}=file;
     if(typeof id!=="string"||!/^[0-9a-f]{32}$/.test(id)||ids.has(id)||typeof name!=="string"||name.length<1||name.length>240
       ||typeof size!=="number"||!Number.isSafeInteger(size)||size<1||size>CLOUD_MAX||typeof sha256!=="string"||!/^[0-9a-f]{64}$/.test(sha256)
-      ||typeof mime!=="string"||!Object.hasOwn(mediaFormats,mime))throw new Error("Invalid Cloud media");
+      ||typeof mime!=="string"||!Object.prototype.hasOwnProperty.call(mediaFormats,mime))throw new Error("Invalid Cloud media");
     ids.add(id);return {id,name,size,sha256,format:mediaFormats[mime]};
   });
 }

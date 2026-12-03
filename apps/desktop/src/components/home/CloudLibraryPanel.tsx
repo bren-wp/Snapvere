@@ -22,30 +22,31 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
 export default function CloudLibraryPanel({language,disabled,items}:{language:Language;disabled:boolean;items:Screenshot[]}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
+  const [syncRunning,setSyncRunning]=useState(false);
   const token=useRef(""),active=useRef<AbortController|null>(null);
   useEffect(()=>()=>{active.current?.abort();token.current="";},[]);
   const run=async(action:(signal:AbortSignal)=>Promise<void>)=>{
-    if(active.current||disabled)return;
+    if(active.current||disabled||syncRunning)return;
     const controller=new AbortController();active.current=controller;setBusy(true);setMessage("");setProgress(0);setTotal(0);
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}</summary>
-    <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
+    <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={busy||disabled||(!/^[0-9a-f]{64}$/.test(input)&&!token.current)} onClick={()=>void run(async signal=>{
+      <button type="button" className={button} disabled={busy||disabled||syncRunning||(!/^[0-9a-f]{64}$/.test(input)&&!token.current)} onClick={()=>void run(async signal=>{
         if(input){token.current=input;setInput("");}setFiles(null);
         try{setFiles(await listCloudMedia(token.current,signal));}catch(error){token.current="";throw error;}
       })}>{load}</button>
       {files&&<button type="button" className={button} disabled={busy} onClick={()=>{token.current="";setInput("");setFiles(null);setMessage("");}}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
-    {files&&<CloudCopySession language={language} disabled={busy||disabled} items={items} accessToken={token.current}/>}
+    {files&&<CloudCopySession language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>
-      <button type="button" className={button} disabled={busy||disabled} onClick={()=>void run(async signal=>{
+      <button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
         let session:string|null=null;
         try{
           session=await ipc.beginCloudDownload(file.id,file.format,file.size,file.sha256);

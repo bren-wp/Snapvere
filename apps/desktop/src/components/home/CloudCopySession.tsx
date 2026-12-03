@@ -25,21 +25,24 @@ function wait(ms:number,signal:AbortSignal){
     const timer=setTimeout(done,ms);signal.addEventListener("abort",done,{once:true});
   });
 }
-export default function CloudCopySession({language,disabled,items,accessToken}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string}){
+export default function CloudCopySession({language,disabled,items,accessToken,onRunning}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string;onRunning:(value:boolean)=>void}){
   const [title,description,startText,stopText,uploading,downloading,waiting,stopped,failed,completed]=labels[language];
   const [selected,setSelected]=useState<Set<string>>(new Set()),[running,setRunning]=useState(false),[status,setStatus]=useState("");
   const active=useRef<AbortController|null>(null);
+  const remoteCursor=useRef(0);
   useEffect(()=>()=>{active.current?.abort();},[]);
   const start=async()=>{
     if(active.current||disabled)return;
     const chosen=items.filter(item=>selected.has(item.id));
-    if(chosen.length!==selected.size||chosen.length>20||chosen.reduce((n,item)=>n+item.sizeBytes,0)>CLOUD_MAX)return;
-    const abort=new AbortController();active.current=abort;setRunning(true);setStatus("");
+    if(chosen.length!==selected.size||chosen.length>20||chosen.reduce((n,item)=>n+item.sizeBytes,0)>CLOUD_MAX){setStatus(failed);return;}
+    const abort=new AbortController();active.current=abort;remoteCursor.current=0;setRunning(true);onRunning(true);setStatus("");
     let session:string|null=null;
+    let expiry:ReturnType<typeof setTimeout>|undefined;
     try{
       session=await ipc.beginCloudCopySession(chosen.map(item=>item.id));
       if(!session)return;
       const key=session, deadline=Date.now()+3600000, sent=new Set<string>(),received=new Set<string>();
+      expiry=setTimeout(()=>abort.abort(),3600000);
       while(!abort.signal.aborted&&Date.now()<deadline){
         let failures=0;
         for(const item of chosen){
@@ -55,7 +58,11 @@ export default function CloudCopySession({language,disabled,items,accessToken}:{
         if(abort.signal.aborted||Date.now()>=deadline)break;
         try{
           const remote=await listCloudMedia(accessToken,AbortSignal.any([abort.signal,AbortSignal.timeout(60000)]));
-          for(const file of remote.filter(file=>!received.has(file.id+":"+file.sha256)).slice(0,20)){
+          const remaining=remote.filter(file=>!received.has(file.id+":"+file.sha256));
+          const pivot=remaining.length?remoteCursor.current%remaining.length:0;
+          const batch=[...remaining.slice(pivot),...remaining.slice(0,pivot)].slice(0,20);
+          remoteCursor.current=pivot+batch.length;
+          for(const file of batch){
             if(abort.signal.aborted||Date.now()>=deadline)break;
             let download:string|null=null;
             try{
@@ -76,7 +83,7 @@ export default function CloudCopySession({language,disabled,items,accessToken}:{
         await wait(Math.min(300000,Math.max(0,deadline-Date.now())),abort.signal);
       }
     }catch{setStatus(failed);}
-    finally{if(session)await ipc.stopCloudCopySession(session).catch(()=>{});active.current=null;setRunning(false);setStatus(previous=>previous?previous+" · "+stopped:stopped);}
+    finally{if(expiry!==undefined)clearTimeout(expiry);if(session)await ipc.stopCloudCopySession(session).catch(()=>{});active.current=null;setRunning(false);onRunning(false);setStatus(previous=>previous?previous+" · "+stopped:stopped);}
   };
   return <details className="mt-2 rounded-lg border border-border p-2">
     <summary className="cursor-pointer font-medium">{title}</summary>
