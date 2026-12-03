@@ -59,9 +59,8 @@ pub(super) fn export(
     }
     let _guard = image_export::SaveAsGuard::acquire()?;
     let state = app.state::<AppState>();
-    let (original, recovery, digest, identity) = lock(&state.db)
-        .retained_move_source(token)
-        .map_err(estr)?;
+    let (original, recovery, digest, identity) =
+        lock(&state.db).retained_move_source(token).map_err(estr)?;
     let source = Path::new(&recovery);
     let name = original_name(token, Path::new(&original), source)?;
     let selected = app
