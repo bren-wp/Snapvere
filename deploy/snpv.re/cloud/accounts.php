@@ -80,9 +80,9 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     // can be generated; if publication succeeded, the saved new key works.
     if (file_exists($path) || is_link($path)) cloud_reply(409, ['error'=>'Token unavailable']);
     cloud_write_json($path, ['account'=>$auth['account'],'quota'=>$access['quota'],'kind'=>'managed']);
-    cloud_write_access($auth['directory'], [
-        'hash'=>$hash,'quota'=>$access['quota'],'expires'=>$access['expires'],'suspended'=>false
-    ]);
+    $next = ['hash'=>$hash,'quota'=>$access['quota'],'expires'=>$access['expires'],'suspended'=>false];
+    if (isset($access['billing'])) $next['billing']=$access['billing'];
+    cloud_write_access($auth['directory'], $next);
     // Do not remove historical lookup files: current state rejects old keys.
     // The caller already possesses the new token even if the response is lost.
     cloud_reply(200, ['updated'=>true]);

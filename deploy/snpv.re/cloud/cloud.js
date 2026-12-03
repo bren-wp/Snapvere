@@ -21,6 +21,9 @@ async function refresh(expected = generation) {
   el("account-status").textContent = "Account " + account.account + " · " +
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
+  el("billing").hidden = !account.billingAvailable;
+  el("checkout").hidden = account.hasSubscription;
+  el("portal").hidden = !account.hasSubscription;
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
@@ -123,3 +126,15 @@ el("rotate").addEventListener("submit", event => {
     el("rotate-key").value = "";
   });
 });
+
+async function billingLink(action,host) {
+  const result=await (await request(action,{method:"POST"})).json();
+  const url=new URL(result.url);
+  if(url.protocol!=="https:"||url.hostname!==host||url.port||url.username||url.password)throw new Error("Invalid payment link.");
+  window.location.assign(url.href);
+}
+el("checkout").addEventListener("click",()=>void run(()=>billingLink("billing_checkout","checkout.stripe.com")));
+el("portal").addEventListener("click",()=>void run(()=>billingLink("billing_portal","billing.stripe.com")));
+el("billing-refresh").addEventListener("click",()=>void run(async()=>{
+  await request("billing_refresh",{method:"POST"});await refresh();status("Subscription status refreshed.");
+}));

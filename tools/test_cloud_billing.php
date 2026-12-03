@@ -1,0 +1,37 @@
+<?php
+// Snapvere by Brendigo
+declare(strict_types=1);
+require __DIR__.'/../deploy/snpv.re/cloud/core.php';
+require __DIR__.'/../deploy/snpv.re/cloud/billing.php';
+function check(bool $value): void { if (!$value) throw new RuntimeException('Billing test failed'); }
+$now=1700000000; $body='{"id":"evt_fixture"}'; $secret='whsec_fixture';
+$signature='t='.$now.',v1='.hash_hmac('sha256',$now.'.'.$body,$secret);
+check(stripe_verified_signature($body,$signature,$secret,$now));
+check(!stripe_verified_signature($body.' ',$signature,$secret,$now));
+check(!stripe_verified_signature($body,$signature,$secret,$now+301));
+check(!stripe_verified_signature($body,'t='.$now.','.$signature,$secret,$now));
+$account=str_repeat('a',32); $binding=str_repeat('b',32);
+$state=['binding'=>$binding,'price'=>'price_fixture','live'=>false];
+$end=$now+86400;
+$sub=['livemode'=>false,'metadata'=>['snapvere_account'=>$account,'snapvere_binding'=>$binding],
+    'status'=>'active','customer'=>'cus_fixture',
+    'items'=>['has_more'=>false,'data'=>[['id'=>'si_fixture','price'=>['id'=>'price_fixture'],'quantity'=>1,'current_period_end'=>$end]]],
+    'latest_invoice'=>['status'=>'paid','livemode'=>false,'customer'=>'cus_fixture','amount_paid'=>100,
+        'lines'=>['has_more'=>false,'data'=>[['parent'=>['subscription_item_details'=>['subscription_item'=>'si_fixture']],
+          'pricing'=>['price_details'=>['price'=>'price_fixture']],'period'=>['end'=>$end]]]]]];
+check(stripe_paid_until($sub,$account,$state,$now)===$end);
+$unpaid=$sub; $unpaid['latest_invoice']['status']='open';
+check(stripe_paid_until($unpaid,$account,$state,$now)===null);
+$wrong=$sub; $wrong['items']['data'][0]['price']['id']='price_other';
+check(stripe_paid_until($wrong,$account,$state,$now)===null);
+$wrong=$sub; $wrong['latest_invoice']['lines']['data'][0]['period']['end']=$now;
+check(stripe_paid_until($wrong,$account,$state,$now)===null);
+$wrong=$sub; $wrong['latest_invoice']['amount_paid']=0;
+check(stripe_paid_until($wrong,$account,$state,$now)===null);
+check(stripe_paid_until($sub,str_repeat('c',32),$state,$now)===null);
+check(stripe_paid_until($sub,$account,$state,$end)===null);
+check(stripe_paid_until(array_replace($sub,['status'=>'canceled']),$account,$state,$now)===null);
+check(stripe_hosted_url('https://checkout.stripe.com/c/pay/fixture','checkout.stripe.com')==='https://checkout.stripe.com/c/pay/fixture');
+try {stripe_hosted_url('https://checkout.stripe.com@evil.invalid/','checkout.stripe.com'); throw new LogicException('Unsafe URL accepted');}
+catch (RuntimeException $error) {check($error->getMessage()==='Invalid payment URL');}
+echo "Stripe billing signature, account binding, verified invoice periods and redirect validation PASS\n";

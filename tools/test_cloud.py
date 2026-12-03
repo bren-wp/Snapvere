@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as directory:
     storage.mkdir(mode=0o700)
     env = dict(os.environ, SNAPVERE_CLOUD_STORAGE=str(storage), SNAPVERE_CLOUD_TEST_HTTP="1")
     env.pop("DOCUMENT_ROOT", None)
+    for key in list(env):
+        if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
     def account(quota, *args):
         return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
@@ -61,6 +63,10 @@ with tempfile.TemporaryDirectory() as directory:
         call("sync_chunk", "OPTIONS", expected=403, origin="https://unrelated.invalid")
         call("list", token=first, expected=403, origin="https://unrelated.invalid")
         assert json.loads(call("list", token=first))["files"] == []
+        assert not json.loads(call("account", token=first))["billingAvailable"]
+        call("billing_checkout", "POST", first, expected=503)
+        call("billing_refresh", "POST", first, expected=503)
+        call("billing_portal", "POST", first, expected=503)
         item = json.loads(call("upload", "PUT", first, PNG, expected=201))
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()
         assert json.loads(call("list", token=first))["used"] == len(PNG)

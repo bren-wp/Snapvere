@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__.'/core.php';
 require __DIR__.'/accounts.php';
 require __DIR__.'/sync.php';
+require __DIR__.'/billing.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -34,10 +35,22 @@ try {
     $access = cloud_access($auth);
     if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
+    $billing = cloud_billing_config();
+    if (in_array($action, ['billing_checkout','billing_portal','billing_refresh'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
+        if ($action==='billing_checkout') cloud_billing_checkout($billing,$auth);
+        if ($action==='billing_portal') cloud_billing_portal($billing,$auth);
+        $managed=cloud_read_access($directory);
+        if ($managed!==null) cloud_billing_reconcile($billing,$directory,$auth['account'],$managed);
+        cloud_reply(200,['updated'=>true]);
+    }
     $quota = $access['quota'];
     if ($action === 'account' && $method === 'GET') cloud_reply(200, [
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
-        'uploadAllowed'=>cloud_upload_allowed($access)
+        'uploadAllowed'=>cloud_upload_allowed($access),
+        'billingAvailable'=>$billing!==null && isset($access['hash']),
+        'hasSubscription'=>isset($access['billing']['subscription'])
     ]);
     if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
     if (in_array($action, ['upload','sync_begin','sync_chunk','sync_finish'], true) && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);

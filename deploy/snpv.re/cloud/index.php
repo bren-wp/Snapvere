@@ -14,7 +14,7 @@ cloud_headers();
 <label for="activate-key">New access token — save this securely before activation</label><input id="activate-key" type="text" readonly required>
 <button type="button" id="generate-activation">Generate token</button><label><input type="checkbox" id="saved-activation" required> I have saved my new access token.</label><button>Activate account</button></form></details>
 <p id="status" role="status" aria-live="polite"></p></section>
-<section id="library" hidden><div class="toolbar"><h2>My cloud files</h2><button id="disconnect">Disconnect</button></div><p id="quota"></p><p id="account-status"></p><details><summary>Change access token</summary>
+<section id="library" hidden><div class="toolbar"><h2>My cloud files</h2><button id="disconnect">Disconnect</button></div><p id="quota"></p><p id="account-status"></p><div id="billing" hidden><button type="button" id="checkout">Subscribe with Stripe</button> <button type="button" id="portal" hidden>Manage subscription</button> <button type="button" id="billing-refresh">Refresh subscription</button></div><details><summary>Change access token</summary>
 <form id="rotate"><label for="rotate-key">New access token — save this securely before changing</label><input id="rotate-key" type="text" readonly required>
 <button type="button" id="generate-rotation">Generate token</button><label><input type="checkbox" id="saved-rotation" required> I have saved my new access token.</label><button>Change token</button></form></details>
 <form id="upload"><label for="media">Add media</label><input type="file" id="media" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" required><button>Upload</button></form><div id="files"></div></section>
