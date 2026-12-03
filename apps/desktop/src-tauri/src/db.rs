@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod collections;
 mod duplicates;
 mod naming;
 mod search;
@@ -71,7 +72,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=6).contains(&version),
+            (0..=7).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -232,7 +233,8 @@ impl Db {
         )?;
         search::ensure(&tx, version)?;
         naming::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 6)?;
+        collections::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 7)?;
         tx.commit()?;
         Ok(())
     }
@@ -1851,7 +1853,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 6);
+                assert_eq!(version, 7);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

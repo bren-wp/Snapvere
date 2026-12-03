@@ -12,7 +12,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Grid/list | galleryPaging.ts, Home.tsx | Present | Native view and persistence |
 | Details view | persistent third layout with actual format, exact byte size, registered path and existing metadata/actions | Changed; frontend/native visual CI pending | layout persistence, small and large displays, visual acceptance |
 | Favorites / tags | db.rs set_favorite, add_tag, gallery_page_sorted | Present | Cross-page, restart |
-| Smart/user collections | proSavedWorkspaces.ts, proSelection.ts | Partial review | durable full-library collections |
+| Smart/user collections | schema v7 durable smart-filter catalog, transactional one-time legacy import; existing full-library SQL search | Partial; native CI pending | manual membership, collection migration/reopen, real UI acceptance |
 | Search | schema v5 FTS5 trigram indexes for names/tags, literal LIKE fallback | Changed; native CI pending | migration, rename/tag/delete, short and wildcard queries, full-library pagination |
 | Sort/filter | gallery_page_sorted | Present | stable cursor, 10k actual files |
 | Multiselect / batch | pro_selection, pro_export_batch | Present in part | multi-operation failure/cancellation |

@@ -2031,6 +2031,49 @@ pub fn close_rec_hud(
 
 // ──────────────────────────────── galerija ────────────────────────────────
 
+/// Migrate the previous WebView collection catalog once, without deleting it.
+#[tauri::command]
+pub fn load_smart_collections(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    legacy: Vec<crate::models::SmartCollection>,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .import_smart_collections(&legacy)
+        .map_err(estr)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn save_smart_collection(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    collection: crate::models::SmartCollection,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .save_smart_collection(&collection)
+        .map_err(estr)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn remove_smart_collection(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    name: String,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .remove_smart_collection(&name)
+        .map_err(estr)?;
+    Ok(result)
+}
+
 /// Home can reconcile a missed event without fetching the entire gallery.
 #[tauri::command]
 pub async fn get_gallery_revision(

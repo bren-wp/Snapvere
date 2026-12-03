@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
 import type { ProExportPreset } from "./proSelection";
+import type { SavedCollection } from "./proSavedWorkspaces";
 import type {
   BatchExportReport,
   CaptureAction,
@@ -136,6 +137,9 @@ export const ipc = {
   importLocalImage: () => invoke<Screenshot | null>("import_local_image"),
 
   // ── galerija ──
+  loadSmartCollections: (legacy: SavedCollection[]) => invoke<SavedCollection[]>("load_smart_collections", { legacy }),
+  saveSmartCollection: (collection: SavedCollection) => invoke<SavedCollection[]>("save_smart_collection", { collection }),
+  removeSmartCollection: (name: string) => invoke<SavedCollection[]>("remove_smart_collection", { name }),
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),

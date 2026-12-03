@@ -19,6 +19,15 @@ pub struct BatchExportReport {
     pub items: Vec<BatchExportItem>,
 }
 
+/// Saved full-library filter, independent of the loaded gallery page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SmartCollection {
+    pub name: String,
+    pub query: String,
+    pub filter: String,
+}
+
 /// Bounded, read-only exact-duplicate scan. Counts expose incomplete results.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

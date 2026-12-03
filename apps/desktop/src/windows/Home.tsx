@@ -50,7 +50,7 @@ import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
 import { summarizeProGallery } from "../lib/proInsights";
 import ProSavedWorkspace from "../components/ProSavedWorkspace";
-import { readCollections, readExportProfiles, saveCollection, saveExportProfile, deleteCollection, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
+import { readCollections, readExportProfiles, saveExportProfile, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
 import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
@@ -83,7 +83,9 @@ export default function Home() {
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
   const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => STUDIO_ENABLED ? readProExportPreset() : "original");
   const proExportLock = useRef(false);
-  const [collections, setCollections] = useState(() => STUDIO_ENABLED ? readCollections() : []);
+  const [collections, setCollections] = useState<SavedCollection[]>(() => STUDIO_ENABLED ? readCollections() : []);
+  const [collectionsReady, setCollectionsReady] = useState(false);
+  const [collectionsError, setCollectionsError] = useState(false);
   const [exportProfiles, setExportProfiles] = useState(() => STUDIO_ENABLED ? readExportProfiles() : []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -102,6 +104,14 @@ export default function Home() {
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
   const recoveryText = quarantineCopy(language);
+  useEffect(() => {
+    if (!STUDIO_ENABLED) return;
+    let active = true;
+    void ipc.loadSmartCollections(readCollections()).then(entries => {
+      if (active) { setCollections(entries); setCollectionsReady(true); setCollectionsError(false); }
+    }).catch(() => { if (active) setCollectionsError(true); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let active = true;
     void ipc.getPlatformCapabilities().then((platform) => {
@@ -792,10 +802,11 @@ export default function Home() {
 
       {STUDIO_ENABLED && !proBatchMode && (
         <div className="mx-5 mb-3">
-          <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy}
-            onSave={name => setCollections(saveCollection(name, activeSelection.snapshot()))}
+          <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
+            unavailable={collectionsError}
+            onSave={async name => setCollections(await ipc.saveSmartCollection({ name: name.trim(), ...activeSelection.snapshot() }))}
             onApply={applyCollection}
-            onDelete={name => setCollections(deleteCollection(name))} />
+            onDelete={async name => setCollections(await ipc.removeSmartCollection(name))} />
         </div>
       )}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (

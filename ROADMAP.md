@@ -103,3 +103,7 @@ Schema v6 persists a validated filename template with a required monotonic `{seq
 The third persisted Details layout displays real metadata and existing media actions. Independent local SQL acceptance over 10,000 physical PNG files completed in 3.114 seconds; see the audit for scope and limits. Mixed-media and native UI acceptance are still required.
 
 Visual comparison is now available for bounded PNG/JPEG/WebP first-frame candidates with explicit approximate-result and incomplete-scan notices. Full-library visual indexing, threshold evaluation, video similarity and all native acceptance gates remain open.
+
+### Persistent smart collections
+
+Schema v7 migrates existing smart-filter definitions to SQLite, preserving legacy storage and preventing replay after deletion. Native writes are restricted to Home and await committed results. User-defined manual membership collections, native visual verification and the remaining acceptance gates are still required.
