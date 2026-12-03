@@ -1631,7 +1631,10 @@ mod gallery_tests {
         }
         assert_eq!(seen.len(), 10_000);
         assert_eq!(db.gallery_page("project-alpha", "all", 500, 0)?.len(), 500);
-        assert_eq!(db.gallery_page("project-alpha", "all", 500, 500)?.len(), 500);
+        assert_eq!(
+            db.gallery_page("project-alpha", "all", 500, 500)?.len(),
+            500
+        );
         assert!(db.gallery_page("project-alpha", "all", 1, 1000)?.is_empty());
         Ok(())
     }
