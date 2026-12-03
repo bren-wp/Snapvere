@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as directory:
     env.pop("DOCUMENT_ROOT", None)
     env["SNAPVERE_CLOUD_MAIL_FROM"]="no-reply@example.invalid"
     env["SNAPVERE_CLOUD_TEST_MAIL"]="1"
+    env["SNAPVERE_CLOUD_PUBLIC_REGISTRATION"]="1"
+    env["SNAPVERE_CLOUD_REGISTRATION_QUOTA"]="8192"
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
@@ -344,6 +346,32 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("device_login",dict(login_payload,token="c2"*32),expected=401)
         identity_request("device_login",dict(login_payload,password=reset_payload["password"],token="c3"*32))
         call("session_logout","POST","c3"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Public signup creates no account until verified and never grants paid storage.
+        signup={"account":"f1"*16,"email":"new@example.invalid"}
+        assert json.loads(call("registration_status"))["available"]
+        identity_request("registration_start",signup)
+        assert not (storage/("account-"+signup["account"])).exists()
+        signup_mail,=storage.glob("test-mail-*.json")
+        signup_code=json.loads(signup_mail.read_text())["code"]
+        signup_mail.unlink()
+        assert signup_code not in (storage/"registration.json").read_text()
+        identity_request("registration_start",dict(signup,account="f2"*16),expected=429)
+        signup_finish=dict(signup,code=signup_code,password="new verified test password",token="f3"*32)
+        identity_request("registration_finish",dict(signup_finish,code="b"*64),expected=401)
+        identity_request("registration_finish",dict(signup_finish,token=signup_code),expected=409)
+        identity_request("registration_finish",dict(signup_finish,email="other@example.invalid"),expected=401)
+        assert not (storage/("account-"+signup["account"])).exists()
+        identity_request("registration_finish",signup_finish,expected=201)
+        identity_request("registration_finish",signup_finish,expected=401)
+        registered=signup_finish["token"]
+        registered_state=json.loads(call("account",token=registered))
+        assert registered_state["emailVerified"] and not registered_state["uploadAllowed"]
+        assert registered_state["account"]==signup["account"] and registered_state["quota"]==8192
+        call("upload","PUT",registered,PNG,expected=403)
+        assert json.loads(call("list",token=registered))["files"]==[]
+        identity_request("device_login",dict(signup,password=signup_finish["password"],token="f4"*32))
+        call("session_logout","POST","f4"*32)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
         # Hosted links are revocable private capabilities for existing media.
         link_id=activated_item["id"]

@@ -10,6 +10,7 @@ require __DIR__.'/identity.php';
 require __DIR__.'/links.php';
 require __DIR__.'/sessions.php';
 require __DIR__.'/password_reset.php';
+require __DIR__.'/registration.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -44,6 +45,13 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($action==='password_reset_request') cloud_password_reset_request($root);
         cloud_password_reset_finish($root);
+    }
+    if ($action==='registration_status' && $method==='GET')
+        cloud_reply(200,['available'=>cloud_registration_quota()!==null]);
+    if (in_array($action,['registration_start','registration_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='registration_start') cloud_registration_start($root);
+        cloud_registration_finish($root);
     }
     $auth = cloud_lookup($root);
     $directory = $auth['directory'];

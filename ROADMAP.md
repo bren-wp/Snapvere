@@ -149,3 +149,7 @@ Optional hosted sharing now supports a 24-hour revocable link for an existing ma
 Desktop device sign-in and logout now use the scoped API, with optional Windows DPAPI saved sign-in, explicit native-consent resume and local forget. Linux OS-protected persistence, native device inventory and public registration remain required.
 
 Verified email password reset now has an in-app localized request/finish form; all prior bearer credentials and device sessions revoked on success, existing original files and entitlements retained. Public account signup, mail transport deployment and native physical acceptance remain required.
+
+## v1.0.7 continuation
+
+Public registration API is opt-in and creates a managed unpaid account only after verified email proof. Bounded shared pending ledger and hourly send budget prevent unbounded unauthenticated account creation. Preserve account-scoped identity compatibility; no global unique-email migration is implied. Native form, production mail delivery, persistent synchronization, update activation/rollback and all 30 phase exit criteria remain required.
