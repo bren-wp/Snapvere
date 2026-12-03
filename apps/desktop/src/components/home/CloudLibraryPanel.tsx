@@ -6,6 +6,8 @@ import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
 import CloudAccountPanel from "./CloudAccountPanel";
+import {cloudLinkChange} from "../../lib/cloudAccount";
+import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
   hr:["Cloud biblioteka","Pristupni token","Učitaj biblioteku","Preuzmi kopiju","Zaustavi","Odspoji","Provjerena kopija spremljena","Cloud operacija nije uspjela","Nema Cloud datoteka"],
@@ -62,6 +64,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
           signal.throwIfAborted();await ipc.finishCloudDownload(key);session=null;setMessage(saved);
         }finally{if(session)await ipc.abortCloudDownload(session).catch(()=>{});}
       })}>{download}</button>
+      <CloudMediaLinkPanel language={language} disabled={busy||disabled||syncRunning} execute={run} fileId={file.id} token={token.current} change={cloudLinkChange}/>
     </div>)}
     {busy&&total>0&&<progress className="mt-2 w-full" aria-label={download} value={progress} max={total}/>}
     {message&&<p role="status" className="mt-2 text-xs">{message}</p>}

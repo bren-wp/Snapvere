@@ -206,7 +206,7 @@ function cloud_upload(string $directory, int $quota): never {
     if (file_exists($meta) || is_link($meta) || !rename($temporary, $meta)) throw new RuntimeException('Cloud catalog publish failed');
     cloud_reply(201, $record);
 }
-function cloud_download(string $directory, string $id): never {
+function cloud_download(string $directory, string $id, bool $preview=false): never {
     $meta = cloud_meta($directory, $id);
     $file = fopen($directory.'/'.$id.'.blob', 'rb');
     if (!$file) throw new RuntimeException('Download unavailable');
@@ -229,8 +229,13 @@ function cloud_download(string $directory, string $id): never {
         fclose($file);
         cloud_reply(409, ['error'=>'Stored media integrity check failed']);
     }
-    header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
+    $mime=$meta['mime'] ?? '';
+    if ($preview && !in_array($mime,['image/png','image/jpeg','image/webp','image/gif','video/mp4'],true)) {
+        fclose($file);
+        cloud_reply(415,['error'=>'Unsupported media']);
+    }
+    header('Content-Type: '.($preview ? $mime : 'application/octet-stream'));
+    header('Content-Disposition: '.($preview ? 'inline' : 'attachment').'; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
     header('Content-Length: '.(string)$meta['size']);
     $remaining = $meta['size'];
     while ($remaining > 0) {

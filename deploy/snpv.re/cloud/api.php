@@ -7,6 +7,7 @@ require __DIR__.'/sync.php';
 require __DIR__.'/billing.php';
 require __DIR__.'/recovery.php';
 require __DIR__.'/identity.php';
+require __DIR__.'/links.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -74,6 +75,8 @@ try {
     if ($action === 'sync_chunk' && $method === 'PUT') cloud_sync_chunk($directory, $quota, $id);
     if ($action === 'sync_finish' && $method === 'POST') cloud_sync_finish($directory, $quota, $id);
     if ($action === 'sync_abort' && $method === 'DELETE') cloud_sync_abort($directory, $id);
+    if ($action === 'link_create' && $method === 'POST') cloud_link_create($root,$auth,$access,$id);
+    if ($action === 'link_revoke' && $method === 'DELETE') cloud_link_revoke($root,$auth,$id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);

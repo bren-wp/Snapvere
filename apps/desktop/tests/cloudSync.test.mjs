@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -56,4 +56,17 @@ test("Desktop account requests use fixed HTTPS origin and no persistent credenti
  assert.deepEqual(calls,["identity_login","activate","recovery_setup","identity_enroll","identity_verify"]);
  await assert.rejects(cloudAccountChange("identity_login",token,{},signal,transport),/authorization/);
  await assert.rejects(cloudAccountChange("identity_verify",token,{},signal,async()=>new Response('{"verified":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});
+
+test("Hosted media links are fixed-origin capabilities and revocation is confirmed",async()=>{
+ const token="a".repeat(64),id="b".repeat(32),signal=new AbortController().signal;
+ const url="https://snpv.re/cloud/shared.php#"+"c".repeat(64);
+ const transport=async(target,options)=>{
+   assert.equal(new URL(target).origin,"https://snpv.re");assert.equal(new URL(target).searchParams.get("id"),id);
+   assert.equal(options.headers.Authorization,"Bearer "+token);
+   return new Response(JSON.stringify(options.method==="POST"?{url,expires:123456}:{revoked:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await cloudLinkChange(token,id,true,signal,transport),url);
+ assert.equal(await cloudLinkChange(token,id,false,signal,transport),null);
+ await assert.rejects(cloudLinkChange(token,id,true,signal,async()=>new Response(JSON.stringify({url:"https://other.invalid/#"+"c".repeat(64),expires:123}),{headers:{"Content-Type":"application/json"}})),/Invalid shared link/);
 });

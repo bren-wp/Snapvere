@@ -276,6 +276,49 @@ with tempfile.TemporaryDirectory() as directory:
             identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
         identity_request("identity_login",dict(login_payload,token="a3"*32),expected=429)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Hosted links are revocable private capabilities for existing media.
+        link_id=activated_item["id"]
+        call("link_create","POST",invited_key,id=link_id,expected=403)
+        call("link_create","POST",second,id=link_id,expected=403)
+        def share_create():
+            record=json.loads(call("link_create","POST",rotated,id=link_id,expected=201))
+            assert record["url"].startswith("https://snpv.re/cloud/shared.php#")
+            return record["url"].split("#")[1]
+        def share_read(key,mode="download",expected=200):
+            body=urlencode(dict(key=key,mode=mode)).encode()
+            try:
+                response=urlopen(Request(f"http://127.0.0.1:{port}/cloud/shared.php",data=body),timeout=5)
+            except HTTPError as error:
+                response=error
+            with response:
+                assert response.code==expected,(response.code,expected)
+                return response.read()
+        key=share_create()
+        assert share_read(key)==PNG
+        assert share_read(key,"preview")==PNG
+        assert key not in (storage/("account-"+account_info["account"])/("share-"+link_id+".json")).read_text()
+        assert key.encode() not in admin_call()
+        share_read("b"*64,expected=404)
+        key2=share_create()
+        share_read(key,expected=404)
+        assert share_read(key2)==PNG
+        admin_call(admin_action("suspend"))
+        share_read(key2,expected=404)
+        admin_call(admin_action("resume"))
+        assert share_read(key2)==PNG
+        link_path=storage/("account-"+account_info["account"])/("share-"+link_id+".json")
+        link_state=json.loads(link_path.read_text())
+        expired_link=dict(link_state,expires=1)
+        link_path.write_text(json.dumps(expired_link))
+        share_read(key2,expected=404)
+        link_path.write_text(json.dumps(link_state))
+        shared_blob=link_path.parent/(link_id+".blob")
+        shared_blob.write_bytes(corrupt)
+        share_read(key2,expected=409)
+        shared_blob.write_bytes(PNG)
+        call("link_revoke","DELETE",rotated,id=link_id)
+        share_read(key2,expected=404)
+        assert call("download",token=rotated,id=link_id)==PNG
         # Resumable storage protocol, independent of the legacy raw uploader.
         manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
         sync = json.loads(call("sync_begin", "POST", rotated, manifest))
