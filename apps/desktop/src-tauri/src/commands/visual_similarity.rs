@@ -106,7 +106,9 @@ pub(super) fn find(
     }
     let (reference, digest) = read_fingerprint(&state, &original)?;
     let offset = media_duplicates::scan_offset(cursor.as_ref(), &revision, &digest)?;
-    let (candidates, items) = lock(&state.db).visual_candidates(id, offset).map_err(estr)?;
+    let (candidates, items) = lock(&state.db)
+        .visual_candidates(id, offset)
+        .map_err(estr)?;
     let mut report = DuplicateReport {
         candidates,
         checked: 0,

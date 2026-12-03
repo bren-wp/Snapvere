@@ -81,9 +81,8 @@ pub(super) fn duplicate_batch(
 ) -> Result<crate::models::BatchExportReport, String> {
     pro_batch::validate_ids(ids)?;
     let _guard = image_export::SaveAsGuard::acquire()?;
-    let items = pro_batch::export_results(ids.iter().cloned().map(|id| (id.clone(), id)), |id| {
-        duplicate_one(app, &id).map(|_| ())
-    });
+    let inputs = ids.iter().map(|id| (id.clone(), id.as_str()));
+    let items = pro_batch::export_results(inputs, |id| duplicate_one(app, id).map(|_| ()));
     Ok(crate::models::BatchExportReport {
         cancelled: false,
         items,
@@ -115,9 +114,10 @@ pub(super) fn move_batch(
         };
         let folder = selected.into_path().map_err(estr)?;
         let state = app.state::<AppState>();
-        let items = pro_batch::export_results(ids.iter().cloned().map(|id| (id.clone(), id)), |id| {
+        let inputs = ids.iter().map(|id| (id.clone(), id.as_str()));
+        let items = pro_batch::export_results(inputs, |id| {
             let shot =
-                crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
+                crate::media_journal::move_media(&lock(&state.db), id, &folder).map_err(estr)?;
             allow_media_dirs(app, std::slice::from_ref(&shot));
             Ok(())
         });

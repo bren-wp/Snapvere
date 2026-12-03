@@ -1128,7 +1128,8 @@ mod gallery_tests {
             db.cached_visual_fingerprint("a", &digest)?,
             Some((1.5, pixels))
         );
-        db.conn.execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
         assert!(db.cached_visual_fingerprint("a", &digest)?.is_none());
         Ok(())
     }
