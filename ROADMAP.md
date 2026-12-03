@@ -167,3 +167,7 @@ Cloud copy session survives gallery batch-mode navigation, preserves visible act
 Cloud saved selections are independent of the loaded gallery page: all saved IDs resolve through native consent and integrity validation; the native upload source supplies its verified basename. Off-page selections are visible and removable. Persistent unattended scheduling still requires a separate authorized native lifecycle.
 
 Billing administration now supports role-gated provider reconciliation and last-verified subscription/latest invoice summaries; no manual grant from displayed status. Primary customer web view links to the existing hosted subscription and invoice portal. Live billing, native payment UX, background scheduler, signed activation/rollback and media integrity performance remain open.
+
+## Product direction: capture-first personal media Cloud
+
+Snapvere remains an offline-first screenshot, screen recording, editing and media organization application. Optional paid Cloud provides MEGA-like library, transfer, synchronization and device management specifically for captures and recordings, without mandatory account or network. Target private sharing, collections, recovery, storage and subscription management; end-to-end encryption is a separate unimplemented architecture goal, not implied by SHA-256 integrity. Native primary account billing panel adds verified summary and explicit hosted Stripe checkout/portal. Existing device scope and 30-phase/six-point/24-locale acceptance remain mandatory.

@@ -2,6 +2,7 @@
 import {useState} from "react";
 import CloudPasswordRecovery from "./CloudPasswordRecovery";
 import CloudRegistration from "./CloudRegistration";
+import CloudBillingPanel from "./CloudBillingPanel";
 import type {Language} from "../../lib/i18n";
 import {cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
@@ -77,7 +78,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
     </details>
    </div>:<div className="space-y-2">
     <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
-    {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
+    {!deviceSession&&<><CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} execute={execute}/><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");
        await cloudAccountChange("recovery_setup",token,{code:fresh,previous:old},signal);setRecovery("");setRecoverySaved(false);report(recoverySetup+" ✓");

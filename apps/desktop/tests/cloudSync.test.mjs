@@ -212,3 +212,24 @@ test("Cloud retries are bounded, abortable, and do not retry permanent integrity
  await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("temporary");},()=>true,controller.signal,async()=>{controller.abort();}),{name:"AbortError"});
  assert.equal(calls,1);
 });
+
+import {readCloudBilling,refreshCloudBilling,cloudBillingLink} from "../src/lib/cloudBilling.ts";
+test("Desktop billing uses primary account projection and strict hosted payment origin",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const data={account,deviceSession:false,quota:8192,expires:1,uploadAllowed:false,billingAvailable:true,hasSubscription:true,billingSummary:{checkedAt:1700000000,status:"active",cancelAtPeriodEnd:false,invoice:{status:"paid",currency:"eur",amountPaid:1200,amountDue:1200,created:1700000000}}};
+ const json=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.equal(options.redirect,"error");assert.equal(options.credentials,"omit");
+   const action=new URL(url).searchParams.get("action");assert.equal(options.method,action==="account"?"GET":"POST");
+   return json(action==="account"?data:action==="billing_refresh"?{updated:true}:{url:"https://billing.stripe.com/p/session/fixture"});
+ };
+ assert.equal((await readCloudBilling(token,account,signal,transport)).summary.invoice.amountPaid,1200);
+ assert.equal((await refreshCloudBilling(token,account,signal,transport)).account,account);
+ assert.equal(await cloudBillingLink(token,true,signal,transport),"https://billing.stripe.com/p/session/fixture");
+ await assert.rejects(readCloudBilling(token,account,signal,async()=>json({...data,deviceSession:true})),/Invalid billing account/);
+ await assert.rejects(readCloudBilling(token,"b".repeat(32),signal,transport),/Invalid billing account/);
+ for(const url of ["https://billing.stripe.com.evil.invalid/","https://billing.stripe.com@evil.invalid/","http://billing.stripe.com/","https://billing.stripe.com:123/","https://billing.stripe.com/\\evil"]){
+   await assert.rejects(cloudBillingLink(token,true,signal,async()=>json({url})),/Invalid hosted payment URL/);
+ }
+});
