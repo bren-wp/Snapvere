@@ -369,7 +369,8 @@ export default function UpdateNotice({
       const latest=await checkForUpdates(installedVersion,active.signal,target);
       const entry=latest?.packages?.find(item=>item.name===chosen.name);
       if(!latest||latest.version!==available.version||!entry||entry.sha256!==chosen.sha256||entry.size!==chosen.size)throw new Error("Update changed");
-      token=await ipc.beginUpdateDownload(entry.name,entry.size,entry.sha256);
+      if(!latest.signedCatalog)throw new Error("Signed catalog unavailable");
+      token=await ipc.beginUpdateDownload(latest.signedCatalog,latest.version,entry.name,entry.size,entry.sha256);
       if(token===null){setDownloadState("idle");return;}
       const session=token;
       await downloadUpdatePackage(latest.version,target,entry,installedVersion,active.signal,{

@@ -3118,6 +3118,8 @@ pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Resu
 pub async fn begin_update_download(
     window: tauri::WebviewWindow,
     app: AppHandle,
+    catalog: String,
+    version: String,
     name: String,
     size: u64,
     sha256: String,
@@ -3126,7 +3128,7 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    crate::update_download::validate(&name, size, &sha256)?;
+    crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
 

@@ -37,6 +37,70 @@ pub fn validate(name: &str, size: u64, digest: &str) -> Result<(), String> {
     Ok(())
 }
 
+// The renderer cannot supply the trusted key, installed version or edition.
+// These public values are provisioned independently at native build time.
+fn catalog_der(key: &str) -> Result<Vec<u8>, String> {
+    if key.len() != 64
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("Invalid native update key".into());
+    }
+    let mut der = vec![0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    for index in (0..64).step_by(2) {
+        der.push(u8::from_str_radix(&key[index..index + 2], 16).map_err(|e| e.to_string())?);
+    }
+    Ok(der)
+}
+
+fn admit_catalog(
+    catalog: &str,
+    key: &str,
+    pin: &str,
+    version: &str,
+    name: &str,
+    size: u64,
+    digest: &str,
+) -> Result<(), String> {
+    validate(name, size, digest)?;
+    let target = match std::env::consts::OS {
+        "windows" => "windows-free",
+        "linux" => "linux-free",
+        _ => return Err("Unsupported update target".into()),
+    };
+    let selection = snapvere_native_update_auth::authenticate_catalog(
+        catalog.as_bytes(),
+        &catalog_der(key)?,
+        pin,
+        target,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map_err(|error| error.to_string())?;
+    if selection.version != version
+        || selection.package.name != name
+        || selection.package.size != size
+        || selection.package.sha256 != digest
+    {
+        return Err("Update request differs from signed native catalog".into());
+    }
+    Ok(())
+}
+
+pub fn validate_catalog(
+    catalog: &str,
+    version: &str,
+    name: &str,
+    size: u64,
+    digest: &str,
+) -> Result<(), String> {
+    let key = option_env!("SNAPVERE_UPDATE_PUBLIC_KEY_HEX")
+        .ok_or("Native update public key not configured")?;
+    let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
+        .ok_or("Native update trust anchor not configured")?;
+    admit_catalog(catalog, key, pin, version, name, size, digest)
+}
+
 struct Download {
     token: String,
     target: PathBuf,
@@ -334,6 +398,26 @@ mod tests {
         assert_eq!(std::fs::read(&target).map_err(|e| e.to_string())?, bytes);
         assert!(Download::new(&target, name, bytes.len() as u64, &digest).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn native_catalog_requires_independent_pin_and_exact_package() {
+        // Public test fixture only, never a production trust anchor.
+        let key = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+        let pin = "324be2dea8bc44461b0233e51fa48902ed6b1cc671e7739af2551e0bfe68f54e";
+        let signed = r#"{"product":"snapvere-installed-delta-v1","channel":"stable","version":"1.0.8","packages":[{"name":"Snapvere-Update.exe","size":1024,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","from":"1.0.7","kind":"delta"},{"name":"Snapvere-Linux-Update.svpatch","size":1024,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","from":"1.0.7","kind":"delta"}]}"#;
+        let signature = "49056d689c043083c35a194db79f65ea2b9180090338bd4b95000381a225f3ac4219f6ff52e73d8aabe89a7fce19653c81e1eef1683870a7ed23aa1b725ac702";
+        let catalog = serde_json::json!({"signed":signed,"signature":signature}).to_string();
+        let name = expected_name().unwrap();
+        let digest = "a".repeat(64);
+        // Keep the fixture tied to the exact historical installed base.
+        if env!("CARGO_PKG_VERSION") == "1.0.7" {
+            assert!(admit_catalog(&catalog, key, pin, "1.0.8", name, 1024, &digest).is_ok());
+        }
+        assert!(admit_catalog(&catalog, key, pin, "1.0.8", name, 1025, &digest).is_err());
+        assert!(admit_catalog(&catalog, key, pin, "1.0.9", name, 1024, &digest).is_err());
+        assert!(admit_catalog(&catalog, key, &"0".repeat(64), "1.0.8", name, 1024, &digest).is_err());
+        assert!(admit_catalog(signed, key, pin, "1.0.8", name, 1024, &digest).is_err());
     }
 
     #[test]
