@@ -290,7 +290,22 @@ with sync_playwright() as p:
     app.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     page = app.new_page()
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
-    page.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    # The account header is a real route into the existing Cloud forms.
+    # Guest access never claims a paid entitlement or requires registration.
+    header_account = page.locator(".snapvere-home-account")
+    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    assert page.get_by_role("button", name="Settings", exact=True).count() == 1
+    assert page.get_by_text("Professional capture studio", exact=True).count() == 0
+    header_account.get_by_role("button", name="Sign in", exact=True).click()
+    cloud = page.locator(".snapvere-home-panel:visible")
+    cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
+    assert cloud.get_by_role("textbox", name="Account ID", exact=True).is_visible()
+    header_account.get_by_role("button", name="Create account", exact=True).click()
+    cloud.get_by_role("button", name="Send verification code", exact=True).wait_for()
+    assert cloud.get_by_role("heading", name="Sign in", exact=True).count() == 0
+    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3
     assert [capture_actions.nth(i).get_attribute("aria-label") for i in range(3)] == [
@@ -312,9 +327,34 @@ with sync_playwright() as p:
         "Desktop capture workspace overflows horizontally"
     )
     page.wait_for_timeout(1200)
+    # Test the actual responsive workspace, not a mockup: every destination
+    # remains reachable, and hidden tools do not displace the capture grid.
+    nav = page.get_by_role("navigation", name="Library")
+    for width, height in ((1920, 1080), (1366, 768), (1120, 740), (880, 560), (640, 480)):
+        page.set_viewport_size({"width": width, "height": height})
+        for destination in ("Smart collections", "My collections", "Cloud library", "Library indexing", "Move recovery copies"):
+            nav.get_by_role("button", name=destination, exact=True).click()
+            assert nav.get_by_role("button", name=destination, exact=True).get_attribute("aria-current") == "page"
+            assert page.locator(".snapvere-home-panel:visible").count() == 1
+            assert page.locator(".snapvere-home-gallery:visible").count() == 0
+            assert page.evaluate("() => { const el = document.querySelector('.snapvere-home-content'); return el.scrollWidth <= el.clientWidth + 2; }"), destination
+        nav.get_by_role("button", name="Library", exact=True).click()
+        page.get_by_role("button", name="Import from clipboard", exact=True).scroll_into_view_if_needed()
+        assert page.get_by_role("button", name="Import from clipboard", exact=True).is_visible()
+        assert page.locator(".snapvere-home-gallery:visible").count() == 1
+        overflow = page.evaluate("""() => {
+            const el = document.querySelector('.snapvere-home-content');
+            const right = el.getBoundingClientRect().left + el.clientWidth;
+            return {width: el.clientWidth, scroll: el.scrollWidth,
+              offenders: Array.from(el.querySelectorAll('*')).filter(n => n.getBoundingClientRect().right > right + 2 && n.getBoundingClientRect().width > 0).slice(0,12).map(n => [n.tagName, String(n.className), Math.round(n.getBoundingClientRect().right-right)])};
+        }""")
+        assert overflow["scroll"] <= overflow["width"] + 2, (width, height, overflow)
+        nav.get_by_role("button", name="Capture", exact=True).click()
+        assert page.get_by_role("group", name="Capture actions").get_by_role("button").count() == 3
+    page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
     smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
-    smart.locator("summary").click()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Smart collections", exact=True).click()
     smart.get_by_role("textbox", name="Name", exact=True).fill("Preview collection")
     smart.get_by_role("button", name="Save current", exact=True).click()
     smart.get_by_role("button", name="Preview collection", exact=True).wait_for()
@@ -324,7 +364,7 @@ with sync_playwright() as p:
     assert smart.get_by_role("textbox", name="Name", exact=True).input_value() == "Preview collection"
     smart.get_by_role("button", name="Remove: Preview collection", exact=True).click()
     smart.get_by_role("button", name="Preview collection", exact=True).wait_for(state="hidden")
-    smart.locator("summary").click()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     clipboard_import = page.get_by_role("button", name="Import from clipboard", exact=True)
     clipboard_import.wait_for(timeout=10000)
     bounds = clipboard_import.bounding_box()
@@ -629,9 +669,30 @@ with sync_playwright() as p:
     compact.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     compact_page = compact.new_page()
     compact_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
-    compact_page.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    compact_page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     english_screenshot(compact_page, path=str(OUTPUT / "home-compact.png"))
     compact.close()
+    # Chromium scale fixtures approximate the CSS work area of a 1920x1080
+    # display at Windows 125–200% scaling. They do not prove native DPI behavior.
+    for scale in (1, 1.25, 1.5, 1.75, 2):
+        dpi = browser.new_context(viewport={"width": int(1920/scale), "height": int(1080/scale)},
+                                  device_scale_factor=scale, color_scheme="dark", reduced_motion="reduce")
+        dpi.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
+        dpi_page = dpi.new_page()
+        dpi_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+        dpi_nav = dpi_page.get_by_role("navigation", name="Library")
+        dpi_nav.get_by_role("button", name="Library", exact=True).click()
+        for control in ("Open capture folder", "Import from clipboard", "Import media"):
+            button = dpi_page.get_by_role("button", name=control, exact=True)
+            button.scroll_into_view_if_needed()
+            assert button.is_visible(), (scale, control)
+            assert button.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2;}"), (scale, control)
+        assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
+        dpi_page.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
+        dpi_page.locator(".snapvere-home-panel:visible").get_by_role("heading", name="Sign in", exact=True).wait_for()
+        assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
+        dpi.close()
+
     # Compare the unified app with the same platform-specific IPC contract at the
     # same viewport. These are deterministic Chromium fixtures, NOT real OS QA.
     parity_report = []
@@ -723,7 +784,7 @@ with sync_playwright() as p:
                 actions_dialog.wait_for(state="hidden")
                 if edition == "unified":
                     index_panel = gallery.locator("details").filter(has=gallery.get_by_text("Library indexing", exact=True))
-                    index_panel.locator("summary").click()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library indexing", exact=True).click()
                     index_panel.get_by_role("button", name="Index library", exact=True).click()
                     index_panel.get_by_text("Indexing finished", exact=True).wait_for()
                     index_panel.get_by_text("Processed: 2/2", exact=True).wait_for()
@@ -731,7 +792,7 @@ with sync_playwright() as p:
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_INDEX_PAGES") == [
                         None, {"afterId": "parity-image", "revision": "fixture"}
                     ]
-                    index_panel.locator("summary").click()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
                     gallery.get_by_role("button", name="Select captures", exact=True).click()
                     gallery.get_by_role("button", name="Select loaded", exact=True).click()
                     metadata = gallery.locator("details").filter(has=gallery.get_by_text("Batch metadata", exact=True))
@@ -744,7 +805,7 @@ with sync_playwright() as p:
                     }
                     metadata.locator("summary").click()
                     manual = gallery.locator("details").filter(has=gallery.get_by_text("My collections", exact=False))
-                    manual.locator("summary").click()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="My collections", exact=True).click()
                     manual.get_by_role("textbox", name="Collection name").fill("Preview project")
                     manual.get_by_role("button", name="Create", exact=True).click()
                     manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for()
@@ -759,7 +820,7 @@ with sync_playwright() as p:
                     manual.get_by_text("Delete collection only? Media files will be retained.", exact=True).wait_for()
                     manual.get_by_role("button", name="Delete collection", exact=True).last.click()
                     manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for(state="hidden")
-                    manual.locator("summary").click()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
                     export_button = gallery.get_by_role("button", name="Export to folder", exact=True)
                     export_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS?.length === 1")
@@ -803,6 +864,11 @@ with sync_playwright() as p:
                     metadata.locator("summary").click()
                 restore_button = gallery.get_by_role("button", name="Restore last removed capture", exact=True)
                 if platform == "linux":
+                    # Recovery must be reachable from both Library and Capture.
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
+                    assert restore_button.is_visible()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
+                    assert restore_button.is_visible()
                     restore_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_RESTORE_ATTEMPTS === 1")
                     gallery.get_by_text("Capture restored.", exact=True).wait_for()

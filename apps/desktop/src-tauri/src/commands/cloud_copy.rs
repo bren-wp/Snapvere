@@ -97,13 +97,17 @@ pub(super) fn start(
         labels[1],
         names.join("\n"),
         total as f64 / 1048576.0,
-        directory.path.display()
+        folder.display()
     );
     if !crate::native_consent::confirm(app, window, labels[0], &message, labels[2], labels[3])? {
         return Ok(None);
     }
     let token = Uuid::new_v4().to_string();
-    let previous = lock(&SESSION).replace(Session {
+    let mut slot = lock(&SESSION);
+    if let Some(previous) = slot.take() {
+        revoke(previous);
+    }
+    *slot = Some(Session {
         token: token.clone(),
         expires: Instant::now() + TTL,
         allowed,
@@ -111,17 +115,19 @@ pub(super) fn start(
         download_token: None,
         directory,
     });
-    if let Some(previous) = previous {
-        revoke(previous);
-    }
     Ok(Some(token))
 }
 
-pub(super) fn upload(
-    app: &AppHandle,
-    session: &str,
-    id: &str,
-) -> Result<gallery_helpers::ShareSessionInfo, String> {
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudCopyUpload {
+    pub token: String,
+    pub size: u64,
+    pub sha256: String,
+    pub name: String,
+}
+
+pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCopyUpload, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
     let expected = {
         let slot = lock(&SESSION);
@@ -141,6 +147,17 @@ pub(super) fn upload(
         .map_err(estr)?
         .ok_or("Media unavailable")?;
     let (path, _) = gallery_helpers::media_path(app, id)?;
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 240
+                && !value.contains(['/', '\\'])
+                && !value.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
+        .ok_or("Unsupported Cloud media filename")?;
     let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
     let info = gallery_helpers::begin_confirmed_share(path, source)?;
     let valid =
@@ -157,7 +174,12 @@ pub(super) fn upload(
     if let Some(value) = slot.as_mut() {
         value.share_token = Some(info.token.clone());
     }
-    Ok(info)
+    Ok(CloudCopyUpload {
+        token: info.token,
+        size: info.size,
+        sha256: info.sha256,
+        name,
+    })
 }
 
 pub(super) fn download(
@@ -173,21 +195,24 @@ pub(super) fn download(
         .as_mut()
         .ok_or("Cloud copy authorization unavailable")?;
     approved(value, session)?;
-    let current = crate::pinned_directory::PinnedDirectory::open(&value.directory.path)?;
-    if current.identity()? != value.directory.identity()? {
-        return Err("Approved destination changed".into());
-    }
-    let path = current.path.join(name);
+    let current = value.directory.duplicate()?;
+    let path = current.path.join(&name);
     match path.symlink_metadata() {
         Ok(_) => {
-            let (_, digest) = crate::media_journal::digest_file(&path, size)?;
+            let (file, actual) = crate::pinned_directory::open_pinned_child(
+                &current,
+                std::ffi::OsStr::new(&name),
+                size,
+                false,
+            )?;
+            let (_, digest) = crate::media_journal::digest_opened_file(file, actual, size)?;
             if digest != sha256 {
                 return Err("Cloud copy conflicts with existing file".into());
             }
             Ok(None)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let token = crate::update_download::cloud_begin(&path, id, format, size, sha256)?;
+            let token = crate::update_download::cloud_begin(current, id, format, size, sha256)?;
             value.download_token = Some(token.clone());
             Ok(Some(token))
         }
@@ -195,9 +220,23 @@ pub(super) fn download(
     }
 }
 
-// Enforce expiry on each transfer IPC, including already-open child handles.
-pub(super) fn check_transfer(token: &str) -> Result<(), String> {
-    let slot = lock(&SESSION);
+// Serialize child operations with expiry checks, session replacement and
+// revocation. A stop cannot leave an unguarded gap before a child operation.
+// Once stop returns, no old child handle remains usable. An operation that
+// acquired this lock before stop may finish first.
+pub(super) fn with_transfer<T>(
+    token: &str,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_transfer_in(&SESSION, token, operation)
+}
+
+fn with_transfer_in<T>(
+    sessions: &Mutex<Option<Session>>,
+    token: &str,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let slot = lock(sessions);
     if let Some(value) = slot.as_ref() {
         let scoped = value.share_token.as_deref() == Some(token)
             || value.download_token.as_deref() == Some(token);
@@ -205,7 +244,9 @@ pub(super) fn check_transfer(token: &str) -> Result<(), String> {
             return Err("Cloud copy authorization expired".into());
         }
     }
-    Ok(())
+    let result = operation();
+    drop(slot);
+    result
 }
 
 fn revoke(value: Session) {
@@ -218,16 +259,11 @@ fn revoke(value: Session) {
 }
 
 pub(super) fn stop(token: &str) {
-    let previous = {
-        let mut slot = lock(&SESSION);
-        if slot.as_ref().is_some_and(|value| value.token == token) {
-            slot.take()
-        } else {
-            None
+    let mut slot = lock(&SESSION);
+    if slot.as_ref().is_some_and(|value| value.token == token) {
+        if let Some(previous) = slot.take() {
+            revoke(previous);
         }
-    };
-    if let Some(previous) = previous {
-        revoke(previous);
     }
 }
 
@@ -253,5 +289,38 @@ mod tests {
         assert!(approved(&session, "other").is_err());
         session.expires = Instant::now();
         assert!(approved(&session, "approved").is_err());
+    }
+
+    #[test]
+    fn child_operation_holds_session_lock_and_rejects_expired_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let directory =
+            crate::pinned_directory::PinnedDirectory::open(&root.path().canonicalize().unwrap())
+                .unwrap();
+        let sessions = Mutex::new(Some(Session {
+            token: "approved".into(),
+            expires: Instant::now() + TTL,
+            allowed: HashMap::new(),
+            share_token: Some("share".into()),
+            download_token: Some("download".into()),
+            directory,
+        }));
+        assert_eq!(
+            with_transfer_in(&sessions, "share", || {
+                assert!(sessions.try_lock().is_err());
+                Ok(7)
+            }),
+            Ok(7)
+        );
+        lock(&sessions).as_mut().unwrap().expires = Instant::now();
+        for token in ["share", "download"] {
+            assert!(with_transfer_in::<()>(&sessions, token, || {
+                panic!("expired child operation must not execute");
+            })
+            .is_err());
+        }
+        // Independent, manually approved transfer handles still rely on
+        // their own native token and expiry checks.
+        assert_eq!(with_transfer_in(&sessions, "manual", || Ok(9)), Ok(9));
     }
 }

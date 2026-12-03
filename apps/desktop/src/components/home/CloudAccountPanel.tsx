@@ -1,6 +1,9 @@
 // Snapvere by Brendigo
 import {useState} from "react";
 import CloudPasswordRecovery from "./CloudPasswordRecovery";
+import CloudRegistration from "./CloudRegistration";
+import CloudBillingPanel from "./CloudBillingPanel";
+import CloudDevicesPanel from "./CloudDevicesPanel";
 import type {Language} from "../../lib/i18n";
 import {cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
@@ -32,11 +35,12 @@ const sessionCopy:Record<Language,string>={
  sk:"Prihlásenie na tomto zariadení platí až 30 dní. Ostatné zariadenia zostanú pripojené.",
  sl:"Prijava na tej napravi velja največ 30 dni. Druge naprave ostanejo povezane."
 };
-type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;
+export const cloudAccountTitles = (language:Language) => [labels[language][0],labels[language][1]] as const;
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:"cloud"|"login"|"register"|"account";
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud"}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
@@ -47,11 +51,11 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
    await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh},signal);
    await connect(fresh,signal);
  });
- return <details className="mt-2 rounded-lg border border-border p-2">
+ return <details open={mode!=="cloud"||!connected} className="mt-2 rounded-lg border border-border p-2">
   <summary className="cursor-pointer font-medium">{title}</summary>
   <fieldset disabled={disabled} className="min-w-0">
    {!connected?<div className="space-y-2">
-    <form onSubmit={event=>{event.preventDefault();submitLogin();}}>
+    <form hidden={mode==="register"} onSubmit={event=>{event.preventDefault();submitLogin();}}>
      <h4 className="mt-2 font-medium">{signIn}</h4>
      <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
      <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
@@ -59,6 +63,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
     </form>
+    <CloudRegistration expanded={mode==="register"} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <details><summary className="cursor-pointer">{activate}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
@@ -75,6 +80,8 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
     </details>
    </div>:<div className="space-y-2">
     <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
+    <CloudDevicesPanel language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>
+    <CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} deviceSession={deviceSession} execute={execute}/>
     {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");

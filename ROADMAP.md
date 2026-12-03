@@ -149,3 +149,37 @@ Optional hosted sharing now supports a 24-hour revocable link for an existing ma
 Desktop device sign-in and logout now use the scoped API, with optional Windows DPAPI saved sign-in, explicit native-consent resume and local forget. Linux OS-protected persistence, native device inventory and public registration remain required.
 
 Verified email password reset now has an in-app localized request/finish form; all prior bearer credentials and device sessions revoked on success, existing original files and entitlements retained. Public account signup, mail transport deployment and native physical acceptance remain required.
+
+## v1.0.7 continuation
+
+Public registration API is opt-in and creates a managed unpaid account only after verified email proof. Bounded shared pending ledger and hourly send budget prevent unbounded unauthenticated account creation. Preserve account-scoped identity compatibility; no global unique-email migration is implied. Native form, production mail delivery, persistent synchronization, update activation/rollback and all 30 phase exit criteria remain required.
+
+Registration lifecycle now supports retry after lost response and expiry, with localized restart controls. Cloud copy selections can be saved per account and restored after restart; only media IDs persist. Each transfer session still requires explicit native consent and fresh destination selection. Persistent unattended scheduling, Linux secure sessions, production mail and sharing acceptance remain open.
+
+Gallery share dialog now supports explicit upload and hosted link creation for approved image/video originals, with same-account link retry/revocation after upload, separate partial-success reporting, and copy. Free direct P2P remains unchanged. Live deployment, large-video preview and native acceptance remain required.
+
+Verified device sessions now provide a same-home-renderer memory-only lease to the gallery share dialog. Device sign-out/replacement aborts active lease operations; primary and legacy credentials are not distributed. Persistent background sync and Linux secure credential storage remain open.
+
+Hosted MP4 playback now has a range transport candidate without full video buffering in browser memory. Preview explicitly creates a temporary first-party playback cookie; no raw capability in URL. Each request reauthorizes and verifies original digest. Production load/rate limits, real codec/seek acceptance, and persistent native background sync remain open.
+
+Cloud copy session survives gallery batch-mode navigation, preserves visible active controls, links cancellation to the current scoped device lease, and uses bounded transient retry with authoritative server offsets. Explicit native approval and one-hour limit remain. Unattended restart scheduling, physical acceptance and production Cloud remain open.
+
+Cloud saved selections are independent of the loaded gallery page: all saved IDs resolve through native consent and integrity validation; the native upload source supplies its verified basename. Off-page selections are visible and removable. Persistent unattended scheduling still requires a separate authorized native lifecycle.
+
+Billing administration now supports role-gated provider reconciliation and last-verified subscription/latest invoice summaries; no manual grant from displayed status. Primary customer web view links to the existing hosted subscription and invoice portal. Live billing, native payment UX, background scheduler, signed activation/rollback and media integrity performance remain open.
+
+## Product direction: capture-first personal media Cloud
+
+Snapvere remains an offline-first screenshot, screen recording, editing and media organization application. Optional paid Cloud provides MEGA-like library, transfer, synchronization and device management specifically for captures and recordings, without mandatory account or network. Target private sharing, collections, recovery, storage and subscription management; end-to-end encryption is a separate unimplemented architecture goal, not implied by SHA-256 integrity. Native primary account billing panel adds verified summary and explicit hosted Stripe checkout/portal. Existing device scope and 30-phase/six-point/24-locale acceptance remain mandatory.
+
+Session remediation: disconnect is local-first and reports remote revocation failure; saved sign-in removal is compare-and-remove bound to the exact resumed/remembered protected record. An unrelated saved sign-in is never erased. Remote revocation and storage failures are reported, not suppressed.
+
+Native device dashboard shows verified active session IDs, creation/expiry and current session. Primary account authorization can explicitly revoke a selected session; device-scoped access cannot revoke other sessions. Same-token refresh retains saved-session association. Full native and production acceptance pending.
+
+Hosted playback now enforces signed server-side expiry and player selector binding, including legacy link migration. Small requested ranges are retained from the full verified read (bounded 1 MiB); whole-file SHA-256 remains mandatory, with no insecure metadata-only cache. Full encrypted storage, production playback and native scheduler/installer remain open.
+
+Native destination remediation: Cloud copy uses a duplicated approved directory handle; existing media digest verification and downloaded Cloud/update file publication no longer reopen the Linux internal descriptor pathname or discard directory ownership. Linux directory sync and replacement-path regression added. The approved directory identity is retained even if its pathname changes. Full native CI, update installation and unattended scheduler remain required.
+
+Critical native transfer remediation: serialize child IPC authorization with operation and revocation, keeping replacement/stop cleanup inside the session lock. Prevents the check/use gap in Cloud copy transfer handles. Existing native approval and expiry remain unchanged. Background service, E2EE, signed update activation and release acceptance remain open.
+
+Native update download admission now independently authenticates the signed catalog envelope with the existing locked Ed25519 library and build-provisioned public key plus DER fingerprint. Renderer-supplied filename/length/hash/version cannot override the signed package. No production trust anchor, execution, activation, rollback or new automatic update permission is introduced. Exact native CI pending.

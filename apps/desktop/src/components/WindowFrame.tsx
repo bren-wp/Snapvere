@@ -9,8 +9,8 @@ import { useLanguage } from "../lib/LanguageProvider";
  * coordinate spaces and click-through behaviour cannot change.
  */
 export default function WindowFrame({
-  title, children,
-}: { title?: string; children: React.ReactNode }) {
+  title, children, headerActions,
+}: { title?: string; children: React.ReactNode; headerActions?: React.ReactNode }) {
   const { t } = useLanguage();
   const context = title?.startsWith("Snapvere —") ? t("Editor")
     : title === "Settings" || title?.includes("— Settings") ? t("PREFERENCES") : t("CAPTURE LIBRARY");
@@ -26,7 +26,7 @@ export default function WindowFrame({
           </div>
         </div>
         <div className="snapvere-app-brandbar-end">
-          <span className="snapvere-app-context">{context}</span>
+          {headerActions ?? <span className="snapvere-app-context">{context}</span>}
 
         </div>
       </div>

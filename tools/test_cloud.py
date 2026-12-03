@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as directory:
     env.pop("DOCUMENT_ROOT", None)
     env["SNAPVERE_CLOUD_MAIL_FROM"]="no-reply@example.invalid"
     env["SNAPVERE_CLOUD_TEST_MAIL"]="1"
+    env["SNAPVERE_CLOUD_PUBLIC_REGISTRATION"]="1"
+    env["SNAPVERE_CLOUD_REGISTRATION_QUOTA"]="8192"
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
@@ -164,6 +166,10 @@ with tempfile.TemporaryDirectory() as directory:
         admin_call(admin_action("suspend", operator_csrf("viewer")), operator="viewer", expected=403)
         admin_call(admin_action("entitlement", operator_csrf("support"), quota=8192, expires=0), operator="support", expected=403)
         admin_call(admin_action("suspend", operator_csrf("billing")), operator="billing", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("viewer")), operator="viewer", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("support")), operator="support", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("billing")), operator="billing", expected=503)
+        assert not json.loads(call("account",token=rotated))["billingSummary"]
         admin_call(admin_action("suspend", csrf), operator="support", expected=403)
         admin_call(admin_action("suspend", operator_csrf("support")), operator="support")
         call("list", token=rotated, expected=401)
@@ -345,6 +351,47 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("device_login",dict(login_payload,password=reset_payload["password"],token="c3"*32))
         call("session_logout","POST","c3"*32)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Public signup creates no account until verified and never grants paid storage.
+        signup={"account":"f1"*16,"email":"new@example.invalid"}
+        assert json.loads(call("registration_status"))["available"]
+        identity_request("registration_start",signup)
+        assert not (storage/("account-"+signup["account"])).exists()
+        signup_mail,=storage.glob("test-mail-*.json")
+        signup_code=json.loads(signup_mail.read_text())["code"]
+        signup_mail.unlink()
+        identity_request("registration_start",signup)
+        assert not list(storage.glob("test-mail-*.json"))
+        identity_request("registration_start",dict(signup,email="changed@example.invalid"),expected=409)
+        # Simulate expiry, then retry with the same ID and a fresh challenge.
+        signup_path=storage/"registration.json"
+        signup_state=json.loads(signup_path.read_text())
+        signup_state["pending"][signup["account"]]["expires"]=1
+        signup_path.write_text(json.dumps(signup_state))
+        identity_request("registration_start",signup)
+        signup_mail,=storage.glob("test-mail-*.json")
+        old_signup_code=signup_code
+        signup_code=json.loads(signup_mail.read_text())["code"]
+        signup_mail.unlink()
+        assert old_signup_code!=signup_code
+        assert signup_code not in (storage/"registration.json").read_text()
+        identity_request("registration_start",dict(signup,account="f2"*16),expected=429)
+        signup_finish=dict(signup,code=signup_code,password="new verified test password",token="f3"*32)
+        identity_request("registration_finish",dict(signup_finish,code=old_signup_code),expected=401)
+        identity_request("registration_finish",dict(signup_finish,code="b"*64),expected=401)
+        identity_request("registration_finish",dict(signup_finish,token=signup_code),expected=409)
+        identity_request("registration_finish",dict(signup_finish,email="other@example.invalid"),expected=401)
+        assert not (storage/("account-"+signup["account"])).exists()
+        identity_request("registration_finish",signup_finish,expected=201)
+        identity_request("registration_finish",signup_finish,expected=401)
+        registered=signup_finish["token"]
+        registered_state=json.loads(call("account",token=registered))
+        assert registered_state["emailVerified"] and not registered_state["uploadAllowed"]
+        assert registered_state["account"]==signup["account"] and registered_state["quota"]==8192
+        call("upload","PUT",registered,PNG,expected=403)
+        assert json.loads(call("list",token=registered))["files"]==[]
+        identity_request("device_login",dict(signup,password=signup_finish["password"],token="f4"*32))
+        call("session_logout","POST","f4"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
         # Hosted links are revocable private capabilities for existing media.
         link_id=activated_item["id"]
         call("link_create","POST",invited_key,id=link_id,expected=403)
@@ -365,6 +412,61 @@ with tempfile.TemporaryDirectory() as directory:
         key=share_create()
         assert share_read(key)==PNG
         assert share_read(key,"preview")==PNG
+        share_read(key,"video_prepare",expected=415)
+        # ISO BMFF transport fixture: exercise byte ranges, not codec playback.
+        mp4=bytes.fromhex("00000018667479706d703432000000006d70343269736f6d")+bytes.fromhex("0000000866726565")
+        video=json.loads(call("upload","PUT",rotated,mp4,name="range.mp4",expected=201))
+        assert video["mime"]=="video/mp4"
+        video_key=json.loads(call("link_create","POST",rotated,id=video["id"],expected=201))["url"].split("#")[1]
+        video_base=f"http://127.0.0.1:{port}/cloud/shared.php"
+        from http.cookies import SimpleCookie
+        with urlopen(Request(video_base,data=urlencode(dict(key=video_key,mode="video_prepare")).encode()),timeout=5) as response:
+            player=json.loads(response.read())["player"]
+            cookie=SimpleCookie();cookie.load(response.headers["Set-Cookie"])
+            cookie_name="__Secure-snapvere-video-"+player
+            playback_cookie=cookie[cookie_name].value
+            assert playback_cookie.startswith(video_key+".") and playback_cookie!=video_key
+            assert cookie[cookie_name]["secure"]
+            assert cookie[cookie_name]["httponly"] and cookie[cookie_name]["samesite"]=="Strict"
+            assert cookie[cookie_name]["path"]=="/cloud/shared.php"
+        def video_read(range_value=None,expected=206,authorized=True,credential=None,selector=None):
+            selected=selector or player
+            headers={"Cookie":"__Secure-snapvere-video-"+selected+"="+(credential or playback_cookie)} if authorized else {}
+            if range_value is not None: headers["Range"]=range_value
+            try:
+                response=urlopen(Request(video_base+"?player="+selected,headers=headers),timeout=5)
+            except HTTPError as error:
+                response=error
+            with response:
+                assert response.code==expected,(response.code,expected)
+                return response.read(),response.headers
+        video_read("bytes=0-7",404,False)
+        video_read("bytes=0-7",404,credential=video_key)
+        video_read("bytes=0-7",404,selector="e"*32)
+        import time, hmac
+        _,stamp,signature=playback_cookie.split(".")
+        video_read("bytes=0-7",404,credential=video_key+"."+str(int(stamp)+1)+"."+signature)
+        link_file=storage/("account-"+account_info["account"])/("share-"+video["id"]+".json")
+        record=json.loads(link_file.read_text())
+        expired_payload=video_key+"."+str(int(time.time())-1)
+        expired_sig=hmac.new(record["playerKey"].encode(),("snapvere-player-v1:"+player+":"+expired_payload).encode(),hashlib.sha256).hexdigest()
+        video_read("bytes=0-7",404,credential=expired_payload+"."+expired_sig)
+        data,headers=video_read("bytes=0-7")
+        assert data==mp4[:8] and headers["Content-Range"]==f"bytes 0-7/{len(mp4)}"
+        assert headers["Content-Type"]=="video/mp4" and headers["Accept-Ranges"]=="bytes"
+        assert video_read("bytes=-4")[0]==mp4[-4:]
+        assert video_read("bytes=5-19")[0]==mp4[5:20]
+        assert video_read("bytes=8-")[0]==mp4[8:]
+        assert video_read(None,200)[0]==mp4
+        video_read("bytes=9999-",416)
+        video_read("bytes=0-1,4-5",416)
+        video_blob=storage/("account-"+account_info["account"])/(video["id"]+".blob")
+        video_blob.write_bytes(mp4[:-1]+b"X")
+        video_read("bytes=0-7",409)
+        video_blob.write_bytes(mp4)
+        call("link_revoke","DELETE",rotated,id=video["id"])
+        video_read("bytes=0-7",404)
+        call("delete","DELETE",rotated,id=video["id"])
         assert key not in (storage/("account-"+account_info["account"])/("share-"+link_id+".json")).read_text()
         assert key.encode() not in admin_call()
         share_read("b"*64,expected=404)

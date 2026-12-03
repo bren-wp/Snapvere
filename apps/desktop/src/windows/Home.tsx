@@ -20,6 +20,11 @@ import {
   Settings as SettingsIcon,
   Search,
   Video,
+  Layers,
+  Cloud,
+  PanelLeftClose,
+  PanelLeftOpen,
+  UserRound,
 } from "lucide-react";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -50,23 +55,45 @@ import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
 import { summarizeProGallery } from "../lib/proInsights";
-import ProSavedWorkspace from "../components/ProSavedWorkspace";
+import ProSavedWorkspace, { smartCollectionsTitle } from "../components/ProSavedWorkspace";
 import { readCollections, readExportProfiles, saveExportProfile, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
 import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import BatchMetadataActions from "../components/home/BatchMetadataActions";
-import ManualCollections from "../components/home/ManualCollections";
-import LibraryIndexPanel from "../components/home/LibraryIndexPanel";
-import MoveRecoveryPanel from "../components/home/MoveRecoveryPanel";
-import CloudLibraryPanel from "../components/home/CloudLibraryPanel";
+import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
+import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
+import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
+import CloudLibraryPanel, { cloudLibraryTitle, type CloudWorkspaceMode } from "../components/home/CloudLibraryPanel";
+import { cloudAccountTitles } from "../components/home/CloudAccountPanel";
+import { cloudRegistrationTitle } from "../components/home/CloudRegistration";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
 import { quarantineCopy } from "../lib/quarantineCopy";
 
 type Filter = GalleryFilter;
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "cloud";
+const freePlanCopy = {
+  en: "Free plan", hr: "Besplatni plan", de: "Kostenloser Tarif", es: "Plan gratuito",
+  fr: "Offre gratuite", it: "Piano gratuito", pt: "Plano gratuito", nl: "Gratis abonnement",
+  pl: "Plan bezpłatny", cs: "Bezplatný tarif", sk: "Bezplatný plán", sl: "Brezplačni paket",
+} as const;
+const sidebarCopy = {
+  en: ["Collapse navigation", "Expand navigation"],
+  hr: ["Sažmi navigaciju", "Proširi navigaciju"],
+  de: ["Navigation einklappen", "Navigation ausklappen"],
+  es: ["Contraer navegación", "Expandir navegación"],
+  fr: ["Réduire la navigation", "Développer la navigation"],
+  it: ["Comprimi navigazione", "Espandi navigazione"],
+  pt: ["Recolher navegação", "Expandir navegação"],
+  nl: ["Navigatie inklappen", "Navigatie uitklappen"],
+  pl: ["Zwiń nawigację", "Rozwiń nawigację"],
+  cs: ["Sbalit navigaci", "Rozbalit navigaci"],
+  sk: ["Zbaliť navigáciu", "Rozbaliť navigáciu"],
+  sl: ["Strni navigacijo", "Razširi navigacijo"],
+} as const;
 const PAGE_SIZE = 120;
 
 export default function Home() {
@@ -74,6 +101,16 @@ export default function Home() {
   const clipboardText = clipboardImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
+  const [workspace, setWorkspace] = useState<Workspace>("studio");
+  const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("cloud");
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const openCloud = (mode: CloudWorkspaceMode) => {
+    setCloudMode(mode);
+    setWorkspace("cloud");
+  };
+  const [compactNavigation, setCompactNavigation] = useState(false);
+  const workspaceContent = useRef<HTMLDivElement>(null);
+  const pendingSearchFocus = useRef(false);
   const [items, setItems] = useState<Screenshot[]>([]);
   const [layout, setLayout] = useState<GalleryLayout>(readGalleryLayout);
   const [order, setOrder] = useState<GalleryOrder>(readGalleryOrder);
@@ -145,6 +182,14 @@ export default function Home() {
   const pageCursor = useRef<ReturnType<typeof sortedGalleryCursor>>(undefined);
   const loadedItems = useRef<Screenshot[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    workspaceContent.current?.scrollTo({ top: 0 });
+    if (pendingSearchFocus.current && workspace === "library") {
+      pendingSearchFocus.current = false;
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    }
+  }, [workspace, cloudMode]);
 
   // A new query, refresh, or deletion must supersede any older page request.
   // Tokens also keep an obsolete promise's finally block from clearing the
@@ -157,6 +202,7 @@ export default function Home() {
 
   const applyCollection = (collection: GallerySelection) => {
     if (proExportLock.current) return;
+    setWorkspace("library");
     const current = activeSelection.snapshot();
     if (current.query === collection.query && current.filter === collection.filter) return;
     galleryRequest.current += 1;
@@ -266,8 +312,13 @@ export default function Home() {
       } else if (action === "search" && !viewId && searchInput.current) {
         event.preventDefault();
         if (!event.repeat) {
-          searchInput.current.focus();
-          searchInput.current.select();
+          if (workspace !== "studio" && workspace !== "library") {
+            pendingSearchFocus.current = true;
+            setWorkspace("library");
+          } else {
+            searchInput.current.focus();
+            searchInput.current.select();
+          }
         }
       }
     };
@@ -275,7 +326,7 @@ export default function Home() {
     // F5 must not hard-reload the WebView while a gallery control owns focus.
     window.addEventListener("keydown", onShortcut, true);
     return () => window.removeEventListener("keydown", onShortcut, true);
-  }, [load, loading, viewId]);
+  }, [load, loading, viewId, workspace]);
 
   // Fokus i periodična provjera dijele isti zahtjev; ne resetiraj stranice
   // ako se trajna revizija galerije nije promijenila.
@@ -622,22 +673,59 @@ export default function Home() {
     }
   };
 
+  const navigation: { id: Workspace; label: string; icon: typeof Crop }[] = [
+    { id: "studio", label: t("Capture"), icon: Crop },
+    { id: "library", label: t("Library"), icon: LayoutGrid },
+    ...(STUDIO_ENABLED ? [
+      { id: "smart" as const, label: smartCollectionsTitle(language), icon: Layers },
+      { id: "manual" as const, label: manualCollectionsTitle(language), icon: FolderOpen },
+      { id: "cloud" as const, label: cloudLibraryTitle(language), icon: Cloud },
+      { id: "index" as const, label: libraryIndexTitle(language), icon: Search },
+      { id: "recovery" as const, label: moveRecoveryTitle(language), icon: Undo2 },
+    ] : []),
+  ];
+  const collapseLabel = sidebarCopy[language][compactNavigation ? 1 : 0];
+  const [accountTitle, signInTitle] = cloudAccountTitles(language);
+  const registerTitle = cloudRegistrationTitle(language);
+  const accountHeader = STUDIO_ENABLED ? (
+    <div className="snapvere-home-account">
+      {!cloudConnected && <span className="snapvere-home-plan">{freePlanCopy[language]}</span>}
+      {cloudConnected ? (
+        <button type="button" className="snapvere-btn-secondary snapvere-account-action"
+          onClick={() => openCloud("account")} aria-label={accountTitle}>
+          <UserRound size={17} aria-hidden="true" />{accountTitle}
+        </button>
+      ) : <>
+        <button type="button" className="snapvere-btn-secondary snapvere-account-action"
+          onClick={() => openCloud("login")}>{signInTitle}</button>
+        <button type="button" className="snapvere-btn-primary snapvere-account-action"
+          onClick={() => openCloud("register")}>{registerTitle}</button>
+      </>}
+    </div>
+  ) : undefined;
   return (
-    <WindowFrame title={APP_NAME}>
+    <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
-      <header className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
-        <div className="snapvere-workspace-heading">
-          <div className="min-w-0">
-            <p className="snapvere-section-eyebrow">SNAPVERE</p>
-            <h1 className="snapvere-workspace-title">{STUDIO_ENABLED ? proText.studioTitle : t("Capture what matters.")}</h1>
-            <p className="snapvere-workspace-subtitle">
-              {STUDIO_ENABLED ? proText.studioSubtitle : t("Capture, record, and annotate your screen.")}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {linuxQuarantine && (
-              <button type="button" className="snapvere-btn-secondary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-accent"
+      <div className="snapvere-home-layout" data-compact={compactNavigation}>
+        <nav className="snapvere-home-nav" aria-label={t("Library")}>
+          {navigation.map(({ id, label, icon: Icon }) => (
+            <button type="button" key={id} className="snapvere-home-nav-button"
+              aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
+              onClick={() => id === "cloud" ? openCloud("cloud") : setWorkspace(id)}>
+              <Icon size={19} aria-hidden="true" /><span>{label}</span>
+            </button>
+          ))}
+          {STUDIO_ENABLED && <>
+            <div className="snapvere-home-nav-divider" />
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
+              onClick={() => void openSettings("recording")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools}
+              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
+              <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
+          </>}
+          {linuxQuarantine && (
+              <button type="button" className="snapvere-home-nav-button"
                 aria-label={recoveryText.restore} title={recoveryText.restore}
                 disabled={restoreBusy || proExportBusy}
                 onClick={async () => {
@@ -659,20 +747,22 @@ export default function Home() {
                     setRestoreBusy(false);
                   }
                 }}>
-                <Undo2 size={17} aria-hidden="true" />
+                <Undo2 size={19} aria-hidden="true" /><span>{recoveryText.restore}</span>
               </button>
             )}
-          <button
-            type="button"
-            onClick={() => void openSettings()}
-            aria-label={t("Settings")}
-            className="snapvere-btn-secondary snapvere-workspace-settings"
-          >
-            <SettingsIcon size={17} aria-hidden="true" />
-            <span>{t("Settings")}</span>
+          <div className="snapvere-home-nav-divider" />
+          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")}
+            onClick={() => void openSettings()}><SettingsIcon size={19} aria-hidden="true" /><span>{t("Settings")}</span></button>
+          <button type="button" className="snapvere-home-nav-button snapvere-home-nav-collapse"
+            aria-label={collapseLabel} title={collapseLabel} aria-expanded={!compactNavigation}
+            onClick={() => setCompactNavigation(value => !value)}>
+            {compactNavigation ? <PanelLeftOpen size={19} aria-hidden="true" /> : <PanelLeftClose size={19} aria-hidden="true" />}
+            <span>{collapseLabel}</span>
           </button>
-          </div>
-        </div>
+        </nav>
+        <main className="snapvere-home-content" ref={workspaceContent}>
+      <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
+        <h1 className="sr-only">{t("Capture")}</h1>
         <div role="group" aria-label={t("Capture actions")} className="snapvere-workspace-actions">
           <button
             type="button"
@@ -717,17 +807,39 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
-        {STUDIO_ENABLED && (
-          <div className="snapvere-pro-ribbon" role="group" aria-label={proText.studioTitle}>
-            <span className="snapvere-pro-ribbon-label">{APP_NAME}</span>
-            <button type="button" className="snapvere-pro-ribbon-action"
-              onClick={() => void openSettings("recording")}>{proText.profiles}</button>
-            <button type="button" className="snapvere-pro-ribbon-action"
-              onClick={() => { setProBatchMode(true); setProSelected(new Set()); }}>{proText.batchTools}</button>
-          </div>
-        )}
       </header>
 
+      {STUDIO_ENABLED && (
+        <div className="snapvere-home-panel" hidden={workspace !== "smart"}>
+          <ProSavedWorkspace expanded={workspace === "smart"} language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
+            unavailable={collectionsError}
+            saveDisabled={filter.startsWith("collection:")}
+            onSave={async name => {
+              const selection = activeSelection.snapshot();
+              if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
+              setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
+            }}
+            onApply={applyCollection}
+            onDelete={async name => setCollections(await ipc.removeSmartCollection(name))} />
+        </div>
+      )}
+      {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "manual"}>
+        <ManualCollections expanded={workspace === "manual"} language={language} activeFilter={filter} disabled={loading || proExportBusy}
+          selected={proBatchMode ? [...proSelected] : []}
+          onApply={id => applyCollection({ query: "", filter: id ? `collection:${id}` : "all" })}
+          onChanged={load} />
+      </div>}
+      {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "index"}>
+        <LibraryIndexPanel expanded={workspace === "index"} language={language} disabled={loading || proExportBusy} />
+      </div>}
+      {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "recovery"}>
+        <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
+      </div>}
+      {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "cloud"}>
+        <CloudLibraryPanel expanded={workspace === "cloud"} mode={cloudMode} onConnectedChange={setCloudConnected} language={language} disabled={loading || proExportBusy} items={items} />
+      </div>}
+
+      <div className="snapvere-home-gallery" hidden={workspace !== "studio" && workspace !== "library"}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -861,31 +973,6 @@ export default function Home() {
         </div>
       </section>
 
-      {STUDIO_ENABLED && !proBatchMode && (
-        <div className="mx-5 mb-3">
-          <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
-            unavailable={collectionsError}
-            saveDisabled={filter.startsWith("collection:")}
-            onSave={async name => {
-              const selection = activeSelection.snapshot();
-              if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
-              setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
-            }}
-            onApply={applyCollection}
-            onDelete={async name => setCollections(await ipc.removeSmartCollection(name))} />
-        </div>
-      )}
-      {STUDIO_ENABLED && <div className="mx-5 mb-3">
-        <ManualCollections language={language} activeFilter={filter} disabled={loading || proExportBusy}
-          selected={proBatchMode ? [...proSelected] : []}
-          onApply={id => applyCollection({ query: "", filter: id ? `collection:${id}` : "all" })}
-          onChanged={load} />
-      </div>}
-      {STUDIO_ENABLED && !proBatchMode && <div className="mx-5 mb-3">
-        <LibraryIndexPanel language={language} disabled={loading || proExportBusy} />
-        <MoveRecoveryPanel language={language} disabled={loading || proExportBusy} />
-        <CloudLibraryPanel language={language} disabled={loading || proExportBusy} items={items} />
-      </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
@@ -1025,7 +1112,7 @@ export default function Home() {
         </div>
       )}
       {/* galerija */}
-      <main className="snapvere-manager-content min-h-0 flex-1 overflow-auto px-5 pb-5">
+      <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5">
         {hiddenRecent && (
           <section className="snapvere-recent-media" aria-label={galleryText.recentSaved}>
             <div className="min-w-0 flex-1">
@@ -1094,7 +1181,10 @@ export default function Home() {
             </button>
           </div>
         )}
+      </div>
+      </div>
       </main>
+      </div>
 
       <UpdateNotice mode="home" onAction={() => openSettings("about")} raised={toast !== null} />
 

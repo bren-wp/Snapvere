@@ -1,6 +1,6 @@
 # Snapvere by Brendigo
 DirectoryIndex index.php
 Options -Indexes
-<FilesMatch "^(core|accounts|sync|billing|manage|provision|operator|enrollment|recovery|identity|links|sessions|password_reset)\.php$">
+<FilesMatch "^(core|accounts|sync|billing|manage|provision|operator|enrollment|recovery|identity|links|sessions|password_reset|registration)\.php$">
   Require all denied
 </FilesMatch>

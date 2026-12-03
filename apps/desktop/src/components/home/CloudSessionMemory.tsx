@@ -2,7 +2,7 @@
 import {useEffect,useState} from "react";
 import {ipc} from "../../lib/ipc";
 import type {Language} from "../../lib/i18n";
-import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession} from "../../lib/cloudSessionMemory";
+import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSessionRecord,forgetCloudSession} from "../../lib/cloudSessionMemory";
 const labels:Record<Language,readonly [string,string,string,string,string,string]>={
  en:["Remember this device","Resume saved sign-in","Forget saved sign-in","Protected by your Windows account. Forgetting removes only the local copy; disconnect to revoke access.","Saved sign-in","Saved sign-in removed"],
  hr:["Zapamti ovaj uređaj","Nastavi spremljenu prijavu","Zaboravi spremljenu prijavu","Zaštićeno Windows računom. Zaboravljanje uklanja samo lokalnu kopiju; odspojite se za opoziv pristupa.","Prijava spremljena","Spremljena prijava uklonjena"],
@@ -20,8 +20,9 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
 type Props={language:Language;disabled:boolean;connected:boolean;deviceSession:boolean;token:string;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal,requireDevice?:boolean)=>Promise<void>;
- report:(message:string)=>void};
-export default function CloudSessionMemory({language,disabled,connected,deviceSession,token,execute,connect,report}:Props){
+ report:(message:string)=>void;
+ bindSaved:(wrapped:string|null)=>void};
+export default function CloudSessionMemory({language,disabled,connected,deviceSession,token,execute,connect,report,bindSaved}:Props){
  const [remember,resume,forget,explanation,savedText,removedText]=labels[language];
  const [supported,setSupported]=useState(false),[saved,setSaved]=useState(false);
  useEffect(()=>{
@@ -37,15 +38,15 @@ export default function CloudSessionMemory({language,disabled,connected,deviceSe
   {(saved||(connected&&deviceSession))&&<p className="text-xs text-muted">{explanation}</p>}
   <div className="flex flex-wrap gap-2">
    {connected&&deviceSession&&!saved&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
-    await rememberCloudSession(localStorage,token,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal);
-    setSaved(true);report(savedText);
+    const wrapped=await rememberCloudSession(localStorage,token,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal);
+    bindSaved(wrapped);setSaved(true);report(savedText);
    })}>{remember}</button>}
    {!connected&&saved&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
-    const secret=await unlockCloudSession(localStorage,wrapped=>ipc.unprotectVaultPassphrase("cloud-session",wrapped),signal);
-    await connect(secret,signal,true);
+    const record=await unlockCloudSessionRecord(localStorage,wrapped=>ipc.unprotectVaultPassphrase("cloud-session",wrapped),signal);
+    await connect(record.token,signal,true);bindSaved(record.wrapped);
    })}>{resume}</button>}
    {saved&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async()=>{
-    forgetCloudSession(localStorage);setSaved(false);report(removedText);
+    forgetCloudSession(localStorage);bindSaved(null);setSaved(false);report(removedText);
    })}>{forget}</button>}
   </div>
  </div>;

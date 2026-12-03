@@ -23,8 +23,9 @@ export async function rememberCloudSession(store:Store,token:string,deviceSessio
   if(!validCloudWrapped(wrapped)||wrapped.includes(token)||store.getItem(CLOUD_SESSION_KEY)!==previous)
     throw new Error("Protected session changed or invalid");
   store.setItem(CLOUD_SESSION_KEY,wrapped);
+  return wrapped;
 }
-export async function unlockCloudSession(store:Store,unwrap:(wrapped:string)=>Promise<string>,signal:AbortSignal){
+export async function unlockCloudSessionRecord(store:Store,unwrap:(wrapped:string)=>Promise<string>,signal:AbortSignal){
   signal.throwIfAborted();
   const wrapped=readCloudWrapped(store);
   if(wrapped===null)throw new Error("No saved session");
@@ -32,6 +33,28 @@ export async function unlockCloudSession(store:Store,unwrap:(wrapped:string)=>Pr
   signal.throwIfAborted();
   if(!validToken(token)||store.getItem(CLOUD_SESSION_KEY)!==wrapped)
     throw new Error("Protected session changed or invalid");
-  return token;
+  return {token,wrapped};
+}
+export async function unlockCloudSession(store:Store,unwrap:(wrapped:string)=>Promise<string>,signal:AbortSignal){
+  return (await unlockCloudSessionRecord(store,unwrap,signal)).token;
 }
 export function forgetCloudSession(store:Store){store.removeItem(CLOUD_SESSION_KEY);}
+
+// Only remove the exact protected record that was remembered or resumed
+// for this connection; never erase an unrelated account's saved sign-in.
+export function forgetMatchingCloudSession(store:Store,expected:string|null):boolean{
+ if(expected===null||store.getItem(CLOUD_SESSION_KEY)!==expected)return false;
+ store.removeItem(CLOUD_SESSION_KEY);
+ return true;
+}
+export async function disconnectCloudSession(
+ store:Store,expected:string|null,revoke:(()=>Promise<void>)|null,clear:()=>void
+):Promise<{revoked:boolean;forgotten:boolean;storageFailed:boolean}>{
+ // Invalidate all renderer authority synchronously before network I/O.
+ clear();
+ let forgotten=false,storageFailed=false;
+ try{forgotten=forgetMatchingCloudSession(store,expected);}catch{storageFailed=true;}
+ let revoked=revoke===null;
+ if(revoke){try{await revoke();revoked=true;}catch{/* Local disconnect must not depend on network availability. */}}
+ return {revoked,forgotten,storageFailed};
+}

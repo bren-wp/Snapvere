@@ -2677,8 +2677,9 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
+        cloud_copy::with_transfer(&token, || {
+            gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
+        })
     })
     .await
     .map_err(estr)?
@@ -3009,7 +3010,7 @@ pub async fn begin_cloud_copy_upload(
     app: AppHandle,
     session: String,
     id: String,
-) -> Result<gallery_helpers::ShareSessionInfo, String> {
+) -> Result<cloud_copy::CloudCopyUpload, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
         .await
@@ -3054,7 +3055,7 @@ pub async fn begin_cloud_download(
     sha256: String,
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["home"])?;
-    let name = crate::update_download::cloud_name(&id, &format, size, &sha256)?;
+    crate::update_download::cloud_name(&id, &format, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -3069,8 +3070,7 @@ pub async fn begin_cloud_download(
         };
         let folder = selected.into_path().map_err(estr)?;
         let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
-        crate::update_download::cloud_begin(&pinned.path.join(name), &id, &format, size, &sha256)
-            .map(Some)
+        crate::update_download::cloud_begin(pinned, &id, &format, size, &sha256).map(Some)
     })
     .await
     .map_err(estr)?
@@ -3085,8 +3085,9 @@ pub async fn write_cloud_download(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        crate::update_download::cloud_write(&token, offset, &block)
+        cloud_copy::with_transfer(&token, || {
+            crate::update_download::cloud_write(&token, offset, &block)
+        })
     })
     .await
     .map_err(estr)?
@@ -3099,8 +3100,7 @@ pub async fn finish_cloud_download(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        crate::update_download::cloud_finish(&token)
+        cloud_copy::with_transfer(&token, || crate::update_download::cloud_finish(&token))
     })
     .await
     .map_err(estr)?
@@ -3117,6 +3117,8 @@ pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Resu
 pub async fn begin_update_download(
     window: tauri::WebviewWindow,
     app: AppHandle,
+    catalog: String,
+    version: String,
     name: String,
     size: u64,
     sha256: String,
@@ -3125,7 +3127,7 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    crate::update_download::validate(&name, size, &sha256)?;
+    crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
 

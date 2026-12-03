@@ -9,7 +9,10 @@ root = Path(__file__).resolve().parents[1] / "apps/desktop/src-tauri/capabilitie
 
 def read(name):
     data = json.loads((root / name).read_text(encoding="utf-8"))
-    assert len(data["permissions"]) == len(set(data["permissions"])), name
+    # Scoped permission objects are not hashable; compare identifiers to
+    # reject duplicate grants regardless of representation.
+    identifiers = [p if isinstance(p, str) else p["identifier"] for p in data["permissions"]]
+    assert len(identifiers) == len(set(identifiers)), name
     return data
 
 shared = read("default.json")
@@ -37,14 +40,22 @@ elevated = {
     "dialog:allow-save",
     "dialog:allow-ask",
     "opener:default",
+    "opener:allow-open-url",
     "autostart:default",
     "global-shortcut:default",
     "clipboard-manager:default",
 }
 assert not (set(shared["permissions"]) & elevated), "Privileged plugin grant found on all WebViews"
-assert set(home["permissions"]) == {
+assert home["permissions"] == [
     "core:webview:allow-create-webview-window",
-}, "Home permissions expanded without review"
+    {
+        "identifier": "opener:allow-open-url",
+        "allow": [
+            {"url": "https://checkout.stripe.com/**"},
+            {"url": "https://billing.stripe.com/**"},
+        ],
+    },
+], "Home permissions must remain restricted to Settings creation and hosted Stripe payment URLs"
 assert set(settings["permissions"]) == {
     "autostart:default", "opener:default", "dialog:allow-open",
     "store:allow-load", "store:allow-get-store", "store:allow-get",

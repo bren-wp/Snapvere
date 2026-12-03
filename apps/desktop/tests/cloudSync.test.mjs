@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -78,7 +78,7 @@ test("Account identifier is read from authenticated account status",async()=>{
  const transport=async(url,options)=>{
    assert.equal(new URL(url).searchParams.get("action"),"account");
    assert.equal(options.headers.Authorization,"Bearer "+token);
-   return new Response(JSON.stringify({account:id}),{headers:{"Content-Type":"application/json"}});
+   return new Response(JSON.stringify({account:id,deviceSession:false}),{headers:{"Content-Type":"application/json"}});
  };
  assert.equal(await cloudAccountId(token,signal,transport),id);
  await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
@@ -112,4 +112,179 @@ test("Password recovery is a fixed-origin public POST and requires exact confirm
  await cloudAccountChange("password_reset_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
  await assert.rejects(cloudAccountChange("password_reset_request","a".repeat(64),base,signal,transport),/authorization/);
  await assert.rejects(cloudAccountChange("password_reset_finish","",base,signal,async()=>new Response('{"updated":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});
+
+test("Registration uses bounded fixed-origin public requests and confirmed success",async()=>{
+ const signal=new AbortController().signal;
+ const base={account:"a".repeat(32),email:"new@example.invalid"};
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   assert.deepEqual(JSON.parse(options.body),action==="registration_start"?base:{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)});
+   return new Response(JSON.stringify(action==="registration_start"?{sent:true}:{updated:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("registration_start","",base,signal,transport);
+ await cloudAccountChange("registration_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
+ await assert.rejects(cloudAccountChange("registration_start","a".repeat(64),base,signal,transport),/authorization/);
+});
+
+import {readCloudCopyPlan,saveCloudCopyPlan,forgetCloudCopyPlan} from "../src/lib/cloudCopyPlan.ts";
+test("Cloud copy selection is account-scoped, bounded and contains no credentials or paths",()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const a="a".repeat(32),b="b".repeat(32),id="12345678-1234-4234-8234-123456789abc";
+ saveCloudCopyPlan(store,a,[id]);
+ assert.deepEqual(readCloudCopyPlan(store,a),[id]);
+ assert.deepEqual(readCloudCopyPlan(store,b),[]);
+ assert.throws(()=>saveCloudCopyPlan(store,a,[id,id]),/Invalid/);
+ assert.throws(()=>saveCloudCopyPlan(store,a,["a".repeat(64)]),/Invalid/);
+ assert.throws(()=>saveCloudCopyPlan(store,a,["/private/file.png"]),/Invalid/);
+ assert.deepEqual(readCloudCopyPlan(store,a),[id]);
+ forgetCloudCopyPlan(store,a);assert.deepEqual(readCloudCopyPlan(store,a),[]);
+});
+
+import {publishCloudShare} from "../src/lib/cloudShare.ts";
+test("Hosted share waits for verified upload and reports stored media even when link creation fails",async()=>{
+ const id="a".repeat(32),url="https://snpv.re/cloud/shared.php#"+"b".repeat(64),signal=new AbortController().signal;
+ const steps=[];
+ assert.equal(await publishCloudShare(async()=>{steps.push("upload");return id;},async value=>{assert.equal(value,id);steps.push("link");return url;},signal,value=>{assert.equal(value,id);steps.push("stored");}),url);
+ assert.deepEqual(steps,["upload","stored","link"]);
+ let called=false;
+ await assert.rejects(publishCloudShare(async()=>{throw new Error("upload failed");},async()=>{called=true;return url;},signal,()=>{}),/upload failed/);
+ assert.equal(called,false);
+ let stored=false;
+ await assert.rejects(publishCloudShare(async()=>id,async()=>null,signal,()=>{stored=true;}),/not confirmed/);
+ assert.equal(stored,true);
+ await assert.rejects(publishCloudShare(async()=>id,async()=>"https://other.invalid/",signal,()=>{}),/not confirmed/);
+});
+
+import {createCloudActiveSession} from "../src/lib/cloudActiveSession.ts";
+test("Active device session is scoped, memory-only and invalidates outstanding leases",()=>{
+ const session=createCloudActiveSession(),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
+ const observed=[];const unsubscribe=session.subscribe(()=>observed.push(session.snapshot()));
+ assert.equal(session.snapshot(),"");
+ assert.throws(()=>session.publish(a,token,false),/Verified device/);
+ assert.throws(()=>session.lease(a),/unavailable/);
+ session.publish(a,token,true);
+ assert.equal(session.snapshot(),a);
+ const old=session.lease(a);
+ assert.equal(old.token,token);
+ assert.throws(()=>session.lease(b),/unavailable/);
+ session.publish(b,"d".repeat(64),true);
+ assert.equal(old.signal.aborted,true);
+ assert.throws(()=>session.lease(a),/unavailable/);
+ const current=session.lease(b);
+ session.clear();assert.equal(current.signal.aborted,true);
+ assert.deepEqual(observed,[a,b,""]);
+ unsubscribe();
+});
+
+import {resumeCloudCapture} from "../src/lib/cloudSync.ts";
+import {retryCloudOperation} from "../src/lib/cloudRetry.ts";
+test("Interrupted upload resumes at the authoritative committed offset without replaying the block",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const bytes=new Uint8Array(262147);
+ const signal=new AbortController().signal;
+ let offset=0,complete=false,interrupted=false;
+ const calls=[],waits=[];
+ const transport=async(url,options)=>{
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="sync_chunk"){
+   assert.equal(Number(options.headers["X-Sync-Offset"]),offset);
+   offset+=options.body.byteLength;
+   if(!interrupted){interrupted=true;throw new TypeError("response lost");}
+  }
+  if(action==="sync_finish")complete=true;
+  return new Response(JSON.stringify({id,offset,complete,sha256}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await resumeCloudCapture(token,{name:"capture.png",size:bytes.length,sha256,read:async start=>bytes.slice(start,start+262144).buffer},signal,()=>{},transport,async ms=>{waits.push(ms);}),id);
+ assert.deepEqual(calls,["sync_begin","sync_chunk","sync_begin","sync_chunk","sync_finish"]);
+ assert.deepEqual(waits,[1000]);
+});
+test("Cloud retries are bounded, abortable, and do not retry permanent integrity errors",async()=>{
+ const controller=new AbortController();let calls=0;const delays=[];
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("transient");},()=>true,controller.signal,async ms=>{delays.push(ms);}),/transient/);
+ assert.equal(calls,4);assert.deepEqual(delays,[1000,3000,9000]);
+ calls=0;
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("integrity");},()=>false,controller.signal),/integrity/);
+ assert.equal(calls,1);
+ calls=0;
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("temporary");},()=>true,controller.signal,async()=>{controller.abort();}),{name:"AbortError"});
+ assert.equal(calls,1);
+});
+
+import {readCloudBilling,refreshCloudBilling,cloudBillingLink} from "../src/lib/cloudBilling.ts";
+test("Desktop billing uses primary account projection and strict hosted payment origin",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const data={account,deviceSession:false,quota:8192,expires:1,uploadAllowed:false,billingAvailable:true,hasSubscription:true,billingSummary:{checkedAt:1700000000,status:"active",cancelAtPeriodEnd:false,invoice:{status:"paid",currency:"eur",amountPaid:1200,amountDue:1200,created:1700000000}}};
+ const json=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.equal(options.redirect,"error");assert.equal(options.credentials,"omit");
+   const action=new URL(url).searchParams.get("action");assert.equal(options.method,action==="account"?"GET":"POST");
+   return json(action==="account"?data:action==="billing_refresh"?{updated:true}:{url:"https://billing.stripe.com/p/session/fixture"});
+ };
+ assert.equal((await readCloudBilling(token,account,signal,transport)).summary.invoice.amountPaid,1200);
+ assert.equal((await refreshCloudBilling(token,account,signal,transport)).account,account);
+ assert.equal(await cloudBillingLink(token,true,signal,transport),"https://billing.stripe.com/p/session/fixture");
+ await assert.rejects(readCloudBilling(token,account,signal,async()=>json({...data,deviceSession:true})),/Invalid billing account/);
+ await assert.rejects(readCloudBilling(token,"b".repeat(32),signal,transport),/Invalid billing account/);
+ for(const url of ["https://billing.stripe.com.evil.invalid/","https://billing.stripe.com@evil.invalid/","http://billing.stripe.com/","https://billing.stripe.com:123/","https://billing.stripe.com/\\evil"]){
+   await assert.rejects(cloudBillingLink(token,true,signal,async()=>json({url})),/Invalid hosted payment URL/);
+ }
+});
+
+test("Hosted Checkout preserves provider URL fragments without changing the allowed origin",async()=>{
+ const url="https://checkout.stripe.com/c/pay/cs_test_fixture#fixture";
+ assert.equal(await cloudBillingLink("c".repeat(64),false,new AbortController().signal,async()=>new Response(JSON.stringify({url}),{headers:{"Content-Type":"application/json"}})),url);
+});
+
+import {disconnectCloudSession,forgetMatchingCloudSession,unlockCloudSessionRecord} from "../src/lib/cloudSessionMemory.ts";
+test("Offline disconnect clears local authority first and preserves another saved account",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const old="A".repeat(128),other="B".repeat(128),secret="c".repeat(64),signal=new AbortController().signal;
+ assert.equal(await rememberCloudSession(store,secret,true,async()=>old,signal),old);
+ assert.deepEqual(await unlockCloudSessionRecord(store,async()=>secret,signal),{token:secret,wrapped:old});
+ store.setItem(CLOUD_SESSION_KEY,other);
+ let cleared=false;
+ const outcome=await disconnectCloudSession(store,old,async()=>{assert.equal(cleared,true);throw new Error("offline");},()=>{cleared=true;});
+ assert.deepEqual(outcome,{revoked:false,forgotten:false,storageFailed:false});
+ assert.equal(store.getItem(CLOUD_SESSION_KEY),other);
+ assert.equal(forgetMatchingCloudSession(store,null),false);
+ const second=await disconnectCloudSession(store,other,async()=>{},()=>{});
+ assert.deepEqual(second,{revoked:true,forgotten:true,storageFailed:false});
+ assert.equal(store.getItem(CLOUD_SESSION_KEY),null);
+ const broken={...store,getItem:()=>{throw new Error("storage");}};
+ assert.deepEqual(await disconnectCloudSession(broken,old,async()=>{},()=>{}),{revoked:true,forgotten:false,storageFailed:true});
+});
+
+import {listCloudDevices,revokeCloudDevice} from "../src/lib/cloudDevices.ts";
+test("Device dashboard validates scope, bounds, identifiers and confirmed revocation",async()=>{
+ const token="c".repeat(64),signal=new AbortController().signal,id="a".repeat(32);
+ const item={id,created:1700000000,expires:1702592000,current:true};
+ const json=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");
+   assert.equal(options.headers.Authorization,"Bearer "+token);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   if(action==="session_list"){assert.equal(options.method,"GET");return json({sessions:[item]});}
+   assert.equal(action,"session_revoke");assert.equal(options.method,"DELETE");assert.equal(new URL(url).searchParams.get("id"),id);return json({updated:true});
+ };
+ assert.deepEqual(await listCloudDevices(token,true,signal,transport),[item]);
+ await assert.rejects(listCloudDevices(token,false,signal,transport),/current device/);
+ await assert.rejects(listCloudDevices(token,true,signal,async()=>json({sessions:[item,item]})),/Invalid device record/);
+ await assert.rejects(listCloudDevices(token,true,signal,async()=>json({sessions:[{...item,expires:1}]})),/Invalid device record/);
+ await assert.rejects(revokeCloudDevice(token,"../bad",signal,transport),/Invalid device authorization/);
+ await assert.rejects(revokeCloudDevice(token,id,signal,async()=>json({updated:false})),/not confirmed/);
+ await revokeCloudDevice(token,id,signal,transport);
+});
+
+test("Cloud account identity requires an explicit verified session type", async()=>{
+ const account="a".repeat(32),token="b".repeat(64),signal=new AbortController().signal;
+ const response=value=>async()=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudAccountStatus(token,signal,response({account,deviceSession:true})),{account,deviceSession:true});
+ assert.deepEqual(await cloudAccountStatus(token,signal,response({account,deviceSession:false})),{account,deviceSession:false});
+ for(const value of [{account},{account,deviceSession:"false"},{account,deviceSession:0}]){
+   await assert.rejects(cloudAccountStatus(token,signal,response(value)),/Invalid account session type/);
+ }
 });

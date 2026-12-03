@@ -18,7 +18,7 @@ const TIMEOUT_MS = 6500;
 type Version = readonly [number, number, number];
 export type UpdateTarget = Readonly<{ os: "windows" | "linux"; edition: "free" }>;
 export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" }>;
-export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[] }>;
+export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[]; signedCatalog?: string }>;
 export function updateTarget(os: string | null, installed: boolean): UpdateTarget | null {
   return installed && (os === "windows" || os === "linux") ? { os, edition: "free" } : null;
 }
@@ -172,7 +172,9 @@ export async function checkForUpdates(
     const text = await readManifestBounded(response);
     const raw: unknown = JSON.parse(text);
     const catalog = target ? await authenticateUpdateCatalog(raw, import.meta.env?.VITE_SNAPVERE_UPDATE_PUBLIC_KEY) : raw;
-    return parseUpdateManifest(catalog, currentVersion, target);
+    const available = parseUpdateManifest(catalog, currentVersion, target);
+    // Pass the exact bounded envelope to the independent native admission gate.
+    return available?.packages?.length ? {...available, signedCatalog:text} : available;
   } finally {
     controller.abort();
     clearTimeout(timeout);

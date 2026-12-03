@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import {retryCloudOperation} from "./cloudRetry.ts";
 const ENDPOINT = "https://snpv.re/cloud/api.php";
 export const CLOUD_MAX = 2 * 1024 ** 3;
 const BLOCK = 262144;
@@ -6,9 +7,11 @@ type Source = {name:string; size:number; sha256:string; read:(offset:number)=>Pr
 type Status = {id:string; offset:number; complete:boolean; sha256:string};
 type Transport = typeof fetch;
 
+class CloudRetryableError extends Error {}
 async function statusResponse(response:Response, source:Source):Promise<Status> {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("application/json")) {
     await response.body?.cancel().catch(()=>{});
+    if([408,429,500,502,503,504].includes(response.status))throw new CloudRetryableError("Cloud temporarily unavailable");
     throw new Error("Cloud request failed");
   }
   const reader=response.body.getReader(), buffer=new Uint8Array(4096);
@@ -28,6 +31,9 @@ async function statusResponse(response:Response, source:Source):Promise<Status> 
   return value;
 }
 
+export function resumeCloudCapture(token:string,source:Source,signal:AbortSignal,onProgress:(offset:number)=>void,transport:Transport=fetch,wait?: (ms:number,signal:AbortSignal)=>Promise<void>){
+  return retryCloudOperation(()=>syncCloudCapture(token,source,signal,onProgress,transport),error=>error instanceof CloudRetryableError,signal,wait);
+}
 export async function syncCloudCapture(token:string,source:Source,signal:AbortSignal,onProgress:(offset:number)=>void,transport:Transport=fetch) {
   if(!/^[0-9a-f]{64}$/.test(token)||! /^[0-9a-f]{64}$/.test(source.sha256)
     ||!Number.isSafeInteger(source.size)||source.size<1||source.size>CLOUD_MAX) throw new Error("Invalid Cloud source");
@@ -37,10 +43,17 @@ export async function syncCloudCapture(token:string,source:Source,signal:AbortSi
     if(typeof body==="string")headers["Content-Type"]="application/json";
     if(offset!==undefined)headers["X-Sync-Offset"]=String(offset);
     const timeout=AbortSignal.timeout(60000);
-    const response=await transport(ENDPOINT+"?action="+action+(id?"&id="+id:""),{
-      method,body,headers,credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",
-      signal:AbortSignal.any([signal,timeout])
-    });
+    let response:Response;
+    try{
+      response=await transport(ENDPOINT+"?action="+action+(id?"&id="+id:""),{
+        method,body,headers,credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",
+        signal:AbortSignal.any([signal,timeout])
+      });
+    }catch(error){
+      signal.throwIfAborted();
+      if(error instanceof TypeError||timeout.aborted)throw new CloudRetryableError("Cloud connection interrupted");
+      throw error;
+    }
     return statusResponse(response,source);
   }
   let state=await request("sync_begin","POST",JSON.stringify({name:source.name,size:source.size,sha256:source.sha256}));
