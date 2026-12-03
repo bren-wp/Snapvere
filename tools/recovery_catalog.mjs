@@ -254,6 +254,38 @@ function selectEntries(metadata,names){
  const wanted=new Set(names);
  return metadata.filter(file=>wanted.has(file.name));
 }
+async function verifyRestoredFile(output,entry){
+ const fd=await open(join(output,entry.name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ try{
+  const before=await fd.stat({bigint:true}),digest=createHash("sha256"),buffer=Buffer.alloc(65536);
+  if(!before.isFile()||before.nlink!==1n||before.uid!==BigInt(process.getuid())||(before.mode&0o777n)!==0o600n||before.size!==BigInt(entry.size))throw Error("Invalid restored file");
+  let offset=0;
+  while(offset<entry.size){
+   const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,entry.size-offset),offset);
+   if(!bytesRead)throw Error("Truncated restored file");
+   digest.update(buffer.subarray(0,bytesRead));offset+=bytesRead;
+  }
+  const after=await fd.stat({bigint:true});
+  if(after.size!==before.size||after.nlink!==1n||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs||!equal(digest.digest("hex"),entry.sha256))throw Error("Restored file mismatch");
+ }finally{await fd.close();}
+}
+// Revalidate an earlier staging receipt against the independently anchored
+// generation and exact output membership. No activation or overwrite.
+export async function verifyRestoreReceipt({store,authority,key,id,destination,names}){
+ const [a,b]=await roots(store,authority,key);
+ const output=await privateDir(destination);
+ if(overlaps(output,a)||overlaps(output,b))throw Error("Restore destination overlaps protected storage");
+ const {anchor,metadata}=await verifiedGeneration(a,b,key,id);
+ const selected=selectEntries(metadata,names);
+ const receipt={schema:"snapvere-restore-receipt-v1",id,sequence:anchor.sequence,manifest:anchor.manifest,files:selected};
+ const expected=json({...receipt,mac:createHmac("sha256",derive(key,"restore-receipt")).update(json(receipt)).digest("hex")});
+ const raw=await readBounded(join(output,".restore-complete"),MANIFEST_LIMIT);
+ if(!raw.equals(expected))throw Error("Invalid restore receipt");
+ const entries=(await readdir(output)).sort(),wanted=[".restore-complete",...selected.map(file=>file.name)].sort();
+ if(entries.length!==wanted.length||entries.some((name,i)=>name!==wanted[i]))throw Error("Unexpected restored directory content");
+ for(const entry of selected)await verifyRestoredFile(output,entry);
+ return {id,sequence:anchor.sequence,destination:output,files:selected};
+}
 export async function restoreGeneration({store,authority,key,id,destination,names}){
  const [a,b]=await roots(store,authority,key);
  // Authenticate all members, including those not selected, before plaintext.
@@ -265,23 +297,8 @@ export async function restoreGeneration({store,authority,key,id,destination,name
  await mkdir(output,{mode:0o700});await syncDir(parent);
  if(streamed){
   await verifyStreamEntries(streamed,key,anchor,output,selection);
-  // Reopen the output, in bounded blocks, to verify persisted plaintext.
-  for(const entry of streamed.manifest.files){
-   if(!selection.has(entry.name))continue;
-   const fd=await open(join(output,entry.name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-   try{
-    const before=await fd.stat(),digest=createHash("sha256"),buffer=Buffer.alloc(65536);
-    if(!before.isFile()||before.nlink!==1||before.uid!==process.getuid()||(before.mode&0o777)!==0o600||before.size!==entry.size)throw Error("Invalid restored file");
-    let offset=0;
-    while(offset<entry.size){
-     const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,entry.size-offset),offset);
-     if(!bytesRead)throw Error("Truncated restored file");
-     digest.update(buffer.subarray(0,bytesRead));offset+=bytesRead;
-    }
-    const after=await fd.stat();
-    if(after.size!==before.size||after.nlink!==1||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||!equal(digest.digest("hex"),entry.sha256))throw Error("Restored file mismatch");
-   }finally{await fd.close();}
-  }
+  // Reopen selected output in bounded blocks before publication.
+  for(const entry of selected)await verifyRestoredFile(output,entry);
  }else{
   for(const {name,data} of files)if(selection.has(name))await writeNew(join(output,name),data);
   for(const {name,data} of files){

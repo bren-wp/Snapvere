@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createGeneration, createGenerationFromPaths, listGenerations, previewGeneration, requireRecoveryCapacity, restoreGeneration } from "../recovery_catalog.mjs";
+import { createGeneration, createGenerationFromPaths, listGenerations, previewGeneration, requireRecoveryCapacity, restoreGeneration, verifyRestoreReceipt } from "../recovery_catalog.mjs";
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),"snapvere-catalog-"));
@@ -130,4 +130,22 @@ test("capacity preflight preserves a 64 MiB reserve",()=>{
  assert.throws(()=>requireRecoveryCapacity(reserve+99n,100n),/Insufficient/);
  assert.throws(()=>requireRecoveryCapacity(0n,0n),/Insufficient/);
  assert.throws(()=>requireRecoveryCapacity(reserve,-1n),/Insufficient/);
+});
+
+test("restored staging is reverified before any later activation",posix,async t=>{
+ const f=await fixture(t),data=Buffer.from("protected backup"),entry=await createGeneration({...f,files:[{name:"gallery.sqlite",data},{name:"settings.json",data:Buffer.from("{}")}]});
+ const destination=join(f.root,"verified-stage"),args={...f,id:entry.id,destination,names:["gallery.sqlite"]};
+ await restoreGeneration(args);
+ assert.equal((await verifyRestoreReceipt(args)).files.length,1);
+ await assert.rejects(verifyRestoreReceipt({...args,names:["settings.json"]}),/Invalid restore receipt/);
+ const file=join(destination,"gallery.sqlite"),marker=join(destination,".restore-complete");
+ await writeFile(file,Buffer.alloc(data.length));
+ await assert.rejects(verifyRestoreReceipt(args),/Restored file mismatch/);
+ await writeFile(file,data);
+ const receipt=await readFile(marker);
+ await writeFile(marker,Buffer.from("{}"));
+ await assert.rejects(verifyRestoreReceipt(args),/Invalid restore receipt/);
+ await writeFile(marker,receipt);
+ await writeFile(join(destination,"extra"),"untrusted");
+ await assert.rejects(verifyRestoreReceipt(args),/Unexpected restored directory content/);
 });

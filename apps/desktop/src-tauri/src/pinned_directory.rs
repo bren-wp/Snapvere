@@ -98,10 +98,8 @@ impl PinnedDirectory {
             path.push(0);
             let mut available = 0u64;
             // SAFETY: NUL-terminated path and valid output pointer for this call.
-            unsafe {
-                GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut available), None, None)
-            }
-            .map_err(|error| error.to_string())?;
+            unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut available), None, None) }
+                .map_err(|error| error.to_string())?;
             Ok(available)
         }
         #[cfg(not(any(target_os = "linux", windows)))]

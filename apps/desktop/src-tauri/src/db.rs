@@ -470,39 +470,33 @@ impl Db {
     /// metadata is never overwritten by a retry.
     pub fn finish_media_intent(&self, shot: &Screenshot) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let pending = self.pending_media_by_id(&shot.id)?;
+        if let Some((intended, _)) = &pending {
+            anyhow::ensure!(
+                intended.id == shot.id
+                    && intended.file_path == shot.file_path
+                    && intended.size_bytes == shot.size_bytes
+                    && intended.format == shot.format,
+                "Media intent mismatch"
+            );
+        }
         if let Some(existing) = self.get(&shot.id)? {
             anyhow::ensure!(
-                existing.file_path == shot.file_path && existing.size_bytes == shot.size_bytes,
+                existing.file_path == shot.file_path
+                    && existing.size_bytes == shot.size_bytes
+                    && existing.format == shot.format,
                 "Conflicting media identity"
             );
         } else {
+            anyhow::ensure!(pending.is_some(), "Media intent missing");
             anyhow::ensure!(
                 self.media_by_path(&shot.file_path)?.is_none(),
                 "Media path already registered"
             );
-            let pending: String = tx.query_row(
-                "SELECT snapshot FROM pending_media WHERE id = ?1",
-                params![shot.id],
-                |row| row.get(0),
-            )?;
-            let intended: Screenshot = serde_json::from_str(&pending)?;
-            anyhow::ensure!(
-                intended.id == shot.id
-                    && intended.file_path == shot.file_path
-                    && intended.size_bytes == shot.size_bytes,
-                "Media intent mismatch"
-            );
             self.insert(shot)?;
         }
         // Commit the verified registration fingerprint before retiring its journal.
-        let pending_digest: Option<String> = tx
-            .query_row(
-                "SELECT digest FROM pending_media WHERE id = ?1",
-                params![shot.id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(digest) = pending_digest {
+        if let Some((_, digest)) = pending {
             tx.execute(
                 "INSERT INTO media_integrity(screenshot_id, digest) VALUES (?1, ?2)
                  ON CONFLICT(screenshot_id) DO NOTHING",
@@ -1092,6 +1086,83 @@ mod gallery_tests {
         }
     }
     #[test]
+    fn snapshot_preserves_production_gallery_schema_and_committed_wal() -> anyhow::Result<()> {
+        let workspace = tempfile::tempdir()?;
+        let path = workspace.path().join("gallery.sqlite");
+        let db = Db::open(&path)?;
+        db.conn.pragma_update(None, "wal_autocheckpoint", 0)?;
+        let media = shot("snapshot-original", 123);
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        db.finish_media_intent(&media)?;
+        db.add_tag(&media.id, "Private")?;
+        db.set_favorite(&media.id, true)?;
+        let collection = db.create_manual_collection("Preserved collection")?;
+        db.change_manual_members(&collection.id, &[media.id.clone()], true)?;
+        db.save_smart_collection(&crate::models::SmartCollection {
+            name: "Saved search".into(),
+            query: "Private".into(),
+            filter: "favorites".into(),
+        })?;
+        let template = db.media_name_template()?;
+        let pending = shot("snapshot-pending", 124);
+        db.begin_media_intent(&pending, &"b".repeat(64))?;
+        db.begin_recording("pending-session", &pending.file_path)?;
+        let revision = db.gallery_revision()?;
+        let snapshot = tempfile::NamedTempFile::new_in(workspace.path())?;
+        let target = snapshot.path().to_str().unwrap();
+        db.conn.execute("VACUUM INTO ?1", params![target])?;
+        snapshot.as_file().sync_all()?;
+        // Never open a backup through Db::open: startup recovery would
+        // follow its live media paths and mutate the source environment.
+        let copy = Connection::open_with_flags(
+            snapshot.path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let version: i64 = copy.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 11);
+        let integrity: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        assert_eq!(integrity, "ok");
+        let violations: i64 =
+            copy.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })?;
+        assert_eq!(violations, 0);
+        let saved = Db { conn: copy };
+        assert_eq!(saved.gallery_revision()?, revision);
+        let item = saved.get(&media.id)?.unwrap();
+        assert!(item.tags.contains(&"Private".to_owned()));
+        assert!(item.tags.contains(&"snapvere:favorite".to_owned()));
+        assert_eq!(saved.gallery_page("Private", "favorites", 10, 0)?.len(), 1);
+        assert_eq!(saved.list_manual_collections()?[0].count, 1);
+        let saved_searches: i64 = saved.conn.query_row(
+            "SELECT count(*) FROM smart_collections WHERE name = 'Saved search'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(saved_searches, 1);
+        assert_eq!(saved.media_name_template()?, template);
+        assert!(saved.pending_media_by_id(&pending.id)?.is_some());
+        let lifecycle: i64 = saved.conn.query_row(
+            "SELECT count(*) FROM recording_lifecycle WHERE phase = 'recording'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(lifecycle, 1);
+        db.add_tag(&media.id, "After snapshot")?;
+        assert!(!saved
+            .get(&media.id)?
+            .unwrap()
+            .tags
+            .contains(&"After snapshot".into()));
+        assert!(db
+            .get(&media.id)?
+            .unwrap()
+            .tags
+            .contains(&"After snapshot".into()));
+        Ok(())
+    }
+
+    #[test]
     fn cross_volume_copy_commits_original_identity_and_retains_recovery_source(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
@@ -1432,6 +1503,26 @@ mod gallery_tests {
             assert!(db.get("persisted")?.is_some());
         }
         std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_media_format_never_retires_recovery_intent() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("format-conflict", 100);
+        let digest = "a".repeat(64);
+        db.begin_media_intent(&media, &digest)?;
+        let mut wrong = media.clone();
+        wrong.format = "mp4".into();
+        assert!(db.finish_media_intent(&wrong).is_err());
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        db.finish_media_intent(&media)?;
+        assert!(db.finish_media_intent(&wrong).is_err());
+        assert_eq!(db.get(&media.id)?.unwrap().format, "png");
+        db.begin_media_intent(&wrong, &digest)?;
+        assert!(db.finish_media_intent(&media).is_err());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
         Ok(())
     }
 
