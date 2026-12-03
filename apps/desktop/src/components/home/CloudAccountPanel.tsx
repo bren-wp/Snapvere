@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 import {useState} from "react";
 import CloudPasswordRecovery from "./CloudPasswordRecovery";
+import CloudRegistration from "./CloudRegistration";
 import type {Language} from "../../lib/i18n";
 import {cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
@@ -59,6 +60,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
     </form>
+    <CloudRegistration language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <details><summary className="cursor-pointer">{activate}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{

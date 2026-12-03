@@ -113,3 +113,18 @@ test("Password recovery is a fixed-origin public POST and requires exact confirm
  await assert.rejects(cloudAccountChange("password_reset_request","a".repeat(64),base,signal,transport),/authorization/);
  await assert.rejects(cloudAccountChange("password_reset_finish","",base,signal,async()=>new Response('{"updated":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
 });
+
+test("Registration uses bounded fixed-origin public requests and confirmed success",async()=>{
+ const signal=new AbortController().signal;
+ const base={account:"a".repeat(32),email:"new@example.invalid"};
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   assert.deepEqual(JSON.parse(options.body),action==="registration_start"?base:{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)});
+   return new Response(JSON.stringify(action==="registration_start"?{sent:true}:{updated:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("registration_start","",base,signal,transport);
+ await cloudAccountChange("registration_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
+ await assert.rejects(cloudAccountChange("registration_start","a".repeat(64),base,signal,transport),/authorization/);
+});
