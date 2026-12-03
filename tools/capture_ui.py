@@ -329,7 +329,7 @@ with sync_playwright() as p:
     cloud.get_by_role("button", name="Request code", exact=True).wait_for()
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
     cloud.get_by_role("button", name="Account recovery", exact=True).click()
-    cloud.get_by_label("Access token", exact=True).wait_for()
+    cloud.get_by_role("region", name="Access token", exact=True).get_by_label("Access token", exact=True).wait_for()
     assert cloud.get_by_role("button", name="Request code", exact=True).count() == 0
     page.keyboard.press("Escape")
     cloud.wait_for(state="hidden")
