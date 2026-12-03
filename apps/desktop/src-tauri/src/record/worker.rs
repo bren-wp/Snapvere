@@ -163,6 +163,10 @@ pub(super) fn run(
     } else {
         None
     };
+    #[cfg(windows)]
+    let mut zoom_tracker = cursor_zoom::CursorTracker::default();
+    #[cfg(windows)]
+    let mut zoom_updated = Instant::now();
     #[cfg(not(windows))]
     let _ = cursor_zoom;
     // Do not report READY before DXGI, Media Foundation, mixer, encoder and
@@ -178,6 +182,8 @@ pub(super) fn run(
     let mut recording_error: Option<String> = None;
     // Dijagnostika: koliko obrada framea (grab+crop+kursor+blur+encode) stvarno traje.
     let mut work_total = Duration::ZERO;
+    #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+    let mut audio_window_peak = 0_u16;
 
     loop {
         if ctl.cancel.load(Ordering::Relaxed) {
@@ -202,6 +208,15 @@ pub(super) fn run(
         if ctl.phase.load(Ordering::Relaxed) == PHASE_PAUSED {
             if pause_started.is_none() {
                 pause_started = Some(Instant::now());
+                ctl.audio_peak_permille.store(0, Ordering::Relaxed);
+                #[cfg(windows)]
+                {
+                    zoom_tracker = cursor_zoom::CursorTracker::default();
+                }
+                #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+                {
+                    audio_window_peak = 0;
+                }
                 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
                 if let Some(mixer) = &mut mixer {
                     mixer.pause();
@@ -333,7 +348,10 @@ pub(super) fn run(
         // Zumiranje čita samo već maskirane piksele, nikad sirovi izvor.
         #[cfg(windows)]
         if let Some(buffer) = zoom_buffer.as_mut() {
-            if let Some(point) = cursor_zoom::local_cursor(&target, ox, oy, ow, oh) {
+            let point = cursor_zoom::local_cursor(&target, ox, oy, ow, oh);
+            let elapsed = zoom_updated.elapsed();
+            zoom_updated = Instant::now();
+            if let Some(point) = zoom_tracker.update(point, elapsed) {
                 if let Err(error) = cursor_zoom::zoom2x(&frame_buf, buffer, ow, oh, point) {
                     recording_error = Some(error);
                     break;
@@ -385,19 +403,25 @@ pub(super) fn run(
         #[cfg(windows)]
         if let Some(m) = &mixer {
             let due = ((media.saturating_sub(AUDIO_LAG)).as_secs_f64() * audio::RATE as f64) as i64;
-            if let Err(e) = write_audio_until(&mut encoder, m, &mut audio_written, due) {
-                let error = format!("snimanje: audio je odbijen — {e}");
-                log(&error);
-                recording_error = Some(error);
-                break;
+            match write_audio_until(&mut encoder, m, &mut audio_written, due) {
+                Ok(peak) => audio_window_peak = audio_window_peak.max(peak),
+                Err(e) => {
+                    let error = format!("snimanje: audio je odbijen — {e}");
+                    log(&error);
+                    recording_error = Some(error);
+                    break;
+                }
             }
         }
 
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         if let Some(mixer) = &mut mixer {
-            if let Err(error) = mixer.pump(&mut encoder, time_100ns + dur_100ns) {
-                recording_error = Some(error);
-                break;
+            match mixer.pump(&mut encoder, time_100ns + dur_100ns) {
+                Ok(peak) => audio_window_peak = audio_window_peak.max(peak),
+                Err(error) => {
+                    recording_error = Some(error);
+                    break;
+                }
             }
         }
 
@@ -409,6 +433,12 @@ pub(super) fn run(
         // ── HUD tick ~4x/s ──
         if last_tick.elapsed() >= Duration::from_millis(250) {
             last_tick = Instant::now();
+            #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+            {
+                ctl.audio_peak_permille
+                    .store(u64::from(audio_window_peak), Ordering::Relaxed);
+                audio_window_peak = 0;
+            }
             if let Ok(meta) = std::fs::metadata(path) {
                 ctl.size_bytes.store(meta.len(), Ordering::Relaxed);
             }
