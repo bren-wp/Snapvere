@@ -590,7 +590,12 @@ with sync_playwright() as p:
         "() => document.querySelector('canvas')?.width >= 900"
         " && !document.body.textContent.includes('could not be loaded')", timeout=20000
     )
-    assert editor.get_by_role("group", name="Annotation tools").get_by_role("button").count() == 8
+    tools = editor.get_by_role("group", name="Annotation tools")
+    assert tools.get_by_role("button").count() == 11
+    for name in ("Select", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
+                 "Pen", "Marker", "Blur / redact", "Opaque redaction", "Text"):
+        assert tools.get_by_role("button", name=name, exact=True).is_visible()
+    assert editor.get_by_role("complementary", name="Layers").is_visible()
     assert editor.get_by_role("group", name="Annotation colors").get_by_role("button").count() == 7
     assert editor.get_by_role("button", name="Save image as a new file").is_enabled()
     assert not editor.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 2"), (

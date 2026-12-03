@@ -11,6 +11,7 @@ require __DIR__.'/links.php';
 require __DIR__.'/sessions.php';
 require __DIR__.'/password_reset.php';
 require __DIR__.'/registration.php';
+require __DIR__.'/trash.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -88,6 +89,7 @@ try {
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
         'uploadAllowed'=>cloud_upload_allowed($access),
         'billingAvailable'=>$current===null && $billing!==null && isset($access['hash']),
+        'billingMode'=>$current===null && $billing!==null ? ($billing['live'] ? 'live' : 'test') : null,
         'billingSummary'=>$current===null ? cloud_billing_summary($access) : null,
         'hasSubscription'=>isset($access['billing']['subscription']),
         'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
@@ -106,6 +108,10 @@ try {
     if ($action === 'sync_abort' && $method === 'DELETE') cloud_sync_abort($directory, $id);
     if ($action === 'link_create' && $method === 'POST') cloud_link_create($root,$auth,$access,$id);
     if ($action === 'link_revoke' && $method === 'DELETE') cloud_link_revoke($root,$auth,$id);
+    if ($action === 'account_export' && $method === 'GET') cloud_account_export($auth,$access);
+    if ($action === 'trash_list' && $method === 'GET') cloud_reply(200,['files'=>cloud_trash_records($directory)]);
+    if ($action === 'trash_move' && $method === 'POST') cloud_trash_move($root,$auth,$id);
+    if ($action === 'trash_restore' && $method === 'POST') cloud_trash_restore($directory,$id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);

@@ -33,6 +33,13 @@ with tempfile.TemporaryDirectory() as directory:
     })
     for key in list(env):
         if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
+    # Provider-mode mismatch must never authorize new writes; no Stripe requests.
+    mode_test = """require $argv[1]; $s=['expires'=>0,'billing'=>['paid'=>true,'live'=>false]];
+    putenv('SNAPVERE_STRIPE_MODE=test'); if (!cloud_upload_allowed($s)) exit(1);
+    putenv('SNAPVERE_STRIPE_MODE=live'); if (cloud_upload_allowed($s)) exit(2);
+    putenv('SNAPVERE_STRIPE_MODE'); if (cloud_upload_allowed($s)) exit(3);
+    if (!cloud_upload_allowed(['expires'=>0])) exit(4);"""
+    subprocess.check_call(["php", "-r", mode_test, str(ROOT/"cloud/accounts.php")], env=env)
     def account(quota, *args):
         return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
@@ -94,6 +101,23 @@ with tempfile.TemporaryDirectory() as directory:
         call("delete", "DELETE", second, id=item["id"], expected=404)
         call("upload", "PUT", first, b"x"*2048, expected=507)
         call("upload", "PUT", first, b"not media", expected=415)
+        call("trash_move", "POST", second, id=item["id"], expected=404)
+        call("trash_move", "POST", first, id=item["id"])
+        assert json.loads(call("list", token=first))["files"] == []
+        assert json.loads(call("list", token=first))["used"] == len(PNG)
+        assert json.loads(call("trash_list", token=first))["files"][0]["id"] == item["id"]
+        assert json.loads(call("trash_list", token=second))["files"] == []
+        call("download", token=first, id=item["id"], expected=404)
+        call("trash_restore", "POST", second, id=item["id"], expected=404)
+        export = json.loads(call("account_export", token=first))
+        assert export["files"] == [] and export["trash"][0]["id"] == item["id"]
+        assert first not in json.dumps(export) and hashlib.sha256(first.encode()).hexdigest() not in json.dumps(export)
+        blob.write_bytes(corrupt)
+        call("trash_restore", "POST", first, id=item["id"], expected=409)
+        blob.write_bytes(PNG)
+        call("trash_restore", "POST", first, id=item["id"])
+        assert call("download", token=first, id=item["id"]) == PNG
+        assert json.loads(call("trash_list", token=first))["files"] == []
         call("delete", "DELETE", first, id=item["id"])
         assert json.loads(call("list", token=first))["used"] == 0
         call("download", token=first, id=item["id"], expected=404)

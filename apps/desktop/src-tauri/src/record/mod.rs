@@ -21,7 +21,11 @@ pub(crate) use mp4::decode_mp4_preview;
 
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod audio_clock;
-#[cfg(any(windows, test, all(target_os = "linux", feature = "linux-native-media")))]
+#[cfg(any(
+    windows,
+    test,
+    all(target_os = "linux", feature = "linux-native-media")
+))]
 mod audio_meter;
 #[cfg(any(windows, test))]
 mod cursor_zoom;

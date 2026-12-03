@@ -16,7 +16,21 @@ async function request(action, options = {}, id = "") {
 async function refresh(expected = generation) {
   const account = await (await request("account")).json();
   const result = await (await request("list")).json();
+  const trash = account.deviceSession ? {files:[]} : await (await request("trash_list")).json();
   if (expected !== generation) return;
+  el("account-export").hidden = !!account.deviceSession;
+  el("trash-panel").hidden = !!account.deviceSession;
+  el("trash-files").replaceChildren();
+  for (const file of trash.files) {
+    const row=document.createElement("article");
+    const name=document.createElement("strong"); name.textContent=file.name;
+    const detail=document.createElement("small"); detail.textContent=bytes(file.size);
+    const restore=document.createElement("button"); restore.textContent="Restore";
+    restore.addEventListener("click",()=>void run(async()=>{
+      await request("trash_restore",{method:"POST"},file.id); await refresh(); status("Cloud file restored.");
+    }));
+    row.append(name,detail,restore); el("trash-files").append(row);
+  }
   el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota)
     + (result.recoveryPending > 0 ? " · " + result.recoveryPending + " item(s) require storage recovery." : "");
   el("account-status").textContent = "Account " + account.account + " · " +
@@ -42,7 +56,7 @@ async function refresh(expected = generation) {
       billingText+=" · Latest invoice: "+invoice.status+" · Paid "+invoice.amountPaid+" / Due "+invoice.amountDue+" minor units ("+invoice.currency.toUpperCase()+")";
     }
   }
-  el("billing-summary").textContent=billingText;
+  el("billing-summary").textContent=(account.billingMode === "test" ? "TEST MODE — no real payment. " : "")+billingText;
   el("checkout").hidden = account.hasSubscription;
   el("portal").hidden = !account.hasSubscription;
   el("media").disabled = !account.uploadAllowed;
@@ -75,7 +89,16 @@ async function refresh(expected = generation) {
       if (!confirm("Delete this cloud file? Your local files are not changed.")) return;
       void run(async () => { await request("delete", {method:"DELETE"}, file.id); await refresh(); status("Cloud file deleted."); });
     });
-    row.append(name, details, download, remove); el("files").append(row);
+    row.append(name, details, download, remove);
+    if (!account.deviceSession) {
+      const trashButton=document.createElement("button"); trashButton.textContent="Move to Trash";
+      trashButton.addEventListener("click",()=>void run(async()=>{
+        if (!confirm("Move this cloud file to Trash and revoke its shared link?")) return;
+        await request("trash_move",{method:"POST"},file.id); await refresh(); status("Cloud file moved to Trash.");
+      }));
+      row.append(trashButton);
+    }
+    el("files").append(row);
   }
   el("library").hidden = false;
 }
@@ -88,7 +111,7 @@ async function run(operation) {
 el("login").addEventListener("submit", event => {
   event.preventDefault();
   void run(async () => {
-    generation++; el("library").hidden = true; el("files").replaceChildren();
+    generation++; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
     token = el("token").value.trim(); el("token").value = "";
     if (!/^[0-9a-f]{64}$/.test(token)) { token = ""; throw new Error("Invalid account access token."); }
     try { await refresh(); status("Connected."); } catch (error) { token = ""; throw error; }
@@ -96,10 +119,17 @@ el("login").addEventListener("submit", event => {
 });
 el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
-  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
+  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
   clearRecoveryForms(); clearIdentityForms(); status("Disconnected.");
 });
+el("account-export").addEventListener("click",()=>void run(async()=>{
+  const data=await (await request("account_export")).json();
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const link=document.createElement("a"); link.href=url; link.download="snapvere-cloud-account.json"; link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  status("Account catalog exported. Download media separately.");
+}));
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
   const file = el("media").files[0];
@@ -130,7 +160,7 @@ el("activate").addEventListener("submit", event => {
     const invitation = el("invite").value.trim();
     const next = el("activate-key").value;
     if (!el("saved-activation").checked || !/^[0-9a-f]{64}$/.test(invitation)) throw new Error("Enter a valid invitation and save the new token.");
-    generation++; el("library").hidden = true; el("files").replaceChildren();
+    generation++; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
     token = invitation;
     try {
       await changeAccess("activate", next);
