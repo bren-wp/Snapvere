@@ -97,3 +97,19 @@ test("Cloud device memory persists only a protected blob and refuses primary cre
  await assert.rejects(unlockCloudSession(store,async()=>{forgetCloudSession(store);return secret;},signal),/changed/);
  assert.equal(map.size,0);
 });
+
+test("Password recovery is a fixed-origin public POST and requires exact confirmation",async()=>{
+ const signal=new AbortController().signal;
+ const base={account:"a".repeat(32),email:"customer@example.invalid"};
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   assert.deepEqual(JSON.parse(options.body),action==="password_reset_request"?base:{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)});
+   return new Response(JSON.stringify(action==="password_reset_request"?{sent:true}:{updated:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("password_reset_request","",base,signal,transport);
+ await cloudAccountChange("password_reset_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
+ await assert.rejects(cloudAccountChange("password_reset_request","a".repeat(64),base,signal,transport),/authorization/);
+ await assert.rejects(cloudAccountChange("password_reset_finish","",base,signal,async()=>new Response('{"updated":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});

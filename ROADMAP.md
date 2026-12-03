@@ -147,3 +147,5 @@ Native-first Cloud UX: account activation, sign-in, recovery enrollment and emai
 Optional hosted sharing now supports a 24-hour revocable link for an existing managed Cloud media original, with desktop create/copy/revoke and recipient preview/download without registration. Large files remain downloadable; browser preview limited to 64 MiB. Direct P2P remains free and independent; hosting, cleanup and physical acceptance remain required.
 
 Desktop device sign-in and logout now use the scoped API, with optional Windows DPAPI saved sign-in, explicit native-consent resume and local forget. Linux OS-protected persistence, native device inventory and public registration remain required.
+
+Verified email password reset now has an in-app localized request/finish form; all prior bearer credentials and device sessions revoked on success, existing original files and entitlements retained. Public account signup, mail transport deployment and native physical acceptance remain required.

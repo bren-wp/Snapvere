@@ -5,11 +5,11 @@ export const validCloudAccount=(value:string)=>/^[a-f0-9]{32}$/.test(value);
 export function newCloudSecret(){
   return Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
-type Action="activate"|"identity_login"|"device_login"|"session_logout"|"identity_enroll"|"identity_verify"|"recovery_setup";
+type Action="activate"|"identity_login"|"device_login"|"session_logout"|"password_reset_request"|"password_reset_finish"|"identity_enroll"|"identity_verify"|"recovery_setup";
 type Payload=Record<string,string>;
 export async function cloudAccountChange(action:Action,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch=fetch){
-  const publicLogin=action==="identity_login"||action==="device_login";
-  if(!["activate","identity_login","device_login","session_logout","identity_enroll","identity_verify","recovery_setup"].includes(action)
+  const publicLogin=action==="identity_login"||action==="device_login"||action==="password_reset_request"||action==="password_reset_finish";
+  if(!["activate","identity_login","device_login","session_logout","password_reset_request","password_reset_finish","identity_enroll","identity_verify","recovery_setup"].includes(action)
      ||(publicLogin?token!=="":!validCloudSecret(token)))throw new Error("Invalid account authorization");
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
@@ -28,7 +28,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
       buffer.set(part.value,length);length+=part.value.length;}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
-  const expected=action==="identity_enroll"?"sent":action==="identity_verify"?"verified":"updated";
+  const expected=action==="identity_enroll"||action==="password_reset_request"?"sent":action==="identity_verify"?"verified":"updated";
   if(!result||result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
