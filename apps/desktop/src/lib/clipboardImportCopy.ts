@@ -34,6 +34,21 @@ const fileWords: Record<Language, ClipboardCopy> = {
   sk: { action: "Importovať obrázok", saved: "Obrázok bol importovaný do galérie.", failed: "Import zlyhal. Vyberte čitateľný súbor PNG, JPEG, WebP alebo GIF podporovanej veľkosti." },
   sl: { action: "Uvozi sliko", saved: "Slika je uvožena v galerijo.", failed: "Uvoz ni uspel. Izberite berljivo datoteko PNG, JPEG, WebP ali GIF podprte velikosti." },
 };
-export function localImportCopy(language: Language): ClipboardCopy {
-  return fileWords[language] ?? fileWords.en;
+export function localImportCopy(language: Language, mp4 = false): ClipboardCopy {
+  return mp4 ? videoWords[language] : fileWords[language];
 }
+
+const videoWords: Record<Language, ClipboardCopy> = {
+  en: { action: "Import media", saved: "Media imported into your gallery.", failed: "Import failed. Choose a readable PNG, JPEG, WebP, GIF or MP4 (MP4 up to 64 MiB)." },
+  hr: { action: "Uvezi medij", saved: "Medij je uvezen u galeriju.", failed: "Uvoz nije uspio. Odaberite čitljiv PNG, JPEG, WebP, GIF ili MP4 (MP4 do 64 MiB)." },
+  de: { action: "Medien importieren", saved: "Medium in die Galerie importiert.", failed: "Import fehlgeschlagen. Wählen Sie PNG, JPEG, WebP, GIF oder MP4 (MP4 bis 64 MiB)." },
+  es: { action: "Importar medios", saved: "Archivo importado en la galería.", failed: "No se pudo importar. Elige PNG, JPEG, WebP, GIF o MP4 (MP4 hasta 64 MiB)." },
+  fr: { action: "Importer un média", saved: "Média importé dans la galerie.", failed: "Échec de l’importation. Choisissez PNG, JPEG, WebP, GIF ou MP4 (MP4 jusqu’à 64 Mio)." },
+  it: { action: "Importa contenuto", saved: "Contenuto importato nella galleria.", failed: "Importazione non riuscita. Scegli PNG, JPEG, WebP, GIF o MP4 (MP4 fino a 64 MiB)." },
+  pt: { action: "Importar multimédia", saved: "Ficheiro importado na galeria.", failed: "Falha na importação. Escolha PNG, JPEG, WebP, GIF ou MP4 (MP4 até 64 MiB)." },
+  nl: { action: "Media importeren", saved: "Media geïmporteerd in de galerij.", failed: "Import mislukt. Kies PNG, JPEG, WebP, GIF of MP4 (MP4 tot 64 MiB)." },
+  pl: { action: "Importuj media", saved: "Plik zaimportowano do galerii.", failed: "Import nieudany. Wybierz PNG, JPEG, WebP, GIF lub MP4 (MP4 do 64 MiB)." },
+  cs: { action: "Importovat média", saved: "Soubor byl importován do galerie.", failed: "Import se nezdařil. Vyberte PNG, JPEG, WebP, GIF nebo MP4 (MP4 do 64 MiB)." },
+  sk: { action: "Importovať médiá", saved: "Súbor bol importovaný do galérie.", failed: "Import zlyhal. Vyberte PNG, JPEG, WebP, GIF alebo MP4 (MP4 do 64 MiB)." },
+  sl: { action: "Uvozi medij", saved: "Medij je uvožen v galerijo.", failed: "Uvoz ni uspel. Izberite PNG, JPEG, WebP, GIF ali MP4 (MP4 do 64 MiB)." },
+};

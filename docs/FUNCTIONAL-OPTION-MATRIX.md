@@ -7,7 +7,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Capture / clipboard / editor registration | commands.rs: save_to_gallery, notify_gallery_registration | Present | Actual Windows/Linux files, live gallery |
 | MP4/GIF registration | journal_finalized_recording, register_media | Present | Real device long recording, crash recovery |
 | Persistent identity and names | db.rs: reserve_media_name; UUID; media_journal.rs | Present | Restart, collision, mixed formats |
-| Configurable naming templates | Fixed Snapvere_N in reserve_media_name | Open | Validate templates, collisions, migration |
+| Configurable naming templates | schema v6, Settings-only persistent validated template with required sequence and optional UTC date | Changed; native CI pending | restart, collision, migration, native Settings acceptance |
 | Registered SHA-256 | schema v4 media_integrity, finish_media_intent, check_media_digest | Changed, CI pending | migration, same-size modification, reopen, duplicate/move/rename |
 | Grid/list | galleryPaging.ts, Home.tsx | Present | Native view and persistence |
 | Details view | Not established by reviewed source | Open review | Functional details layout |
@@ -18,7 +18,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Multiselect / batch | pro_selection, pro_export_batch | Present in part | multi-operation failure/cancellation |
 | Rename/move/duplicate | commands.rs, media_journal.rs | Present; fingerprint check added | source tamper, collisions, interruption |
 | Copy/export/properties | gallery_helpers.rs, pro_batch.rs, MediaActionsDialog | Partial review | all operations and real metadata |
-| Filesystem import | native home-only picker, bounded validated PNG/JPEG/WebP/GIF originals, common journal registration | Partial; native CI pending | MP4 import, drag/drop, large-file streaming, native picker acceptance |
+| Filesystem import | native home-only picker, bounded validated PNG/JPEG/WebP/GIF and Windows MP4 up to 64 MiB, original-byte journal registration | Partial; native CI pending | Linux MP4, large video streaming, drag/drop, native picker acceptance |
 | Exact/visual duplicates | home-only actual SHA-256 comparison of bounded same-size candidates, explicit partial/unavailable counts in properties | Partial; native CI pending | full-library batch scan, visual similarity, physical tamper tests |
 | Quarantine and restore | db.rs, gallery_delete; Linux restore; Windows parity not established | Partial | OS parity, restore collision, old snapshots |
 | Context menus / drag-out | Home.tsx, CaptureCard.tsx | Open review | keyboard, native drag, arbitrary paths denied |

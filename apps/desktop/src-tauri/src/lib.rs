@@ -135,6 +135,8 @@ pub fn run() {
             commands::list_linux_audio_devices,
             commands::select_linux_audio_devices,
             commands::set_app_language,
+            commands::get_media_name_template,
+            commands::set_media_name_template,
             commands::get_capture_preferences,
             commands::get_overlay_recording_preferences,
             commands::set_overlay_audio_preference,

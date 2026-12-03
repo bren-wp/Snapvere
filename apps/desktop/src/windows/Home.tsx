@@ -65,7 +65,6 @@ const PAGE_SIZE = 120;
 export default function Home() {
   const { t, language } = useLanguage();
   const clipboardText = clipboardImportCopy(language);
-  const importText = localImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
   const [items, setItems] = useState<Screenshot[]>([]);
@@ -97,6 +96,7 @@ export default function Home() {
   const [captureBusy, setCaptureBusy] = useState(false);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
+  const importText = localImportCopy(language, nativeMp4Preview);
   const [nativeFileOperations, setNativeFileOperations] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);

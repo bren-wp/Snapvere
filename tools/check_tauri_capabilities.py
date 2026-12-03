@@ -70,6 +70,8 @@ protected_ipc = {
     "list_linux_audio_devices": ["settings"],
     "select_linux_audio_devices": ["settings"],
     "set_app_language": ["settings"],
+    "get_media_name_template": ["settings"],
+    "set_media_name_template": ["settings"],
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_overlay_recording_preferences": ["overlay"],
     "set_overlay_audio_preference": ["overlay"],

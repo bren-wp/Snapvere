@@ -28,3 +28,11 @@ test("local file import has a translated action and format-specific failure", ()
   }
   assert.equal(localImportCopy("hr").action, "Uvezi sliku");
 });
+
+test("Windows video import copy exposes the real MP4 size limit", () => {
+  for (const { code } of LANGUAGES) {
+    assert.match(localImportCopy(code, true).failed, /MP4/);
+    assert.match(localImportCopy(code, true).failed, /64/);
+    assert.doesNotMatch(localImportCopy(code).failed, /MP4/);
+  }
+});

@@ -9,8 +9,8 @@
 
 mod gallery_helpers;
 mod image_export;
-mod media_import;
 mod media_duplicates;
+mod media_import;
 mod pro_batch;
 mod record_windows;
 
@@ -253,6 +253,32 @@ pub fn set_app_language(
     crate::tray::set_language(&app, &language);
     app.emit("snapvere:language-changed", language)
         .map_err(estr)
+}
+
+/// Only Settings may read or update the persistent media naming template.
+#[tauri::command]
+pub fn get_media_name_template(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["settings"])?;
+    let state = app.state::<AppState>();
+    let template = lock(&state.db).media_name_template().map_err(estr)?;
+    Ok(template)
+}
+
+#[tauri::command]
+pub fn set_media_name_template(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    template: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    let state = app.state::<AppState>();
+    lock(&state.db)
+        .set_media_name_template(&template)
+        .map_err(estr)?;
+    Ok(())
 }
 
 #[cfg(test)]

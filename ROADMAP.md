@@ -95,3 +95,7 @@ Schema v5 adds FTS5 name/tag search with preserved literal fallback. The native 
 ### Exact duplicate detection
 
 The properties dialog can request an explicit native read-only SHA-256 scan. Same-size candidates are bounded, indexed and prioritized by registered fingerprint; results report incomplete scans rather than claiming absence of duplicates. Whole-library duplicate management, perceptual matching, MP4 import and native acceptance remain required.
+
+### Filename templates and MP4 import
+
+Schema v6 persists a validated filename template with a required monotonic `{seq}` and optional UTC `{date}`; the default remains `Snapvere_{seq}`. Existing names remain untouched. Windows MP4 import uses real Media Foundation frame decoding and preserves original bytes up to the existing 64 MiB decoder limit. Linux MP4, streaming large-file import, full native acceptance and other unfinished phases are not waived.

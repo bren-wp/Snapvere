@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-//! Explicit native file selection and original-byte-preserving image import.
+//! Explicit native file selection and original-byte-preserving media import.
 use super::*;
 use tauri_plugin_dialog::DialogExt;
 
@@ -17,7 +17,7 @@ pub(super) fn pick_image(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
 ) -> Result<Option<Screenshot>, String> {
-    let selected = app
+    let picker = app
         .dialog()
         .file()
         .set_parent(window)
@@ -25,9 +25,10 @@ pub(super) fn pick_image(
         .add_filter(
             "PNG / JPEG / WebP / GIF",
             &["png", "jpg", "jpeg", "webp", "gif"],
-        )
-        .blocking_pick_file();
-    let Some(selected) = selected else {
+        );
+    #[cfg(windows)]
+    let picker = picker.add_filter("MP4 (64 MiB)", &["mp4"]);
+    let Some(selected) = picker.blocking_pick_file() else {
         return Ok(None);
     };
     let path = selected.into_path().map_err(estr)?;
@@ -39,10 +40,21 @@ pub(super) fn pick_image(
         return Err("Empty image".into());
     }
     let bytes = gallery_helpers::read_image_source(file, size)?;
-    let ext = extension(&bytes)?;
-    let preview = gallery_helpers::decode_image_bytes(&bytes, size)?;
+    let (ext, preview) = decode_media(&bytes, size)?;
     let state = app.state::<AppState>();
     save_encoded_to_gallery(app, &state, &preview, CaptureSource::Import, ext, &bytes).map(Some)
+}
+
+fn decode_media(bytes: &[u8], size: u64) -> Result<(&'static str, image::RgbaImage), String> {
+    #[cfg(windows)]
+    if bytes.get(4..8) == Some(b"ftyp") {
+        // Media Foundation verifies the actual video stream and returns its
+        // first decoded frame at its native dimensions. Never fabricate metadata.
+        return crate::record::decode_mp4_preview(bytes).map(|preview| ("mp4", preview));
+    }
+    let ext = extension(bytes)?;
+    let preview = gallery_helpers::decode_image_bytes(bytes, size)?;
+    Ok((ext, preview))
 }
 
 #[cfg(test)]
@@ -55,7 +67,9 @@ mod tests {
         let bytes = capture::encode(&image, ImageFormat::Png, 100).unwrap();
         assert_eq!(extension(&bytes).unwrap(), "png");
         assert!(extension(b"not an image").is_err());
-        let preview = gallery_helpers::decode_image_bytes(&bytes, bytes.len() as u64).unwrap();
+        let (ext, preview) = decode_media(&bytes, bytes.len() as u64).unwrap();
+        assert_eq!(ext, "png");
         assert_eq!(preview, image);
+        assert!(decode_media(b"\x00\x00\x00\x18ftypisom", 12).is_err());
     }
 }

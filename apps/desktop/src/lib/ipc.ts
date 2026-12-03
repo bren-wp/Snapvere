@@ -46,6 +46,8 @@ export type CropPreview = {
 export const ipc = {
   // Language preferences are read-only to non-settings windows.
   getAppLanguage: () => invoke<string>("get_app_language"),
+  getMediaNameTemplate: () => invoke<string>("get_media_name_template"),
+  setMediaNameTemplate: (template: string) => invoke<void>("set_media_name_template", { template }),
   getPlatformCapabilities: () => invoke<PlatformCapabilities>("get_platform_capabilities"),
   listLinuxAudioDevices: () => invoke<LinuxAudioSnapshot | null>("list_linux_audio_devices"),
   selectLinuxAudioDevices: (cookie: number, microphone: string | null, monitor: string | null) =>

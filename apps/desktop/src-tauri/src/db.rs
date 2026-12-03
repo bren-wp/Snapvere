@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::models::Screenshot;
 
 mod duplicates;
+mod naming;
 mod search;
 
 pub struct Db {
@@ -70,7 +71,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=5).contains(&version),
+            (0..=6).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -230,7 +231,8 @@ impl Db {
              CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);",
         )?;
         search::ensure(&tx, version)?;
-        tx.pragma_update(None, "user_version", 5)?;
+        naming::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 6)?;
         tx.commit()?;
         Ok(())
     }
@@ -247,6 +249,8 @@ impl Db {
     /// Rezerviraj broj prije stvaranja datoteke. Broj se ne vraća nakon brisanja
     /// ili otkazivanja snimanja, tako da ponovni pokušaj ne prepisuje stare medije.
     pub(crate) fn reserve_media_name(&self) -> anyhow::Result<String> {
+        let template = self.media_name_template()?;
+        naming::validate(&template)?;
         let next: i64 = self.conn.query_row(
             "UPDATE media_name_sequence SET last_value = last_value + 1
              WHERE singleton = 1 AND last_value < 9223372036854775807
@@ -254,7 +258,11 @@ impl Db {
             [],
             |row| row.get(0),
         )?;
-        Ok(format!("Snapvere_{next}"))
+        naming::render(
+            &template,
+            next,
+            &chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        )
     }
 
     /// Record the intended output before any encoder creates it.
@@ -1078,6 +1086,25 @@ mod gallery_tests {
         }
     }
     #[test]
+    fn naming_template_survives_reopen_without_resetting_sequence() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        {
+            let db = Db::open(&path)?;
+            assert_eq!(db.reserve_media_name()?, "Snapvere_1");
+            db.set_media_name_template("Work_{seq}")?;
+            assert_eq!(db.reserve_media_name()?, "Work_2");
+            assert!(db.set_media_name_template("../{seq}").is_err());
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.media_name_template()?, "Work_{seq}");
+        assert_eq!(db.reserve_media_name()?, "Work_3");
+        db.set_media_name_template("Snapvere_{seq}")?;
+        assert_eq!(db.reserve_media_name()?, "Snapvere_4");
+        Ok(())
+    }
+
+    #[test]
     fn exact_duplicate_candidates_are_bounded_and_include_legacy() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let selected = shot("selected", 100);
@@ -1824,7 +1851,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 5);
+                assert_eq!(version, 6);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);
