@@ -48,6 +48,7 @@ pub enum CaptureSource {
     Window,
     Recording,
     Clipboard,
+    Import,
 }
 
 impl CaptureSource {
@@ -58,6 +59,7 @@ impl CaptureSource {
             CaptureSource::Window => "window",
             CaptureSource::Recording => "recording",
             CaptureSource::Clipboard => "clipboard",
+            CaptureSource::Import => "import",
         }
     }
 }

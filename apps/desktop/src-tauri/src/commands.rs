@@ -9,6 +9,7 @@
 
 mod gallery_helpers;
 mod image_export;
+mod media_import;
 mod pro_batch;
 mod record_windows;
 
@@ -459,19 +460,30 @@ fn save_to_gallery(
     quality: u8,
 ) -> Result<Screenshot, String> {
     let bytes = capture::encode(img, format, quality).map_err(estr)?;
+    save_encoded_to_gallery(app, state, img, source, format.ext(), &bytes)
+}
 
+/// Shared registration for encoded captures and explicitly imported originals.
+fn save_encoded_to_gallery(
+    app: &AppHandle,
+    state: &State<AppState>,
+    img: &image::RgbaImage,
+    source: CaptureSource,
+    extension: &str,
+    bytes: &[u8],
+) -> Result<Screenshot, String> {
     let dir = gallery_dir(app)?;
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
     let (name, path) =
-        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, format.ext())?;
+        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
     let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
         thumb_path: None,
         name,
-        format: format.ext().to_string(),
+        format: extension.to_owned(),
         width: img.width(),
         height: img.height(),
         size_bytes: bytes.len() as u64,
@@ -482,11 +494,11 @@ fn save_to_gallery(
     };
 
     let write_path = crate::media_journal::capture_write_path(&shot)?;
-    let digest = crate::media_journal::digest_bytes(&bytes);
+    let digest = crate::media_journal::digest_bytes(bytes);
     lock(&state.db)
         .begin_media_intent(&shot, &digest)
         .map_err(estr)?;
-    if let Err(error) = write_new_capture(&write_path, &bytes) {
+    if let Err(error) = write_new_capture(&write_path, bytes) {
         if let Err(cleanup) = lock(&state.db).cancel_media_intent(&shot.id) {
             log(&format!("Media intent cleanup failed: {cleanup}"));
         }
@@ -1489,6 +1501,22 @@ pub async fn import_clipboard_image(
     })
     .await
     .map_err(|e| format!("Clipboard import worker failed: {e}"))?
+}
+
+/// Import an explicitly selected local image without re-encoding its bytes.
+#[tauri::command]
+pub async fn import_local_image(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<Screenshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        media_import::pick_image(&app, &window)
+    })
+    .await
+    .map_err(estr)?
 }
 
 // ─────────────────────────── snimanje ekrana ───────────────────────────

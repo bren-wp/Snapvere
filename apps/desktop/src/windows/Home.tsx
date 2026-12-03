@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
-import { clipboardImportCopy } from "../lib/clipboardImportCopy";
+import { clipboardImportCopy, localImportCopy } from "../lib/clipboardImportCopy";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
@@ -65,6 +65,7 @@ const PAGE_SIZE = 120;
 export default function Home() {
   const { t, language } = useLanguage();
   const clipboardText = clipboardImportCopy(language);
+  const importText = localImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
   const [items, setItems] = useState<Screenshot[]>([]);
@@ -476,6 +477,25 @@ export default function Home() {
     }
   };
 
+  const importFromFile = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    try {
+      const shot = await ipc.importLocalImage();
+      if (!shot) return;
+      noteSaved(shot);
+      await load();
+      setToast(importText.saved);
+    } catch (error) {
+      console.error("Local image import failed", error);
+      setToast(importText.failed);
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+
   const recordArea = async () => {
     if (captureLock.current) return;
     captureLock.current = true;
@@ -754,6 +774,12 @@ export default function Home() {
             >
               <ClipboardPaste size={16} aria-hidden="true" />
               <span>{clipboardText.action}</span>
+            </button>
+            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
             </button>
           </div>
         </div>

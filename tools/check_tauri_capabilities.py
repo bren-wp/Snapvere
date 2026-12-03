@@ -103,6 +103,7 @@ protected_ipc = {
     "begin_region_capture": ["home"],
     "capture_fullscreen": ["home"],
     "import_clipboard_image": ["home"],
+    "import_local_image": ["home"],
     "save_edited_image": ["overlay", "editor"],
     "get_gallery_revision": ["home"],
     "list_screenshots": ["home"],

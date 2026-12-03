@@ -131,6 +131,7 @@ export const ipc = {
   /** Import the PNG the user explicitly copied from a browser extension. */
   importClipboardImage: () =>
     invoke<Screenshot>("import_clipboard_image"),
+  importLocalImage: () => invoke<Screenshot | null>("import_local_image"),
 
   // ── galerija ──
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),

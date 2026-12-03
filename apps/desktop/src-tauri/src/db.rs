@@ -226,8 +226,7 @@ impl Db {
                  digest TEXT NOT NULL CHECK (length(digest) = 64
                      AND digest NOT GLOB '*[^0-9a-f]*')
              );
-             CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);
-             ",
+             CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);",
         )?;
         search::ensure(&tx, version)?;
         tx.pragma_update(None, "user_version", 5)?;

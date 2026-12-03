@@ -150,6 +150,7 @@ pub fn run() {
             commands::save_image_as,
             commands::copy_base64_to_clipboard,
             commands::import_clipboard_image,
+            commands::import_local_image,
             commands::start_recording,
             commands::stop_recording,
             commands::cancel_recording,
