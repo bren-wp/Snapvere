@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import {useEffect,useState} from "react";
+import {validCloudSecret} from "../../lib/cloudAccount";
 import {openUrl} from "@tauri-apps/plugin-opener";
 import {readCloudBilling,refreshCloudBilling,cloudBillingLink,type BillingStatus} from "../../lib/cloudBilling";
 import type {Language} from "../../lib/i18n";
@@ -18,25 +19,49 @@ const labels:Record<Language,Copy>={
  sk:["Predplatné a faktúry","Načítať stav","Obnoviť predplatné","Predplatiť","Spravovať predplatné a faktúry","Kvóta úložiska","Úložisko aktívne","Úložisko len na čítanie","Posledné overenie","Posledná faktúra","Zaplatené / splatné (menšie jednotky)","Platba sa otvorí v prehliadači."],
  sl:["Naročnina in računi","Naloži stanje","Osveži naročnino","Naroči se","Upravljaj naročnino in račune","Kvota shrambe","Shramba aktivna","Shramba samo za branje","Zadnje preverjanje","Zadnji račun","Plačano / zapadlo (manjše enote)","Plačilo se odpre v brskalniku."]
 };
-type Props={language:Language;disabled:boolean;token:string;accountId:string;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>};
-export default function CloudBillingPanel({language,disabled,token,accountId,execute}:Props){
+const accessCopy:Record<Language,readonly [string,string,string]> = {
+ en:["Primary account access token","Use the primary token for this account to manage billing. Your device session stays connected.","Billing is not available for this account."],
+ hr:["Pristupni token glavnog računa","Za upravljanje naplatom upotrijebite glavni token ovog računa. Prijava uređaja ostaje aktivna.","Naplata nije dostupna za ovaj račun."],
+ de:["Zugriffstoken des Hauptkontos","Verwenden Sie das Haupttoken dieses Kontos für die Abrechnung. Die Gerätesitzung bleibt aktiv.","Abrechnung für dieses Konto nicht verfügbar."],
+ es:["Token de la cuenta principal","Usa el token principal de esta cuenta para gestionar la facturación. La sesión del dispositivo sigue activa.","Facturación no disponible para esta cuenta."],
+ fr:["Jeton du compte principal","Utilisez le jeton principal de ce compte pour la facturation. La session de l’appareil reste active.","Facturation indisponible pour ce compte."],
+ it:["Token dell’account principale","Usa il token principale di questo account per la fatturazione. La sessione del dispositivo resta attiva.","Fatturazione non disponibile per questo account."],
+ pt:["Token da conta principal","Use o token principal desta conta para gerir a faturação. A sessão do dispositivo mantém-se ativa.","Faturação indisponível para esta conta."],
+ nl:["Token van hoofdaccount","Gebruik het hoofdtoken van dit account voor facturering. De apparaatsessie blijft actief.","Facturering niet beschikbaar voor dit account."],
+ pl:["Token konta głównego","Użyj głównego tokena tego konta do rozliczeń. Sesja urządzenia pozostaje aktywna.","Rozliczenia niedostępne dla tego konta."],
+ cs:["Token hlavního účtu","Pro fakturaci použijte hlavní token tohoto účtu. Relace zařízení zůstává aktivní.","Fakturace pro tento účet není dostupná."],
+ sk:["Token hlavného účtu","Na fakturáciu použite hlavný token tohto účtu. Relácia zariadenia zostáva aktívna.","Fakturácia pre tento účet nie je dostupná."],
+ sl:["Žeton glavnega računa","Za obračun uporabite glavni žeton tega računa. Seja naprave ostane aktivna.","Obračun za ta račun ni na voljo."]
+};
+type Props={language:Language;disabled:boolean;token:string;accountId:string;deviceSession?:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>};
+export default function CloudBillingPanel({language,disabled,token,accountId,deviceSession=false,execute}:Props){
  const [title,load,refresh,subscribe,manage,quota,active,readonly,verified,invoice,amount,browser]=labels[language];
  const [status,setStatus]=useState<BillingStatus|null>(null);
- useEffect(()=>{setStatus(null);},[accountId,token]);
+ const [primary,setPrimary]=useState("");
+ const credential=deviceSession?primary.trim():token;
+ const [accessLabel,accessHint,unavailable]=accessCopy[language];
+ useEffect(()=>{setStatus(null);setPrimary("");},[accountId,token,deviceSession]);
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  return <details className="mt-2 rounded-lg border border-border p-2">
   <summary className="cursor-pointer font-medium">{title}</summary>
+  {deviceSession&&<><p className="mt-2 text-xs text-muted">{accessHint}</p>
+   <label className="mt-2 block">{accessLabel}<input type="password" autoComplete="off" maxLength={64}
+     disabled={disabled} value={primary} onChange={event=>{setPrimary(event.target.value);setStatus(null);}}
+     className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label></>}
   <div className="mt-2 flex flex-wrap gap-2">
-   <button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await readCloudBilling(token,accountId,signal));})}>{load}</button>
-   {status?.billingAvailable&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await refreshCloudBilling(token,accountId,signal));})}>{refresh}</button>}
+   <button type="button" className={button} disabled={disabled||!validCloudSecret(credential)} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await readCloudBilling(credential,accountId,signal));})}>{load}</button>
+   {status?.billingAvailable&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await refreshCloudBilling(credential,accountId,signal));})}>{refresh}</button>}
   </div>
   {status&&<div className="mt-2 space-y-1 text-xs">
    <p>{quota}: {(status.quota/1073741824).toLocaleString(language,{maximumFractionDigits:2})} GiB · {status.uploadAllowed?active:readonly}</p>
    {status.summary&&<><p>{status.summary.status} · {verified}: {new Date(status.summary.checkedAt*1000).toLocaleString(language)}</p>
      {status.summary.invoice&&<p>{invoice}: {status.summary.invoice.status} · {amount}: {status.summary.invoice.amountPaid.toLocaleString(language)} / {status.summary.invoice.amountDue.toLocaleString(language)} {status.summary.invoice.currency.toUpperCase()}</p>}
    </>}
+   {!status.billingAvailable&&<p role="status">{unavailable}</p>}
    {status.billingAvailable&&<><p>{browser}</p><button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
-      const url=await cloudBillingLink(token,status.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);
+      const verified=await readCloudBilling(credential,accountId,signal);
+      if(!verified.billingAvailable)throw new Error("Billing unavailable");
+      const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);
    })}>{status.hasSubscription?manage:subscribe}</button></>}
   </div>}
  </details>;

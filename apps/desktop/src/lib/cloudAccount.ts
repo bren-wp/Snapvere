@@ -65,7 +65,9 @@ export async function cloudAccountStatus(token:string,signal:AbortSignal,transpo
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
   if(typeof result?.account!=="string"||!validCloudAccount(result.account))throw new Error("Invalid account identity");
-  return {account:result.account,deviceSession:result.deviceSession===true};
+  if(typeof result.deviceSession!=="boolean")throw new Error("Invalid account session type");
+  signal.throwIfAborted();
+  return {account:result.account,deviceSession:result.deviceSession};
 }
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;

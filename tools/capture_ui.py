@@ -342,7 +342,13 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Import from clipboard", exact=True).scroll_into_view_if_needed()
         assert page.get_by_role("button", name="Import from clipboard", exact=True).is_visible()
         assert page.locator(".snapvere-home-gallery:visible").count() == 1
-        assert page.evaluate("() => { const el = document.querySelector('.snapvere-home-content'); return el.scrollWidth <= el.clientWidth + 2; }")
+        overflow = page.evaluate("""() => {
+            const el = document.querySelector('.snapvere-home-content');
+            const right = el.getBoundingClientRect().left + el.clientWidth;
+            return {width: el.clientWidth, scroll: el.scrollWidth,
+              offenders: Array.from(el.querySelectorAll('*')).filter(n => n.getBoundingClientRect().right > right + 2 && n.getBoundingClientRect().width > 0).slice(0,12).map(n => [n.tagName, String(n.className), Math.round(n.getBoundingClientRect().right-right)])};
+        }""")
+        assert overflow["scroll"] <= overflow["width"] + 2, (width, height, overflow)
         nav.get_by_role("button", name="Capture", exact=True).click()
         assert page.get_by_role("group", name="Capture actions").get_by_role("button").count() == 3
     page.set_viewport_size({"width": 1120, "height": 740})

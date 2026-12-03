@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -78,7 +78,7 @@ test("Account identifier is read from authenticated account status",async()=>{
  const transport=async(url,options)=>{
    assert.equal(new URL(url).searchParams.get("action"),"account");
    assert.equal(options.headers.Authorization,"Bearer "+token);
-   return new Response(JSON.stringify({account:id}),{headers:{"Content-Type":"application/json"}});
+   return new Response(JSON.stringify({account:id,deviceSession:false}),{headers:{"Content-Type":"application/json"}});
  };
  assert.equal(await cloudAccountId(token,signal,transport),id);
  await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
@@ -277,4 +277,14 @@ test("Device dashboard validates scope, bounds, identifiers and confirmed revoca
  await assert.rejects(revokeCloudDevice(token,"../bad",signal,transport),/Invalid device authorization/);
  await assert.rejects(revokeCloudDevice(token,id,signal,async()=>json({updated:false})),/not confirmed/);
  await revokeCloudDevice(token,id,signal,transport);
+});
+
+test("Cloud account identity requires an explicit verified session type", async()=>{
+ const account="a".repeat(32),token="b".repeat(64),signal=new AbortController().signal;
+ const response=value=>async()=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudAccountStatus(token,signal,response({account,deviceSession:true})),{account,deviceSession:true});
+ assert.deepEqual(await cloudAccountStatus(token,signal,response({account,deviceSession:false})),{account,deviceSession:false});
+ for(const value of [{account},{account,deviceSession:"false"},{account,deviceSession:0}]){
+   await assert.rejects(cloudAccountStatus(token,signal,response(value)),/Invalid account session type/);
+ }
 });

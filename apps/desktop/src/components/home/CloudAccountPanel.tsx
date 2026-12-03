@@ -63,7 +63,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
     </form>
-    <CloudRegistration expanded={mode==="register" ? true : undefined} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
+    <CloudRegistration expanded={mode==="register"} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
     <details><summary className="cursor-pointer">{activate}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
@@ -81,7 +81,8 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
    </div>:<div className="space-y-2">
     <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
     <CloudDevicesPanel language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>
-    {!deviceSession&&<><CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} execute={execute}/><details><summary className="cursor-pointer">{recoverySetup}</summary>
+    <CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} deviceSession={deviceSession} execute={execute}/>
+    {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");
        await cloudAccountChange("recovery_setup",token,{code:fresh,previous:old},signal);setRecovery("");setRecoverySaved(false);report(recoverySetup+" ✓");
