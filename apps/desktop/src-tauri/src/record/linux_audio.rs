@@ -276,8 +276,10 @@ impl Mixer {
             }
             encoder.write_pcm(&pcm)?;
             peak = peak.max(super::audio_meter::peak_permille(
-                pcm.chunks_exact(2)
-                    .map(|pair| i16::from_le_bytes([pair[0], pair[1]])),
+                pcm.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| i16::from_le_bytes(*pair)),
             ));
             self.written += (pcm.len() / FRAME_BYTES) as u64;
         }
