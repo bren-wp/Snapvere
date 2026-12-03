@@ -22,6 +22,11 @@ async function refresh(expected = generation) {
   el("account-status").textContent = "Account " + account.account + " · " +
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
+  el("recovery-settings").hidden = !account.managed;
+  el("recovery-state").textContent = account.recoveryEnabled ? "Recovery code configured." : "No recovery code configured.";
+  el("recovery-previous").hidden = !account.recoveryEnabled;
+  el("recovery-previous-label").hidden = !account.recoveryEnabled;
+  el("recovery-previous").required = account.recoveryEnabled;
   el("billing").hidden = !account.billingAvailable;
   el("checkout").hidden = account.hasSubscription;
   el("portal").hidden = !account.hasSubscription;
@@ -77,7 +82,8 @@ el("login").addEventListener("submit", event => {
 el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
-  el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = ""; status("Disconnected.");
+  el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
+  clearRecoveryForms(); status("Disconnected.");
 });
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
@@ -139,3 +145,38 @@ el("portal").addEventListener("click",()=>void run(()=>billingLink("billing_port
 el("billing-refresh").addEventListener("click",()=>void run(async()=>{
   await request("billing_refresh",{method:"POST"});await refresh();status("Subscription status refreshed.");
 }));
+
+function clearRecoveryForms() {
+  el("recovery-setup").reset(); el("recovery-new").value="";
+  el("recover").reset(); el("recover-token").value=""; el("recover-code").value="";
+}
+el("generate-recovery-code").addEventListener("click",()=>generateKey("recovery-new","saved-recovery-code"));
+el("generate-recovery-pair").addEventListener("click",()=>{
+  generateKey("recover-token","saved-recovery-pair");
+  generateKey("recover-code","saved-recovery-pair");
+});
+const validSecret=value=>/^[0-9a-f]{64}$/.test(value);
+el("recovery-setup").addEventListener("submit",event=>{
+  event.preventDefault();
+  void run(async()=>{
+    const code=el("recovery-new").value, previous=el("recovery-previous").value.trim();
+    if(!token||!validSecret(code)||!el("saved-recovery-code").checked)throw new Error("Generate and securely save a recovery code first.");
+    if(el("recovery-previous").required&&!validSecret(previous))throw new Error("Enter the current recovery code.");
+    await request("recovery_setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,previous})});
+    clearRecoveryForms(); await refresh();status("Recovery code saved. Keep it separate from your access token.");
+  });
+});
+el("recover").addEventListener("submit",event=>{
+  event.preventDefault();
+  void run(async()=>{
+    const account=el("recover-account").value.trim(),code=el("recover-old").value.trim(),
+      next=el("recover-token").value,nextCode=el("recover-code").value;
+    if(!/^[0-9a-f]{32}$/.test(account)||![code,next,nextCode].every(validSecret)||!el("saved-recovery-pair").checked)
+      throw new Error("Enter your saved recovery information and securely save both new credentials.");
+    generation++;token="";el("library").hidden=true;el("files").replaceChildren();
+    const response=await fetch("api.php?action=recover",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({account,code,token:next,nextCode}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!response.ok)throw new Error("Recovery failed ("+response.status+"). If the request was interrupted, try connecting with your saved new token before generating another.");
+    token=next;clearRecoveryForms();await refresh();status("Account recovered. The previous access token and recovery code are no longer valid.");
+  });
+});

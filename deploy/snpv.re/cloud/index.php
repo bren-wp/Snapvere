@@ -13,9 +13,24 @@ cloud_headers();
 <form id="activate"><label for="invite">Invitation token</label><input id="invite" type="password" autocomplete="off" required maxlength="64">
 <label for="activate-key">New access token — save this securely before activation</label><input id="activate-key" type="text" readonly required>
 <button type="button" id="generate-activation">Generate token</button><label><input type="checkbox" id="saved-activation" required> I have saved my new access token.</label><button>Activate account</button></form></details>
+<details><summary>Recover account access</summary>
+<form id="recover"><label for="recover-account">Account ID</label><input id="recover-account" type="text" maxlength="32" autocomplete="off" required>
+<label for="recover-old">Saved recovery code</label><input id="recover-old" type="password" maxlength="64" autocomplete="off" required>
+<label for="recover-token">New access token</label><input id="recover-token" readonly required>
+<label for="recover-code">New recovery code</label><input id="recover-code" readonly required>
+<button id="generate-recovery-pair" type="button">Generate new credentials</button>
+<label><input id="saved-recovery-pair" type="checkbox" required> I have saved the new access token and recovery code separately and securely.</label>
+<button>Recover account</button></form></details>
 <p id="status" role="status" aria-live="polite"></p></section>
 <section id="library" hidden><div class="toolbar"><h2>My cloud files</h2><button id="disconnect">Disconnect</button></div><p id="quota"></p><p id="account-status"></p><div id="billing" hidden><button type="button" id="checkout">Subscribe with Stripe</button> <button type="button" id="portal" hidden>Manage subscription</button> <button type="button" id="billing-refresh">Refresh subscription</button></div><details><summary>Change access token</summary>
 <form id="rotate"><label for="rotate-key">New access token — save this securely before changing</label><input id="rotate-key" type="text" readonly required>
 <button type="button" id="generate-rotation">Generate token</button><label><input type="checkbox" id="saved-rotation" required> I have saved my new access token.</label><button>Change token</button></form></details>
+<details id="recovery-settings" hidden><summary>Account recovery</summary>
+<p id="recovery-state"></p><p>Keep your account ID and recovery code separately from your access token. Recovery invalidates the old token for every connected device. It cannot bypass account suspension.</p>
+<form id="recovery-setup"><label id="recovery-previous-label" for="recovery-previous" hidden>Current recovery code</label><input id="recovery-previous" type="password" maxlength="64" autocomplete="off" hidden>
+<label for="recovery-new">New recovery code</label><input id="recovery-new" readonly required>
+<button id="generate-recovery-code" type="button">Generate recovery code</button>
+<label><input id="saved-recovery-code" type="checkbox" required> I have securely saved my account ID and new recovery code.</label>
+<button>Save recovery code</button></form></details>
 <form id="upload"><label for="media">Add media</label><input type="file" id="media" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" required><button>Upload</button></form><div id="files"></div></section>
 </main></body></html>

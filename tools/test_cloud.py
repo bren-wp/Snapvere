@@ -188,6 +188,41 @@ with tempfile.TemporaryDirectory() as directory:
         assert not json.loads(call("account",token=invited_key))["uploadAllowed"]
         call("upload","PUT",invited_key,PNG,expected=403)
         call("sync_begin","POST",invited_key,json.dumps({"name":"capture.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode(),expected=403)
+        # Recovery is opt-in, independent, one-use and preserves account state/media.
+        code="8"*64
+        next_code="9"*64
+        recovered_token="0"*64
+        assert not json.loads(call("account",token=rotated))["recoveryEnabled"]
+        call("recovery_setup","POST",rotated,json.dumps({"code":rotated}).encode(),expected=409)
+        call("recovery_setup","POST",rotated,json.dumps({"code":code}).encode())
+        assert json.loads(call("account",token=rotated))["recoveryEnabled"]
+        assert code not in access_path.read_text()
+        assert code.encode() not in admin_call()
+        call("list",token=code,expected=401)
+        call("recovery_setup","POST",rotated,json.dumps({"code":next_code,"previous":"b"*64}).encode(),expected=401)
+        call("rotate","POST",rotated,json.dumps({"token":code}).encode(),expected=400)
+        recovery_payload={"account":account_info["account"],"code":code,"token":recovered_token,"nextCode":next_code}
+        def recover_request(payload,expected=200):
+            return call("recover","POST",data=json.dumps(payload).encode(),expected=expected)
+        recover_request(dict(recovery_payload,code="b"*64),401)
+        recover_request(dict(recovery_payload,account=json.loads(call("account",token=invited_key))["account"]),401)
+        recover_request(dict(recovery_payload,token=first),409)
+        recover_request(dict(recovery_payload,nextCode=code),409)
+        admin_call(admin_action("suspend"))
+        recover_request(recovery_payload,401)
+        admin_call(admin_action("resume"))
+        before=json.loads(access_path.read_text())
+        recover_request(recovery_payload)
+        after=json.loads(access_path.read_text())
+        assert all(after[k]==before[k] for k in ("quota","expires","suspended","operatorHistory"))
+        assert after["recoveryHash"]==hashlib.sha256(next_code.encode()).hexdigest()
+        assert after["hash"]==hashlib.sha256(recovered_token.encode()).hexdigest()
+        recover_request(recovery_payload,401)
+        call("list",token=rotated,expected=401)
+        call("list",token=next_code,expected=401)
+        rotated=recovered_token
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=rotated))["quota"]==8192
         # Resumable storage protocol, independent of the legacy raw uploader.
         manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
         sync = json.loads(call("sync_begin", "POST", rotated, manifest))

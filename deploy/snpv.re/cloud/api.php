@@ -5,6 +5,7 @@ require __DIR__.'/core.php';
 require __DIR__.'/accounts.php';
 require __DIR__.'/sync.php';
 require __DIR__.'/billing.php';
+require __DIR__.'/recovery.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -23,13 +24,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
 if ($origin !== '' && $origin !== 'https://snpv.re' && !$desktop) cloud_reply(403, ['error'=>'Origin unavailable']);
 try { $root = cloud_root(); } catch (Throwable $error) { cloud_reply(503, ['error'=>'Cloud unavailable']); }
 try {
-    $auth = cloud_lookup($root);
-    $directory = $auth['directory'];
-    $lock = cloud_lock($directory);
     $action = $_GET['action'] ?? '';
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
+    if ($action==='recover') {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        cloud_recover($root);
+    }
+    $auth = cloud_lookup($root);
+    $directory = $auth['directory'];
+    $lock = cloud_lock($directory);
     // Resolve access under the account lock; a waiting request cannot
     // continue using a token that was rotated or suspended meanwhile.
     $access = cloud_access($auth);
@@ -50,9 +55,11 @@ try {
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
         'uploadAllowed'=>cloud_upload_allowed($access),
         'billingAvailable'=>$billing!==null && isset($access['hash']),
-        'hasSubscription'=>isset($access['billing']['subscription'])
+        'hasSubscription'=>isset($access['billing']['subscription']),
+        'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null
     ]);
     if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
+    if ($action === 'recovery_setup' && $method === 'POST') cloud_recovery_setup($root,$auth,$access);
     if (in_array($action, ['upload','sync_begin','sync_chunk','sync_finish'], true) && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
     if ($action === 'sync_begin' && $method === 'POST') cloud_sync_begin($directory, $quota);
     if ($action === 'sync_chunk' && $method === 'PUT') cloud_sync_chunk($directory, $quota, $id);

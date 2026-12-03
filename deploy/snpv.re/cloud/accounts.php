@@ -75,7 +75,7 @@ function cloud_next_token(): string {
 }
 function cloud_replace_token(string $root, array $auth, array $access): never {
     $hash = cloud_next_token();
-    if (hash_equals($hash, $auth['hash'])) cloud_reply(400, ['error'=>'New token required']);
+    if (hash_equals($hash, $auth['hash']) || (isset($access['recoveryHash']) && hash_equals($access['recoveryHash'],$hash))) cloud_reply(400, ['error'=>'New independent token required']);
     $path = $root.'/token-'.$hash.'.json';
     // Never resurrect a previously reserved or revoked key. If interrupted
     // before publication, the previous access still works and a fresh key
@@ -85,6 +85,7 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     $next = ['hash'=>$hash,'quota'=>$access['quota'],'expires'=>$access['expires'],'suspended'=>false];
     if (isset($access['billing'])) $next['billing']=$access['billing'];
     if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
+    if (isset($access['recoveryHash'])) $next['recoveryHash']=$access['recoveryHash'];
     cloud_write_access($auth['directory'], $next);
     // Do not remove historical lookup files: current state rejects old keys.
     // The caller already possesses the new token even if the response is lost.
