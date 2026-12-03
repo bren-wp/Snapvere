@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 //! Approximate, bounded first-frame comparison; never removes media.
 use super::*;
-use crate::models::{DuplicateMatch, DuplicateReport};
+use crate::models::{DuplicateMatch, DuplicateReport, DuplicateScanCursor};
 
 const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
@@ -42,7 +42,7 @@ fn similar(a: &Fingerprint, b: &Fingerprint) -> bool {
     difference <= 12 * 16 * 16 * 3
 }
 
-fn read_fingerprint(state: &AppState, shot: &Screenshot) -> Result<Fingerprint, String> {
+fn read_fingerprint(state: &AppState, shot: &Screenshot) -> Result<(Fingerprint, String), String> {
     if shot.size_bytes == 0 || shot.size_bytes > MAX_IMAGE_BYTES {
         return Err("Image exceeds comparison limit".into());
     }
@@ -71,12 +71,20 @@ fn read_fingerprint(state: &AppState, shot: &Screenshot) -> Result<Fingerprint, 
         return Err("Unsupported comparison format".into());
     }
     let decoded = gallery_helpers::decode_image_bytes(&bytes, size)?;
-    fingerprint(&decoded)
+    Ok((fingerprint(&decoded)?, digest))
 }
 
-pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String> {
+pub(super) fn find(
+    app: &AppHandle,
+    id: &str,
+    cursor: Option<DuplicateScanCursor>,
+) -> Result<DuplicateReport, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
     let state = app.state::<AppState>();
+    let revision = lock(&state.db)
+        .gallery_revision()
+        .map_err(estr)?
+        .to_string();
     let original = lock(&state.db)
         .get(id)
         .map_err(estr)?
@@ -86,13 +94,16 @@ pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String>
     {
         return Err("Unsupported comparison format".into());
     }
-    let reference = read_fingerprint(&state, &original)?;
-    let (candidates, items) = lock(&state.db).visual_candidates(id).map_err(estr)?;
+    let (reference, digest) = read_fingerprint(&state, &original)?;
+    let offset = media_duplicates::scan_offset(cursor.as_ref(), &revision, &digest)?;
+    let (candidates, items) = lock(&state.db).visual_candidates(id, offset).map_err(estr)?;
     let mut report = DuplicateReport {
         candidates,
         checked: 0,
         unavailable: 0,
         matches: Vec::new(),
+        offset,
+        next: None,
     };
     let mut remaining = MAX_SCAN_BYTES;
     for item in items {
@@ -105,7 +116,7 @@ pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String>
         }
         remaining -= item.size_bytes;
         match read_fingerprint(&state, &item) {
-            Ok(candidate) => {
+            Ok((candidate, _)) => {
                 report.checked += 1;
                 if similar(&reference, &candidate) {
                     report.matches.push(DuplicateMatch {
@@ -117,7 +128,7 @@ pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String>
             Err(_) => report.unavailable += 1,
         }
     }
-    Ok(report)
+    media_duplicates::finish_page(&state, &revision, &digest, report)
 }
 
 #[cfg(test)]

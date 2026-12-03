@@ -1120,11 +1120,22 @@ mod gallery_tests {
             "INSERT INTO media_integrity(screenshot_id, digest) VALUES ('candidate-39', ?1)",
             params![digest],
         )?;
-        let (count, items) = db.duplicate_candidates(&selected.id, selected.size_bytes, &digest)?;
+        let (count, items) =
+            db.duplicate_candidates(&selected.id, selected.size_bytes, &digest, 0)?;
         assert_eq!(count, 40);
         assert_eq!(items.len(), 32);
         assert_eq!(items[0].id, "candidate-39");
         assert!(items.iter().all(|item| item.id != selected.id));
+        let (_, rest) = db.duplicate_candidates(&selected.id, selected.size_bytes, &digest, 32)?;
+        assert_eq!(rest.len(), 8);
+        assert!(rest
+            .iter()
+            .all(|item| !items.iter().any(|first| first.id == item.id)));
+        let (_, first_visual) = db.visual_candidates(&selected.id, 0)?;
+        let (_, rest_visual) = db.visual_candidates(&selected.id, 32)?;
+        assert!(rest_visual
+            .iter()
+            .all(|item| !first_visual.iter().any(|first| first.id == item.id)));
         Ok(())
     }
 

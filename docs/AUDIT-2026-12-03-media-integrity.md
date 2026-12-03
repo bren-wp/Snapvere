@@ -70,3 +70,7 @@ Applied the five exact rustfmt corrections reported by Windows job 143953302080 
 ## CI follow-up for manual collection pagination
 
 Run [47018686606](https://github.com/bren-wp/Snapvere/actions/runs/47018686606) passed frontend/brand, RustSec, PipeWire and Wayland. Both native jobs failed on a single rustfmt difference in the collection paging parameter list. Applied the exact emitted correction, reverting the unnecessary manual line wrap. Screenshot run 47018686617, web packages 47018687068 and live HTTPS 47018686666 also completed successfully. Native compilation and tests for the collection revision still require a successful rerun.
+
+## Paginated exact and visual comparison
+
+Removed the first-32-only coverage restriction without increasing per-request memory or byte budgets. SQL candidate selection supports offset continuation in deterministic order; each continuation binds the gallery revision and current reference SHA-256 and rejects changed state. Each request reports actual checked/unavailable counts and current-page matches, with a localized next-batch control. No global complete-match claim is made; unavailable sources remain unverified and external candidate mutations between requests remain possible. Added SQL paging regression coverage and continuation validation tests. Persistent visual indexing and real-media calibration are still required; native CI pending.

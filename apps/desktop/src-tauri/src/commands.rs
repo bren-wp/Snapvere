@@ -2343,12 +2343,13 @@ pub async fn find_exact_media_duplicates(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    cursor: Option<crate::models::DuplicateScanCursor>,
 ) -> Result<crate::models::DuplicateReport, String> {
     require_window_label(window.label(), &["home"])?;
     if id.is_empty() || id.len() > 128 {
         return Err("Invalid gallery media id".into());
     }
-    tauri::async_runtime::spawn_blocking(move || media_duplicates::find(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || media_duplicates::find(&app, &id, cursor))
         .await
         .map_err(estr)?
 }
@@ -2359,12 +2360,13 @@ pub async fn find_similar_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    cursor: Option<crate::models::DuplicateScanCursor>,
 ) -> Result<crate::models::DuplicateReport, String> {
     require_window_label(window.label(), &["home"])?;
     if id.is_empty() || id.len() > 128 {
         return Err("Invalid gallery media id".into());
     }
-    tauri::async_runtime::spawn_blocking(move || visual_similarity::find(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || visual_similarity::find(&app, &id, cursor))
         .await
         .map_err(estr)?
 }

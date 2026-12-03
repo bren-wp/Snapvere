@@ -29,11 +29,19 @@ export interface Region {
   height: number;
 }
 
+export interface DuplicateScanCursor {
+  offset: number;
+  revision: string;
+  referenceDigest: string;
+}
+
 export interface DuplicateReport {
   candidates: number;
   checked: number;
   unavailable: number;
   matches: { id: string; name: string }[];
+  offset: number;
+  next: DuplicateScanCursor | null;
 }
 
 export interface Screenshot {

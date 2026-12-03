@@ -37,7 +37,16 @@ pub struct ManualCollection {
     pub count: u64,
 }
 
-/// Bounded, read-only exact-duplicate scan. Counts expose incomplete results.
+/// Continuation bound to a gallery revision and current reference bytes.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DuplicateScanCursor {
+    pub offset: u32,
+    pub revision: String,
+    pub reference_digest: String,
+}
+
+/// Bounded, read-only duplicate scan. Counts apply to the current batch.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateReport {
@@ -45,6 +54,8 @@ pub struct DuplicateReport {
     pub checked: u64,
     pub unavailable: u64,
     pub matches: Vec<DuplicateMatch>,
+    pub offset: u32,
+    pub next: Option<DuplicateScanCursor>,
 }
 
 #[derive(Debug, Serialize)]

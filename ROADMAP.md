@@ -111,3 +111,5 @@ Schema v7 migrates existing smart-filter definitions to SQLite, preserving legac
 Batch metadata actions now support atomic add/remove tag and favorite changes for the existing 100-ID selection limit. Group filesystem operations, manual membership collections, native acceptance and other required phases remain open.
 
 Schema v8 adds manual user collections with stable UUID membership, atomic selection changes, full-library filter/pagination, and preservation of dormant membership when a media ID is temporarily absent. All remaining native acceptance, visual testing, cloud, streaming, localization and release gates still apply.
+
+Exact and visual comparison now supports successive bounded candidate batches rather than only the first 32 records. Continuation rejects changed gallery revision/reference bytes, and per-batch results remain explicitly scoped. Persistent visual indexing and native acceptance remain open.
