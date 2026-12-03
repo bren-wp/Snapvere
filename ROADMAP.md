@@ -135,3 +135,5 @@ Post-v1.0.5: recover a completely written cross-volume staging file after restar
 ### Cloud operator administration
 
 Opt-in /cloud/admin.php operator panel provides authenticated inventory, paging, manual entitlements and non-destructive suspension. Exact-revision HTTP tests and deployment acceptance pending. Named administrators, roles/MFA, customer identity lifecycle, durable audit, billing management, backups, observability and persistent two-way synchronization remain mandatory; local use is unaffected.
+
+Named operators now separate viewer, support, billing and administrator privileges. Web-issued invitation accounts start with inactive upload entitlement until paid or explicitly authorized. CLI/web entitlement changes share one policy and record the most recent 20 events in the atomic access state. MFA, full identity lifecycle, immutable audit and production deployment remain open.

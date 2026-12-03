@@ -47,7 +47,9 @@ function cloud_access(array $auth): array {
         return $state + ['kind'=>'active'];
     }
     if ($kind === 'invite' && is_int($record['expires'] ?? null) && $record['expires'] >= time()) {
-        return ['kind'=>'invite','quota'=>$record['quota'],'expires'=>0,'suspended'=>false];
+        $initial = $record['initialEntitlementExpires'] ?? 0;
+        if (!is_int($initial) || $initial<0) throw new RuntimeException('Invalid invitation entitlement');
+        return ['kind'=>'invite','quota'=>$record['quota'],'expires'=>$initial,'suspended'=>false];
     }
     if ($kind !== 'legacy') cloud_reply(401, ['error'=>'Unauthorized']);
     return ['kind'=>'active','quota'=>$record['quota'],'expires'=>0,'suspended'=>false];
@@ -82,6 +84,7 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     cloud_write_json($path, ['account'=>$auth['account'],'quota'=>$access['quota'],'kind'=>'managed']);
     $next = ['hash'=>$hash,'quota'=>$access['quota'],'expires'=>$access['expires'],'suspended'=>false];
     if (isset($access['billing'])) $next['billing']=$access['billing'];
+    if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
     cloud_write_access($auth['directory'], $next);
     // Do not remove historical lookup files: current state rejects old keys.
     // The caller already possesses the new token even if the response is lost.

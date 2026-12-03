@@ -22,6 +22,11 @@ with tempfile.TemporaryDirectory() as directory:
     env.pop("DOCUMENT_ROOT", None)
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
+    operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
+    env["SNAPVERE_CLOUD_OPERATORS_JSON"] = json.dumps({
+        name:{"hash":hashlib.sha256(key.encode()).hexdigest(),"role":name}
+        for name,key in operator_keys.items()
+    })
     for key in list(env):
         if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
     def account(quota, *args):
@@ -115,10 +120,10 @@ with tempfile.TemporaryDirectory() as directory:
         subprocess.check_call(manager + ["resume"], env=env)
         assert call("download", token=rotated, id=activated_item["id"]) == PNG
         # Separate operator credentials, no user bearer authority or CSRF bypass.
-        def admin_call(data=None, authorized=True, expected=200):
+        def admin_call(data=None, authorized=True, expected=200, operator='admin', key=None):
             headers = {}
             if authorized:
-                headers["Authorization"] = "Basic " + base64.b64encode(("admin:" + admin_secret).encode()).decode()
+                headers["Authorization"] = "Basic " + base64.b64encode((operator + ":" + (key or operator_keys[operator])).encode()).decode()
             try:
                 response = urlopen(Request(f"http://127.0.0.1:{port}/cloud/admin.php", headers=headers, data=data), timeout=5)
             except HTTPError as error:
@@ -144,6 +149,45 @@ with tempfile.TemporaryDirectory() as directory:
         admin_call(admin_action("entitlement", quota=1, expires=0), expected=409)
         admin_call(admin_action("entitlement", quota=4096, expires=0))
         assert json.loads(call("account", token=rotated))["quota"] == 4096
+        # Named operators have independent CSRF and server-side capabilities.
+        def operator_csrf(name):
+            page = admin_call(operator=name)
+            # Viewer deliberately has no mutation forms. Calculate the expected token
+            # from the test-only secret to ensure role enforcement even with valid CSRF.
+            import hmac
+            return hmac.new(operator_keys[name].encode(), ("snapvere-admin-form-v2:"+name).encode(), hashlib.sha256).hexdigest()
+        admin_call(operator="viewer", key="4"*64, expected=401)
+        viewer_page = admin_call(operator="viewer")
+        assert b'Create 24-hour invitation' not in viewer_page and b'Save manual entitlement' not in viewer_page
+        admin_call(admin_action("suspend", operator_csrf("viewer")), operator="viewer", expected=403)
+        admin_call(admin_action("entitlement", operator_csrf("support"), quota=8192, expires=0), operator="support", expected=403)
+        admin_call(admin_action("suspend", operator_csrf("billing")), operator="billing", expected=403)
+        admin_call(admin_action("suspend", csrf), operator="support", expected=403)
+        admin_call(admin_action("suspend", operator_csrf("support")), operator="support")
+        call("list", token=rotated, expected=401)
+        admin_call(admin_action("resume", operator_csrf("support")), operator="support")
+        admin_call(admin_action("entitlement", operator_csrf("billing"), quota=8192, expires=0), operator="billing")
+        assert json.loads(call("account", token=rotated))["quota"] == 8192
+        assert b'Recent operator history' in admin_call() and b'billing' in admin_call()
+        access_path=storage/("account-"+account_info["account"])/"access.json"
+        state=json.loads(access_path.read_text())
+        assert state["operatorHistory"][-1]["actor"]=="billing"
+        assert state["operatorHistory"][-1]["quota"]==8192
+        new_key="5"*64
+        call("rotate","POST",rotated,json.dumps({"token":new_key}).encode())
+        assert json.loads(access_path.read_text())["operatorHistory"]==state["operatorHistory"]
+        rotated=new_key
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        invite_data=urlencode(dict(action="invite",csrf=csrf,quota=1024)).encode()
+        created=admin_call(invite_data)
+        invite_token=re.search(rb'id="invitation" readonly value="([0-9a-f]{64})"',created).group(1).decode()
+        assert invite_token.encode() not in admin_call()
+        invited_key="6"*64
+        call("activate","POST",invite_token,json.dumps({"token":invited_key}).encode())
+        call("activate","POST",invite_token,json.dumps({"token":"7"*64}).encode(),expected=401)
+        assert not json.loads(call("account",token=invited_key))["uploadAllowed"]
+        call("upload","PUT",invited_key,PNG,expected=403)
+        call("sync_begin","POST",invited_key,json.dumps({"name":"capture.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode(),expected=403)
         # Resumable storage protocol, independent of the legacy raw uploader.
         manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
         sync = json.loads(call("sync_begin", "POST", rotated, manifest))
