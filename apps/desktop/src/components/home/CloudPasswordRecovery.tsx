@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import {useState} from "react";
 import type {Language} from "../../lib/i18n";
-import {cloudAccountChange,newCloudSecret,validCloudAccount,validCloudSecret} from "../../lib/cloudAccount";
+import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudAccount,validCloudSecret} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
  en:["Forgot password?","Account ID","Verified email","Request code","If this account is eligible, a code will be sent to its verified email.","Recovery code from email","New password (12–72 bytes)","Generate new access token","Save the new access token securely. Resetting revokes all old device sessions and the old access token.","I have saved the new token.","Reset password","Password reset completed."],
@@ -23,6 +23,7 @@ export default function CloudPasswordRecovery({language,disabled,execute,connect
  const [title,accountLabel,emailLabel,request,requested,codeLabel,passwordLabel,generate,warning,confirm,reset,done]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[code,setCode]=useState(""),[password,setPassword]=useState("");
  const [token,setToken]=useState(""),[saved,setSaved]=useState(false);
+ const [mfa,setMfa]=useState("");
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const eligible=validCloudAccount(account.trim())&&email.trim().length>0;
@@ -37,13 +38,14 @@ export default function CloudPasswordRecovery({language,disabled,execute,connect
     <button className={button} disabled={!eligible}>{request}</button>
    </form>
    <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
-    const secret=password,challenge=code.trim(),fresh=token;
-    setPassword("");setCode("");
-    await cloudAccountChange("password_reset_finish","",{account:account.trim(),email:email.trim(),code:challenge,password:secret,token:fresh},signal);
+    const secret=password,challenge=code.trim(),fresh=token,factor=mfa.trim();
+    setPassword("");setCode("");setMfa("");
+    await cloudAccountChange("password_reset_finish","",{account:account.trim(),email:email.trim(),code:challenge,password:secret,token:fresh,mfa:factor},signal);
     await connect(fresh,signal);setToken("");setSaved(false);report(done);
    });}}>
     <label className="mt-2 block">{codeLabel}<input className={field} required type="password" maxLength={64} autoComplete="one-time-code" value={code} onChange={event=>setCode(event.target.value)}/></label>
     <label className="block">{passwordLabel}<input className={field} required type="password" maxLength={72} autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
+    <label className="block">{mfaPrompt[language]}<input className={field} type="password" maxLength={32} autoComplete="one-time-code" value={mfa} onChange={event=>setMfa(event.target.value)}/></label>
     <button type="button" className={button} onClick={()=>{setToken(newCloudSecret());setSaved(false);}}>{generate}</button>
     {token&&<><p className="mt-2 text-xs text-muted">{warning}</p>
       <input className={field} readOnly aria-label={generate} value={token} onFocus={event=>event.currentTarget.select()}/>

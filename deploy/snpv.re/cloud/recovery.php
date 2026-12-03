@@ -63,6 +63,13 @@ function cloud_recover(string $root): never {
         $path=$root.'/token-'.$hash.'.json';
         if (file_exists($path) || is_link($path)) cloud_reply(409,['error'=>'Use new independent access and recovery codes']);
     }
+    if (cloud_mfa_record($state)!==null) {
+        $state=cloud_mfa_budget($directory,$state);
+        $verified=cloud_mfa_factor($id,$state,$body['mfa'] ?? null,time());
+        if ($verified===null) cloud_reply(401,['error'=>'Recovery authorization failed']);
+        $state=$verified;
+        unset($state['mfaBudget']);
+    }
     // Reserve the token first. If interrupted before atomic publication,
     // the previous recovery code remains usable with another fresh token.
     cloud_write_json($root.'/token-'.$token.'.json',['account'=>$id,'quota'=>$state['quota'],'kind'=>'managed']);

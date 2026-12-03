@@ -21,6 +21,12 @@ pub(crate) use mp4::decode_mp4_preview;
 
 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
 mod audio_clock;
+#[cfg(any(
+    windows,
+    test,
+    all(target_os = "linux", feature = "linux-native-media")
+))]
+mod audio_meter;
 #[cfg(any(windows, test))]
 mod cursor_zoom;
 mod gifenc;
@@ -103,6 +109,8 @@ pub struct Ctl {
     cancel: AtomicBool,
     elapsed_ms: AtomicU64,
     frames: AtomicU64,
+    missed_frame_slots: AtomicU64,
+    audio_peak_permille: AtomicU64,
     size_bytes: AtomicU64,
     width: u32,
     height: u32,
@@ -140,6 +148,10 @@ impl Ctl {
             },
             elapsed_ms: self.elapsed_ms.load(Ordering::Relaxed),
             frames: self.frames.load(Ordering::Relaxed),
+            missed_frame_slots: self.missed_frame_slots.load(Ordering::Relaxed),
+            audio_peak_permille: (self.phase.load(Ordering::Acquire) == PHASE_RECORDING
+                && (self.mic.load(Ordering::Relaxed) || self.system_audio.load(Ordering::Relaxed)))
+            .then(|| self.audio_peak_permille.load(Ordering::Relaxed) as u16),
             format: self.format,
             width: self.width,
             height: self.height,
@@ -327,6 +339,8 @@ pub fn start(
         cancel: AtomicBool::new(false),
         elapsed_ms: AtomicU64::new(0),
         frames: AtomicU64::new(0),
+        missed_frame_slots: AtomicU64::new(0),
+        audio_peak_permille: AtomicU64::new(0),
         size_bytes: AtomicU64::new(0),
         width: ow,
         height: oh,
@@ -730,11 +744,12 @@ fn write_audio_until(
     mixer: &audio::Mixer,
     written: &mut i64,
     due: i64,
-) -> Result<(), String> {
+) -> Result<u16, String> {
     let outstanding = validate_audio_backlog(*written, due)?;
     if outstanding == 0 {
-        return Ok(());
+        return Ok(0);
     }
+    let mut peak = 0;
     const CHUNK: i64 = audio::RATE as i64 / 2;
     while *written < due {
         mixer.check_health()?;
@@ -746,9 +761,10 @@ fn write_audio_until(
             / audio::RATE as i64;
         let duration = frames * 10_000_000 / audio::RATE as i64;
         encoder.write_audio(&pcm, timestamp, duration)?;
+        peak = peak.max(audio_meter::peak_permille(pcm.iter().copied()));
         *written += frames;
     }
-    Ok(())
+    Ok(peak)
 }
 
 fn open_encoder(

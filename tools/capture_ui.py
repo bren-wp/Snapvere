@@ -590,7 +590,12 @@ with sync_playwright() as p:
         "() => document.querySelector('canvas')?.width >= 900"
         " && !document.body.textContent.includes('could not be loaded')", timeout=20000
     )
-    assert editor.get_by_role("group", name="Annotation tools").get_by_role("button").count() == 8
+    tools = editor.get_by_role("group", name="Annotation tools")
+    assert tools.get_by_role("button").count() == 11
+    for name in ("Select", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
+                 "Pen", "Marker", "Blur / redact", "Opaque redaction", "Text"):
+        assert tools.get_by_role("button", name=name, exact=True).is_visible()
+    assert editor.get_by_role("complementary", name="Layers").is_visible()
     assert editor.get_by_role("group", name="Annotation colors").get_by_role("button").count() == 7
     assert editor.get_by_role("button", name="Save image as a new file").is_enabled()
     assert not editor.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 2"), (
@@ -700,10 +705,12 @@ with sync_playwright() as p:
         for theme in ("dark", "light"):
             card_paths = []
             geometry = []
+            card_states = []
             for platform in ("windows", "linux"):
                 context = browser.new_context(
                     viewport={"width": 1120, "height": 740},
                     device_scale_factor=1, color_scheme=theme, reduced_motion="reduce",
+                    locale="en-GB", timezone_id="UTC",
                 )
                 context.add_init_script(
                     "localStorage.setItem('snapvere-theme', " + json.dumps(theme) + ")"
@@ -734,8 +741,33 @@ with sync_playwright() as p:
                 assert video_card.get_by_text("2.5 GB", exact=False).count() == 1
                 assert not gallery.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
                 assert gallery.get_by_role("button", name="Batch workspace", exact=True).count() == 1
+                # Compare the same resting state and wait for actual decoded
+                # image and fonts, rather than assuming networkidle implies paint.
+                gallery.mouse.move(0, 0)
+                gallery.evaluate("() => document.fonts.ready.then(() => true)")
+                image.evaluate("img => img.decode()")
+                image_card.scroll_into_view_if_needed()
+                gallery.wait_for_function(
+                    "() => { const card = document.querySelector('[aria-label=\"Parity capture\"]'); "
+                    "return card && !card.matches(':hover') && !card.matches(':focus-within'); }"
+                )
+                gallery.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                 geometry.append([image_card.bounding_box(), video_card.bounding_box()])
-                gallery.screenshot(path=str(OUTPUT / f"parity-{edition}-{platform}-{theme}.png"))
+                card_states.append(image_card.evaluate("""card => ({
+                  theme: document.documentElement.dataset.theme,
+                  language: document.documentElement.lang,
+                  text: card.innerText,
+                  hover: card.matches(':hover'),
+                  focus: card.matches(':focus-within'),
+                  fontStatus: document.fonts.status,
+                  rect: card.getBoundingClientRect().toJSON(),
+                  image: {width: card.querySelector('img').naturalWidth,
+                          height: card.querySelector('img').naturalHeight},
+                  style: {background: getComputedStyle(card).background,
+                          border: getComputedStyle(card).borderColor,
+                          transform: getComputedStyle(card).transform}
+                })"""))
+                gallery.screenshot(path=str(OUTPUT / f"parity-{edition}-{platform}-{theme}.png"), animations="disabled")
                 card_path = OUTPUT / f"parity-card-{edition}-{platform}-{theme}.png"
                 image_card.screenshot(path=str(card_path), animations="disabled")
                 card_paths.append(card_path)
@@ -875,12 +907,28 @@ with sync_playwright() as p:
                 else:
                     assert restore_button.count() == 0
                 context.close()
-            assert geometry[0] == geometry[1], (edition, theme, geometry)
+            # Preserve exact mismatch evidence even if this assertion stops
+            # the full screenshot workflow. Do not mask pixels or accept drift.
+            report_dir = ROOT / "docs" / "visual-audit"
+            report_dir.mkdir(parents=True, exist_ok=True)
             with Image.open(card_paths[0]) as first, Image.open(card_paths[1]) as second:
-                assert first.size == second.size
-                assert ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox() is None, (
-                    f"Shared gallery card differs in {edition}/{theme} platform fixtures"
-                )
+                same_size = first.size == second.size
+                delta = ImageChops.difference(first.convert("RGB"), second.convert("RGB")) if same_size else None
+                equal_pixels = delta is not None and delta.getbbox() is None
+                if geometry[0] != geometry[1] or not equal_pixels:
+                    prefix = f"parity-failure-{edition}-{theme}"
+                    for platform, path in zip(("windows", "linux"), card_paths):
+                        copyfile(path, report_dir / f"{prefix}-{platform}.png")
+                    if delta is not None:
+                        delta.save(report_dir / f"{prefix}-diff.png")
+                    (report_dir / f"{prefix}.json").write_text(json.dumps({
+                        "geometry": geometry, "states": card_states,
+                        "sizes": [first.size, second.size],
+                        "differenceBounds": delta.getbbox() if delta is not None else None,
+                    }, indent=2) + "\n", encoding="utf-8")
+                assert geometry[0] == geometry[1], (edition, theme, geometry)
+                assert same_size, (edition, theme, first.size, second.size)
+                assert equal_pixels, f"Shared gallery card differs in {edition}/{theme} platform fixtures"
             parity_report.append({"edition": edition, "theme": theme, "mock_geometry_equal": True,
                                   "mock_card_pixels_equal": True, "native_qa": False})
             # Small cropped evidence is not a full-screen preview; don't mix it

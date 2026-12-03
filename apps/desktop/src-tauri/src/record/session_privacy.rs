@@ -97,6 +97,8 @@ mod tests {
             cancel: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(0),
             frames: AtomicU64::new(0),
+            missed_frame_slots: AtomicU64::new(0),
+            audio_peak_permille: AtomicU64::new(0),
             size_bytes: AtomicU64::new(0),
             width: 100,
             height: 100,

@@ -22,6 +22,33 @@ pub(super) fn local_cursor(
     Some((x as u32, y as u32))
 }
 
+/// Low-pass cursor center; output always stays inside the original crop.
+#[derive(Default)]
+pub(super) struct CursorTracker {
+    center: Option<(f64, f64)>,
+}
+
+impl CursorTracker {
+    pub(super) fn update(
+        &mut self,
+        point: Option<(u32, u32)>,
+        elapsed: std::time::Duration,
+    ) -> Option<(u32, u32)> {
+        let Some((x, y)) = point else {
+            self.center = None;
+            return None;
+        };
+        let target = (f64::from(x), f64::from(y));
+        let alpha = 1.0 - (-elapsed.as_secs_f64().min(0.25) / 0.075).exp();
+        let center = match self.center {
+            Some((cx, cy)) => (cx + (target.0 - cx) * alpha, cy + (target.1 - cy) * alpha),
+            None => target,
+        };
+        self.center = Some(center);
+        Some((center.0.round() as u32, center.1.round() as u32))
+    }
+}
+
 pub(super) fn zoom2x(
     source: &[u8],
     destination: &mut [u8],
@@ -63,6 +90,19 @@ pub(super) fn zoom2x(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tracker_smooths_motion_and_resets_outside_selection() {
+        let mut tracker = CursorTracker::default();
+        let step = std::time::Duration::from_millis(16);
+        assert_eq!(tracker.update(Some((0, 0)), step), Some((0, 0)));
+        let first = tracker.update(Some((100, 100)), step).unwrap();
+        assert!(first.0 > 0 && first.0 < 100);
+        let second = tracker.update(Some((100, 100)), step).unwrap();
+        assert!(second.0 > first.0 && second.0 < 100);
+        assert_eq!(tracker.update(None, step), None);
+        assert_eq!(tracker.update(Some((100, 100)), step), Some((100, 100)));
+    }
+
     #[test]
     fn zoomed_frames_are_encoded_into_a_real_gif() {
         let dir = tempfile::tempdir().unwrap();

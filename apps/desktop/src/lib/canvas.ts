@@ -146,7 +146,7 @@ export function drawAnnotation(context: Context, annotation: Annotation, source:
         paintLabel(context, annotation, first);
         break;
       case "marker":
-        context.globalAlpha = 0.35;
+        context.globalAlpha *= 0.35;
         context.lineWidth = annotation.size * 3;
         strokePath(context, annotation.points);
         break;

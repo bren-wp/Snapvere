@@ -1336,12 +1336,17 @@ pub async fn capture_fullscreen(
     app: AppHandle,
     format: ImageFormat,
     quality: u8,
+    monitor_id: Option<u32>,
 ) -> Result<Screenshot, String> {
     require_window_label(window.label(), &["home"])?;
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
-            let img = capture::capture_primary().map_err(estr)?;
+            let img = match monitor_id {
+                Some(id) => capture::capture_monitor(id),
+                None => capture::capture_primary(),
+            }
+            .map_err(estr)?;
             let state = handle.state::<AppState>();
             save_to_gallery(
                 &handle,

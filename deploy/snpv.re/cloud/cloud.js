@@ -16,7 +16,21 @@ async function request(action, options = {}, id = "") {
 async function refresh(expected = generation) {
   const account = await (await request("account")).json();
   const result = await (await request("list")).json();
+  const trash = account.deviceSession ? {files:[]} : await (await request("trash_list")).json();
   if (expected !== generation) return;
+  el("account-export").hidden = !!account.deviceSession;
+  el("trash-panel").hidden = !!account.deviceSession;
+  el("trash-files").replaceChildren();
+  for (const file of trash.files) {
+    const row=document.createElement("article");
+    const name=document.createElement("strong"); name.textContent=file.name;
+    const detail=document.createElement("small"); detail.textContent=bytes(file.size);
+    const restore=document.createElement("button"); restore.textContent="Restore";
+    restore.addEventListener("click",()=>void run(async()=>{
+      await request("trash_restore",{method:"POST"},file.id); await refresh(); status("Cloud file restored.");
+    }));
+    row.append(name,detail,restore); el("trash-files").append(row);
+  }
   el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota)
     + (result.recoveryPending > 0 ? " · " + result.recoveryPending + " item(s) require storage recovery." : "");
   el("account-status").textContent = "Account " + account.account + " · " +
@@ -27,6 +41,11 @@ async function refresh(expected = generation) {
   el("recovery-previous").hidden = !account.recoveryEnabled;
   el("recovery-previous-label").hidden = !account.recoveryEnabled;
   el("recovery-previous").required = account.recoveryEnabled;
+  el("mfa-settings").hidden = !!account.deviceSession || !(account.mfaAvailable || account.mfaEnabled);
+  el("mfa-state").textContent=account.mfaEnabled?"Authenticator required for new password sign-ins and recovery.":"Authenticator not enabled.";
+  el("mfa-begin").hidden=account.mfaEnabled || !account.mfaAvailable;
+  el("mfa-disable").hidden=!account.mfaEnabled;
+  if(account.mfaEnabled)clearMfaSetup();
   el("identity-settings").hidden = !account.managed;
   el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
   el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
@@ -42,8 +61,16 @@ async function refresh(expected = generation) {
       billingText+=" · Latest invoice: "+invoice.status+" · Paid "+invoice.amountPaid+" / Due "+invoice.amountDue+" minor units ("+invoice.currency.toUpperCase()+")";
     }
   }
-  el("billing-summary").textContent=billingText;
+  el("billing-summary").textContent=(account.billingMode === "test" ? "TEST MODE — no real payment. " : "")+billingText;
   el("checkout").hidden = account.hasSubscription;
+  el("billing-plan").hidden = account.hasSubscription;
+  el("billing-plan-label").hidden = account.hasSubscription;
+  const selector=el("billing-plan");
+  selector.replaceChildren(new Option("Default plan / resume checkout",""));
+  for (const plan of account.billingPlans ?? []) {
+    if (plan.interval !== "month" && plan.interval !== "year") continue;
+    selector.add(new Option(plan.id+" · "+bytes(plan.quota)+" · "+(plan.interval==="month"?"Monthly":"Annual"),plan.id));
+  }
   el("portal").hidden = !account.hasSubscription;
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
@@ -75,7 +102,16 @@ async function refresh(expected = generation) {
       if (!confirm("Delete this cloud file? Your local files are not changed.")) return;
       void run(async () => { await request("delete", {method:"DELETE"}, file.id); await refresh(); status("Cloud file deleted."); });
     });
-    row.append(name, details, download, remove); el("files").append(row);
+    row.append(name, details, download, remove);
+    if (!account.deviceSession) {
+      const trashButton=document.createElement("button"); trashButton.textContent="Move to Trash";
+      trashButton.addEventListener("click",()=>void run(async()=>{
+        if (!confirm("Move this cloud file to Trash and revoke its shared link?")) return;
+        await request("trash_move",{method:"POST"},file.id); await refresh(); status("Cloud file moved to Trash.");
+      }));
+      row.append(trashButton);
+    }
+    el("files").append(row);
   }
   el("library").hidden = false;
 }
@@ -88,7 +124,7 @@ async function run(operation) {
 el("login").addEventListener("submit", event => {
   event.preventDefault();
   void run(async () => {
-    generation++; el("library").hidden = true; el("files").replaceChildren();
+    generation++; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
     token = el("token").value.trim(); el("token").value = "";
     if (!/^[0-9a-f]{64}$/.test(token)) { token = ""; throw new Error("Invalid account access token."); }
     try { await refresh(); status("Connected."); } catch (error) { token = ""; throw error; }
@@ -96,10 +132,17 @@ el("login").addEventListener("submit", event => {
 });
 el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
-  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
+  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
-  clearRecoveryForms(); clearIdentityForms(); status("Disconnected.");
+  clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
 });
+el("account-export").addEventListener("click",()=>void run(async()=>{
+  const data=await (await request("account_export")).json();
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const link=document.createElement("a"); link.href=url; link.download="snapvere-cloud-account.json"; link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  status("Account catalog exported. Download media separately.");
+}));
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
   const file = el("media").files[0];
@@ -130,7 +173,7 @@ el("activate").addEventListener("submit", event => {
     const invitation = el("invite").value.trim();
     const next = el("activate-key").value;
     if (!el("saved-activation").checked || !/^[0-9a-f]{64}$/.test(invitation)) throw new Error("Enter a valid invitation and save the new token.");
-    generation++; el("library").hidden = true; el("files").replaceChildren();
+    generation++; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
     token = invitation;
     try {
       await changeAccess("activate", next);
@@ -150,7 +193,8 @@ el("rotate").addEventListener("submit", event => {
 });
 
 async function billingLink(action,host) {
-  const result=await (await request(action,{method:"POST"})).json();
+  const plan=action==="billing_checkout"?el("billing-plan").value:"";
+  const result=await (await request(action,{method:"POST"},plan)).json();
   const url=new URL(result.url);
   if(url.protocol!=="https:"||url.hostname!==host||url.port||url.username||url.password)throw new Error("Invalid payment link.");
   window.location.assign(url.href);
@@ -190,7 +234,7 @@ el("recover").addEventListener("submit",event=>{
       throw new Error("Enter your saved recovery information and securely save both new credentials.");
     generation++;token="";el("library").hidden=true;el("files").replaceChildren();
     const response=await fetch("api.php?action=recover",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({account,code,token:next,nextCode}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+      body:JSON.stringify({account,code,token:next,nextCode,mfa:el("recover-mfa").value.trim()}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     if(!response.ok)throw new Error("Recovery failed ("+response.status+"). If the request was interrupted, try connecting with your saved new token before generating another.");
     token=next;clearRecoveryForms();await refresh();status("Account recovered. The previous access token and recovery code are no longer valid.");
   });
@@ -224,10 +268,43 @@ el("email-login").addEventListener("submit",event=>{
       password=el("email-login-password").value,next=el("email-login-token").value;
     if(!/^[0-9a-f]{32}$/.test(account)||!validSecret(next)||!el("saved-email-token").checked)
       throw new Error("Enter your account ID and save the new token before signing in.");
-    el("email-login-password").value="";
+    const mfa=el("email-login-mfa").value.trim();
+    el("email-login-password").value=""; el("email-login-mfa").value="";
     generation++;token="";el("library").hidden=true;el("files").replaceChildren();
-    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next,mfa}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     if(!response.ok)throw new Error("Sign-in failed ("+response.status+"). If interrupted, try connecting with your saved new token.");
     token=next;clearIdentityForms();clearRecoveryForms();await refresh();status("Signed in. Previous access tokens no longer work.");
+  });
+});
+
+function clearMfaSetup(){
+  el("mfa-secret").textContent="";el("mfa-codes").textContent="";
+  el("mfa-confirm").reset();el("mfa-confirm").hidden=true;
+}
+function mfaRequest(action,body){return request(action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});}
+el("mfa-begin").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    clearMfaSetup();
+    const password=el("mfa-password").value,recovery=el("mfa-recovery").value.trim();
+    el("mfa-begin").reset();
+    const result=await (await mfaRequest("mfa_begin",{password,recovery})).json();
+    if(!/^[A-Z2-7]{32}$/.test(result.secret)||!Array.isArray(result.codes)||result.codes.length!==8||!result.codes.every(code=>/^[a-f0-9]{32}$/.test(code)))throw new Error("Invalid authenticator setup.");
+    el("mfa-secret").textContent=result.secret;el("mfa-codes").textContent=result.codes.join("\n");
+    el("mfa-confirm").hidden=false;status("Enter the setup key and save your recovery codes.");
+  });
+});
+el("mfa-confirm").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const code=el("mfa-code").value.trim(),saved=el("mfa-saved").checked;
+    el("mfa-code").value="";
+    await mfaRequest("mfa_confirm",{code,saved});clearMfaSetup();await refresh();status("Two-factor authentication enabled. Previous device sessions revoked.");
+  });
+});
+el("mfa-disable").addEventListener("submit",event=>{
+  event.preventDefault();if(!confirm("Disable two-factor authentication?"))return;
+  void run(async()=>{
+    const password=el("mfa-disable-password").value,mfa=el("mfa-disable-code").value.trim();
+    el("mfa-disable").reset();
+    await mfaRequest("mfa_disable",{password,mfa});await refresh();status("Two-factor authentication disabled. Previous device sessions revoked.");
   });
 });

@@ -13,6 +13,14 @@ use uuid::Uuid;
 const MAX_SIZE: u64 = 512 * 1024 * 1024;
 const BLOCK: usize = 65536;
 const IDLE: Duration = Duration::from_secs(120);
+const DISK_HEADROOM: u64 = 64 * 1024 * 1024;
+
+fn check_capacity(available: u64, remaining: u64) -> Result<(), String> {
+    if available < remaining.saturating_add(DISK_HEADROOM) {
+        return Err("Insufficient disk space for verified download".into());
+    }
+    Ok(())
+}
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
 static CLOUD: Mutex<Option<Download>> = Mutex::new(None);
 
@@ -56,10 +64,15 @@ fn catalog_der(key: &str) -> Result<Vec<u8>, String> {
     Ok(der)
 }
 
+struct CatalogTrust<'a> {
+    key: &'a str,
+    pin: &'a str,
+    installed_version: &'a str,
+}
+
 fn admit_catalog(
     catalog: &str,
-    key: &str,
-    pin: &str,
+    trust: CatalogTrust<'_>,
     version: &str,
     name: &str,
     size: u64,
@@ -73,10 +86,10 @@ fn admit_catalog(
     };
     let selection = snapvere_native_update_auth::authenticate_catalog(
         catalog.as_bytes(),
-        &catalog_der(key)?,
-        pin,
+        &catalog_der(trust.key)?,
+        trust.pin,
         target,
-        env!("CARGO_PKG_VERSION"),
+        trust.installed_version,
     )
     .map_err(|error| error.to_string())?;
     if selection.version != version
@@ -100,7 +113,18 @@ pub fn validate_catalog(
         .ok_or("Native update public key not configured")?;
     let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
         .ok_or("Native update trust anchor not configured")?;
-    admit_catalog(catalog, key, pin, version, name, size, digest)
+    admit_catalog(
+        catalog,
+        CatalogTrust {
+            key,
+            pin,
+            installed_version: env!("CARGO_PKG_VERSION"),
+        },
+        version,
+        name,
+        size,
+        digest,
+    )
 }
 
 struct Download {
@@ -144,6 +168,7 @@ impl Download {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             _ => return Err("Update destination already exists".into()),
         }
+        check_capacity(directory.available_bytes()?, size)?;
         let file = NamedTempFile::new_in(&directory.path).map_err(|e| e.to_string())?;
         Ok(Self {
             token: Uuid::new_v4().to_string(),
@@ -167,6 +192,13 @@ impl Download {
         if bytes.is_empty() || bytes.len() > BLOCK || bytes.len() as u64 > self.size - self.written
         {
             return Err("Invalid update length".into());
+        }
+        // Periodic recheck keeps the syscall overhead bounded while still
+        // detecting other writers consuming the initial capacity estimate.
+        if self.written / (8 * 1024 * 1024)
+            != (self.written + bytes.len() as u64) / (8 * 1024 * 1024)
+        {
+            check_capacity(self.directory.available_bytes()?, self.size - self.written)?;
         }
         self.file.write_all(&bytes).map_err(|e| e.to_string())?;
         self.written += bytes.len() as u64;
@@ -391,6 +423,13 @@ mod tests {
     }
 
     #[test]
+    fn download_capacity_reserves_headroom() {
+        assert!(check_capacity(DISK_HEADROOM + 1, 1).is_ok());
+        assert!(check_capacity(DISK_HEADROOM, 1).is_err());
+        assert!(check_capacity(0, 0).is_err());
+    }
+
+    #[test]
     fn exact_verified_package_is_published_without_overwrite() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let name = expected_name().ok_or("Missing package name")?;
@@ -415,16 +454,27 @@ mod tests {
         let catalog = serde_json::json!({"signed":signed,"signature":signature}).to_string();
         let name = expected_name().unwrap();
         let digest = "a".repeat(64);
-        // Keep the fixture tied to the exact historical installed base.
-        if env!("CARGO_PKG_VERSION") == "1.0.7" {
-            assert!(admit_catalog(&catalog, key, pin, "1.0.8", name, 1024, &digest).is_ok());
-        }
-        assert!(admit_catalog(&catalog, key, pin, "1.0.8", name, 1025, &digest).is_err());
-        assert!(admit_catalog(&catalog, key, pin, "1.0.9", name, 1024, &digest).is_err());
-        assert!(
-            admit_catalog(&catalog, key, &"0".repeat(64), "1.0.8", name, 1024, &digest).is_err()
-        );
-        assert!(admit_catalog(signed, key, pin, "1.0.8", name, 1024, &digest).is_err());
+        // Exercise the historical signed fixture regardless of the build version.
+        let admit = |catalog: &str, pin: &str, installed: &str, version: &str, size: u64| {
+            admit_catalog(
+                catalog,
+                CatalogTrust {
+                    key,
+                    pin,
+                    installed_version: installed,
+                },
+                version,
+                name,
+                size,
+                &digest,
+            )
+        };
+        assert!(admit(&catalog, pin, "1.0.7", "1.0.8", 1024).is_ok());
+        assert!(admit(&catalog, pin, "1.0.8", "1.0.8", 1024).is_err());
+        assert!(admit(&catalog, pin, "1.0.7", "1.0.8", 1025).is_err());
+        assert!(admit(&catalog, pin, "1.0.7", "1.0.9", 1024).is_err());
+        assert!(admit(&catalog, &"0".repeat(64), "1.0.7", "1.0.8", 1024).is_err());
+        assert!(admit(signed, pin, "1.0.7", "1.0.8", 1024).is_err());
     }
 
     #[test]

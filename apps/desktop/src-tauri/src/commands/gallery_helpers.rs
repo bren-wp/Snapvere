@@ -284,6 +284,7 @@ pub(super) fn decode_copy_image_file(file: fs::File) -> Result<image::RgbaImage,
 pub(super) fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, String> {
     use std::io::Read;
 
+    let stamp = crate::media_source::SourceStamp::capture(&file, expected).map_err(estr)?;
     let size = usize::try_from(expected).map_err(estr)?;
     let mut bytes = Vec::new();
     bytes
@@ -295,6 +296,7 @@ pub(super) fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec
     if file.read(&mut extra).map_err(estr)? != 0 {
         return Err("Clipboard source changed size".into());
     }
+    stamp.verify(&file).map_err(estr)?;
     Ok(bytes)
 }
 

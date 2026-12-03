@@ -3,6 +3,8 @@
 """Isolated real PHP Cloud lifecycle; no production requests or credentials."""
 import base64
 import hashlib
+import hmac
+import struct
 import json
 import os
 from pathlib import Path
@@ -22,6 +24,7 @@ with tempfile.TemporaryDirectory() as directory:
     env.pop("DOCUMENT_ROOT", None)
     env["SNAPVERE_CLOUD_MAIL_FROM"]="no-reply@example.invalid"
     env["SNAPVERE_CLOUD_TEST_MAIL"]="1"
+    env["SNAPVERE_CLOUD_MFA_KEY"]="8f"*32
     env["SNAPVERE_CLOUD_PUBLIC_REGISTRATION"]="1"
     env["SNAPVERE_CLOUD_REGISTRATION_QUOTA"]="8192"
     admin_secret = "a" * 64
@@ -33,6 +36,13 @@ with tempfile.TemporaryDirectory() as directory:
     })
     for key in list(env):
         if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
+    # Provider-mode mismatch must never authorize new writes; no Stripe requests.
+    mode_test = """require $argv[1]; $s=['expires'=>0,'billing'=>['paid'=>true,'live'=>false]];
+    putenv('SNAPVERE_STRIPE_MODE=test'); if (!cloud_upload_allowed($s)) exit(1);
+    putenv('SNAPVERE_STRIPE_MODE=live'); if (cloud_upload_allowed($s)) exit(2);
+    putenv('SNAPVERE_STRIPE_MODE'); if (cloud_upload_allowed($s)) exit(3);
+    if (!cloud_upload_allowed(['expires'=>0])) exit(4);"""
+    subprocess.check_call(["php", "-r", mode_test, str(ROOT/"cloud/accounts.php")], env=env)
     def account(quota, *args):
         return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
@@ -94,6 +104,23 @@ with tempfile.TemporaryDirectory() as directory:
         call("delete", "DELETE", second, id=item["id"], expected=404)
         call("upload", "PUT", first, b"x"*2048, expected=507)
         call("upload", "PUT", first, b"not media", expected=415)
+        call("trash_move", "POST", second, id=item["id"], expected=404)
+        call("trash_move", "POST", first, id=item["id"])
+        assert json.loads(call("list", token=first))["files"] == []
+        assert json.loads(call("list", token=first))["used"] == len(PNG)
+        assert json.loads(call("trash_list", token=first))["files"][0]["id"] == item["id"]
+        assert json.loads(call("trash_list", token=second))["files"] == []
+        call("download", token=first, id=item["id"], expected=404)
+        call("trash_restore", "POST", second, id=item["id"], expected=404)
+        export = json.loads(call("account_export", token=first))
+        assert export["files"] == [] and export["trash"][0]["id"] == item["id"]
+        assert first not in json.dumps(export) and hashlib.sha256(first.encode()).hexdigest() not in json.dumps(export)
+        blob.write_bytes(corrupt)
+        call("trash_restore", "POST", first, id=item["id"], expected=409)
+        blob.write_bytes(PNG)
+        call("trash_restore", "POST", first, id=item["id"])
+        assert call("download", token=first, id=item["id"]) == PNG
+        assert json.loads(call("trash_list", token=first))["files"] == []
         call("delete", "DELETE", first, id=item["id"])
         assert json.loads(call("list", token=first))["used"] == 0
         call("download", token=first, id=item["id"], expected=404)
@@ -391,6 +418,34 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("list",token=registered))["files"]==[]
         identity_request("device_login",dict(signup,password=signup_finish["password"],token="f4"*32))
         call("session_logout","POST","f4"*32)
+        recovery="e1"*32
+        identity_request("recovery_setup",{"code":recovery},registered)
+        setup=json.loads(identity_request("mfa_begin",{"password":signup_finish["password"],"recovery":recovery},registered))
+        assert len(setup["codes"])==8 and len(set(setup["codes"]))==8
+        secret=base64.b32decode(setup["secret"])
+        def totp(step):
+            digest=hmac.new(secret,struct.pack(">Q",step),hashlib.sha1).digest()
+            at=digest[-1]&15
+            return str((struct.unpack(">I",digest[at:at+4])[0]&0x7fffffff)%1000000).zfill(6)
+        step=int(time.time())//30
+        identity_request("mfa_confirm",{"code":totp(step),"saved":True},registered)
+        assert json.loads(call("account",token=registered))["mfaEnabled"]
+        state_path=storage/("account-"+signup["account"])/"access.json"
+        assert secret.hex() not in state_path.read_text() and setup["codes"][0] not in state_path.read_text()
+        login=dict(signup,password=signup_finish["password"],token="e2"*32)
+        identity_request("device_login",login,expected=401)
+        identity_request("device_login",dict(login,mfa=totp(step)),expected=401)
+        identity_request("device_login",dict(login,mfa=setup["codes"][0]))
+        identity_request("device_login",dict(login,token="e3"*32,mfa=setup["codes"][0]),expected=401)
+        identity_request("mfa_disable",{"password":signup_finish["password"],"mfa":setup["codes"][1]}, "e2"*32,403)
+        identity_request("recover",{"account":signup["account"],"code":recovery,"token":"e4"*32,"nextCode":"e5"*32},expected=401)
+        call("rotate","POST",registered,json.dumps({"token":"e6"*32}).encode())
+        registered="e6"*32
+        assert json.loads(call("account",token=registered))["mfaEnabled"]
+        identity_request("mfa_disable",{"password":signup_finish["password"],"mfa":setup["codes"][1]},registered)
+        assert not json.loads(call("account",token=registered))["mfaEnabled"]
+        identity_request("device_login",dict(login,token="e7"*32))
+        call("session_logout","POST","e7"*32)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
         # Hosted links are revocable private capabilities for existing media.
         link_id=activated_item["id"]

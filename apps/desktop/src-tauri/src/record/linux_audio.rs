@@ -224,7 +224,8 @@ impl Mixer {
         self.clock = DriftClock::default();
     }
 
-    pub(super) fn pump(&mut self, encoder: &mut Encoder, video_end: i64) -> Result<(), String> {
+    pub(super) fn pump(&mut self, encoder: &mut Encoder, video_end: i64) -> Result<u16, String> {
+        let mut peak = 0;
         let capture = self.capture.as_ref().ok_or("PipeWire capture is paused")?;
         let mut block = [0_u8; MAX_BLOCK];
         for _ in 0..32 {
@@ -274,11 +275,17 @@ impl Mixer {
                 break;
             }
             encoder.write_pcm(&pcm)?;
+            peak = peak.max(super::audio_meter::peak_permille(
+                pcm.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| i16::from_le_bytes(*pair)),
+            ));
             self.written += (pcm.len() / FRAME_BYTES) as u64;
         }
         if due.saturating_sub(self.written) > RATE / 4 {
             return Err("PipeWire audio fell more than 250 ms behind video".into());
         }
-        Ok(())
+        Ok(peak)
     }
 }

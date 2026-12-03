@@ -72,3 +72,6 @@ export async function cloudAccountStatus(token:string,signal:AbortSignal,transpo
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;
 }
+
+// Optional second factor for every currently shipped desktop locale.
+export const mfaPrompt={en:"Authenticator or one-time recovery code (if enabled)",hr:"Autentifikacijski ili jednokratni kod za oporavak (ako je omogućen)",de:"Authenticator- oder einmaliger Wiederherstellungscode (falls aktiviert)",es:"Código de autenticador o recuperación de un solo uso (si está activado)",fr:"Code d’authentification ou de récupération à usage unique (si activé)",it:"Codice autenticatore o recupero monouso (se attivo)",pt:"Código do autenticador ou recuperação de uso único (se ativado)",nl:"Authenticator- of eenmalige herstelcode (indien ingeschakeld)",pl:"Kod uwierzytelniający lub jednorazowy kod odzyskiwania (jeśli włączony)",cs:"Kód autentizátoru nebo jednorázový kód obnovy (je-li zapnutý)",sk:"Kód autentifikátora alebo jednorazový obnovovací kód (ak je zapnutý)",sl:"Koda overjevalnika ali enkratna obnovitvena koda (če je omogočeno)"} as const;

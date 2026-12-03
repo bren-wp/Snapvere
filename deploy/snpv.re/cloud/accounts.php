@@ -58,6 +58,13 @@ function cloud_access(array $auth): array {
     return ['kind'=>'active','quota'=>$record['quota'],'expires'=>0,'suspended'=>false];
 }
 function cloud_upload_allowed(array $access): bool {
+    // A verified test payment must never authorize writes after switching to
+    // live mode, or when the provider configuration has been removed.
+    if (($access['billing']['paid'] ?? false) === true) {
+        $mode=getenv('SNAPVERE_STRIPE_MODE');
+        if (!in_array($mode,['test','live'],true)
+            || ($access['billing']['live'] ?? null)!==($mode==='live')) return false;
+    }
     return $access['expires'] === 0 || $access['expires'] >= time();
 }
 function cloud_write_access(string $directory, array $state): void {
@@ -90,7 +97,7 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
     if (isset($access['recoveryHash'])) $next['recoveryHash']=$access['recoveryHash'];
     // Keep verified identity and rate limits; invalidate unfinished enrollment.
-    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget'] as $key) {
+    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget','mfa','mfaBudget'] as $key) {
         if (isset($access[$key])) $next[$key]=$access[$key];
     }
     cloud_write_access($auth['directory'], $next);

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
+import type { Language } from "../lib/i18n";
 import { formatMediaSize } from "../lib/mediaFormatting";
 import { matchesRecordingSession, runRecordingAction } from "../lib/recordingControls";
 import type { DrawToolMsg, RecordDone, RecordStatus, RecTool } from "../lib/types";
@@ -53,6 +54,15 @@ const SWATCHES = [
   "#FF453A", "#FF9F0A", "#FFD60A", "#30D158", "#40C8E0",
   "#09BFD9", "#BF5AF2", "#FF375F", "#FFFFFF", "#1C1C1E",
 ];
+
+const AUDIO_LEVEL: Record<Language, string> = {
+  en: "Mixed audio peak", hr: "Vršna razina miješanog zvuka",
+  de: "Spitzenpegel des Audiomixes", es: "Nivel de pico de audio mezclado",
+  fr: "Niveau de crête du mixage audio", it: "Picco audio del mix",
+  pt: "Nível de pico do áudio misturado", nl: "Piekniveau van de audiomix",
+  pl: "Poziom szczytowy miksu audio", cs: "Špičková úroveň zvukového mixu",
+  sk: "Špičková úroveň zvukového mixu", sl: "Vršna raven mešanega zvoka",
+};
 
 export default function RecBar() {
   const { t, language } = useLanguage();
@@ -314,6 +324,16 @@ export default function RecBar() {
               {status?.mic && <Mic size={10} className="text-accent" />}
               {status?.systemAudio && <Volume2 size={10} className="text-accent" />}
               {status?.sizeBytes ? ` · ${formatMediaSize(status.sizeBytes, language)}` : ""}
+              {status?.phase === "recording" && typeof status.audioPeakPermille === "number" &&
+                Number.isFinite(status.audioPeakPermille) && (
+                  <span role="meter" aria-label={AUDIO_LEVEL[language]} aria-valuemin={0} aria-valuemax={1000}
+                    aria-valuenow={Math.max(0, Math.min(1000, status.audioPeakPermille))}
+                    title={`${AUDIO_LEVEL[language]}: ${Math.round(Math.max(0, Math.min(1000, status.audioPeakPermille)) / 10)}%`}
+                    className="relative inline-block h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-white/20">
+                    <span className="absolute inset-y-0 left-0 rounded-full bg-accent"
+                      style={{ width: `${Math.max(0, Math.min(1000, status.audioPeakPermille)) / 10}%` }} />
+                  </span>
+                )}
             </span>
           </>
         )}

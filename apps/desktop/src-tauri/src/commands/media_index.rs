@@ -3,6 +3,33 @@
 
 use super::*;
 use crate::models::{MediaIndexCursor, MediaIndexPage};
+use std::sync::Mutex;
+
+// A continuation is valid only for the next page actually issued by this
+// process. A restarted scan invalidates an abandoned continuation.
+static NEXT_PAGE: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn begin_page(
+    expected: &mut Option<(String, String)>,
+    cursor: Option<&MediaIndexCursor>,
+    revision: &str,
+) -> Result<String, String> {
+    let Some(cursor) = cursor else {
+        *expected = None;
+        return Ok(String::new());
+    };
+    if cursor.revision != revision
+        || !expected
+            .as_ref()
+            .is_some_and(|(issued_revision, issued_id)| {
+                issued_revision == revision && issued_id == &cursor.after_id
+            })
+    {
+        return Err("Invalid or outdated index continuation; restart indexing".into());
+    }
+    *expected = None;
+    Ok(cursor.after_id.clone())
+}
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
@@ -38,18 +65,13 @@ pub(super) fn scan(
     cursor: Option<MediaIndexCursor>,
 ) -> Result<MediaIndexPage, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
+    let mut expected = NEXT_PAGE.lock().map_err(estr)?;
     let state = app.state::<AppState>();
     let (revision, total, processed, items) = {
         let db = lock(&state.db);
         let revision = db.gallery_revision().map_err(estr)?.to_string();
-        let after = match cursor.as_ref() {
-            None => "",
-            Some(value) if value.revision == revision && value.after_id.len() <= 128 => {
-                value.after_id.as_str()
-            }
-            Some(_) => return Err("Gallery changed; restart indexing".into()),
-        };
-        let (total, processed, items) = db.index_page(after).map_err(estr)?;
+        let after = begin_page(&mut expected, cursor.as_ref(), &revision)?;
+        let (total, processed, items) = db.index_page(&after).map_err(estr)?;
         (revision, total, processed, items)
     };
     let mut result = MediaIndexPage {
@@ -101,6 +123,7 @@ pub(super) fn scan(
     }
     if result.processed < total {
         let after_id = after.ok_or("Index made no progress")?;
+        *expected = Some((revision.clone(), after_id.clone()));
         result.next = Some(MediaIndexCursor { after_id, revision });
     } else {
         let (groups, files) = db.observed_duplicate_groups().map_err(estr)?;
@@ -108,4 +131,32 @@ pub(super) fn scan(
         result.candidate_files = Some(files);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continuation_cannot_skip_replay_or_cross_gallery_revisions() {
+        let mut expected = None;
+        let mut cursor = MediaIndexCursor {
+            after_id: "last".into(),
+            revision: "5".into(),
+        };
+        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
+        assert_eq!(begin_page(&mut expected, None, "5").unwrap(), "");
+        expected = Some(("5".into(), "first".into()));
+        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
+        cursor.after_id = "first".into();
+        assert!(begin_page(&mut expected, Some(&cursor), "6").is_err());
+        assert_eq!(
+            begin_page(&mut expected, Some(&cursor), "5").unwrap(),
+            "first"
+        );
+        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
+        expected = Some(("5".into(), "first".into()));
+        assert_eq!(begin_page(&mut expected, None, "5").unwrap(), "");
+        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
+    }
 }

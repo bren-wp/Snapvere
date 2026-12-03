@@ -1,5 +1,13 @@
 # Snapvere by Brendigo — Release history
 
+## v1.0.8 — Media integrity (candidate)
+
+- Explicit monitor selection for full-screen captures, physical geometry checks, and recorder missed-slot diagnostics; native acceptance pending.
+
+- Shared source consistency checks for hashing, import, previews and MP4 streaming.
+- Native-issued library-index continuation rejects skipped or replayed pages.
+- Mixed-format 10,000-file database regression; exact-revision native execution and release acceptance pending.
+
 ## v1.0.4 — Media manager and recovery (candidate)
 
 - Persistent grid/list layout and native database sorting, stable page boundaries, saved-media visibility and sequential display and physical filenames, with UUID-only staging identity.

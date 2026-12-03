@@ -130,6 +130,9 @@ function cloud_identity_login(string $root,bool $device=false): never {
     if (hash_equals($access['hash'],$next)
         || (isset($access['recoveryHash']) && hash_equals($access['recoveryHash'],$next))
         || file_exists($path) || is_link($path)) cloud_reply(409,['error'=>'Use a fresh independent access token']);
+    $verified=cloud_mfa_factor($id,$access,$body['mfa'] ?? null,time());
+    if ($verified===null) cloud_reply(401,['error'=>'Sign-in failed']);
+    $access=$verified;
     if ($device) cloud_session_issue($root,$dir,$id,$access,$next);
     cloud_write_json($path,['account'=>$id,'quota'=>$access['quota'],'kind'=>'managed']);
     $access['hash']=$next;

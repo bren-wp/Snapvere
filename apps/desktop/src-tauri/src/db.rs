@@ -470,39 +470,33 @@ impl Db {
     /// metadata is never overwritten by a retry.
     pub fn finish_media_intent(&self, shot: &Screenshot) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let pending = self.pending_media_by_id(&shot.id)?;
+        if let Some((intended, _)) = &pending {
+            anyhow::ensure!(
+                intended.id == shot.id
+                    && intended.file_path == shot.file_path
+                    && intended.size_bytes == shot.size_bytes
+                    && intended.format == shot.format,
+                "Media intent mismatch"
+            );
+        }
         if let Some(existing) = self.get(&shot.id)? {
             anyhow::ensure!(
-                existing.file_path == shot.file_path && existing.size_bytes == shot.size_bytes,
+                existing.file_path == shot.file_path
+                    && existing.size_bytes == shot.size_bytes
+                    && existing.format == shot.format,
                 "Conflicting media identity"
             );
         } else {
+            anyhow::ensure!(pending.is_some(), "Media intent missing");
             anyhow::ensure!(
                 self.media_by_path(&shot.file_path)?.is_none(),
                 "Media path already registered"
             );
-            let pending: String = tx.query_row(
-                "SELECT snapshot FROM pending_media WHERE id = ?1",
-                params![shot.id],
-                |row| row.get(0),
-            )?;
-            let intended: Screenshot = serde_json::from_str(&pending)?;
-            anyhow::ensure!(
-                intended.id == shot.id
-                    && intended.file_path == shot.file_path
-                    && intended.size_bytes == shot.size_bytes,
-                "Media intent mismatch"
-            );
             self.insert(shot)?;
         }
         // Commit the verified registration fingerprint before retiring its journal.
-        let pending_digest: Option<String> = tx
-            .query_row(
-                "SELECT digest FROM pending_media WHERE id = ?1",
-                params![shot.id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(digest) = pending_digest {
+        if let Some((_, digest)) = pending {
             tx.execute(
                 "INSERT INTO media_integrity(screenshot_id, digest) VALUES (?1, ?2)
                  ON CONFLICT(screenshot_id) DO NOTHING",
@@ -1092,6 +1086,83 @@ mod gallery_tests {
         }
     }
     #[test]
+    fn snapshot_preserves_production_gallery_schema_and_committed_wal() -> anyhow::Result<()> {
+        let workspace = tempfile::tempdir()?;
+        let path = workspace.path().join("gallery.sqlite");
+        let db = Db::open(&path)?;
+        db.conn.pragma_update(None, "wal_autocheckpoint", 0)?;
+        let media = shot("snapshot-original", 123);
+        db.begin_media_intent(&media, &"a".repeat(64))?;
+        db.finish_media_intent(&media)?;
+        db.add_tag(&media.id, "Private")?;
+        db.set_favorite(&media.id, true)?;
+        let collection = db.create_manual_collection("Preserved collection")?;
+        db.change_manual_members(&collection.id, std::slice::from_ref(&media.id), true)?;
+        db.save_smart_collection(&crate::models::SmartCollection {
+            name: "Saved search".into(),
+            query: "Private".into(),
+            filter: "favorites".into(),
+        })?;
+        let template = db.media_name_template()?;
+        let pending = shot("snapshot-pending", 124);
+        db.begin_media_intent(&pending, &"b".repeat(64))?;
+        db.begin_recording("pending-session", &pending.file_path)?;
+        let revision = db.gallery_revision()?;
+        let snapshot = tempfile::NamedTempFile::new_in(workspace.path())?;
+        let target = snapshot.path().to_str().unwrap();
+        db.conn.execute("VACUUM INTO ?1", params![target])?;
+        snapshot.as_file().sync_all()?;
+        // Never open a backup through Db::open: startup recovery would
+        // follow its live media paths and mutate the source environment.
+        let copy = Connection::open_with_flags(
+            snapshot.path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let version: i64 = copy.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 11);
+        let integrity: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        assert_eq!(integrity, "ok");
+        let violations: i64 =
+            copy.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })?;
+        assert_eq!(violations, 0);
+        let saved = Db { conn: copy };
+        assert_eq!(saved.gallery_revision()?, revision);
+        let item = saved.get(&media.id)?.unwrap();
+        assert!(item.tags.contains(&"Private".to_owned()));
+        assert!(item.tags.contains(&"snapvere:favorite".to_owned()));
+        assert_eq!(saved.gallery_page("Private", "favorites", 10, 0)?.len(), 1);
+        assert_eq!(saved.list_manual_collections()?[0].count, 1);
+        let saved_searches: i64 = saved.conn.query_row(
+            "SELECT count(*) FROM smart_collections WHERE name = 'Saved search'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(saved_searches, 1);
+        assert_eq!(saved.media_name_template()?, template);
+        assert!(saved.pending_media_by_id(&pending.id)?.is_some());
+        let lifecycle: i64 = saved.conn.query_row(
+            "SELECT count(*) FROM recording_lifecycle WHERE phase = 'recording'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(lifecycle, 1);
+        db.add_tag(&media.id, "After snapshot")?;
+        assert!(!saved
+            .get(&media.id)?
+            .unwrap()
+            .tags
+            .contains(&"After snapshot".into()));
+        assert!(db
+            .get(&media.id)?
+            .unwrap()
+            .tags
+            .contains(&"After snapshot".into()));
+        Ok(())
+    }
+
+    #[test]
     fn cross_volume_copy_commits_original_identity_and_retains_recovery_source(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
@@ -1432,6 +1503,26 @@ mod gallery_tests {
             assert!(db.get("persisted")?.is_some());
         }
         std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_media_format_never_retires_recovery_intent() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = shot("format-conflict", 100);
+        let digest = "a".repeat(64);
+        db.begin_media_intent(&media, &digest)?;
+        let mut wrong = media.clone();
+        wrong.format = "mp4".into();
+        assert!(db.finish_media_intent(&wrong).is_err());
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        db.finish_media_intent(&media)?;
+        assert!(db.finish_media_intent(&wrong).is_err());
+        assert_eq!(db.get(&media.id)?.unwrap().format, "png");
+        db.begin_media_intent(&wrong, &digest)?;
+        assert!(db.finish_media_intent(&media).is_err());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
         Ok(())
     }
 
@@ -1900,20 +1991,60 @@ mod gallery_tests {
     }
 
     #[test]
-    fn gallery_pages_ten_thousand_real_png_files() -> anyhow::Result<()> {
+    fn gallery_pages_ten_thousand_real_mixed_media_files() -> anyhow::Result<()> {
+        use base64::Engine;
+        use std::io::Cursor;
+
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("gallery.sqlite");
+        let mp4 = base64::engine::general_purpose::STANDARD
+            .decode(include_str!("db/mixed_media_fixture.b64").trim())?;
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            16,
+            16,
+            image::Rgb([31, 63, 95]),
+        ));
+        let mut fixtures = Vec::new();
+        for (extension, format) in [
+            ("png", image::ImageFormat::Png),
+            ("jpg", image::ImageFormat::Jpeg),
+            ("webp", image::ImageFormat::WebP),
+            ("gif", image::ImageFormat::Gif),
+        ] {
+            let mut encoded = Cursor::new(Vec::new());
+            image.write_to(&mut encoded, format)?;
+            let bytes = encoded.into_inner();
+            assert_eq!(image::guess_format(&bytes)?, format);
+            assert_eq!(image::load_from_memory(&bytes)?.width(), 16);
+            fixtures.push((extension, bytes));
+        }
+        assert_eq!(&mp4[4..8], b"ftyp");
+        assert_eq!(
+            crate::media_journal::digest_bytes(&mp4),
+            "af8e8e5fcfdd47737e1270323eefdcade40fbaa423508108501a2e035c37dc72"
+        );
+        fixtures.push(("mp4", mp4));
         {
             let db = Db::open(&path)?;
             let tx = db.conn.unchecked_transaction()?;
             for i in 0..10_000_u32 {
                 let mut item = shot(&format!("asset-{i:05}"), i64::from(i));
-                let file = folder.path().join(format!("{}.png", item.id));
-                let color = image::Rgba([i as u8, (i >> 8) as u8, 0, 255]);
-                image::RgbaImage::from_pixel(4, 4, color).save(&file)?;
+                let (extension, bytes) = &fixtures[(i % 5) as usize];
+                let file = folder.path().join(format!("{}.{extension}", item.id));
+                std::fs::write(&file, bytes)?;
                 item.file_path = file.to_string_lossy().into_owned();
+                item.format = (*extension).into();
+                item.width = 16;
+                item.height = 16;
+                if matches!(*extension, "gif" | "mp4") {
+                    item.source = "recording".into();
+                }
                 item.size_bytes = std::fs::metadata(&file)?.len();
                 db.insert(&item)?;
+                tx.execute(
+                    "INSERT INTO observed_media_digests(media_id, digest) VALUES (?1, ?2)",
+                    params![item.id, crate::media_journal::digest_bytes(bytes)],
+                )?;
                 if i % 10 == 0 {
                     db.add_tag(&item.id, "project-alpha")?;
                 }
@@ -1926,7 +2057,7 @@ mod gallery_tests {
         loop {
             let page = db.gallery_page_after(
                 "asset",
-                "images",
+                "all",
                 120,
                 0,
                 cursor
@@ -1939,10 +2070,38 @@ mod gallery_tests {
             for item in &page {
                 assert!(seen.insert(item.id.clone()));
                 assert_eq!(std::fs::metadata(&item.file_path)?.len(), item.size_bytes);
+                let bytes = std::fs::read(&item.file_path)?;
+                let expected = fixtures
+                    .iter()
+                    .find(|(extension, _)| *extension == item.format.as_str())
+                    .unwrap();
+                assert_eq!(&bytes, &expected.1);
+                let observed: String = db.conn.query_row(
+                    "SELECT digest FROM observed_media_digests WHERE media_id = ?1",
+                    params![item.id],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(observed, crate::media_journal::digest_bytes(&bytes));
             }
             cursor = page.last().map(|item| (item.created_at, item.id.clone()));
         }
         assert_eq!(seen.len(), 10_000);
+        assert_eq!(db.observed_duplicate_groups()?, (5, 10_000));
+        for (category, count) in [("images", 6000), ("videos", 4000)] {
+            let mut offset = 0;
+            loop {
+                let page = db.gallery_page("asset", category, 500, offset)?;
+                if page.is_empty() {
+                    break;
+                }
+                assert!(page.iter().all(|item| {
+                    let video = item.source == "recording" || item.format == "mp4";
+                    video == (category == "videos")
+                }));
+                offset += page.len() as u32;
+            }
+            assert_eq!(offset, count);
+        }
         assert_eq!(db.gallery_page("project-alpha", "all", 500, 0)?.len(), 500);
         assert_eq!(
             db.gallery_page("project-alpha", "all", 500, 500)?.len(),

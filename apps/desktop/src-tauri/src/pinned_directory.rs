@@ -73,6 +73,39 @@ impl PinnedDirectory {
         .map_err(|error| error.to_string())
     }
 
+    /// Available bytes for the current user on the approved destination.
+    pub(crate) fn available_bytes(&self) -> Result<u64, String> {
+        #[cfg(target_os = "linux")]
+        {
+            let stat = rustix::fs::fstatvfs(&self._directory).map_err(|error| error.to_string())?;
+            stat.f_bavail
+                .checked_mul(stat.f_frsize)
+                .ok_or_else(|| "Invalid filesystem capacity".into())
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows::core::PCWSTR;
+            use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+            let mut path: Vec<u16> = self.path.as_os_str().encode_wide().collect();
+            if path.contains(&0) {
+                return Err("Invalid filesystem path".into());
+            }
+            if path.last() != Some(&(b'\\' as u16)) {
+                path.push(b'\\' as u16);
+            }
+            path.push(0);
+            let mut available = 0u64;
+            // SAFETY: NUL-terminated path and valid output pointer for this call.
+            unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut available), None, None) }
+                .map_err(|error| error.to_string())?;
+            Ok(available)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        Err("Filesystem capacity unavailable".into())
+    }
+
     /// Persist directory-entry changes on Linux before advancing the journal.
     /// Windows directory durability is not established by this method.
     pub(crate) fn sync_entries(&self) -> Result<(), String> {

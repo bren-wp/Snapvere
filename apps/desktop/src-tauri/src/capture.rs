@@ -94,7 +94,7 @@ pub fn monitor_at(x: i32, y: i32) -> Result<MonitorInfo> {
 pub fn capture_at(x: i32, y: i32) -> Result<(MonitorInfo, RgbaImage)> {
     let m = monitor_containing(x, y)?;
     let info = monitor_info(&m)?;
-    let img = m.capture_image().map_err(|e| anyhow!("capture: {e}"))?;
+    let img = capture_checked(&m, &info)?;
     Ok((info, img))
 }
 
@@ -105,9 +105,48 @@ pub fn capture_primary() -> Result<RgbaImage> {
         .into_iter()
         .find(|m| m.is_primary().unwrap_or(false))
         .ok_or_else(|| anyhow!("nema primarnog monitora"))?;
-    let image = primary
+    capture_checked(&primary, &monitor_info(&primary)?)
+}
+
+/// Resolve the exact user-selected monitor. Never substitute the primary display.
+pub fn capture_monitor(id: u32) -> Result<RgbaImage> {
+    let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
+    for monitor in monitors {
+        if monitor.id()? == id {
+            return capture_checked(&monitor, &monitor_info(&monitor)?);
+        }
+    }
+    Err(anyhow!("Selected monitor is no longer available"))
+}
+
+fn validate_capture_geometry(
+    before: &MonitorInfo,
+    after: &MonitorInfo,
+    size: (u32, u32),
+) -> Result<()> {
+    anyhow::ensure!(
+        before.id == after.id
+            && before.x == after.x
+            && before.y == after.y
+            && before.width == after.width
+            && before.height == after.height
+            && before.scale.is_finite()
+            && before.scale > 0.0
+            && before.scale == after.scale
+            && size == (before.width, before.height)
+            && size.0 > 0
+            && size.1 > 0,
+        "Display geometry changed or captured pixels do not match the monitor"
+    );
+    Ok(())
+}
+
+fn capture_checked(monitor: &Monitor, before: &MonitorInfo) -> Result<RgbaImage> {
+    let image = monitor
         .capture_image()
-        .map_err(|e| anyhow!("capture primary: {e}"))?;
+        .map_err(|e| anyhow!("capture: {e}"))?;
+    let after = monitor_info(monitor)?;
+    validate_capture_geometry(before, &after, image.dimensions())?;
     Ok(image)
 }
 
@@ -208,6 +247,26 @@ pub fn to_png_data_url(img: &RgbaImage) -> Result<String> {
 #[cfg(test)]
 mod crop_tests {
     use super::*;
+    #[test]
+    fn rejects_changed_monitor_and_mismatched_physical_pixels() {
+        let monitor = |id, x, scale| MonitorInfo {
+            id,
+            name: "Test display".into(),
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale,
+            is_primary: false,
+        };
+        let before = monitor(2, -1920, 1.5);
+        assert!(validate_capture_geometry(&before, &monitor(2, -1920, 1.5), (1920, 1080)).is_ok());
+        assert!(validate_capture_geometry(&before, &monitor(3, -1920, 1.5), (1920, 1080)).is_err());
+        assert!(validate_capture_geometry(&before, &monitor(2, 0, 1.5), (1920, 1080)).is_err());
+        assert!(validate_capture_geometry(&before, &monitor(2, -1920, 2.0), (1920, 1080)).is_err());
+        assert!(validate_capture_geometry(&before, &before, (1280, 720)).is_err());
+    }
+
     fn region(x: i32, y: i32, w: u32, h: u32) -> Region {
         Region {
             monitor_id: 0,

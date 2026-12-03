@@ -37,13 +37,15 @@ function cloud_reserved_usage(string $directory): int {
 function cloud_item_count(string $directory): int {
     $ids = [];
     foreach (new DirectoryIterator($directory) as $entry) {
-        if (preg_match('/\A([0-9a-f]{32})\.(json|blob|part|sync|meta|deleted)\z/D', $entry->getFilename(), $m)) $ids[$m[1]] = true;
+        if (preg_match('/\A([0-9a-f]{32})\.(json|blob|part|sync|meta|deleted|trash)\z/D', $entry->getFilename(), $m)) $ids[$m[1]] = true;
     }
     return count($ids);
 }
 function cloud_sync_status(string $directory, string $id, array $record): array {
     if (file_exists($directory.'/'.$id.'.deleted') || is_link($directory.'/'.$id.'.deleted'))
         cloud_reply(409, ['error'=>'Deletion recovery required']);
+    if (file_exists($directory.'/'.$id.'.trash') || is_link($directory.'/'.$id.'.trash'))
+        cloud_reply(409, ['error'=>'Restore this item from Cloud Trash before syncing']);
     $meta = $directory.'/'.$id.'.json';
     if (file_exists($meta) || is_link($meta)) {
         $current = cloud_meta($directory, $id);
@@ -80,7 +82,7 @@ function cloud_sync_begin(string $directory, int $quota): never {
     }
     if (file_exists($directory.'/'.$id.'.json') || is_link($directory.'/'.$id.'.json'))
         cloud_reply(200, cloud_sync_status($directory, $id, $record));
-    foreach (['.part','.blob','.meta','.deleted'] as $suffix) {
+    foreach (['.part','.blob','.meta','.deleted','.trash'] as $suffix) {
         if (file_exists($directory.'/'.$id.$suffix) || is_link($directory.'/'.$id.$suffix)) cloud_reply(409, ['error'=>'Sync recovery required']);
     }
     $used = cloud_reserved_usage($directory);
@@ -151,7 +153,7 @@ function cloud_sync_finish(string $directory, int $quota, string $id): never {
 function cloud_sync_abort(string $directory, string $id): never {
     if (!cloud_id($id) || !is_file($directory.'/'.$id.'.sync')) cloud_reply(404, ['error'=>'Sync unavailable']);
     cloud_sync_manifest($directory, $id);
-    foreach (['.json','.blob','.meta','.deleted'] as $suffix) {
+    foreach (['.json','.blob','.meta','.deleted','.trash'] as $suffix) {
         if (file_exists($directory.'/'.$id.$suffix) || is_link($directory.'/'.$id.$suffix)) cloud_reply(409, ['error'=>'Published or recovery data retained']);
     }
     $part = $directory.'/'.$id.'.part';

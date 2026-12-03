@@ -5,7 +5,7 @@ import CloudRegistration from "./CloudRegistration";
 import CloudBillingPanel from "./CloudBillingPanel";
 import CloudDevicesPanel from "./CloudDevicesPanel";
 import type {Language} from "../../lib/i18n";
-import {cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
+import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
  en:["Account","Sign in","Activate invitation","Account ID","Email","Password","Invitation code","Generate access token","Save this token securely before continuing.","I have saved the token.","Set up recovery","Recovery code","Previous recovery code (if configured)","Add email identity","Send verification code","Verification code","Verify email","Sign-in replaces the previous access token on all devices."],
@@ -44,11 +44,12 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
+ const [mfa,setMfa]=useState("");
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const submitLogin=()=>void execute(async signal=>{
-   const fresh=newCloudSecret(),secret=password;setPassword("");
-   await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh},signal);
+   const fresh=newCloudSecret(),secret=password,factor=mfa.trim();setPassword("");setMfa("");
+   await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh,mfa:factor},signal);
    await connect(fresh,signal);
  });
  return <details open={mode!=="cloud"||!connected} className="mt-2 rounded-lg border border-border p-2">
@@ -60,6 +61,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
      <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
      <label className="block">{passwordLabel}<input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
+     <label className="block">{mfaPrompt[language]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} maxLength={32} autoComplete="one-time-code"/></label>
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
     </form>

@@ -7,6 +7,10 @@ use super::*;
 
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 
+fn missed_slots(lateness: Duration, interval: Duration) -> u64 {
+    u64::try_from(lateness.as_nanos() / interval.as_nanos()).unwrap_or(u64::MAX)
+}
+
 fn first_frame_timed_out(has_frame: bool, active_time: Duration) -> bool {
     !has_frame && active_time >= FIRST_FRAME_TIMEOUT
 }
@@ -159,6 +163,10 @@ pub(super) fn run(
     } else {
         None
     };
+    #[cfg(windows)]
+    let mut zoom_tracker = cursor_zoom::CursorTracker::default();
+    #[cfg(windows)]
+    let mut zoom_updated = Instant::now();
     #[cfg(not(windows))]
     let _ = cursor_zoom;
     // Do not report READY before DXGI, Media Foundation, mixer, encoder and
@@ -174,6 +182,8 @@ pub(super) fn run(
     let mut recording_error: Option<String> = None;
     // Dijagnostika: koliko obrada framea (grab+crop+kursor+blur+encode) stvarno traje.
     let mut work_total = Duration::ZERO;
+    #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+    let mut audio_window_peak = 0_u16;
 
     loop {
         if ctl.cancel.load(Ordering::Relaxed) {
@@ -198,6 +208,15 @@ pub(super) fn run(
         if ctl.phase.load(Ordering::Relaxed) == PHASE_PAUSED {
             if pause_started.is_none() {
                 pause_started = Some(Instant::now());
+                ctl.audio_peak_permille.store(0, Ordering::Relaxed);
+                #[cfg(windows)]
+                {
+                    zoom_tracker = cursor_zoom::CursorTracker::default();
+                }
+                #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+                {
+                    audio_window_peak = 0;
+                }
                 #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
                 if let Some(mixer) = &mut mixer {
                     mixer.pause();
@@ -263,10 +282,13 @@ pub(super) fn run(
             std::thread::sleep(wait);
             continue;
         }
-        next_due += interval;
-        if next_due < now {
-            // Zaostali smo (težak frame, throttling) — preskoči rupu umjesto da juriš.
+        let missed = missed_slots(now.duration_since(next_due), interval);
+        if missed > 0 {
+            ctl.missed_frame_slots.fetch_add(missed, Ordering::Relaxed);
+            // Do not burst-capture old deadlines or count intentional pauses.
             next_due = now + interval;
+        } else {
+            next_due += interval;
         }
 
         // ── hvatanje ──
@@ -298,6 +320,7 @@ pub(super) fn run(
         }
         if !has_frame {
             // Ne šalji crne zamjenske kadrove prije stvarne slike.
+            ctl.missed_frame_slots.fetch_add(1, Ordering::Relaxed);
             continue;
         }
 
@@ -325,7 +348,10 @@ pub(super) fn run(
         // Zumiranje čita samo već maskirane piksele, nikad sirovi izvor.
         #[cfg(windows)]
         if let Some(buffer) = zoom_buffer.as_mut() {
-            if let Some(point) = cursor_zoom::local_cursor(&target, ox, oy, ow, oh) {
+            let point = cursor_zoom::local_cursor(&target, ox, oy, ow, oh);
+            let elapsed = zoom_updated.elapsed();
+            zoom_updated = Instant::now();
+            if let Some(point) = zoom_tracker.update(point, elapsed) {
                 if let Err(error) = cursor_zoom::zoom2x(&frame_buf, buffer, ow, oh, point) {
                     recording_error = Some(error);
                     break;
@@ -377,19 +403,25 @@ pub(super) fn run(
         #[cfg(windows)]
         if let Some(m) = &mixer {
             let due = ((media.saturating_sub(AUDIO_LAG)).as_secs_f64() * audio::RATE as f64) as i64;
-            if let Err(e) = write_audio_until(&mut encoder, m, &mut audio_written, due) {
-                let error = format!("snimanje: audio je odbijen — {e}");
-                log(&error);
-                recording_error = Some(error);
-                break;
+            match write_audio_until(&mut encoder, m, &mut audio_written, due) {
+                Ok(peak) => audio_window_peak = audio_window_peak.max(peak),
+                Err(e) => {
+                    let error = format!("snimanje: audio je odbijen — {e}");
+                    log(&error);
+                    recording_error = Some(error);
+                    break;
+                }
             }
         }
 
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         if let Some(mixer) = &mut mixer {
-            if let Err(error) = mixer.pump(&mut encoder, time_100ns + dur_100ns) {
-                recording_error = Some(error);
-                break;
+            match mixer.pump(&mut encoder, time_100ns + dur_100ns) {
+                Ok(peak) => audio_window_peak = audio_window_peak.max(peak),
+                Err(error) => {
+                    recording_error = Some(error);
+                    break;
+                }
             }
         }
 
@@ -401,6 +433,12 @@ pub(super) fn run(
         // ── HUD tick ~4x/s ──
         if last_tick.elapsed() >= Duration::from_millis(250) {
             last_tick = Instant::now();
+            #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+            {
+                ctl.audio_peak_permille
+                    .store(u64::from(audio_window_peak), Ordering::Relaxed);
+                audio_window_peak = 0;
+            }
             if let Ok(meta) = std::fs::metadata(path) {
                 ctl.size_bytes.store(meta.len(), Ordering::Relaxed);
             }
@@ -447,6 +485,11 @@ pub(super) fn run(
         "snimanje: prosječna obrada framea {:.1} ms (budžet {:.1} ms @ {fps} fps)",
         work_total.as_secs_f64() * 1000.0 / frames as f64,
         1000.0 / fps as f64
+    ));
+    log(&format!(
+        "Recording diagnostics: {} accepted frames; {} missed scheduled capture slots",
+        ctl.frames.load(Ordering::Relaxed),
+        ctl.missed_frame_slots.load(Ordering::Relaxed)
     ));
     // An unpublished Linux MP4 is discarded on cancellation or runtime error.
     if delayed_publication && (cancelled || recording_error.is_some()) {
@@ -508,6 +551,15 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_capture_counts_missed_slots_without_a_catchup_burst() {
+        let interval = Duration::from_millis(20);
+        assert_eq!(missed_slots(Duration::ZERO, interval), 0);
+        assert_eq!(missed_slots(Duration::from_millis(19), interval), 0);
+        assert_eq!(missed_slots(Duration::from_millis(20), interval), 1);
+        assert_eq!(missed_slots(Duration::from_millis(99), interval), 4);
+    }
 
     #[test]
     fn first_frame_deadline_rejects_empty_source_but_not_static_valid_frames() {
