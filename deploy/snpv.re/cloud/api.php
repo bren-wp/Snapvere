@@ -87,7 +87,8 @@ try {
     if ($action === 'account' && $method === 'GET') cloud_reply(200, [
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
         'uploadAllowed'=>cloud_upload_allowed($access),
-        'billingAvailable'=>$billing!==null && isset($access['hash']),
+        'billingAvailable'=>$current===null && $billing!==null && isset($access['hash']),
+        'billingSummary'=>$current===null ? cloud_billing_summary($access) : null,
         'hasSubscription'=>isset($access['billing']['subscription']),
         'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
         'deviceSession'=>$current!==null, 'sessionId'=>$current['id'] ?? null, 'sessionExpires'=>$current['expires'] ?? null,

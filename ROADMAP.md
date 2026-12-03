@@ -165,3 +165,5 @@ Hosted MP4 playback now has a range transport candidate without full video buffe
 Cloud copy session survives gallery batch-mode navigation, preserves visible active controls, links cancellation to the current scoped device lease, and uses bounded transient retry with authoritative server offsets. Explicit native approval and one-hour limit remain. Unattended restart scheduling, physical acceptance and production Cloud remain open.
 
 Cloud saved selections are independent of the loaded gallery page: all saved IDs resolve through native consent and integrity validation; the native upload source supplies its verified basename. Off-page selections are visible and removable. Persistent unattended scheduling still requires a separate authorized native lifecycle.
+
+Billing administration now supports role-gated provider reconciliation and last-verified subscription/latest invoice summaries; no manual grant from displayed status. Primary customer web view links to the existing hosted subscription and invoice portal. Live billing, native payment UX, background scheduler, signed activation/rollback and media integrity performance remain open.

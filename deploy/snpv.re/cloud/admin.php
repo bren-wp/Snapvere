@@ -5,6 +5,7 @@ require __DIR__.'/core.php';
 require __DIR__.'/accounts.php';
 require __DIR__.'/operator.php';
 require __DIR__.'/enrollment.php';
+require __DIR__.'/billing.php';
 
 cloud_headers();
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
@@ -59,6 +60,7 @@ function admin_summary(string $dir): array {
         'status'=>$state === null ? 'Legacy or invitation' : ($state['suspended'] ? 'Suspended' : (cloud_upload_allowed($state) ? 'Active' : 'Expired')),
         'quota'=>$state['quota'] ?? null, 'expires'=>$state['expires'] ?? null,
         'billing'=>$state !== null && array_key_exists('billing', $state), 'managed'=>$state !== null,
+        'billingSummary'=>$state===null ? null : cloud_billing_summary($state),
         'suspended'=>$state['suspended'] ?? false,
         'history'=>$state===null ? [] : cloud_operator_history($state),
     ];
@@ -70,7 +72,7 @@ try {
         $sent = $_POST['csrf'] ?? '';
         if (!is_string($sent) || !hash_equals($csrf, $sent)) admin_fail(403, 'Invalid request authorization');
         $action=$_POST['action'] ?? '';
-        if (!is_string($action) || !in_array($action,['invite','suspend','resume','entitlement'],true)) admin_fail(400,'Invalid operation');
+        if (!is_string($action) || !in_array($action,['invite','suspend','resume','entitlement','billing_refresh'],true)) admin_fail(400,'Invalid operation');
         if (!cloud_operator_can($role,$action)) admin_fail(403,'Insufficient permissions');
         if ($action==='invite') {
             $quota=filter_var($_POST['quota'] ?? '',FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -88,7 +90,14 @@ try {
                 $state=cloud_read_access($dir);
                 if ($state===null) admin_fail(409,'Account must be activated or migrated first');
                 try {
-                    cloud_operator_update($dir,$state,$user,$action,$_POST['quota'] ?? null,$_POST['expires'] ?? null);
+                    if ($action==='billing_refresh') {
+                        $config=cloud_billing_config();
+                        if ($config===null) admin_fail(503,'Billing unavailable');
+                        if (cloud_billing_state($state)===null) admin_fail(409,'No provider billing attached');
+                        cloud_billing_reconcile($config,$dir,$id,$state);
+                    } else {
+                        cloud_operator_update($dir,$state,$user,$action,$_POST['quota'] ?? null,$_POST['expires'] ?? null);
+                    }
                 } catch (InvalidArgumentException $error) { admin_fail(400,$error->getMessage()); }
                 catch (DomainException $error) { admin_fail(409,$error->getMessage()); }
                 error_log('Snapvere Cloud admin action: '.$action.' actor='.$user.' account='.$id);
@@ -156,6 +165,17 @@ try {
 <small>Stored bytes: <?= $row['used'] ?> · Quota bytes: <?= $row['quota'] ?? 'Unknown' ?> · Media: <?= $row['media'] ?> · Upload stages: <?= $row['pending'] ?> · Recovery markers: <?= $row['recovery'] ?></small>
 <small>Entitlement expiry: <?= $row['expires'] === null ? 'Unknown' : ($row['expires'] === 0 ? 'No expiry' : admin_escape(gmdate('Y-m-d H:i:s', $row['expires']).' UTC')) ?></small>
 <?php if ($row['managed']): ?>
+<?php if ($row['billing'] && cloud_operator_can($role,'billing_refresh')): ?>
+<?php if ($row['billingSummary']!==null): $summary=$row['billingSummary']; ?>
+<p>Provider subscription: <?= admin_escape($summary['status']) ?> · Last verified <?= admin_escape(gmdate('Y-m-d H:i:s',$summary['checkedAt']).' UTC') ?><?= $summary['cancelAtPeriodEnd'] ? ' · Ends at period close' : '' ?></p>
+<?php if ($summary['invoice']!==null): $invoice=$summary['invoice']; ?>
+<small>Latest invoice: <?= admin_escape($invoice['status']) ?> · Paid <?= $invoice['amountPaid'] ?> / Due <?= $invoice['amountDue'] ?> minor units (<?= admin_escape(strtoupper($invoice['currency'])) ?>)</small>
+<?php endif; else: ?><p>Provider status has not been verified yet.</p><?php endif; ?>
+<?php if (cloud_billing_config()!==null): ?>
+<form method="post" action="admin.php">
+<input type="hidden" name="csrf" value="<?= admin_escape($csrf) ?>"><input type="hidden" name="account" value="<?= admin_escape($id) ?>">
+<button name="action" value="billing_refresh">Refresh provider subscription</button></form>
+<?php endif; endif; ?>
 <?php if (cloud_operator_can($role,'suspend')): ?>
 <form method="post" action="admin.php">
 <input type="hidden" name="csrf" value="<?= admin_escape($csrf) ?>"><input type="hidden" name="account" value="<?= admin_escape($id) ?>">

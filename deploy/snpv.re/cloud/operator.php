@@ -28,7 +28,7 @@ function cloud_operator_config(): array {
 function cloud_operator_can(string $role, string $action): bool {
     return match ($action) {
         'suspend','resume' => in_array($role, ['admin','support'], true),
-        'entitlement' => in_array($role, ['admin','billing'], true),
+        'entitlement','billing_refresh' => in_array($role, ['admin','billing'], true),
         'invite' => $role === 'admin',
         default => false,
     };

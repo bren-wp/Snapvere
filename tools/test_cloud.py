@@ -166,6 +166,10 @@ with tempfile.TemporaryDirectory() as directory:
         admin_call(admin_action("suspend", operator_csrf("viewer")), operator="viewer", expected=403)
         admin_call(admin_action("entitlement", operator_csrf("support"), quota=8192, expires=0), operator="support", expected=403)
         admin_call(admin_action("suspend", operator_csrf("billing")), operator="billing", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("viewer")), operator="viewer", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("support")), operator="support", expected=403)
+        admin_call(admin_action("billing_refresh", operator_csrf("billing")), operator="billing", expected=503)
+        assert not json.loads(call("account",token=rotated))["billingSummary"]
         admin_call(admin_action("suspend", csrf), operator="support", expected=403)
         admin_call(admin_action("suspend", operator_csrf("support")), operator="support")
         call("list", token=rotated, expected=401)

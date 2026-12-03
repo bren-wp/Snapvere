@@ -32,6 +32,17 @@ async function refresh(expected = generation) {
   el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
   el("identity-verify").hidden = account.emailVerified || !account.emailPending;
   el("billing").hidden = !account.billingAvailable;
+  const summary=account.billingSummary;
+  let billingText="No verified provider subscription status yet.";
+  if(summary){
+    billingText="Subscription: "+summary.status+" · Last verified "+new Date(summary.checkedAt*1000).toLocaleString("en")
+      +(summary.cancelAtPeriodEnd?" · Ends at period close":"");
+    if(summary.invoice){
+      const invoice=summary.invoice;
+      billingText+=" · Latest invoice: "+invoice.status+" · Paid "+invoice.amountPaid+" / Due "+invoice.amountDue+" minor units ("+invoice.currency.toUpperCase()+")";
+    }
+  }
+  el("billing-summary").textContent=billingText;
   el("checkout").hidden = account.hasSubscription;
   el("portal").hidden = !account.hasSubscription;
   el("media").disabled = !account.uploadAllowed;

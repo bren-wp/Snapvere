@@ -34,4 +34,19 @@ check(stripe_paid_until(array_replace($sub,['status'=>'canceled']),$account,$sta
 check(stripe_hosted_url('https://checkout.stripe.com/c/pay/fixture','checkout.stripe.com')==='https://checkout.stripe.com/c/pay/fixture');
 try {stripe_hosted_url('https://checkout.stripe.com@evil.invalid/','checkout.stripe.com'); throw new LogicException('Unsafe URL accepted');}
 catch (RuntimeException $error) {check($error->getMessage()==='Invalid payment URL');}
-echo "Stripe billing signature, account binding, verified invoice periods and redirect validation PASS\n";
+$sub['cancel_at_period_end']=true;
+$sub['latest_invoice']+=['id'=>'in_fixture','currency'=>'eur','amount_due'=>100,'created'=>$now];
+$summary=stripe_subscription_summary($sub,$account,$state,$now);
+check($summary['status']==='active' && $summary['cancelAtPeriodEnd']===true);
+check($summary['invoice']===['status'=>'paid','currency'=>'eur','amountPaid'=>100,'amountDue'=>100,'created'=>$now]);
+$bad=$sub; $bad['latest_invoice']['customer']='cus_other';
+check(stripe_invoice_summary($bad,$state)===null);
+$bad=$sub; $bad['latest_invoice']['livemode']=true;
+check(stripe_invoice_summary($bad,$state)===null);
+$bad=$sub; $bad['latest_invoice']['currency']='<x>';
+check(stripe_invoice_summary($bad,$state)===null);
+$stored=$state+['started'=>$now,'quota'=>8192,'summary'=>$summary,'customer'=>'cus_fixture'];
+$stored['summary']['invoice']['secret']='must not be exposed';
+check(cloud_billing_summary(['billing'=>$stored])===$summary);
+check(cloud_billing_summary([])===null);
+echo "Stripe billing signature, account binding, verified invoice periods, summary privacy and redirect validation PASS\n";

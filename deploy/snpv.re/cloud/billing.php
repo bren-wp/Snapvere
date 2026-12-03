@@ -102,6 +102,50 @@ function stripe_paid_until(array $subscription, string $account, array $state, i
     }
     return null;
 }
+// Read-only provider snapshot. It never grants entitlement and contains no
+// customer contact, payment method, hosted invoice URL or provider secret.
+function stripe_invoice_summary(array $subscription,array $state): ?array {
+    $invoice=$subscription['latest_invoice'] ?? null;
+    if (!is_array($invoice) || !stripe_id($invoice['id'] ?? null,'in')
+        || ($invoice['customer'] ?? null)!==($subscription['customer'] ?? '')
+        || ($invoice['livemode'] ?? null)!==$state['live']
+        || !in_array($invoice['status'] ?? null,['draft','open','paid','uncollectible','void'],true)
+        || !is_string($invoice['currency'] ?? null) || !preg_match('/\A[a-z]{3}\z/D',$invoice['currency'])
+        || !is_int($invoice['amount_paid'] ?? null) || $invoice['amount_paid']<0
+        || !is_int($invoice['amount_due'] ?? null) || $invoice['amount_due']<0
+        || !is_int($invoice['created'] ?? null) || $invoice['created']<1) return null;
+    return ['status'=>$invoice['status'],'currency'=>$invoice['currency'],
+        'amountPaid'=>$invoice['amount_paid'],'amountDue'=>$invoice['amount_due'],'created'=>$invoice['created']];
+}
+function stripe_subscription_summary(array $subscription,string $account,array $state,int $now): array {
+    if (!stripe_binding_matches($subscription,$account,$state)
+        || !stripe_id($subscription['customer'] ?? null,'cus')
+        || !in_array($subscription['status'] ?? null,['incomplete','incomplete_expired','trialing','active','past_due','canceled','unpaid','paused'],true)
+        || !is_bool($subscription['cancel_at_period_end'] ?? null))
+        throw new RuntimeException('Invalid subscription summary');
+    return ['checkedAt'=>$now,'status'=>$subscription['status'],
+        'cancelAtPeriodEnd'=>$subscription['cancel_at_period_end'],'invoice'=>stripe_invoice_summary($subscription,$state)];
+}
+function cloud_billing_summary(array $access): ?array {
+    $state=cloud_billing_state($access);
+    $value=$state['summary'] ?? null;
+    if ($value===null) return null;
+    if (!is_array($value) || !is_int($value['checkedAt'] ?? null) || $value['checkedAt']<1
+        || !in_array($value['status'] ?? null,['incomplete','incomplete_expired','trialing','active','past_due','canceled','unpaid','paused'],true)
+        || !is_bool($value['cancelAtPeriodEnd'] ?? null)) throw new RuntimeException('Invalid stored subscription summary');
+    $invoice=$value['invoice'] ?? null;
+    if ($invoice!==null) {
+        if (!is_array($invoice) || !in_array($invoice['status'] ?? null,['draft','open','paid','uncollectible','void'],true)
+            || !is_string($invoice['currency'] ?? null) || !preg_match('/\A[a-z]{3}\z/D',$invoice['currency'])
+            || !is_int($invoice['amountPaid'] ?? null) || $invoice['amountPaid']<0
+            || !is_int($invoice['amountDue'] ?? null) || $invoice['amountDue']<0
+            || !is_int($invoice['created'] ?? null) || $invoice['created']<1) throw new RuntimeException('Invalid stored invoice summary');
+        $invoice=['status'=>$invoice['status'],'currency'=>$invoice['currency'],'amountPaid'=>$invoice['amountPaid'],
+            'amountDue'=>$invoice['amountDue'],'created'=>$invoice['created']];
+    }
+    return ['checkedAt'=>$value['checkedAt'],'status'=>$value['status'],
+        'cancelAtPeriodEnd'=>$value['cancelAtPeriodEnd'],'invoice'=>$invoice];
+}
 function stripe_hosted_url(mixed $url, string $host): string {
     if (!is_string($url) || strlen($url)>4096) throw new RuntimeException('Invalid payment URL');
     $parts = parse_url($url);
@@ -131,7 +175,9 @@ function cloud_billing_reconcile(array $config, string $directory, string $accou
         || !stripe_id($sub['customer'] ?? null,'cus')
         || (isset($state['customer']) && $state['customer']!==$sub['customer'])) throw new RuntimeException('Subscription binding mismatch');
     $state['subscription']=$subscription; $state['customer']=$sub['customer'];
-    $paid = stripe_paid_until($sub,$account,$state,time());
+    $checked=time();
+    $state['summary']=stripe_subscription_summary($sub,$account,$state,$checked);
+    $paid = stripe_paid_until($sub,$account,$state,$checked);
     if ($paid!==null) {
         $access['quota']=$state['quota']; $access['expires']=$paid; $state['paid']=true;
     } elseif (($state['paid'] ?? false)===true) {
