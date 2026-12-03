@@ -37,6 +37,26 @@ pub struct ManualCollection {
     pub count: u64,
 }
 
+/// Keyset continuation for an explicit full-library indexing pass.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaIndexCursor {
+    pub after_id: String,
+    pub revision: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaIndexPage {
+    pub total: u64,
+    pub processed: u64,
+    pub observed: u64,
+    pub visual: u64,
+    pub visual_unavailable: u64,
+    pub unavailable: u64,
+    pub next: Option<MediaIndexCursor>,
+}
+
 /// Continuation bound to a gallery revision and current reference bytes.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

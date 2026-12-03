@@ -152,6 +152,7 @@ export const ipc = {
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
+  indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),
   findExactMediaDuplicates: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id, cursor }),
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),

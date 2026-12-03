@@ -181,6 +181,7 @@ pub fn run() {
             commands::rename_gallery_media,
             commands::move_gallery_media,
             commands::verify_gallery_media,
+            commands::index_media_library,
             commands::find_exact_media_duplicates,
             commands::find_similar_media,
             commands::duplicate_gallery_media,

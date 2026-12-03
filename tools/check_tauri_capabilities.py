@@ -121,6 +121,7 @@ protected_ipc = {
     "rename_gallery_media": ["home"],
     "move_gallery_media": ["home"],
     "verify_gallery_media": ["home"],
+    "index_media_library": ["home"],
     "find_exact_media_duplicates": ["home"],
     "find_similar_media": ["home"],
     "duplicate_gallery_media": ["home"],

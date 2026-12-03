@@ -14,6 +14,7 @@ mod batch_metadata;
 mod collections;
 mod duplicates;
 mod manual_collections;
+mod media_index;
 mod naming;
 mod search;
 mod visual_index;
@@ -75,7 +76,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=9).contains(&version),
+            (0..=10).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -239,7 +240,8 @@ impl Db {
         collections::ensure(&tx)?;
         manual_collections::ensure(&tx)?;
         visual_index::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 9)?;
+        media_index::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 10)?;
         tx.commit()?;
         Ok(())
     }
@@ -1107,6 +1109,45 @@ mod gallery_tests {
     }
 
     #[test]
+    fn library_index_pages_and_observed_digests_are_not_attestations() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for i in 0..70 {
+            db.insert(&shot(&format!("item-{i:03}"), i))?;
+        }
+        let revision = db.gallery_revision()?;
+        let (total, processed, first) = db.index_page("")?;
+        assert_eq!((total, processed, first.len()), (70, 0, 32));
+        let (_, processed, second) = db.index_page(&first.last().unwrap().id)?;
+        assert_eq!((processed, second.len()), (32, 32));
+        let (_, processed, last) = db.index_page(&second.last().unwrap().id)?;
+        assert_eq!((processed, last.len()), (64, 6));
+        let digest = "a".repeat(64);
+        db.store_observed_digest("item-000", &digest)?;
+        assert_eq!(db.gallery_revision()?, revision);
+        let attested: i64 = db.conn.query_row(
+            "SELECT count(*) FROM media_integrity WHERE screenshot_id = 'item-000'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(attested, 0);
+        let actual: String = db.conn.query_row(
+            "SELECT digest FROM observed_media_digests WHERE media_id = 'item-000'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(actual, digest);
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'item-000'", [])?;
+        let count: i64 = db.conn.query_row(
+            "SELECT count(*) FROM observed_media_digests",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 0);
+        Ok(())
+    }
+
+    #[test]
     fn visual_index_reopens_and_never_reuses_a_different_digest() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("gallery.sqlite");
@@ -1957,7 +1998,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 9);
+                assert_eq!(version, 10);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

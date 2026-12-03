@@ -119,3 +119,5 @@ Schema v9 adds a persistent derived visual fingerprint cache that is reused only
 Batch move now uses a single native folder picker, same-volume relocation journals and per-file reporting; picker cancellation preserves the selection. Cross-volume move, batch deletion, active cancellation and native QA remain open.
 
 Batch removal now requires native consent for the exact selection and uses the existing per-file deletion journal. Batch duplication, move and removal support ticket-scoped cooperative stop at file transaction boundaries; completed operations are not rolled back. Cross-volume moves and mid-file cancellation still require dedicated acceptance.
+
+Schema v10 introduces an explicit full-library indexing pass with separate observed SHA-256 data and verified visual-cache population. Bounded pages expose failures and stop at page boundaries; indexing does not attest legacy content. Native mixed-media acceptance, indexed candidate optimization and large-file work remain open.

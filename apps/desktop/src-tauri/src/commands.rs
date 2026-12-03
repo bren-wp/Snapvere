@@ -13,6 +13,7 @@ mod image_export;
 mod media_copy;
 mod media_duplicates;
 mod media_import;
+mod media_index;
 mod pro_batch;
 mod record_windows;
 mod visual_similarity;
@@ -2337,6 +2338,19 @@ pub async fn verify_gallery_media(
     })
     .await
     .map_err(estr)?
+}
+
+/// Index one bounded page of the local library, without changing original files.
+#[tauri::command]
+pub async fn index_media_library(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    cursor: Option<crate::models::MediaIndexCursor>,
+) -> Result<crate::models::MediaIndexPage, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || media_index::scan(&app, cursor))
+        .await
+        .map_err(estr)?
 }
 
 /// Compare actual file bytes against same-size gallery candidates off the UI thread.

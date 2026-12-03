@@ -29,6 +29,20 @@ export interface Region {
   height: number;
 }
 
+export interface MediaIndexCursor {
+  afterId: string;
+  revision: string;
+}
+export interface MediaIndexPage {
+  total: number;
+  processed: number;
+  observed: number;
+  visual: number;
+  visualUnavailable: number;
+  unavailable: number;
+  next: MediaIndexCursor | null;
+}
+
 export interface DuplicateScanCursor {
   offset: number;
   revision: string;

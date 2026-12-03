@@ -3,7 +3,7 @@
 use super::*;
 use crate::models::{DuplicateMatch, DuplicateReport, DuplicateScanCursor};
 
-const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
 
 struct Fingerprint {
@@ -82,6 +82,10 @@ fn read_fingerprint(state: &AppState, shot: &Screenshot) -> Result<(Fingerprint,
         .store_visual_fingerprint(&shot.id, &digest, result.aspect, &result.rgb)
         .map_err(estr)?;
     Ok((result, digest))
+}
+
+pub(super) fn index_image(state: &AppState, shot: &Screenshot) -> Result<String, String> {
+    read_fingerprint(state, shot).map(|(_, digest)| digest)
 }
 
 pub(super) fn find(
