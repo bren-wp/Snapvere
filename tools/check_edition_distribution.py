@@ -96,8 +96,38 @@ for required in ("BatchPreset", "MAX_IMAGE_PIXELS", "MAX_IMAGE_BYTES", "transfor
 for preset in ("original", "png", "png1280", "png1920", "png3840", "webp", "webp1280", "webp1920"):
     assert f'"{preset}"' in native and f'value="{preset}"' in pro_home, f"Missing export preset: {preset}"
 saved_workspaces = read("apps/desktop/src/lib/proSavedWorkspaces.ts")
-for feature in ("saveCollection", "saveExportProfile", "deleteCollection", "deleteExportProfile"):
-    assert feature in saved_workspaces and feature in pro_home, f"Missing Pro saved workspace capability: {feature}"
+for feature in ("saveExportProfile", "deleteExportProfile"):
+    assert feature in saved_workspaces and feature in pro_home, f"Missing saved export profile capability: {feature}"
+# Smart collections moved from WebView persistence to native transactional SQLite.
+# Retain the legacy reader for migration, require all replacement IPC handlers
+# and verify that the actual Home workspace invokes those replacements.
+assert "readCollections()" in pro_home
+smart_catalog = read("apps/desktop/src-tauri/src/db/collections.rs")
+ipc_source = read("apps/desktop/src/lib/ipc.ts")
+for frontend_call, command, db_method in (
+    ("loadSmartCollections", "load_smart_collections", "import_smart_collections"),
+    ("saveSmartCollection", "save_smart_collection", "save_smart_collection"),
+    ("removeSmartCollection", "remove_smart_collection", "remove_smart_collection"),
+):
+    assert f"ipc.{frontend_call}(" in pro_home
+    assert f'"{command}"' in ipc_source and f"commands::{command}" in lib
+    assert f".{db_method}(" in commands and f"fn {db_method}(" in smart_catalog
+assert "unchecked_transaction()" in smart_catalog and "tx.commit()?" in smart_catalog
+assert "collection_migration" in smart_catalog
+manual_catalog = read("apps/desktop/src-tauri/src/db/manual_collections.rs")
+manual_panel = read("apps/desktop/src/components/home/ManualCollections.tsx")
+assert "<ManualCollections" in pro_home
+for frontend_call, command in (
+    ("listManualCollections", "list_manual_collections"),
+    ("createManualCollection", "create_manual_collection"),
+    ("removeManualCollection", "remove_manual_collection"),
+    ("changeManualCollectionMembers", "change_manual_collection_members"),
+):
+    assert f"ipc.{frontend_call}(" in manual_panel
+    assert f'"{command}"' in ipc_source and f"commands::{command}" in lib
+assert "manual_collection_members" in manual_catalog
+assert "unchecked_transaction()" in manual_catalog and "tx.commit()?" in manual_catalog
+assert "ipc.changeBatchMediaTag(" in pro_home and "commands::change_batch_media_tag" in lib
 assert "SAVED_LIMIT = 12" in saved_workspaces
 assert "BatchImageScratch" in native and "try_reserve_exact" in native
 assert "tests/proSavedWorkspaces.test.mjs" in read("apps/desktop/package.json")

@@ -39,6 +39,8 @@ TAURI_PREVIEW = r"""
   let smartCollections = [];
   let importedCollections = false;
   let nameTemplate = "Snapvere_{seq}";
+  let manualCollections = [];
+  const manualMembers = new Map();
   async function previewRgbaPacket() {
     const img = new Image();
     img.src = window.__SNAPVERE_PREVIEW_FRAME_URL;
@@ -112,7 +114,29 @@ TAURI_PREVIEW = r"""
         smartCollections = smartCollections.filter(item => item.name !== args.name);
         return structuredClone(smartCollections);
       }
-      if (command === "list_manual_collections") return [];
+      if (command === "list_manual_collections") {
+        return manualCollections.map(item => ({ ...item, count: manualMembers.get(item.id).size }));
+      }
+      if (command === "create_manual_collection") {
+        const entry = { id: crypto.randomUUID(), name: args.name, count: 0 };
+        manualCollections.push(entry);
+        manualMembers.set(entry.id, new Set());
+        return entry;
+      }
+      if (command === "remove_manual_collection") {
+        manualCollections = manualCollections.filter(item => item.id !== args.id);
+        manualMembers.delete(args.id);
+        return null;
+      }
+      if (command === "change_manual_collection_members") {
+        const members = manualMembers.get(args.id);
+        if (!members) throw new Error("Missing collection fixture");
+        for (const id of args.ids) {
+          if (args.add) members.add(id); else members.delete(id);
+        }
+        window.__SNAPVERE_TEST_MANUAL_MEMBERS = [...members];
+        return null;
+      }
       if (command === "get_media_name_template") return nameTemplate;
       if (command === "set_media_name_template") {
         nameTemplate = args.template;
@@ -649,6 +673,23 @@ with sync_playwright() as p:
                         "ids": ["parity-image", "parity-recording"], "tag": "preview-tag", "add": True
                     }
                     metadata.locator("summary").click()
+                    manual = gallery.locator("details").filter(has=gallery.get_by_text("My collections", exact=False))
+                    manual.locator("summary").click()
+                    manual.get_by_role("textbox", name="Collection name").fill("Preview project")
+                    manual.get_by_role("button", name="Create", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for()
+                    manual.get_by_role("button", name="Add selection", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 2", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_MANUAL_MEMBERS") == [
+                        "parity-image", "parity-recording"
+                    ]
+                    manual.get_by_role("button", name="Remove selection", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for()
+                    manual.get_by_role("button", name="Delete collection", exact=True).click()
+                    manual.get_by_text("Delete collection only? Media files will be retained.", exact=True).wait_for()
+                    manual.get_by_role("button", name="Delete collection", exact=True).last.click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for(state="hidden")
+                    manual.locator("summary").click()
                     export_button = gallery.get_by_role("button", name="Export to folder", exact=True)
                     export_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS?.length === 1")
