@@ -1,7 +1,8 @@
 // Snapvere by Brendigo
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { MoreHorizontal, Video, Play, Star, Image as ImageIcon } from "lucide-react";
+import { MoreHorizontal, Video, Play, Star, Grip, Image as ImageIcon } from "lucide-react";
+import { dragCopy } from "../../lib/dragCopy";
 import type { Screenshot } from "../../lib/types";
 import { isVideo } from "../../lib/types";
 import { useLanguage } from "../../lib/LanguageProvider";
@@ -91,6 +92,7 @@ export default function CaptureCard({
   nativeMp4 = false,
   onOpen,
   onOpenMenu,
+  onDragOut,
   onFavorite,
   selected,
   onToggleSelect,
@@ -101,6 +103,7 @@ export default function CaptureCard({
   nativeMp4?: boolean;
   onOpen: () => void;
   onOpenMenu: () => void;
+  onDragOut?: () => Promise<void>;
   onFavorite: (favorite: boolean) => Promise<void>;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -115,6 +118,9 @@ export default function CaptureCard({
   const favorite = isFavoriteMedia(shot.tags);
   const tags = userMediaTags(shot.tags);
   const favoriteLock = useRef(false);
+  const dragOrigin = useRef<{ id: number; x: number; y: number } | null>(null);
+  const dragLock = useRef(false);
+  const dragLabel = dragCopy(language).out;
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const favoriteLabel = favorite ? galleryText.removeFavorite : galleryText.addFavorite;
   return (
@@ -188,6 +194,30 @@ export default function CaptureCard({
         <Star size={15} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
       </button>
       <div className="snapvere-gallery-card-actions absolute right-2 top-2 z-10 flex gap-1">
+        {onDragOut && <button type="button" aria-label={dragLabel + ": " + shot.name} title={dragLabel}
+          className="grid h-8 w-8 touch-none cursor-grab place-items-center rounded-full bg-black/65 text-white hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-accent"
+          onClick={event => event.stopPropagation()}
+          onPointerDown={event => {
+            if (event.button !== 0 || event.pointerType !== "mouse" || dragLock.current) return;
+            event.stopPropagation();
+            dragOrigin.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={event => {
+            const origin = dragOrigin.current;
+            if (!origin || origin.id !== event.pointerId || dragLock.current || (event.buttons & 1) === 0) return;
+            if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6) return;
+            dragOrigin.current = null;
+            dragLock.current = true;
+            event.preventDefault();
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+            void onDragOut().finally(() => { dragLock.current = false; });
+          }}
+          onPointerUp={() => { dragOrigin.current = null; }}
+          onPointerCancel={() => { dragOrigin.current = null; }}
+          onLostPointerCapture={() => { dragOrigin.current = null; }}>
+          <Grip size={16} aria-hidden="true" />
+        </button>}
         <button type="button" onClick={event => { event.stopPropagation(); onOpenMenu(); }}
           aria-haspopup="dialog" title={properties.actions}
           aria-label={properties.actions + ": " + shot.name}

@@ -4,6 +4,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { clipboardImportCopy, localImportCopy } from "../lib/clipboardImportCopy";
+import { dragCopy } from "../lib/dragCopy";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
@@ -104,6 +105,8 @@ export default function Home() {
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
+  const dragText = dragCopy(language);
+  const [dropBusy, setDropBusy] = useState(false);
   const [nativeFileOperations, setNativeFileOperations] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
@@ -319,6 +322,12 @@ export default function Home() {
         }
       }),
       listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
+      listen<boolean>("snapvere:drop-busy", event => setDropBusy(event.payload)),
+      listen<{ imported: number; rejected: number }>("snapvere:drop-result", event => {
+        setDropBusy(false);
+        setToast(dragCopy(language).result + ": " + event.payload.imported + " · " + dragCopy(language).rejected + ": " + event.payload.rejected);
+        void load();
+      }),
       listen<string>("snapvere:toast", (e) => setToast(t(e.payload))),
       listen<string>("snapvere:recording-error", (e) => setRecordingError(e.payload)),
     ];
@@ -838,12 +847,13 @@ export default function Home() {
               <ClipboardPaste size={16} aria-hidden="true" />
               <span>{clipboardText.action}</span>
             </button>
-            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy}
+            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
               aria-label={importText.action} title={importText.action}
               className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
               <FolderOpen size={16} aria-hidden="true" />
               <span>{importText.action}</span>
             </button>
+            <span role="status" className="text-xs text-muted">{dropBusy ? dragText.importing : dragText.drop}</span>
           </div>
         </div>
       </section>
@@ -1049,6 +1059,12 @@ export default function Home() {
                 nativeMp4={nativeMp4Preview}
                 onOpen={() => setViewId(s.id)}
                 onOpenMenu={() => setMediaActions(s)}
+                onDragOut={nativeFileOperations && !proExportBusy && !dropBusy ? async () => {
+                  try {
+                    const ids = proBatchMode && proSelected.has(s.id) ? [...proSelected] : [s.id];
+                    await ipc.dragGalleryMedia(ids);
+                  } catch { setToast(dragText.failed); }
+                } : undefined}
                 onFavorite={async favorite => {
                   try { await ipc.setMediaFavorite(s.id, favorite); await load(); }
                   catch { setToast(galleryText.favoriteFailed); }

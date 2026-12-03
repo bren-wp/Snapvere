@@ -4233,6 +4233,7 @@ dependencies = [
  "chrono",
  "flate2",
  "gif",
+ "gtk",
  "image",
  "libc",
  "pkg-config",

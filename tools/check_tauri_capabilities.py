@@ -106,6 +106,7 @@ protected_ipc = {
     "capture_fullscreen": ["home"],
     "import_clipboard_image": ["home"],
     "import_local_image": ["home"],
+    "drag_gallery_media": ["home"],
     "save_edited_image": ["overlay", "editor"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
@@ -214,3 +215,10 @@ assert "Ok(selected == ACCEPT_BUTTON)" in native_consent
 assert ".blocking_show()" in native_consent
 restore_source = commands.split("pub async fn restore_latest_quarantined_capture(", 1)[1].split("#[tauri::command]", 1)[0]
 assert restore_source.index("crate::native_consent::confirm(") < restore_source.index("if !confirmed") < restore_source.index("crate::gallery_delete::restore_quarantined(")
+
+# Drop paths originate only in the native WebView event; drag-out is ID-based.
+drag_source = (native_root / "commands" / "media_drag.rs").read_text(encoding="utf-8")
+assert "WebviewEvent::DragDrop" in registry and "commands::native_media_drop(" in registry
+assert 'webview.label() != "home"' in registry
+assert "media_import::import_path(" in drag_source and "gallery_helpers::media_path(" in drag_source
+assert "DROPEFFECT_COPY" in drag_source and "DragAction::COPY" in drag_source

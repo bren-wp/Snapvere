@@ -153,6 +153,7 @@ pub fn run() {
             commands::copy_base64_to_clipboard,
             commands::import_clipboard_image,
             commands::import_local_image,
+            commands::drag_gallery_media,
             commands::start_recording,
             commands::stop_recording,
             commands::cancel_recording,
@@ -219,6 +220,14 @@ pub fn run() {
         // ── window lifecycle: X na glavnom prozoru SAKRIJE (tray app), ne uništi ──
         // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home (tray klik,
         // hotkey, single-instance) više ne može vratiti. Pravi izlaz = tray "Quit".
+        .on_webview_event(|webview, event| {
+            if webview.label() != "home" {
+                return;
+            }
+            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                commands::native_media_drop(webview.app_handle(), paths.clone());
+            }
+        })
         .on_window_event(|window, event| {
             // Klik na sloj za crtanje ga aktivira i digne iznad HUD-a → HUD odmah natrag na vrh,
             // inače "Stop" ispod njega postane nedostupan (i svaki klik crta).

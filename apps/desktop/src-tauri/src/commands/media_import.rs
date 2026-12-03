@@ -32,17 +32,19 @@ pub(super) fn pick_image(
         return Ok(None);
     };
     let path = selected.into_path().map_err(estr)?;
-    let (file, size) = crate::pinned_directory::open_bounded_source(
-        &path,
-        gallery_helpers::MAX_CLIPBOARD_FILE_BYTES,
-    )?;
+    import_path(app, &path).map(Some)
+}
+
+pub(super) fn import_path(app: &AppHandle, path: &Path) -> Result<Screenshot, String> {
+    let (file, size) =
+        crate::pinned_directory::open_bounded_source(path, gallery_helpers::MAX_CLIPBOARD_FILE_BYTES)?;
     if size == 0 {
         return Err("Empty image".into());
     }
     let bytes = gallery_helpers::read_image_source(file, size)?;
     let (ext, preview) = decode_media(&bytes, size)?;
     let state = app.state::<AppState>();
-    save_encoded_to_gallery(app, &state, &preview, CaptureSource::Import, ext, &bytes).map(Some)
+    save_encoded_to_gallery(app, &state, &preview, CaptureSource::Import, ext, &bytes)
 }
 
 fn decode_media(bytes: &[u8], size: u64) -> Result<(&'static str, image::RgbaImage), String> {

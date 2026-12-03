@@ -11,6 +11,7 @@ mod batch_control;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
+mod media_drag;
 mod media_duplicates;
 mod media_import;
 mod media_index;
@@ -1547,6 +1548,23 @@ pub async fn import_local_image(
     })
     .await
     .map_err(estr)?
+}
+
+/// Trusted OS-originated drop; no renderer command accepts arbitrary import paths.
+pub(crate) fn native_media_drop(app: &AppHandle, paths: Vec<PathBuf>) {
+    media_drag::import_drop(app, paths);
+}
+
+/// Copy registered media into another application through the OS drag protocol.
+#[tauri::command]
+pub async fn drag_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    media_drag::start(app, window, ids).await
 }
 
 // ─────────────────────────── snimanje ekrana ───────────────────────────

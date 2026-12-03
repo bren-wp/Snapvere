@@ -121,3 +121,5 @@ Batch move now uses a single native folder picker, same-volume relocation journa
 Batch removal now requires native consent for the exact selection and uses the existing per-file deletion journal. Batch duplication, move and removal support ticket-scoped cooperative stop at file transaction boundaries; completed operations are not rolled back. Cross-volume moves and mid-file cancellation still require dedicated acceptance.
 
 Schema v10 introduces an explicit full-library indexing pass with separate observed SHA-256 data and verified visual-cache population. Bounded pages expose failures and stop at page boundaries; indexing does not attest legacy content. Native mixed-media acceptance, indexed candidate optimization and large-file work remain open.
+
+Native drag-in now reuses the bounded media import journal; native drag-out offers copy-only registered gallery files through Windows Shell and GTK. Physical desktop drag acceptance, Linux Wayland behavior, large media and cross-volume recovery remain open.
