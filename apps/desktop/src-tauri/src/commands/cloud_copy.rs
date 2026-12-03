@@ -127,11 +127,7 @@ pub struct CloudCopyUpload {
     pub name: String,
 }
 
-pub(super) fn upload(
-    app: &AppHandle,
-    session: &str,
-    id: &str,
-) -> Result<CloudCopyUpload, String> {
+pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCopyUpload, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
     let expected = {
         let slot = lock(&SESSION);

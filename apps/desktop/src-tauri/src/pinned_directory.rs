@@ -101,7 +101,10 @@ impl PinnedDirectory {
         #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
-            let directory = self._directory.try_clone().map_err(|error| error.to_string())?;
+            let directory = self
+                ._directory
+                .try_clone()
+                .map_err(|error| error.to_string())?;
             Ok(Self {
                 path: PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())),
                 _directory: directory,

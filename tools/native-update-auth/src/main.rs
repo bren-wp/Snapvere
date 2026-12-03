@@ -27,4 +27,3 @@ fn verify(args: &[String]) -> io::Result<()> {
 fn main() -> io::Result<()> {
     verify(&std::env::args().skip(1).collect::<Vec<_>>())
 }
-

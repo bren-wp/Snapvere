@@ -3070,8 +3070,7 @@ pub async fn begin_cloud_download(
         };
         let folder = selected.into_path().map_err(estr)?;
         let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
-        crate::update_download::cloud_begin(pinned, &id, &format, size, &sha256)
-            .map(Some)
+        crate::update_download::cloud_begin(pinned, &id, &format, size, &sha256).map(Some)
     })
     .await
     .map_err(estr)?

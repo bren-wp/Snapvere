@@ -233,8 +233,14 @@ pub fn authenticate_catalog(
         || catalog.channel != "stable"
         || next <= current
         || catalog.packages.len() > PACKAGE_NAMES.len()
-        || catalog.notes.as_ref().is_some_and(|notes| notes.chars().count() > 800)
-        || catalog.download_url.as_deref().is_some_and(|url| url != "https://snapvere.com/download/tauri/")
+        || catalog
+            .notes
+            .as_ref()
+            .is_some_and(|notes| notes.chars().count() > 800)
+        || catalog
+            .download_url
+            .as_deref()
+            .is_some_and(|url| url != "https://snapvere.com/download/tauri/")
     {
         return Err(invalid("Invalid catalog identity or version"));
     }
@@ -313,11 +319,26 @@ mod tests {
         assert!(check(&raw, &fingerprint, "windows-pro", "1.0.1").is_err());
         assert!(check(&raw, &fingerprint, "windows-pro", "0.9.9").is_err());
         assert!(check(&raw, &"0".repeat(64), "windows-pro", "1.0.0").is_err());
-        assert!(check(&serde_json::to_vec(&catalog).unwrap(), &fingerprint, "windows-pro", "1.0.0").is_err());
+        assert!(check(
+            &serde_json::to_vec(&catalog).unwrap(),
+            &fingerprint,
+            "windows-pro",
+            "1.0.0"
+        )
+        .is_err());
         let mut tampered: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        let altered = tampered["signed"].as_str().unwrap().replace("32768", "32769");
+        let altered = tampered["signed"]
+            .as_str()
+            .unwrap()
+            .replace("32768", "32769");
         tampered["signed"] = altered.into();
-        assert!(check(&serde_json::to_vec(&tampered).unwrap(), &fingerprint, "windows-pro", "1.0.0").is_err());
+        assert!(check(
+            &serde_json::to_vec(&tampered).unwrap(),
+            &fingerprint,
+            "windows-pro",
+            "1.0.0"
+        )
+        .is_err());
         catalog["packages"] = serde_json::json!([package.clone(), package]);
         assert!(check(&signed(&catalog), &fingerprint, "windows-pro", "1.0.0").is_err());
         catalog["packages"] = serde_json::json!([]);
@@ -339,7 +360,8 @@ mod tests {
                 "base_size": 65536, "new_size": 65536,
                 "base_sha256": "b".repeat(64), "new_sha256": "c".repeat(64)
             }
-        })).unwrap();
+        }))
+        .unwrap();
         let mut msg = DOMAIN.to_vec();
         msg.extend_from_slice(&raw);
         let sig = key.sign(&msg).to_bytes();

@@ -47,7 +47,9 @@ fn catalog_der(key: &str) -> Result<Vec<u8>, String> {
     {
         return Err("Invalid native update key".into());
     }
-    let mut der = vec![0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    let mut der = vec![
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+    ];
     for index in (0..64).step_by(2) {
         der.push(u8::from_str_radix(&key[index..index + 2], 16).map_err(|e| e.to_string())?);
     }
@@ -373,7 +375,10 @@ mod tests {
         download.write(0, &STANDARD.encode(bytes))?;
         download.finish()?;
         assert!(!folder.join("copy.png").exists());
-        assert_eq!(std::fs::read(moved.join("copy.png")).map_err(|e| e.to_string())?, bytes);
+        assert_eq!(
+            std::fs::read(moved.join("copy.png")).map_err(|e| e.to_string())?,
+            bytes
+        );
         let (file, size) = crate::pinned_directory::open_pinned_child(
             &directory,
             std::ffi::OsStr::new("copy.png"),
@@ -416,7 +421,9 @@ mod tests {
         }
         assert!(admit_catalog(&catalog, key, pin, "1.0.8", name, 1025, &digest).is_err());
         assert!(admit_catalog(&catalog, key, pin, "1.0.9", name, 1024, &digest).is_err());
-        assert!(admit_catalog(&catalog, key, &"0".repeat(64), "1.0.8", name, 1024, &digest).is_err());
+        assert!(
+            admit_catalog(&catalog, key, &"0".repeat(64), "1.0.8", name, 1024, &digest).is_err()
+        );
         assert!(admit_catalog(signed, key, pin, "1.0.8", name, 1024, &digest).is_err());
     }
 

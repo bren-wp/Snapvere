@@ -55,7 +55,8 @@ for base, suffixes in ((SITE, {".html", ".js", ".css"}), (APP / "src", {".html",
             assert domain not in content, (
                 f"GitHub references must not appear in the public UI: {file.relative_to(ROOT)}"
             )
-# Every hardcoded HTTP(S) endpoint in shipped app source must be first-party.
+# Hardcoded HTTP(S) endpoints must be first-party. Only the exact hosted
+# payment origin validator in cloudBilling.ts may reference Stripe origins.
 # 127.0.0.1/asset.localhost/ipc.localhost are development/native media origins,
 # not navigable public support/download links.
 allowed_app_hosts = {
@@ -68,6 +69,13 @@ for source_file in (APP / "src").rglob("*"):
     content = source_file.read_text(encoding="utf-8")
     for endpoint in re.findall(r"""https?://[^\s"\'`<>)]+""", content):
         host = urlparse(endpoint.rstrip("),;")).hostname
+        # These are validation origins, not arbitrary external navigation targets.
+        # The Home opener capability independently restricts both HTTPS hosts.
+        if (source_file == APP / "src/lib/cloudBilling.ts"
+                and endpoint in {"https://billing.stripe.com", "https://checkout.stripe.com"}
+                and 'const origin=portal?"https://billing.stripe.com":"https://checkout.stripe.com";' in content
+                and content.count(endpoint) == 1):
+            continue
         assert host in allowed_app_hosts, (
             f"Nonofficial external URL in shipped UI: {source_file.relative_to(ROOT)}: {endpoint}"
         )
@@ -81,7 +89,8 @@ for unused, capability in (("tauri_plugin_fs::init()", "fs:default"),
 
 # UI shortcut and image clipboard APIs are handled in native Rust commands.
 # Dialog and WebView creation grants are scoped by check_tauri_capabilities.py;
-# only Settings can open the capture-folder picker, manage autostart or use opener.
+# only Settings can open the capture-folder picker or manage autostart;
+# Home may open only hosted payment URLs via its separately scoped capability.
 for unexpected in (
     "global-shortcut:default", "autostart:default", "opener:default",
     "clipboard-manager:allow-write-text", "clipboard-manager:allow-write-image",
@@ -106,7 +115,11 @@ for source in app_src.rglob("*.tsx"):
         continue
     value = source.read_text(encoding="utf-8")
     assert '@tauri-apps/plugin-autostart' not in value, source
-    assert '@tauri-apps/plugin-opener' not in value, source
+    if source == app_src / "components/home/CloudBillingPanel.tsx":
+        assert value.count('@tauri-apps/plugin-opener') == 1
+        assert 'const url=await cloudBillingLink(token,status.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);' in value
+    else:
+        assert '@tauri-apps/plugin-opener' not in value, source
 for source in app_src.rglob("*"):
     if source.suffix not in {".ts", ".tsx"}:
         continue
