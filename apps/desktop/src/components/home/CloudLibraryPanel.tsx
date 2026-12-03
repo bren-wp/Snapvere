@@ -39,7 +39,9 @@ const logoutLabels:Record<Language,readonly [string,string]>={
  sk:["Odhlásené na tomto zariadení. Vzdialené zrušenie nepotvrdené; zrušte reláciu v účte po pripojení.","Uložené prihlásenie nemožno odstrániť. Pred obnovením ho zabudnite."],
  sl:["Odjavljeni ste na tej napravi. Oddaljeni preklic ni potrjen; prekličite sejo v računu, ko ste povezani.","Shranjene prijave ni bilo mogoče odstraniti. Pozabite jo pred nadaljevanjem."]
 };
-export default function CloudLibraryPanel({language,disabled,items}:{language:Language;disabled:boolean;items:Screenshot[]}){
+export const cloudLibraryTitle = (language: Language) => labels[language][0];
+
+export default function CloudLibraryPanel({language,disabled,items,expanded}:{language:Language;disabled:boolean;items:Screenshot[];expanded?:boolean}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
@@ -61,7 +63,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
     if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
-  return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
+  return <details open={expanded} className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}{syncRunning&&<span aria-hidden="true" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent"/>}</summary>
     <CloudAccountPanel key={files===null?"signed-out":"signed-in"} language={language} disabled={busy||disabled||syncRunning} connected={files!==null} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>

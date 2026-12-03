@@ -19,7 +19,9 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Obnovitvene kopije","Osveži","Naslednja stran","Izvozi obnovitveno kopijo","Ni shranjenih obnovitvenih kopij","Izvoženo. Obnovitvena kopija je ohranjena.","Obnovitev ni uspela. Obstoječe datoteke so ohranjene."],
 };
 
-export default function MoveRecoveryPanel({language, disabled}: {language: Language; disabled: boolean}) {
+export const moveRecoveryTitle = (language: Language) => labels[language][0];
+
+export default function MoveRecoveryPanel({language, disabled, expanded}: {language: Language; disabled: boolean; expanded?: boolean}) {
   const [title, refresh, next, exportCopy, empty, saved, failed] = labels[language];
   const [records, setRecords] = useState<RetainedMove[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export default function MoveRecoveryPanel({language, disabled}: {language: Langu
     setRecords(result);
   });
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
-  return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
+  return <details open={expanded} className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}</summary>
     <div className="mt-2 flex gap-2">
       <button type="button" className={button} disabled={disabled || busy} onClick={() => void page()}>{refresh}</button>

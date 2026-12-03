@@ -55,11 +55,21 @@ for path, package in packages.items():
     assert package.get("resolved", "").startswith("https://registry.npmjs.org/"), path
     assert re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", package.get("integrity", "")), path
 
+# Admit only the explicitly reviewed, in-tree native update verifier.
+# All other dependencies still require registry provenance and a checksum.
+native_auth = tomllib.loads((ROOT / "tools/native-update-auth/Cargo.toml").read_text("utf-8"))
+assert native_auth["package"]["name"] == "snapvere-native-update-auth"
+assert native_auth["package"]["publish"] is False
+assert cargo["dependencies"]["snapvere-native-update-auth"] == {"path": "../../../tools/native-update-auth"}
+local_packages = {cargo["package"]["name"]: cargo["package"]["version"],
+                  native_auth["package"]["name"]: native_auth["package"]["version"]}
 for package in cargo_lock["package"]:
-    if package["name"] == cargo["package"]["name"] and "source" not in package:
+    if package["name"] in local_packages and "source" not in package:
+        assert package["version"] == local_packages[package["name"]]
+        assert "checksum" not in package
         continue
     assert package.get("source") == "registry+https://github.com/rust-lang/crates.io-index", package["name"]
     assert re.fullmatch(r"[a-f0-9]{64}", package.get("checksum", "")), package["name"]
 
-print(f"Lock provenance checked: {len(packages) - 1} npm entries, {len(cargo_lock['package']) - 1} registry crates")
+print(f"Lock provenance checked: {len(packages) - 1} npm entries, {len(cargo_lock['package']) - len(local_packages)} registry crates")
 print("Dependency policy OK: versions synced, bots disabled, audited fork pinned")

@@ -19,7 +19,10 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Moje zbirke","Ime zbirke","Ustvari","Odpri","Izbriši zbirko","Dodaj izbor","Odstrani izbor","Zbirk ni bilo mogoče posodobiti.","Izbrisati samo zbirko? Datoteke bodo ohranjene.","Vsi mediji"],
 };
 
-export default function ManualCollections({ language, activeFilter, disabled, selected, onApply, onChanged }: {
+export const manualCollectionsTitle = (language: Language) => labels[language][0];
+
+export default function ManualCollections({ language, activeFilter, disabled, selected, onApply, onChanged, expanded }: {
+  expanded?: boolean;
   language: Language; activeFilter: GalleryFilter; disabled: boolean; selected: string[];
   onApply: (id: string | null) => void; onChanged: () => Promise<void>;
 }) {
@@ -53,7 +56,7 @@ export default function ManualCollections({ language, activeFilter, disabled, se
   };
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   const blocked = disabled || busy || !ready;
-  return <details className="rounded-lg border border-border px-3 py-2 text-sm">
+  return <details open={expanded} className="rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title} · {entries.length}/100</summary>
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <input aria-label={nameLabel} placeholder={nameLabel} value={name} maxLength={48}

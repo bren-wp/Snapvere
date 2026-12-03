@@ -18,8 +18,10 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Pametne zbirke", "Profili izvoza po meri", "Ime", "Shrani trenutno", "Odstrani", "Shranjevanje ni uspelo. Uporabite enolično ime (1–48 znakov) ali odstranite vnos."],
 };
 
-export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, saveDisabled = false, onSave, onApply, onDelete }: {
-  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean; saveDisabled?: boolean;
+export const smartCollectionsTitle = (language: Language) => labels[language][0];
+
+export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, saveDisabled = false, expanded, onSave, onApply, onDelete }: {
+  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean; saveDisabled?: boolean; expanded?: boolean;
   onSave: (name: string) => void | Promise<void>; onApply: (entry: T) => void; onDelete: (name: string) => void | Promise<void>;
 }) {
   const copy = labels[language] ?? labels.en;
@@ -40,7 +42,7 @@ export default function ProSavedWorkspace<T extends { name: string }>({ language
   const title = copy[kind === "collection" ? 0 : 1];
   const buttonClass = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return (
-    <details className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
+    <details open={expanded} className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">{title} · {entries.length}/{SAVED_LIMIT}</summary>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <input value={name} maxLength={48} disabled={blocked || saveDisabled} aria-label={copy[2]}
