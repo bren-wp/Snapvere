@@ -1,0 +1,110 @@
+// Snapvere by Brendigo
+import {useState} from "react";
+import CloudPasswordRecovery from "./CloudPasswordRecovery";
+import type {Language} from "../../lib/i18n";
+import {cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
+type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
+const labels:Record<Language,Copy>={
+ en:["Account","Sign in","Activate invitation","Account ID","Email","Password","Invitation code","Generate access token","Save this token securely before continuing.","I have saved the token.","Set up recovery","Recovery code","Previous recovery code (if configured)","Add email identity","Send verification code","Verification code","Verify email","Sign-in replaces the previous access token on all devices."],
+ hr:["Račun","Prijava","Aktiviraj pozivnicu","ID računa","E-mail","Lozinka","Kod pozivnice","Generiraj pristupni token","Sigurno spremite token prije nastavka.","Spremio sam token.","Postavi oporavak","Kod za oporavak","Prethodni kod (ako je postavljen)","Dodaj e-mail identitet","Pošalji verifikacijski kod","Verifikacijski kod","Potvrdi e-mail","Prijava zamjenjuje prethodni pristupni token na svim uređajima."],
+ de:["Konto","Anmelden","Einladung aktivieren","Konto-ID","E-Mail","Passwort","Einladungscode","Zugriffstoken erzeugen","Token vor dem Fortfahren sicher speichern.","Ich habe das Token gespeichert.","Wiederherstellung einrichten","Wiederherstellungscode","Bisheriger Code (falls eingerichtet)","E-Mail-Identität hinzufügen","Bestätigungscode senden","Bestätigungscode","E-Mail bestätigen","Die Anmeldung ersetzt das bisherige Zugriffstoken auf allen Geräten."],
+ es:["Cuenta","Iniciar sesión","Activar invitación","ID de cuenta","Correo electrónico","Contraseña","Código de invitación","Generar token de acceso","Guarda el token de forma segura antes de continuar.","He guardado el token.","Configurar recuperación","Código de recuperación","Código anterior (si existe)","Añadir identidad de correo","Enviar código de verificación","Código de verificación","Verificar correo","El inicio de sesión sustituye el token anterior en todos los dispositivos."],
+ fr:["Compte","Se connecter","Activer une invitation","ID du compte","E-mail","Mot de passe","Code d’invitation","Générer un jeton d’accès","Conservez le jeton en lieu sûr avant de continuer.","J’ai enregistré le jeton.","Configurer la récupération","Code de récupération","Code précédent (si configuré)","Ajouter une identité e-mail","Envoyer le code de vérification","Code de vérification","Vérifier l’e-mail","La connexion remplace le jeton précédent sur tous les appareils."],
+ it:["Account","Accedi","Attiva invito","ID account","Email","Password","Codice invito","Genera token di accesso","Salva il token in modo sicuro prima di continuare.","Ho salvato il token.","Configura recupero","Codice di recupero","Codice precedente (se configurato)","Aggiungi identità email","Invia codice di verifica","Codice di verifica","Verifica email","L’accesso sostituisce il token precedente su tutti i dispositivi."],
+ pt:["Conta","Iniciar sessão","Ativar convite","ID da conta","E-mail","Palavra-passe","Código de convite","Gerar token de acesso","Guarde o token em segurança antes de continuar.","Guardei o token.","Configurar recuperação","Código de recuperação","Código anterior (se configurado)","Adicionar identidade de e-mail","Enviar código de verificação","Código de verificação","Verificar e-mail","A sessão substitui o token anterior em todos os dispositivos."],
+ nl:["Account","Aanmelden","Uitnodiging activeren","Account-ID","E-mail","Wachtwoord","Uitnodigingscode","Toegangstoken genereren","Bewaar het token veilig voordat u doorgaat.","Ik heb het token opgeslagen.","Herstel instellen","Herstelcode","Vorige code (indien ingesteld)","E-mailidentiteit toevoegen","Verificatiecode versturen","Verificatiecode","E-mail verifiëren","Aanmelden vervangt het vorige token op alle apparaten."],
+ pl:["Konto","Zaloguj się","Aktywuj zaproszenie","ID konta","E-mail","Hasło","Kod zaproszenia","Wygeneruj token dostępu","Zapisz token bezpiecznie przed kontynuacją.","Token został zapisany.","Skonfiguruj odzyskiwanie","Kod odzyskiwania","Poprzedni kod (jeśli ustawiony)","Dodaj tożsamość e-mail","Wyślij kod weryfikacyjny","Kod weryfikacyjny","Zweryfikuj e-mail","Logowanie zastępuje poprzedni token na wszystkich urządzeniach."],
+ cs:["Účet","Přihlásit se","Aktivovat pozvánku","ID účtu","E-mail","Heslo","Kód pozvánky","Vygenerovat přístupový token","Před pokračováním token bezpečně uložte.","Token jsem uložil.","Nastavit obnovení","Kód obnovení","Předchozí kód (je-li nastaven)","Přidat e-mailovou identitu","Odeslat ověřovací kód","Ověřovací kód","Ověřit e-mail","Přihlášení nahradí předchozí token na všech zařízeních."],
+ sk:["Účet","Prihlásiť sa","Aktivovať pozvánku","ID účtu","E-mail","Heslo","Kód pozvánky","Vygenerovať prístupový token","Pred pokračovaním token bezpečne uložte.","Token som uložil.","Nastaviť obnovenie","Kód obnovenia","Predchádzajúci kód (ak je nastavený)","Pridať e-mailovú identitu","Odoslať overovací kód","Overovací kód","Overiť e-mail","Prihlásenie nahradí predchádzajúci token na všetkých zariadeniach."],
+ sl:["Račun","Prijava","Aktiviraj povabilo","ID računa","E-pošta","Geslo","Koda povabila","Ustvari dostopni žeton","Pred nadaljevanjem varno shranite žeton.","Žeton sem shranil.","Nastavi obnovitev","Obnovitvena koda","Prejšnja koda (če je nastavljena)","Dodaj e-poštno identiteto","Pošlji potrditveno kodo","Potrditvena koda","Potrdi e-pošto","Prijava zamenja prejšnji žeton na vseh napravah."]
+};
+const sessionCopy:Record<Language,string>={
+ en:"Sign in on this device for up to 30 days. Other devices remain connected.",
+ hr:"Prijava na ovom uređaju vrijedi do 30 dana. Ostali uređaji ostaju povezani.",
+ de:"Auf diesem Gerät bis zu 30 Tage anmelden. Andere Geräte bleiben verbunden.",
+ es:"Inicia sesión en este dispositivo durante un máximo de 30 días. Los demás siguen conectados.",
+ fr:"Connexion sur cet appareil jusqu’à 30 jours. Les autres appareils restent connectés.",
+ it:"Accedi su questo dispositivo per un massimo di 30 giorni. Gli altri restano connessi.",
+ pt:"Inicie sessão neste dispositivo durante até 30 dias. Os restantes permanecem ligados.",
+ nl:"Meld dit apparaat maximaal 30 dagen aan. Andere apparaten blijven verbonden.",
+ pl:"Zaloguj się na tym urządzeniu na maksymalnie 30 dni. Inne pozostają połączone.",
+ cs:"Přihlášení na tomto zařízení platí až 30 dní. Ostatní zařízení zůstanou připojena.",
+ sk:"Prihlásenie na tomto zariadení platí až 30 dní. Ostatné zariadenia zostanú pripojené.",
+ sl:"Prijava na tej napravi velja največ 30 dni. Druge naprave ostanejo povezane."
+};
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;
+ execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
+ connect:(token:string,signal:AbortSignal)=>Promise<void>;
+ report:(message:string)=>void};
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report}:Props){
+ const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
+ const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
+ const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
+ const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
+ const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
+ const submitLogin=()=>void execute(async signal=>{
+   const fresh=newCloudSecret(),secret=password;setPassword("");
+   await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh},signal);
+   await connect(fresh,signal);
+ });
+ return <details className="mt-2 rounded-lg border border-border p-2">
+  <summary className="cursor-pointer font-medium">{title}</summary>
+  <fieldset disabled={disabled} className="min-w-0">
+   {!connected?<div className="space-y-2">
+    <form onSubmit={event=>{event.preventDefault();submitLogin();}}>
+     <h4 className="mt-2 font-medium">{signIn}</h4>
+     <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
+     <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
+     <label className="block">{passwordLabel}<input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
+     <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
+     <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
+    </form>
+    <CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>
+    <details><summary className="cursor-pointer">{activate}</summary>
+     <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
+       const invite=invitation.trim(),fresh=next;setInvitation("");
+       await cloudAccountChange("activate",invite,{token:fresh},signal);await connect(fresh,signal);
+       setNext("");setSaved(false);
+     });}}>
+      <label className="block">{inviteLabel}<input className={field} type="password" value={invitation} onChange={e=>setInvitation(e.target.value)} maxLength={64} autoComplete="off" required/></label>
+      <button type="button" className={button} onClick={()=>{setNext(newCloudSecret());setSaved(false);}}>{generate}</button>
+      {next&&<><p className="mt-1 text-xs">{save}</p><input className={field} aria-label={generate} readOnly value={next} onFocus={e=>e.currentTarget.select()}/>
+      <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)}/>{confirmed}</label></>}
+      <button className={button} disabled={!saved||!validCloudSecret(next)||!validCloudSecret(invitation.trim())}>{activate}</button>
+     </form>
+    </details>
+   </div>:<div className="space-y-2">
+    <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
+    {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
+     <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
+       const old=previous.trim(),fresh=recovery;setPrevious("");
+       await cloudAccountChange("recovery_setup",token,{code:fresh,previous:old},signal);setRecovery("");setRecoverySaved(false);report(recoverySetup+" ✓");
+     });}}>
+      <label className="block">{previousLabel}<input className={field} type="password" value={previous} onChange={e=>setPrevious(e.target.value)} maxLength={64} autoComplete="off"/></label>
+      <button type="button" className={button} onClick={()=>{setRecovery(newCloudSecret());setRecoverySaved(false);}}>{recoveryLabel}</button>
+      {recovery&&<><p className="mt-1 text-xs">{save}</p><input className={field} aria-label={recoveryLabel} readOnly value={recovery} onFocus={e=>e.currentTarget.select()}/>
+      <label className="mt-1 flex gap-2"><input type="checkbox" checked={recoverySaved} onChange={e=>setRecoverySaved(e.target.checked)}/>{confirmed}</label></>}
+      <button className={button} disabled={!recoverySaved||!validCloudSecret(recovery)}>{recoverySetup}</button>
+     </form>
+    </details>
+    <details><summary className="cursor-pointer">{enroll}</summary>
+      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
+        const secret=password,old=proof.trim();setPassword("");setProof("");
+        await cloudAccountChange("identity_enroll",token,{email:email.trim(),password:secret,recovery:old},signal);report(send+" ✓");
+      });}}>
+       <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
+       <label className="block">{passwordLabel}<input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="new-password"/></label>
+       <label className="block">{recoveryLabel}<input className={field} type="password" value={proof} onChange={e=>setProof(e.target.value)} required maxLength={64} autoComplete="off"/></label>
+       <button className={button} disabled={!validCloudSecret(proof.trim())||!email||password.length<12}>{send}</button>
+      </form>
+      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
+        const value=code.trim();setCode("");await cloudAccountChange("identity_verify",token,{code:value},signal);report(verify+" ✓");
+      });}}>
+       <label className="block">{codeLabel}<input className={field} type="password" value={code} onChange={e=>setCode(e.target.value)} required maxLength={64} autoComplete="one-time-code"/></label>
+       <button className={button} disabled={!validCloudSecret(code.trim())}>{verify}</button>
+      </form>
+    </details></>}
+   </div>}
+  </fieldset>
+ </details>;
+}

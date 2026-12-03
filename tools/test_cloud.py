@@ -20,19 +20,39 @@ with tempfile.TemporaryDirectory() as directory:
     storage.mkdir(mode=0o700)
     env = dict(os.environ, SNAPVERE_CLOUD_STORAGE=str(storage), SNAPVERE_CLOUD_TEST_HTTP="1")
     env.pop("DOCUMENT_ROOT", None)
-    def account(quota):
-        return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota)], env=env, text=True).strip()
+    env["SNAPVERE_CLOUD_MAIL_FROM"]="no-reply@example.invalid"
+    env["SNAPVERE_CLOUD_TEST_MAIL"]="1"
+    admin_secret = "a" * 64
+    env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
+    operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
+    env["SNAPVERE_CLOUD_OPERATORS_JSON"] = json.dumps({
+        name:{"hash":hashlib.sha256(key.encode()).hexdigest(),"role":name}
+        for name,key in operator_keys.items()
+    })
+    for key in list(env):
+        if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
+    def account(quota, *args):
+        return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
+    invitation = account(1024, "--invite")
+    expired = account(1024, "--invite")
+    record = storage / ("token-" + hashlib.sha256(expired.encode()).hexdigest() + ".json")
+    expired_record = json.loads(record.read_text())
+    expired_record["expires"] = 1
+    record.write_text(json.dumps(expired_record))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", str(ROOT)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png"):
+        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png", offset=None, origin=None):
             url = f"http://127.0.0.1:{port}/cloud/api.php?action={action}" + (f"&id={id}" if id else "")
             headers = {}
             if token: headers["Authorization"] = "Bearer " + token
             if data is not None: headers["X-File-Name"] = name
+            if offset is not None: headers["X-Sync-Offset"] = str(offset)
+            if origin is not None: headers["Origin"] = origin
+            if method == "OPTIONS": headers["Access-Control-Request-Method"] = "PUT"
             try:
                 response = urlopen(Request(url, data=data, method=method, headers=headers), timeout=5)
             except HTTPError as error:
@@ -48,10 +68,25 @@ with tempfile.TemporaryDirectory() as directory:
                 time.sleep(0.1)
         else:
             raise RuntimeError("PHP server unavailable")
+        call("sync_chunk", "OPTIONS", expected=204, origin="http://tauri.localhost")
+        call("sync_chunk", "OPTIONS", expected=403, origin="https://unrelated.invalid")
+        call("list", token=first, expected=403, origin="https://unrelated.invalid")
         assert json.loads(call("list", token=first))["files"] == []
+        assert not json.loads(call("account", token=first))["billingAvailable"]
+        call("billing_checkout", "POST", first, expected=503)
+        call("billing_refresh", "POST", first, expected=503)
+        call("billing_portal", "POST", first, expected=503)
         item = json.loads(call("upload", "PUT", first, PNG, expected=201))
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()
         assert json.loads(call("list", token=first))["used"] == len(PNG)
+        assert call("download", token=first, id=item["id"]) == PNG
+        blob, = storage.glob("account-*/" + item["id"] + ".blob")
+        corrupt = PNG[:-1] + bytes([PNG[-1] ^ 1])
+        blob.write_bytes(corrupt)
+        failure = json.loads(call("download", token=first, id=item["id"], expected=409))
+        assert failure["error"] == "Stored media integrity check failed"
+        assert blob.read_bytes() == corrupt
+        blob.write_bytes(PNG)
         assert call("download", token=first, id=item["id"]) == PNG
         call("download", token=second, id=item["id"], expected=404)
         call("delete", "DELETE", second, id=item["id"], expected=404)
@@ -61,7 +96,355 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("list", token=first))["used"] == 0
         call("download", token=first, id=item["id"], expected=404)
         assert json.loads(call("list", token=second))["files"] == []
+        call("list", token=invitation, expected=401)
+        call("activate", "POST", expired, json.dumps({"token":"f" * 64}).encode(), expected=401)
+        active = "c" * 64
+        rotated = "d" * 64
+        call("activate", "POST", invitation, json.dumps({"token":active}).encode())
+        call("activate", "POST", invitation, json.dumps({"token":rotated}).encode(), expected=401)
+        account_info = json.loads(call("account", token=active))
+        assert account_info["uploadAllowed"]
+        activated_item = json.loads(call("upload", "PUT", active, PNG, expected=201))
+        call("rotate", "POST", active, json.dumps({"token":rotated}).encode())
+        call("list", token=active, expected=401)
+        call("rotate", "POST", rotated, json.dumps({"token":active}).encode(), expected=409)
+        call("rotate", "POST", rotated, json.dumps({"token":first}).encode(), expected=409)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        manager = ["php", str(ROOT/"cloud/manage.php"), account_info["account"]]
+        subprocess.check_call(manager + ["entitlement", "2048", "1"], env=env)
+        assert not json.loads(call("account", token=rotated))["uploadAllowed"]
+        call("upload", "PUT", rotated, PNG, expected=403)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        subprocess.check_call(manager + ["entitlement", "2048", "0"], env=env)
+        assert json.loads(call("account", token=rotated))["quota"] == 2048
+        subprocess.check_call(manager + ["suspend"], env=env)
+        call("list", token=rotated, expected=401)
+        subprocess.check_call(manager + ["resume"], env=env)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        # Separate operator credentials, no user bearer authority or CSRF bypass.
+        def admin_call(data=None, authorized=True, expected=200, operator='admin', key=None):
+            headers = {}
+            if authorized:
+                headers["Authorization"] = "Basic " + base64.b64encode((operator + ":" + (key or operator_keys[operator])).encode()).decode()
+            try:
+                response = urlopen(Request(f"http://127.0.0.1:{port}/cloud/admin.php", headers=headers, data=data), timeout=5)
+            except HTTPError as error:
+                response = error
+            with response:
+                assert response.code == expected, (response.code, expected)
+                return response.read()
+        from urllib.parse import urlencode
+        import re
+        admin_call(authorized=False, expected=401)
+        panel = admin_call()
+        assert account_info["account"].encode() in panel
+        assert rotated.encode() not in panel and active.encode() not in panel
+        csrf = re.search(rb'name="csrf" value="([0-9a-f]{64})"', panel).group(1).decode()
+        def admin_action(action, csrf_value=csrf, **fields):
+            return urlencode(dict(account=account_info["account"], action=action, csrf=csrf_value, **fields)).encode()
+        admin_call(admin_action("suspend", "invalid"), expected=403)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        admin_call(admin_action("suspend"))
+        call("list", token=rotated, expected=401)
+        admin_call(admin_action("resume"))
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        admin_call(admin_action("entitlement", quota=1, expires=0), expected=409)
+        admin_call(admin_action("entitlement", quota=4096, expires=0))
+        assert json.loads(call("account", token=rotated))["quota"] == 4096
+        # Named operators have independent CSRF and server-side capabilities.
+        def operator_csrf(name):
+            page = admin_call(operator=name)
+            # Viewer deliberately has no mutation forms. Calculate the expected token
+            # from the test-only secret to ensure role enforcement even with valid CSRF.
+            import hmac
+            return hmac.new(operator_keys[name].encode(), ("snapvere-admin-form-v2:"+name).encode(), hashlib.sha256).hexdigest()
+        admin_call(operator="viewer", key="4"*64, expected=401)
+        viewer_page = admin_call(operator="viewer")
+        assert b'Create 24-hour invitation' not in viewer_page and b'Save manual entitlement' not in viewer_page
+        admin_call(admin_action("suspend", operator_csrf("viewer")), operator="viewer", expected=403)
+        admin_call(admin_action("entitlement", operator_csrf("support"), quota=8192, expires=0), operator="support", expected=403)
+        admin_call(admin_action("suspend", operator_csrf("billing")), operator="billing", expected=403)
+        admin_call(admin_action("suspend", csrf), operator="support", expected=403)
+        admin_call(admin_action("suspend", operator_csrf("support")), operator="support")
+        call("list", token=rotated, expected=401)
+        admin_call(admin_action("resume", operator_csrf("support")), operator="support")
+        admin_call(admin_action("entitlement", operator_csrf("billing"), quota=8192, expires=0), operator="billing")
+        assert json.loads(call("account", token=rotated))["quota"] == 8192
+        assert b'Recent operator history' in admin_call() and b'billing' in admin_call()
+        access_path=storage/("account-"+account_info["account"])/"access.json"
+        state=json.loads(access_path.read_text())
+        assert state["operatorHistory"][-1]["actor"]=="billing"
+        assert state["operatorHistory"][-1]["quota"]==8192
+        new_key="5"*64
+        call("rotate","POST",rotated,json.dumps({"token":new_key}).encode())
+        assert json.loads(access_path.read_text())["operatorHistory"]==state["operatorHistory"]
+        rotated=new_key
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        invite_data=urlencode(dict(action="invite",csrf=csrf,quota=1024)).encode()
+        created=admin_call(invite_data)
+        invite_token=re.search(rb'id="invitation" readonly value="([0-9a-f]{64})"',created).group(1).decode()
+        assert invite_token.encode() not in admin_call()
+        invited_key="6"*64
+        call("activate","POST",invite_token,json.dumps({"token":invited_key}).encode())
+        call("activate","POST",invite_token,json.dumps({"token":"7"*64}).encode(),expected=401)
+        assert not json.loads(call("account",token=invited_key))["uploadAllowed"]
+        call("upload","PUT",invited_key,PNG,expected=403)
+        call("sync_begin","POST",invited_key,json.dumps({"name":"capture.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode(),expected=403)
+        # Recovery is opt-in, independent, one-use and preserves account state/media.
+        code="8"*64
+        next_code="9"*64
+        recovered_token="0"*64
+        assert not json.loads(call("account",token=rotated))["recoveryEnabled"]
+        call("recovery_setup","POST",rotated,json.dumps({"code":rotated}).encode(),expected=409)
+        call("recovery_setup","POST",rotated,json.dumps({"code":code}).encode())
+        assert json.loads(call("account",token=rotated))["recoveryEnabled"]
+        assert code not in access_path.read_text()
+        assert code.encode() not in admin_call()
+        call("list",token=code,expected=401)
+        call("recovery_setup","POST",rotated,json.dumps({"code":next_code,"previous":"b"*64}).encode(),expected=401)
+        call("rotate","POST",rotated,json.dumps({"token":code}).encode(),expected=400)
+        recovery_payload={"account":account_info["account"],"code":code,"token":recovered_token,"nextCode":next_code}
+        def recover_request(payload,expected=200):
+            return call("recover","POST",data=json.dumps(payload).encode(),expected=expected)
+        recover_request(dict(recovery_payload,code="b"*64),401)
+        recover_request(dict(recovery_payload,account=json.loads(call("account",token=invited_key))["account"]),401)
+        recover_request(dict(recovery_payload,token=first),409)
+        recover_request(dict(recovery_payload,nextCode=code),409)
+        admin_call(admin_action("suspend"))
+        recover_request(recovery_payload,401)
+        admin_call(admin_action("resume"))
+        before=json.loads(access_path.read_text())
+        recover_request(recovery_payload)
+        after=json.loads(access_path.read_text())
+        assert all(after[k]==before[k] for k in ("quota","expires","suspended","operatorHistory"))
+        assert after["recoveryHash"]==hashlib.sha256(next_code.encode()).hexdigest()
+        assert after["hash"]==hashlib.sha256(recovered_token.encode()).hexdigest()
+        recover_request(recovery_payload,401)
+        call("list",token=rotated,expected=401)
+        call("list",token=next_code,expected=401)
+        rotated=recovered_token
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=rotated))["quota"]==8192
+        # Verified email identity requires recovery proof and mailbox challenge.
+        email="customer@example.invalid"
+        password="a long test-only password"
+        identity_payload={"email":email,"password":password,"recovery":next_code}
+        def identity_request(action,body,token=None,expected=200):
+            return call(action,"POST",token,json.dumps(body).encode(),expected=expected)
+        identity_request("identity_enroll",identity_payload,invited_key,409)
+        identity_request("identity_enroll",dict(identity_payload,recovery="b"*64),rotated,401)
+        identity_request("identity_enroll",dict(identity_payload,email='"a,b"@example.invalid'),rotated,400)
+        identity_request("identity_enroll",dict(identity_payload,email="one@example.invalid,two@example.invalid"),rotated,400)
+        identity_request("identity_enroll",identity_payload,rotated)
+        mail_file,=storage.glob("test-mail-*.json")
+        mail=json.loads(mail_file.read_text())
+        mail_file.unlink()
+        assert mail["email"]==email and mail["account"]==account_info["account"]
+        assert password not in access_path.read_text() and mail["code"] not in access_path.read_text()
+        assert not json.loads(call("account",token=rotated))["emailVerified"]
+        login_payload={"account":account_info["account"],"email":email,"password":password,"token":"a1"*32}
+        identity_request("identity_login",login_payload,expected=401)
+        identity_request("identity_enroll",identity_payload,rotated,429)
+        identity_request("identity_verify",{"code":"b"*64},rotated,401)
+        # Simulate challenge expiration without waiting or touching production.
+        pending_state=json.loads(access_path.read_text())
+        previous_expiry=pending_state["identityPending"]["expires"]
+        pending_state["identityPending"]["expires"]=1
+        access_path.write_text(json.dumps(pending_state))
+        identity_request("identity_verify",{"code":mail["code"]},rotated,401)
+        pending_state["identityPending"]["expires"]=previous_expiry
+        access_path.write_text(json.dumps(pending_state))
+        identity_request("identity_verify",{"code":mail["code"]},rotated)
+        identity_request("identity_verify",{"code":mail["code"]},rotated,409)
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        assert email.encode() not in admin_call()
+        identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
+        identity_request("identity_login",dict(login_payload,email="other@example.invalid"),expected=401)
+        admin_call(admin_action("suspend"))
+        identity_request("identity_login",login_payload,expected=401)
+        admin_call(admin_action("resume"))
+        identity_request("identity_login",login_payload)
+        call("list",token=rotated,expected=401)
+        rotated=login_payload["token"]
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        new_token="a2"*32
+        call("rotate","POST",rotated,json.dumps({"token":new_token}).encode())
+        rotated=new_token
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        # Independent device credentials do not replace the primary token.
+        device1="b1"*32
+        device2="b2"*32
+        identity_request("device_login",dict(login_payload,token=device1))
+        identity_request("device_login",dict(login_payload,token=device2))
+        assert not json.loads(call("account",token=rotated))["deviceSession"]
+        status1=json.loads(call("account",token=device1))
+        assert status1["deviceSession"] and status1["sessionExpires"]>time.time()
+        assert call("download",token=device1,id=activated_item["id"])==PNG
+        assert call("download",token=device2,id=activated_item["id"])==PNG
+        sessions=json.loads(call("session_list",token=rotated))["sessions"]
+        assert len(sessions)==2 and all("hash" not in s for s in sessions)
+        assert device1 not in access_path.read_text() and device2 not in access_path.read_text()
+        call("rotate","POST",device1,json.dumps({"token":"b3"*32}).encode(),expected=403)
+        call("recovery_setup","POST",device1,json.dumps({"code":"b3"*32}).encode(),expected=403)
+        call("billing_checkout","POST",device1,expected=403)
+        call("delete","DELETE",device1,id=activated_item["id"],expected=403)
+        call("session_revoke","DELETE",device1,id=sessions[1]["id"],expected=403)
+        call("session_logout","POST",device1)
+        call("list",token=device1,expected=401)
+        assert call("download",token=device2,id=activated_item["id"])==PNG
+        device2id=json.loads(call("account",token=device2))["sessionId"]
+        call("session_revoke","DELETE",rotated,id=device2id)
+        call("list",token=device2,expected=401)
+        device3="b3"*32
+        identity_request("device_login",dict(login_payload,token=device3))
+        admin_call(admin_action("suspend"))
+        call("list",token=device3,expected=401)
+        admin_call(admin_action("resume"))
+        call("list",token=device3,expected=401)
+        device4="b4"*32
+        identity_request("device_login",dict(login_payload,token=device4))
+        rotated_next="b5"*32
+        call("rotate","POST",rotated,json.dumps({"token":rotated_next}).encode())
+        rotated=rotated_next
+        call("list",token=device4,expected=401)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        for _ in range(5):
+            identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
+        identity_request("identity_login",dict(login_payload,token="a3"*32),expected=429)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Verified-mail password reset preserves originals and revokes previous credentials.
+        reset_request={"account":account_info["account"],"email":email}
+        assert json.loads(identity_request("password_reset_request",dict(reset_request,email="unknown@example.invalid")))["sent"]
+        assert not list(storage.glob("test-mail-*.json"))
+        identity_request("password_reset_request",reset_request)
+        reset_mail,=storage.glob("test-mail-*.json")
+        reset_code=json.loads(reset_mail.read_text())["code"]
+        reset_mail.unlink()
+        assert reset_code not in access_path.read_text()
+        identity_request("password_reset_request",reset_request)
+        assert not list(storage.glob("test-mail-*.json"))
+        reset_payload=dict(reset_request,code=reset_code,password="replacement test password",token="c1"*32)
+        identity_request("password_reset_finish",dict(reset_payload,code="b"*64),expected=401)
+        identity_request("password_reset_finish",dict(reset_payload,token=rotated),expected=409)
+        before_reset=json.loads(access_path.read_text())
+        expired_reset=json.loads(access_path.read_text())
+        expired_reset["passwordReset"]["expires"]=1
+        access_path.write_text(json.dumps(expired_reset))
+        identity_request("password_reset_finish",reset_payload,expected=401)
+        access_path.write_text(json.dumps(before_reset))
+        identity_request("password_reset_finish",reset_payload)
+        identity_request("password_reset_finish",reset_payload,expected=401)
+        call("list",token=rotated,expected=401)
+        rotated=reset_payload["token"]
+        after_reset=json.loads(access_path.read_text())
+        assert all(after_reset[k]==before_reset[k] for k in ("quota","expires","recoveryHash","operatorHistory"))
+        assert "passwordReset" not in after_reset and "identityLoginBudget" not in after_reset
+        assert reset_payload["password"] not in access_path.read_text()
+        identity_request("device_login",dict(login_payload,token="c2"*32),expected=401)
+        identity_request("device_login",dict(login_payload,password=reset_payload["password"],token="c3"*32))
+        call("session_logout","POST","c3"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Hosted links are revocable private capabilities for existing media.
+        link_id=activated_item["id"]
+        call("link_create","POST",invited_key,id=link_id,expected=403)
+        call("link_create","POST",second,id=link_id,expected=403)
+        def share_create():
+            record=json.loads(call("link_create","POST",rotated,id=link_id,expected=201))
+            assert record["url"].startswith("https://snpv.re/cloud/shared.php#")
+            return record["url"].split("#")[1]
+        def share_read(key,mode="download",expected=200):
+            body=urlencode(dict(key=key,mode=mode)).encode()
+            try:
+                response=urlopen(Request(f"http://127.0.0.1:{port}/cloud/shared.php",data=body),timeout=5)
+            except HTTPError as error:
+                response=error
+            with response:
+                assert response.code==expected,(response.code,expected)
+                return response.read()
+        key=share_create()
+        assert share_read(key)==PNG
+        assert share_read(key,"preview")==PNG
+        assert key not in (storage/("account-"+account_info["account"])/("share-"+link_id+".json")).read_text()
+        assert key.encode() not in admin_call()
+        share_read("b"*64,expected=404)
+        key2=share_create()
+        share_read(key,expected=404)
+        assert share_read(key2)==PNG
+        admin_call(admin_action("suspend"))
+        share_read(key2,expected=404)
+        admin_call(admin_action("resume"))
+        assert share_read(key2)==PNG
+        link_path=storage/("account-"+account_info["account"])/("share-"+link_id+".json")
+        link_state=json.loads(link_path.read_text())
+        expired_link=dict(link_state,expires=1)
+        link_path.write_text(json.dumps(expired_link))
+        share_read(key2,expected=404)
+        link_path.write_text(json.dumps(link_state))
+        shared_blob=link_path.parent/(link_id+".blob")
+        shared_blob.write_bytes(corrupt)
+        share_read(key2,expected=409)
+        shared_blob.write_bytes(PNG)
+        call("link_revoke","DELETE",rotated,id=link_id)
+        share_read(key2,expected=404)
+        assert call("download",token=rotated,id=link_id)==PNG
+        # Resumable storage protocol, independent of the legacy raw uploader.
+        manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
+        sync = json.loads(call("sync_begin", "POST", rotated, manifest))
+        sid = sync["id"]
+        assert sync["offset"] == 0 and not sync["complete"]
+        call("sync_chunk", "PUT", second, PNG[:16], id=sid, offset=0, expected=404)
+        call("sync_finish", "POST", rotated, id=sid, expected=409)
+        assert json.loads(call("sync_chunk", "PUT", rotated, PNG[:16], id=sid, offset=0))["offset"] == 16
+        call("sync_chunk", "PUT", rotated, PNG[:16], id=sid, offset=0, expected=409)
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["offset"] == 16
+        assert json.loads(call("sync_chunk", "PUT", rotated, PNG[16:], id=sid, offset=16))["offset"] == len(PNG)
+        assert json.loads(call("sync_finish", "POST", rotated, id=sid))["complete"]
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["complete"]
+        assert call("download", token=rotated, id=sid) == PNG
+        # Deleting an original permanently revokes its capability even when
+        # the same resumable content ID is subsequently recreated.
+        old_share=json.loads(call("link_create","POST",rotated,id=sid,expected=201))["url"].split("#")[1]
+        assert share_read(old_share)==PNG
+        call("delete","DELETE",rotated,id=sid)
+        share_read(old_share,expected=404)
+        resumed=json.loads(call("sync_begin","POST",rotated,manifest))
+        assert resumed["id"]==sid and resumed["offset"]==0
+        call("sync_chunk","PUT",rotated,PNG,id=sid,offset=0)
+        call("sync_finish","POST",rotated,id=sid)
+        share_read(old_share,expected=404)
+        assert call("download",token=rotated,id=sid)==PNG
+        # Simulate interruption immediately after moving visible metadata.
+        sync_blob, = storage.glob("account-*/" + sid + ".blob")
+        sync_meta = sync_blob.with_suffix(".json")
+        marker = sync_blob.with_suffix(".deleted")
+        sync_meta.rename(marker)
+        call("sync_begin", "POST", rotated, manifest, expected=409)
+        recovered = json.loads(call("list", token=rotated))
+        assert recovered["recoveryPending"] == 0
+        assert sync_meta.exists() and not marker.exists()
+        assert call("download", token=rotated, id=sid) == PNG
+        # Same-size altered original remains protected for operator recovery.
+        sync_meta.rename(marker)
+        sync_blob.write_bytes(corrupt)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 1
+        assert marker.exists() and sync_blob.read_bytes() == corrupt
+        sync_blob.write_bytes(PNG)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 0
+        call("sync_abort", "DELETE", rotated, id=sid, expected=409)
+        # Interruption after the explicitly requested original was removed.
+        sync_meta.rename(marker)
+        sync_blob.unlink()
+        call("sync_begin", "POST", rotated, manifest, expected=409)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 0
+        assert not marker.exists() and not sync_blob.with_suffix(".sync").exists()
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["offset"] == 0
+        call("sync_abort", "DELETE", rotated, id=sid)
+        legacy_next = "e" * 64
+        call("rotate", "POST", second, json.dumps({"token":legacy_next}).encode())
+        call("list", token=second, expected=401)
+        assert json.loads(call("list", token=legacy_next))["files"] == []
     finally:
         server.terminate()
         server.wait(timeout=5)
-print("Cloud lifecycle: authenticated upload/list/download/delete, quotas and account isolation PASS")
+print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation, entitlement, resumable sync and interrupted deletion recovery PASS")

@@ -75,23 +75,6 @@ function cloud_tls(): bool {
         && ($_SERVER['REMOTE_ADDR'] ?? '') === '127.0.0.1'
     );
 }
-function cloud_account(string $root): array {
-    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (!preg_match('/\ABearer ([0-9a-f]{64})\z/D', $auth, $match)) cloud_reply(401, ['error'=>'Unauthorized']);
-    $record = $root.'/token-'.hash('sha256', $match[1]).'.json';
-    if (!is_file($record) || is_link($record)) cloud_reply(401, ['error'=>'Unauthorized']);
-    $account = cloud_json_file($record);
-    $id = $account['account'] ?? '';
-    $quota = $account['quota'] ?? null;
-    if (!is_string($id) || !cloud_id($id) || !is_int($quota) || $quota < 1) {
-        throw new RuntimeException('Invalid account');
-    }
-    $directory = $root.'/account-'.$id;
-    if (!is_dir($directory) || is_link($directory) || (fileperms($directory)&0077)!==0) {
-        throw new RuntimeException('Account unavailable');
-    }
-    return [$directory, $quota];
-}
 function cloud_usage(string $directory): int {
     $used = 0;
     foreach (new DirectoryIterator($directory) as $entry) {
@@ -120,7 +103,49 @@ function cloud_meta(string $directory, string $id): array {
     }
     return $meta;
 }
+// A delete marker represents explicit user consent from an earlier request.
+// If the original still exists, roll back visibility only after its full
+// digest is verified. Never destroy ambiguous or changed media on recovery.
+function cloud_reconcile_deletions(string $directory): int {
+    $pending = 0;
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if (!preg_match('/\A([0-9a-f]{32})\.deleted\z/D', $entry->getFilename(), $match)) continue;
+        $id = $match[1];
+        try {
+            $marker = $directory.'/'.$id.'.deleted';
+            $meta = $directory.'/'.$id.'.json';
+            $blob = $directory.'/'.$id.'.blob';
+            $manifest = $directory.'/'.$id.'.sync';
+            $record = cloud_json_file($marker);
+            if (($record['id'] ?? '')!==$id || !is_int($record['size'] ?? null) || $record['size']<1
+                || !is_string($record['name'] ?? null) || !is_string($record['sha256'] ?? null)
+                || !preg_match('/\A[0-9a-f]{64}\z/D',$record['sha256'])) throw new RuntimeException('Invalid deletion record');
+            foreach ([$meta,$directory.'/'.$id.'.part',$directory.'/'.$id.'.meta'] as $path) {
+                if (file_exists($path) || is_link($path)) throw new RuntimeException('Ambiguous deletion state');
+            }
+            if (is_link($blob) || is_link($manifest)) throw new RuntimeException('Redirected deletion state');
+            if (file_exists($manifest)) {
+                $saved = cloud_sync_manifest($directory,$id);
+                if ($saved['size']!==$record['size'] || !hash_equals($saved['sha256'],$record['sha256']))
+                    throw new RuntimeException('Deletion manifest conflict');
+            }
+            if (file_exists($blob)) {
+                if (!is_file($blob) || filesize($blob)!==$record['size']) throw new RuntimeException('Deletion source changed');
+                $digest=hash_file('sha256',$blob);
+                if (!is_string($digest) || !hash_equals($record['sha256'],$digest)) throw new RuntimeException('Deletion source changed');
+                if (!rename($marker,$meta)) throw new RuntimeException('Deletion rollback unavailable');
+            } else {
+                // The explicitly requested deletion already removed its blob.
+                // Finish only metadata cleanup; no original bytes are removed.
+                if (file_exists($manifest) && !unlink($manifest)) throw new RuntimeException('Manifest cleanup pending');
+                if (!unlink($marker)) throw new RuntimeException('Deletion cleanup pending');
+            }
+        } catch (Throwable $error) { $pending++; }
+    }
+    return $pending;
+}
 function cloud_list(string $directory, int $quota): never {
+    $pending = cloud_reconcile_deletions($directory);
     $files = [];
     foreach (new DirectoryIterator($directory) as $entry) {
         if (!preg_match('/\A([0-9a-f]{32})\.json\z/D', $entry->getFilename(), $m)) continue;
@@ -128,7 +153,7 @@ function cloud_list(string $directory, int $quota): never {
         $files[] = cloud_meta($directory, $m[1]);
     }
     usort($files, fn(array $a, array $b) => ($b['created'] ?? 0) <=> ($a['created'] ?? 0));
-    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files]);
+    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files, 'recoveryPending'=>$pending]);
 }
 function cloud_upload(string $directory, int $quota): never {
     $length = $_SERVER['CONTENT_LENGTH'] ?? '';
@@ -139,16 +164,12 @@ function cloud_upload(string $directory, int $quota): never {
         || preg_match('/[\x00-\x1f\x7f\/\\\\]/', $name) || !preg_match('//u', $name)) {
         cloud_reply(400, ['error'=>'Invalid file']);
     }
-    $used = cloud_usage($directory);
+    $used = cloud_reserved_usage($directory);
     $free = disk_free_space($directory);
     if ($used > $quota || $size > $quota-$used || $free === false || $free < $size+CLOUD_HEADROOM) {
         cloud_reply(507, ['error'=>'Storage limit']);
     }
-    $count = 0;
-    foreach (new DirectoryIterator($directory) as $entry) {
-        if (preg_match('/\A[0-9a-f]{32}\.(json|part)\z/D', $entry->getFilename())) $count++;
-    }
-    if ($count >= CLOUD_MAX_FILES) cloud_reply(507, ['error'=>'Item limit']);
+    if (cloud_item_count($directory) >= CLOUD_MAX_FILES) cloud_reply(507, ['error'=>'Item limit']);
     $id = bin2hex(random_bytes(16));
     $stage = $directory.'/'.$id.'.part';
     $blob = $directory.'/'.$id.'.blob';
@@ -185,16 +206,42 @@ function cloud_upload(string $directory, int $quota): never {
     if (file_exists($meta) || is_link($meta) || !rename($temporary, $meta)) throw new RuntimeException('Cloud catalog publish failed');
     cloud_reply(201, $record);
 }
-function cloud_download(string $directory, string $id): never {
+function cloud_download(string $directory, string $id, bool $preview=false): never {
     $meta = cloud_meta($directory, $id);
     $file = fopen($directory.'/'.$id.'.blob', 'rb');
     if (!$file) throw new RuntimeException('Download unavailable');
-    header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
+    // Verify the exact open handle before sending any successful response.
+    // The account lock prevents concurrent application writes/deletes.
+    $before = fstat($file);
+    $hash = hash_init('sha256');
+    $verified = 0;
+    while ($verified < $meta['size']) {
+        $chunk = fread($file, min(65536, $meta['size'] - $verified));
+        if ($chunk === false || $chunk === '') break;
+        $verified += strlen($chunk);
+        hash_update($hash, $chunk);
+    }
+    $after = fstat($file);
+    if (!$before || !$after || $before['size'] !== $meta['size']
+        || $verified !== $meta['size'] || fread($file, 1) !== ''
+        || $before['size'] !== $after['size'] || $before['mtime'] !== $after['mtime']
+        || !hash_equals($meta['sha256'], hash_final($hash)) || !rewind($file)) {
+        fclose($file);
+        cloud_reply(409, ['error'=>'Stored media integrity check failed']);
+    }
+    $mime=$meta['mime'] ?? '';
+    if ($preview && !in_array($mime,['image/png','image/jpeg','image/webp','image/gif','video/mp4'],true)) {
+        fclose($file);
+        cloud_reply(415,['error'=>'Unsupported media']);
+    }
+    header('Content-Type: '.($preview ? $mime : 'application/octet-stream'));
+    header('Content-Disposition: '.($preview ? 'inline' : 'attachment').'; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
     header('Content-Length: '.(string)$meta['size']);
-    while (!feof($file)) {
-        $chunk = fread($file, 65536);
-        if ($chunk === false) break;
+    $remaining = $meta['size'];
+    while ($remaining > 0) {
+        $chunk = fread($file, min(65536, $remaining));
+        if ($chunk === false || $chunk === '') break;
+        $remaining -= strlen($chunk);
         echo $chunk;
         if (connection_aborted()) break;
     }
@@ -206,6 +253,9 @@ function cloud_delete(string $directory, string $id): never {
     $meta = $directory.'/'.$id.'.json';
     $marker = $directory.'/'.$id.'.deleted';
     if (file_exists($marker) || is_link($marker) || !rename($meta, $marker)) throw new RuntimeException('Delete unavailable');
-    if (!unlink($directory.'/'.$id.'.blob') || !unlink($marker)) throw new RuntimeException('Delete cleanup pending');
+    if (!unlink($directory.'/'.$id.'.blob')) throw new RuntimeException('Delete cleanup pending');
+    $manifest = $directory.'/'.$id.'.sync';
+    if (is_link($manifest) || (file_exists($manifest) && !unlink($manifest))) throw new RuntimeException('Sync cleanup pending');
+    if (!unlink($marker)) throw new RuntimeException('Delete cleanup pending');
     cloud_reply(200, ['deleted'=>true]);
 }

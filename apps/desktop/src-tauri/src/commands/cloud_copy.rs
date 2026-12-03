@@ -1,0 +1,257 @@
+// Snapvere by Brendigo
+//! Explicit, short-lived, non-destructive Cloud copy authorization.
+use super::*;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri_plugin_dialog::DialogExt;
+
+const TTL: Duration = Duration::from_secs(3600);
+const MAX_ITEMS: usize = 20;
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+struct Session {
+    token: String,
+    expires: Instant,
+    allowed: HashMap<String, String>,
+    share_token: Option<String>,
+    download_token: Option<String>,
+    directory: crate::pinned_directory::PinnedDirectory,
+}
+
+fn approved<'a>(session: &'a Session, token: &str) -> Result<&'a Session, String> {
+    if session.token != token || session.expires <= Instant::now() {
+        return Err("Cloud copy authorization expired".into());
+    }
+    Ok(session)
+}
+
+pub(super) fn start(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    ids: Vec<String>,
+) -> Result<Option<String>, String> {
+    if ids.len() > MAX_ITEMS {
+        return Err("Cloud selection exceeds limit".into());
+    }
+    if !ids.is_empty() {
+        pro_batch::validate_ids(&ids)?;
+    }
+    let _guard = image_export::SaveAsGuard::acquire()?;
+    let state = app.state::<AppState>();
+    let mut allowed = HashMap::new();
+    let mut names = Vec::new();
+    let mut total = 0_u64;
+    for id in ids {
+        let shot = lock(&state.db)
+            .get(&id)
+            .map_err(estr)?
+            .ok_or("Media unavailable")?;
+        if shot.size_bytes == 0
+            || !matches!(
+                shot.format.as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4"
+            )
+        {
+            return Err("Unsupported Cloud media".into());
+        }
+        total = total
+            .checked_add(shot.size_bytes)
+            .ok_or("Cloud size limit")?;
+        if total > MAX_BYTES {
+            return Err("Cloud selection exceeds size limit".into());
+        }
+        let (path, _) = gallery_helpers::media_path(app, &id)?;
+        let (_, digest) = crate::media_journal::digest_file(&path, shot.size_bytes)?;
+        lock(&state.db)
+            .check_media_digest(&id, &digest)
+            .map_err(estr)?;
+        allowed.insert(id, digest);
+        let name: String = shot
+            .name
+            .chars()
+            .filter(|ch| {
+                !ch.is_control()
+                    && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            .take(80)
+            .collect();
+        names.push(name);
+    }
+    let selected = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title("Snapvere Cloud")
+        .blocking_pick_folder();
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let folder = selected.into_path().map_err(estr)?;
+    let directory = crate::pinned_directory::PinnedDirectory::open(&folder)?;
+    let language = get_app_language(window.clone(), app.clone())?;
+    let labels = crate::tray_locale::cloud_copy_labels(&language);
+    let message = format!(
+        "{}\n\n{}\n{:.2} MiB\n\n{}",
+        labels[1],
+        names.join("\n"),
+        total as f64 / 1048576.0,
+        directory.path.display()
+    );
+    if !crate::native_consent::confirm(app, window, labels[0], &message, labels[2], labels[3])? {
+        return Ok(None);
+    }
+    let token = Uuid::new_v4().to_string();
+    let previous = lock(&SESSION).replace(Session {
+        token: token.clone(),
+        expires: Instant::now() + TTL,
+        allowed,
+        share_token: None,
+        download_token: None,
+        directory,
+    });
+    if let Some(previous) = previous {
+        revoke(previous);
+    }
+    Ok(Some(token))
+}
+
+pub(super) fn upload(
+    app: &AppHandle,
+    session: &str,
+    id: &str,
+) -> Result<gallery_helpers::ShareSessionInfo, String> {
+    let _guard = image_export::SaveAsGuard::acquire()?;
+    let expected = {
+        let slot = lock(&SESSION);
+        approved(
+            slot.as_ref()
+                .ok_or("Cloud copy authorization unavailable")?,
+            session,
+        )?
+        .allowed
+        .get(id)
+        .cloned()
+        .ok_or("Media was not approved")?
+    };
+    let state = app.state::<AppState>();
+    let shot = lock(&state.db)
+        .get(id)
+        .map_err(estr)?
+        .ok_or("Media unavailable")?;
+    let (path, _) = gallery_helpers::media_path(app, id)?;
+    let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
+    let info = gallery_helpers::begin_confirmed_share(path, source)?;
+    let valid =
+        info.sha256 == expected && lock(&state.db).check_media_digest(id, &info.sha256).is_ok();
+    let mut slot = lock(&SESSION);
+    if !valid
+        || slot
+            .as_ref()
+            .is_none_or(|value| approved(value, session).is_err())
+    {
+        gallery_helpers::close_confirmed_share(&info.token);
+        return Err("Approved media changed or authorization ended".into());
+    }
+    if let Some(value) = slot.as_mut() {
+        value.share_token = Some(info.token.clone());
+    }
+    Ok(info)
+}
+
+pub(super) fn download(
+    session: &str,
+    id: &str,
+    format: &str,
+    size: u64,
+    sha256: &str,
+) -> Result<Option<String>, String> {
+    let name = crate::update_download::cloud_name(id, format, size, sha256)?;
+    let mut slot = lock(&SESSION);
+    let value = slot
+        .as_mut()
+        .ok_or("Cloud copy authorization unavailable")?;
+    approved(value, session)?;
+    let current = crate::pinned_directory::PinnedDirectory::open(&value.directory.path)?;
+    if current.identity()? != value.directory.identity()? {
+        return Err("Approved destination changed".into());
+    }
+    let path = current.path.join(name);
+    match path.symlink_metadata() {
+        Ok(_) => {
+            let (_, digest) = crate::media_journal::digest_file(&path, size)?;
+            if digest != sha256 {
+                return Err("Cloud copy conflicts with existing file".into());
+            }
+            Ok(None)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let token = crate::update_download::cloud_begin(&path, id, format, size, sha256)?;
+            value.download_token = Some(token.clone());
+            Ok(Some(token))
+        }
+        Err(error) => Err(estr(error)),
+    }
+}
+
+// Enforce expiry on each transfer IPC, including already-open child handles.
+pub(super) fn check_transfer(token: &str) -> Result<(), String> {
+    let slot = lock(&SESSION);
+    if let Some(value) = slot.as_ref() {
+        let scoped = value.share_token.as_deref() == Some(token)
+            || value.download_token.as_deref() == Some(token);
+        if scoped && value.expires <= Instant::now() {
+            return Err("Cloud copy authorization expired".into());
+        }
+    }
+    Ok(())
+}
+
+fn revoke(value: Session) {
+    if let Some(token) = value.share_token {
+        gallery_helpers::close_confirmed_share(&token);
+    }
+    if let Some(token) = value.download_token {
+        let _ = crate::update_download::cloud_abort(&token);
+    }
+}
+
+pub(super) fn stop(token: &str) {
+    let previous = {
+        let mut slot = lock(&SESSION);
+        if slot.as_ref().is_some_and(|value| value.token == token) {
+            slot.take()
+        } else {
+            None
+        }
+    };
+    if let Some(previous) = previous {
+        revoke(previous);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_or_wrong_copy_capability_is_rejected() {
+        let root = tempfile::tempdir().unwrap();
+        let directory =
+            crate::pinned_directory::PinnedDirectory::open(&root.path().canonicalize().unwrap())
+                .unwrap();
+        let mut session = Session {
+            token: "approved".into(),
+            expires: Instant::now() + TTL,
+            allowed: HashMap::new(),
+            share_token: None,
+            download_token: None,
+            directory,
+        };
+        assert!(approved(&session, "approved").is_ok());
+        assert!(approved(&session, "other").is_err());
+        session.expires = Instant::now();
+        assert!(approved(&session, "approved").is_err());
+    }
+}

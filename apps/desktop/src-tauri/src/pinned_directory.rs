@@ -167,11 +167,21 @@ impl PinnedDirectory {
 
 /// Open a registered local media file without following redirected ancestors or leaf links.
 pub(crate) fn open_bounded_source(source: &Path, max: u64) -> Result<(File, u64), String> {
+    open_bounded_file(source, max, false)
+}
+
+/// Only for a known journal-owned staging path. Windows requires a writable
+/// handle for FlushFileBuffers. Reuse the same native path/identity checks.
+pub(crate) fn open_bounded_staging(source: &Path, max: u64) -> Result<(File, u64), String> {
+    open_bounded_file(source, max, true)
+}
+
+fn open_bounded_file(source: &Path, max: u64, writable: bool) -> Result<(File, u64), String> {
     let parent = PinnedDirectory::open(source.parent().ok_or("Missing source directory")?)?;
     let name = source.file_name().ok_or("Missing source filename")?;
     let source = parent.path.join(name);
     let mut options = std::fs::OpenOptions::new();
-    options.read(true);
+    options.read(true).write(writable);
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::OpenOptionsExt;

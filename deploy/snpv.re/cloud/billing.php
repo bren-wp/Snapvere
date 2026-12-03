@@ -1,0 +1,185 @@
+<?php
+// Snapvere by Brendigo
+declare(strict_types=1);
+// Optional Stripe hosted subscriptions. No card data or provider keys reach the browser.
+const STRIPE_VERSION = '2025-04-30.basil';
+function cloud_billing_config(): ?array {
+    $secret = getenv('SNAPVERE_STRIPE_SECRET');
+    $webhook = getenv('SNAPVERE_STRIPE_WEBHOOK_SECRET');
+    $price = getenv('SNAPVERE_STRIPE_PRICE');
+    $mode = getenv('SNAPVERE_STRIPE_MODE');
+    $quota = filter_var(getenv('SNAPVERE_STRIPE_QUOTA'), FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+    if (!in_array($mode, ['test','live'], true) || !is_string($secret)
+        || !preg_match('/\A(?:sk|rk)_'.$mode.'_[A-Za-z0-9_]+\z/D', $secret)
+        || !is_string($webhook) || !preg_match('/\Awhsec_[A-Za-z0-9]+\z/D', $webhook)
+        || !is_string($price) || !preg_match('/\Aprice_[A-Za-z0-9]+\z/D', $price)
+        || $quota === false || !function_exists('curl_init')) return null;
+    return ['secret'=>$secret,'webhook'=>$webhook,'price'=>$price,'quota'=>$quota,'live'=>$mode === 'live'];
+}
+function stripe_id(mixed $id, string $prefix): bool {
+    return is_string($id) && strlen($id) <= 128 && preg_match('/\A'.$prefix.'_[A-Za-z0-9_]+\z/D', $id) === 1;
+}
+function stripe_request(array $config, string $path, ?array $form = null, ?string $key = null): array {
+    // All paths constructed from validated Stripe IDs or fixed literals.
+    $curl = curl_init('https://api.stripe.com/v1/'.$path);
+    if (!$curl) throw new RuntimeException('Billing unavailable');
+    $headers = ['Authorization: Bearer '.$config['secret'], 'Stripe-Version: '.STRIPE_VERSION];
+    if ($key !== null) $headers[] = 'Idempotency-Key: '.$key;
+    $body = '';
+    curl_setopt_array($curl, [
+        CURLOPT_HTTPHEADER=>$headers, CURLOPT_FOLLOWLOCATION=>false,
+        CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_CONNECTTIMEOUT=>5, CURLOPT_TIMEOUT=>25,
+        CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
+        CURLOPT_WRITEFUNCTION=>function($handle, string $chunk) use (&$body): int {
+            if (strlen($body)+strlen($chunk)>1048576) return 0;
+            $body .= $chunk; return strlen($chunk);
+        },
+    ]);
+    if ($form !== null) {
+        curl_setopt($curl, CURLOPT_POST, true);
+        curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($form, '', '&', PHP_QUERY_RFC3986));
+    }
+    try {
+        $ok = curl_exec($curl);
+        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    } finally { curl_close($curl); }
+    if ($ok === false || $status < 200 || $status >= 300) throw new RuntimeException('Billing provider unavailable');
+    $data = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($data)) throw new RuntimeException('Invalid provider response');
+    return $data;
+}
+function stripe_verified_signature(string $body, string $header, string $secret, int $now): bool {
+    if (strlen($header)>4096) return false;
+    $timestamp = null; $signatures = [];
+    foreach (explode(',', $header) as $part) {
+        $pieces = explode('=', trim($part), 2);
+        if (count($pieces)!==2) continue;
+        [$key,$value] = $pieces;
+        if ($key==='t') {
+            if ($timestamp!==null || !preg_match('/\A[0-9]{1,12}\z/D', $value)) return false;
+            $timestamp = (int)$value;
+        } elseif ($key==='v1' && preg_match('/\A[0-9a-f]{64}\z/D', $value)) $signatures[] = $value;
+    }
+    if ($timestamp===null || abs($now-$timestamp)>300) return false;
+    $digest = hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+    foreach ($signatures as $signature) if (hash_equals($digest, $signature)) return true;
+    return false;
+}
+function cloud_billing_state(array $access): ?array {
+    if (!array_key_exists('billing', $access)) return null;
+    $state = $access['billing'];
+    if (!is_array($state) || !is_string($state['binding'] ?? null) || !cloud_id($state['binding'])
+        || !is_string($state['price'] ?? null) || !stripe_id($state['price'], 'price')
+        || !is_int($state['started'] ?? null) || !is_bool($state['live'] ?? null)
+        || !is_int($state['quota'] ?? null) || $state['quota'] < 1
+        || (isset($state['session']) && !stripe_id($state['session'], 'cs'))
+        || (isset($state['subscription']) && !stripe_id($state['subscription'], 'sub'))
+        || (isset($state['customer']) && !stripe_id($state['customer'], 'cus'))) throw new RuntimeException('Invalid billing state');
+    return $state;
+}
+function stripe_binding_matches(array $object, string $account, array $state): bool {
+    return ($object['livemode'] ?? null) === $state['live']
+        && ($object['metadata']['snapvere_account'] ?? '') === $account
+        && ($object['metadata']['snapvere_binding'] ?? '') === $state['binding'];
+}
+function stripe_paid_until(array $subscription, string $account, array $state, int $now): ?int {
+    if (!stripe_binding_matches($subscription, $account, $state) || ($subscription['status'] ?? '')!=='active') return null;
+    $items = $subscription['items']['data'] ?? null;
+    if (!is_array($items) || count($items)!==1 || ($subscription['items']['has_more'] ?? true)!==false) return null;
+    $item = $items[0];
+    $end = $item['current_period_end'] ?? null;
+    if (($item['price']['id'] ?? '')!==$state['price'] || ($item['quantity'] ?? null)!==1
+        || !stripe_id($item['id'] ?? null, 'si') || !is_int($end) || $end<=$now) return null;
+    $invoice = $subscription['latest_invoice'] ?? null;
+    if (!is_array($invoice) || ($invoice['status'] ?? '')!=='paid' || ($invoice['livemode'] ?? null)!==$state['live']
+        || ($invoice['customer'] ?? '')!==($subscription['customer'] ?? null)
+        || !is_int($invoice['amount_paid'] ?? null) || $invoice['amount_paid']<=0
+        || ($invoice['lines']['has_more'] ?? true)!==false) return null;
+    foreach ($invoice['lines']['data'] ?? [] as $line) {
+        if (($line['parent']['subscription_item_details']['subscription_item'] ?? '')===$item['id']
+            && ($line['pricing']['price_details']['price'] ?? '')===$state['price']
+            && ($line['period']['end'] ?? null)===$end) return $end;
+    }
+    return null;
+}
+function stripe_hosted_url(mixed $url, string $host): string {
+    if (!is_string($url) || strlen($url)>4096) throw new RuntimeException('Invalid payment URL');
+    $parts = parse_url($url);
+    if (!is_array($parts) || ($parts['scheme'] ?? '')!=='https' || ($parts['host'] ?? '')!==$host
+        || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) throw new RuntimeException('Invalid payment URL');
+    return $url;
+}
+function cloud_billing_reconcile(array $config, string $directory, string $account, array $access): array {
+    $state = cloud_billing_state($access);
+    if ($state === null) return $access;
+    // Price and quota are snapshotted for the purchase; mode must still match.
+    if ($state['live'] !== $config['live']) throw new RuntimeException('Billing mode mismatch');
+    $subscription = $state['subscription'] ?? null;
+    if ($subscription === null && isset($state['session'])) {
+        $session = stripe_request($config, 'checkout/sessions/'.$state['session']);
+        if (($session['id'] ?? '')!==$state['session'] || !stripe_binding_matches($session, $account, $state)
+            || ($session['mode'] ?? '')!=='subscription') throw new RuntimeException('Checkout binding mismatch');
+        if (($session['status'] ?? '')==='expired') {
+            unset($access['billing']); cloud_write_access($directory, $access); return $access;
+        }
+        if (($session['status'] ?? '')!=='complete' || !stripe_id($session['subscription'] ?? null,'sub')) return $access;
+        $subscription = $session['subscription'];
+    }
+    if ($subscription === null) return $access;
+    $sub = stripe_request($config, 'subscriptions/'.$subscription.'?expand%5B%5D=latest_invoice');
+    if (($sub['id'] ?? '')!==$subscription || !stripe_binding_matches($sub,$account,$state)
+        || !stripe_id($sub['customer'] ?? null,'cus')
+        || (isset($state['customer']) && $state['customer']!==$sub['customer'])) throw new RuntimeException('Subscription binding mismatch');
+    $state['subscription']=$subscription; $state['customer']=$sub['customer'];
+    $paid = stripe_paid_until($sub,$account,$state,time());
+    if ($paid!==null) {
+        $access['quota']=$state['quota']; $access['expires']=$paid; $state['paid']=true;
+    } elseif (($state['paid'] ?? false)===true) {
+        // Do not extend an unpaid term. Retain the previous paid expiry
+        // during collection retries; explicit cancellation stops new writes.
+        if (in_array($sub['status'] ?? '', ['canceled','unpaid','incomplete_expired','paused'], true)) $access['expires']=1;
+    }
+    $access['billing']=$state;
+    cloud_write_access($directory,$access);
+    return $access;
+}
+function cloud_billing_checkout(array $config, array $auth): never {
+    $directory=$auth['directory']; $account=$auth['account'];
+    $access=cloud_read_access($directory);
+    if ($access===null) cloud_reply(409,['error'=>'Change access token before subscribing']);
+    $access=cloud_billing_reconcile($config,$directory,$account,$access);
+    $state=cloud_billing_state($access);
+    if ($state!==null && isset($state['subscription'])) cloud_reply(409,['error'=>'Manage existing subscription']);
+    if ($state!==null && isset($state['session'])) {
+        $session=stripe_request($config,'checkout/sessions/'.$state['session']);
+        if (($session['id'] ?? '')!==$state['session'] || !stripe_binding_matches($session,$account,$state)
+            || ($session['status'] ?? '')!=='open') cloud_reply(409,['error'=>'Checkout awaiting reconciliation']);
+        cloud_reply(200,['url'=>stripe_hosted_url($session['url'] ?? null,'checkout.stripe.com')]);
+    }
+    if ($state===null) {
+        $state=['binding'=>bin2hex(random_bytes(16)),'price'=>$config['price'],'started'=>time(),'live'=>$config['live'],'quota'=>$config['quota']];
+        $access['billing']=$state; cloud_write_access($directory,$access);
+    }
+    // Never automatically retry an ambiguous create beyond Stripe's
+    // idempotency retention window. Operator reconciliation is then required.
+    if (time()-$state['started']>82800 || $state['live']!==$config['live']) cloud_reply(409,['error'=>'Checkout requires operator review']);
+    $metadata=['snapvere_account'=>$account,'snapvere_binding'=>$state['binding']];
+    $session=stripe_request($config,'checkout/sessions',[
+        'mode'=>'subscription','line_items'=>[['price'=>$state['price'],'quantity'=>1]],
+        'client_reference_id'=>$account,'metadata'=>$metadata,'subscription_data'=>['metadata'=>$metadata],
+        'success_url'=>'https://snpv.re/cloud/','cancel_url'=>'https://snpv.re/cloud/',
+    ],'snapvere-'.$state['binding']);
+    if (!stripe_id($session['id'] ?? null,'cs') || !stripe_binding_matches($session,$account,$state)
+        || ($session['status'] ?? '')!=='open' || ($session['mode'] ?? '')!=='subscription') throw new RuntimeException('Invalid Checkout session');
+    $state['session']=$session['id']; $access['billing']=$state; cloud_write_access($directory,$access);
+    cloud_reply(200,['url'=>stripe_hosted_url($session['url'] ?? null,'checkout.stripe.com')]);
+}
+function cloud_billing_portal(array $config, array $auth): never {
+    $access=cloud_read_access($auth['directory']);
+    if ($access===null) cloud_reply(409,['error'=>'No subscription']);
+    $access=cloud_billing_reconcile($config,$auth['directory'],$auth['account'],$access);
+    $state=cloud_billing_state($access);
+    if ($state===null || !isset($state['customer'])) cloud_reply(409,['error'=>'No subscription']);
+    $portal=stripe_request($config,'billing_portal/sessions',['customer'=>$state['customer'],'return_url'=>'https://snpv.re/cloud/']);
+    cloud_reply(200,['url'=>stripe_hosted_url($portal['url'] ?? null,'billing.stripe.com')]);
+}

@@ -14,9 +14,28 @@ async function request(action, options = {}, id = "") {
   return response;
 }
 async function refresh(expected = generation) {
+  const account = await (await request("account")).json();
   const result = await (await request("list")).json();
   if (expected !== generation) return;
-  el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota);
+  el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota)
+    + (result.recoveryPending > 0 ? " · " + result.recoveryPending + " item(s) require storage recovery." : "");
+  el("account-status").textContent = "Account " + account.account + " · " +
+    (account.uploadAllowed ? "Storage active" : "Read-only storage") +
+    (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
+  el("recovery-settings").hidden = !account.managed;
+  el("recovery-state").textContent = account.recoveryEnabled ? "Recovery code configured." : "No recovery code configured.";
+  el("recovery-previous").hidden = !account.recoveryEnabled;
+  el("recovery-previous-label").hidden = !account.recoveryEnabled;
+  el("recovery-previous").required = account.recoveryEnabled;
+  el("identity-settings").hidden = !account.managed;
+  el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
+  el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
+  el("identity-verify").hidden = account.emailVerified || !account.emailPending;
+  el("billing").hidden = !account.billingAvailable;
+  el("checkout").hidden = account.hasSubscription;
+  el("portal").hidden = !account.hasSubscription;
+  el("media").disabled = !account.uploadAllowed;
+  el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
   for (const file of result.files) {
     const row = document.createElement("article");
@@ -32,11 +51,13 @@ async function refresh(expected = generation) {
       } else {
         if (file.size > 64 * 1024 * 1024) throw new Error("Use a browser supporting streaming file downloads for this file.");
         const blob = await (await request("download", {}, file.id)).blob();
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), value => value.toString(16).padStart(2, "0")).join("");
+        if (blob.size !== file.size || digest !== file.sha256) throw new Error("Downloaded media failed integrity verification.");
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a"); link.href = url; link.download = file.name; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       }
-      status("Download completed.");
+      status(typeof window.showSaveFilePicker === "function" ? "File saved." : "Verified download handed to your browser.");
     }));
     const remove = document.createElement("button"); remove.textContent = "Delete";
     remove.addEventListener("click", () => {
@@ -64,7 +85,9 @@ el("login").addEventListener("submit", event => {
 });
 el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
-  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); status("Disconnected.");
+  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
+  el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
+  clearRecoveryForms(); clearIdentityForms(); status("Disconnected.");
 });
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
@@ -74,5 +97,126 @@ el("upload").addEventListener("submit", event => {
     status("Uploading…");
     await request("upload", {method:"PUT", body:file, headers:{"X-File-Name":encodeURIComponent(file.name)}});
     el("media").value = ""; await refresh(); status("Upload completed.");
+  });
+});
+
+function generateKey(input, checkbox) {
+  el(input).value = Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, "0")).join("");
+  el(checkbox).checked = false;
+}
+el("generate-activation").addEventListener("click", () => generateKey("activate-key", "saved-activation"));
+el("generate-rotation").addEventListener("click", () => generateKey("rotate-key", "saved-rotation"));
+async function changeAccess(action, next) {
+  if (!/^[0-9a-f]{64}$/.test(next)) throw new Error("Generate and securely save a new access token first.");
+  await request(action, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token:next})});
+  token = next;
+  await refresh();
+  status("Access token updated. Keep your saved token secure.");
+}
+el("activate").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    const invitation = el("invite").value.trim();
+    const next = el("activate-key").value;
+    if (!el("saved-activation").checked || !/^[0-9a-f]{64}$/.test(invitation)) throw new Error("Enter a valid invitation and save the new token.");
+    generation++; el("library").hidden = true; el("files").replaceChildren();
+    token = invitation;
+    try {
+      await changeAccess("activate", next);
+      el("activate").reset();
+      el("activate-key").value = "";
+    } catch (error) { token = ""; throw error; }
+  });
+});
+el("rotate").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    if (!el("saved-rotation").checked) throw new Error("Save the new access token first.");
+    await changeAccess("rotate", el("rotate-key").value);
+    el("rotate").reset();
+    el("rotate-key").value = "";
+  });
+});
+
+async function billingLink(action,host) {
+  const result=await (await request(action,{method:"POST"})).json();
+  const url=new URL(result.url);
+  if(url.protocol!=="https:"||url.hostname!==host||url.port||url.username||url.password)throw new Error("Invalid payment link.");
+  window.location.assign(url.href);
+}
+el("checkout").addEventListener("click",()=>void run(()=>billingLink("billing_checkout","checkout.stripe.com")));
+el("portal").addEventListener("click",()=>void run(()=>billingLink("billing_portal","billing.stripe.com")));
+el("billing-refresh").addEventListener("click",()=>void run(async()=>{
+  await request("billing_refresh",{method:"POST"});await refresh();status("Subscription status refreshed.");
+}));
+
+function clearRecoveryForms() {
+  el("recovery-setup").reset(); el("recovery-new").value="";
+  el("recover").reset(); el("recover-token").value=""; el("recover-code").value="";
+}
+el("generate-recovery-code").addEventListener("click",()=>generateKey("recovery-new","saved-recovery-code"));
+el("generate-recovery-pair").addEventListener("click",()=>{
+  generateKey("recover-token","saved-recovery-pair");
+  generateKey("recover-code","saved-recovery-pair");
+});
+const validSecret=value=>/^[0-9a-f]{64}$/.test(value);
+el("recovery-setup").addEventListener("submit",event=>{
+  event.preventDefault();
+  void run(async()=>{
+    const code=el("recovery-new").value, previous=el("recovery-previous").value.trim();
+    if(!token||!validSecret(code)||!el("saved-recovery-code").checked)throw new Error("Generate and securely save a recovery code first.");
+    if(el("recovery-previous").required&&!validSecret(previous))throw new Error("Enter the current recovery code.");
+    await request("recovery_setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,previous})});
+    clearRecoveryForms(); await refresh();status("Recovery code saved. Keep it separate from your access token.");
+  });
+});
+el("recover").addEventListener("submit",event=>{
+  event.preventDefault();
+  void run(async()=>{
+    const account=el("recover-account").value.trim(),code=el("recover-old").value.trim(),
+      next=el("recover-token").value,nextCode=el("recover-code").value;
+    if(!/^[0-9a-f]{32}$/.test(account)||![code,next,nextCode].every(validSecret)||!el("saved-recovery-pair").checked)
+      throw new Error("Enter your saved recovery information and securely save both new credentials.");
+    generation++;token="";el("library").hidden=true;el("files").replaceChildren();
+    const response=await fetch("api.php?action=recover",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({account,code,token:next,nextCode}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!response.ok)throw new Error("Recovery failed ("+response.status+"). If the request was interrupted, try connecting with your saved new token before generating another.");
+    token=next;clearRecoveryForms();await refresh();status("Account recovered. The previous access token and recovery code are no longer valid.");
+  });
+});
+
+function clearIdentityForms(){
+  for(const name of ["email-login","identity-enroll","identity-verify"])el(name).reset();
+  el("email-login-token").value="";
+}
+el("generate-email-token").addEventListener("click",()=>generateKey("email-login-token","saved-email-token"));
+el("identity-enroll").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const email=el("identity-email").value,password=el("identity-password").value,recovery=el("identity-recovery").value.trim();
+    if(!token||!validSecret(recovery))throw new Error("Enter your saved recovery code.");
+    el("identity-password").value="";el("identity-recovery").value="";
+    await request("identity_enroll",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password,recovery})});
+    await refresh();status("Verification requested. Check your email and enter the code within 15 minutes.");
+  });
+});
+el("identity-verify").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const code=el("identity-code").value.trim();el("identity-code").value="";
+    if(!validSecret(code))throw new Error("Enter the verification code.");
+    await request("identity_verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+    clearIdentityForms();await refresh();status("Email verified. Password sign-in is enabled.");
+  });
+});
+el("email-login").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const account=el("email-account").value.trim(),email=el("email-login-address").value,
+      password=el("email-login-password").value,next=el("email-login-token").value;
+    if(!/^[0-9a-f]{32}$/.test(account)||!validSecret(next)||!el("saved-email-token").checked)
+      throw new Error("Enter your account ID and save the new token before signing in.");
+    el("email-login-password").value="";
+    generation++;token="";el("library").hidden=true;el("files").replaceChildren();
+    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!response.ok)throw new Error("Sign-in failed ("+response.status+"). If interrupted, try connecting with your saved new token.");
+    token=next;clearIdentityForms();clearRecoveryForms();await refresh();status("Signed in. Previous access tokens no longer work.");
   });
 });

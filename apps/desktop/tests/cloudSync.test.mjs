@@ -1,0 +1,115 @@
+// Snapvere by Brendigo
+import test from "node:test";
+import assert from "node:assert/strict";
+import {syncCloudCapture,listCloudMedia,downloadCloudMedia} from "../src/lib/cloudSync.ts";
+test("Cloud client resumes partial native block and checks server completion", async()=>{
+ const bytes=new Uint8Array(262147), hash="a".repeat(64), id="b".repeat(32);
+ let offset=16,complete=false,calls=[];
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");
+   assert.equal(options.headers.Authorization,"Bearer "+"c".repeat(64));
+   assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");calls.push(action);
+   if(action==="sync_chunk"){assert.equal(Number(options.headers["X-Sync-Offset"]),offset);offset+=options.body.byteLength;}
+   if(action==="sync_finish")complete=true;
+   return new Response(JSON.stringify({id,offset,complete,sha256:hash}),{headers:{"Content-Type":"application/json"}});
+ };
+ const progress=[];
+ assert.equal(await syncCloudCapture("c".repeat(64),{name:"capture.png",size:bytes.length,sha256:hash,read:async start=>bytes.slice(start,start+262144).buffer},new AbortController().signal,value=>progress.push(value),transport),id);
+ assert.deepEqual(calls,["sync_begin","sync_chunk","sync_chunk","sync_finish"]);
+ assert.deepEqual(progress,[16,262144,262147]);
+});
+test("Cloud client rejects dishonest completed response",async()=>{
+ const source={name:"capture.png",size:10,sha256:"a".repeat(64),read:async()=>new ArrayBuffer(10)};
+ await assert.rejects(syncCloudCapture("c".repeat(64),source,new AbortController().signal,()=>{},async()=>new Response(JSON.stringify({id:"b".repeat(32),offset:1,complete:true,sha256:source.sha256}),{headers:{"Content-Type":"application/json"}})),/Invalid Cloud status/);
+});
+
+test("Cloud download streams bounded native blocks and rejects incomplete content",async()=>{
+ const bytes=new Uint8Array(150000),file={id:"a".repeat(32),name:"capture.png",size:bytes.length,sha256:"b".repeat(64),format:"png"};
+ const token="c".repeat(64),signal=new AbortController().signal;
+ const catalog=await listCloudMedia(token,signal,async()=>new Response(JSON.stringify({files:[{...file,mime:"image/png"}]}),{headers:{"Content-Type":"application/json"}}));
+ assert.deepEqual(catalog,[file]);
+ const offsets=[];
+ await downloadCloudMedia(token,file,signal,async(offset,block)=>{assert.ok(block.length<=65536);offsets.push(offset);},()=>{},async()=>new Response(bytes,{headers:{"Content-Length":String(bytes.length)}}));
+ assert.deepEqual(offsets,[0,65536,131072]);
+ await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
+});
+
+import {cloudAccountChange,cloudAccountId,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
+ const signal=new AbortController().signal;
+ const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
+ const calls=[];
+ const transport=async(url,options)=>{
+  assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+  assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="identity_login"||action==="device_login")assert.equal(options.headers.Authorization,undefined);
+  else assert.equal(options.headers.Authorization,"Bearer "+token);
+  return new Response(JSON.stringify({updated:true,sent:true,verified:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("identity_login","",{account:"a".repeat(32),email:"test@example.invalid",password:"test password",token},signal,transport);
+ await cloudAccountChange("device_login","",{account:"a".repeat(32),email:"test@example.invalid",password:"test password",token:newCloudSecret()},signal,transport);
+ await cloudAccountChange("session_logout",token,{},signal,transport);
+ await cloudAccountChange("activate",token,{token:newCloudSecret()},signal,transport);
+ await cloudAccountChange("recovery_setup",token,{code:newCloudSecret()},signal,transport);
+ await cloudAccountChange("identity_enroll",token,{email:"test@example.invalid",password:"test password",recovery:newCloudSecret()},signal,transport);
+ await cloudAccountChange("identity_verify",token,{code:newCloudSecret()},signal,transport);
+ assert.deepEqual(calls,["identity_login","device_login","session_logout","activate","recovery_setup","identity_enroll","identity_verify"]);
+ await assert.rejects(cloudAccountChange("identity_login",token,{},signal,transport),/authorization/);
+ await assert.rejects(cloudAccountChange("identity_verify",token,{},signal,async()=>new Response('{"verified":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});
+
+test("Hosted media links are fixed-origin capabilities and revocation is confirmed",async()=>{
+ const token="a".repeat(64),id="b".repeat(32),signal=new AbortController().signal;
+ const url="https://snpv.re/cloud/shared.php#"+"c".repeat(64);
+ const transport=async(target,options)=>{
+   assert.equal(new URL(target).origin,"https://snpv.re");assert.equal(new URL(target).searchParams.get("id"),id);
+   assert.equal(options.headers.Authorization,"Bearer "+token);
+   return new Response(JSON.stringify(options.method==="POST"?{url,expires:123456}:{revoked:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await cloudLinkChange(token,id,true,signal,transport),url);
+ assert.equal(await cloudLinkChange(token,id,false,signal,transport),null);
+ await assert.rejects(cloudLinkChange(token,id,true,signal,async()=>new Response(JSON.stringify({url:"https://other.invalid/#"+"c".repeat(64),expires:123}),{headers:{"Content-Type":"application/json"}})),/Invalid shared link/);
+});
+
+test("Account identifier is read from authenticated account status",async()=>{
+ const token="a".repeat(64),id="b".repeat(32),signal=new AbortController().signal;
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).searchParams.get("action"),"account");
+   assert.equal(options.headers.Authorization,"Bearer "+token);
+   return new Response(JSON.stringify({account:id}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await cloudAccountId(token,signal,transport),id);
+ await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
+});
+
+import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession} from "../src/lib/cloudSessionMemory.ts";
+test("Cloud device memory persists only a protected blob and refuses primary credentials",async()=>{
+ const map=new Map(),store={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};
+ const secret="a".repeat(64),blob="B".repeat(128),signal=new AbortController().signal;
+ await assert.rejects(rememberCloudSession(store,secret,false,async()=>blob,signal),/Device session/);
+ await assert.rejects(rememberCloudSession(store,secret,true,async()=>secret,signal),/invalid/);
+ assert.equal(map.size,0);
+ await rememberCloudSession(store,secret,true,async value=>{assert.equal(value,secret);return blob;},signal);
+ assert.equal(map.get(CLOUD_SESSION_KEY),blob);
+ assert.equal(await unlockCloudSession(store,async value=>{assert.equal(value,blob);return secret;},signal),secret);
+ await assert.rejects(unlockCloudSession(store,async()=>{forgetCloudSession(store);return secret;},signal),/changed/);
+ assert.equal(map.size,0);
+});
+
+test("Password recovery is a fixed-origin public POST and requires exact confirmation",async()=>{
+ const signal=new AbortController().signal;
+ const base={account:"a".repeat(32),email:"customer@example.invalid"};
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   assert.deepEqual(JSON.parse(options.body),action==="password_reset_request"?base:{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)});
+   return new Response(JSON.stringify(action==="password_reset_request"?{sent:true}:{updated:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("password_reset_request","",base,signal,transport);
+ await cloudAccountChange("password_reset_finish","",{...base,code:"b".repeat(64),password:"test password",token:"c".repeat(64)},signal,transport);
+ await assert.rejects(cloudAccountChange("password_reset_request","a".repeat(64),base,signal,transport),/authorization/);
+ await assert.rejects(cloudAccountChange("password_reset_finish","",base,signal,async()=>new Response('{"updated":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});

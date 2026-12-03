@@ -8,6 +8,7 @@
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
 mod batch_control;
+mod cloud_copy;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
@@ -2601,6 +2602,7 @@ pub async fn begin_share_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    cloud: Option<bool>,
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -2612,10 +2614,18 @@ pub async fn begin_share_media(
             .get(&id)
             .map_err(estr)?
             .ok_or("This capture is no longer in the gallery")?;
+        let cloud = cloud.unwrap_or(false);
+        if cloud && shot.size_bytes > 2 * 1024 * 1024 * 1024 {
+            return Err("Cloud media size limit".into());
+        }
         let path = PathBuf::from(&shot.file_path);
         let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
         let language = get_app_language(window.clone(), app.clone())?;
-        let labels = crate::tray_locale::sharing_labels(&language);
+        let labels = if cloud {
+            crate::tray_locale::cloud_sharing_labels(&language)
+        } else {
+            crate::tray_locale::sharing_labels(&language)
+        };
         let name: String = shot
             .name
             .chars()
@@ -2646,7 +2656,13 @@ pub async fn begin_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        gallery_helpers::begin_confirmed_share(path, source)
+        let info = gallery_helpers::begin_confirmed_share(path, source)?;
+        let integrity = lock(&state.db).check_media_digest(&id, &info.sha256);
+        if let Err(error) = integrity {
+            gallery_helpers::close_confirmed_share(&info.token);
+            return Err(estr(error));
+        }
+        Ok(info)
     })
     .await
     .map_err(estr)?
@@ -2661,6 +2677,7 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
         gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
     })
     .await
@@ -2971,6 +2988,128 @@ pub(crate) fn show_capture_folder(app: &AppHandle) -> Result<(), String> {
 pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
     require_window_label(window.label(), &["home", "settings"])?;
     show_capture_folder(&app)
+}
+
+/// Authorize only the selected originals and a native-picker copy destination.
+#[tauri::command]
+pub async fn begin_cloud_copy_session(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn begin_cloud_copy_upload(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    session: String,
+    id: String,
+) -> Result<gallery_helpers::ShareSessionInfo, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn begin_cloud_copy_download(
+    window: tauri::WebviewWindow,
+    session: String,
+    id: String,
+    format: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::download(&session, &id, &format, size, &sha256)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn stop_cloud_copy_session(
+    window: tauri::WebviewWindow,
+    session: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    cloud_copy::stop(&session);
+    Ok(())
+}
+
+/// Export a selected Cloud original through a native folder picker.
+#[tauri::command]
+pub async fn begin_cloud_download(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    format: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let name = crate::update_download::cloud_name(&id, &format, size, &sha256)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere Cloud")
+            .blocking_pick_folder();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let folder = selected.into_path().map_err(estr)?;
+        let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
+        crate::update_download::cloud_begin(&pinned.path.join(name), &id, &format, size, &sha256)
+            .map(Some)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn write_cloud_download(
+    window: tauri::WebviewWindow,
+    token: String,
+    offset: u64,
+    block: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
+        crate::update_download::cloud_write(&token, offset, &block)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn finish_cloud_download(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::check_transfer(&token)?;
+        crate::update_download::cloud_finish(&token)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    crate::update_download::cloud_abort(&token)
 }
 
 /// Save an explicitly selected update package without executing it.

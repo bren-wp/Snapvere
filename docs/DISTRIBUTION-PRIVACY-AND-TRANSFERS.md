@@ -45,3 +45,7 @@ A future optional transfer module should require:
 
 Direct upload and the proposed self-hosted Snapvere cloud are **not shipped**
 in v0.2.26 and are not claimed available by this document.
+
+## Distribution statistics and native experience
+
+Do not add covert install/uninstall telemetry, hardware fingerprints, hidden identifiers or mandatory tracking. Existing release asset download counts can be used as aggregate download metrics; they are not verified installs or uninstalls. Any future installation lifecycle statistics must be transparently described, optional, disabled by default, minimized, and independent of local functionality; no persistent device identifier or media metadata. Offline uninstall and portable deletion cannot reliably be counted. In-app account and update workflows should avoid unnecessary browser navigation without hiding security, payment or privacy information.

@@ -2,21 +2,111 @@
 // Snapvere by Brendigo
 declare(strict_types=1);
 require __DIR__.'/core.php';
+require __DIR__.'/accounts.php';
+require __DIR__.'/sync.php';
+require __DIR__.'/billing.php';
+require __DIR__.'/recovery.php';
+require __DIR__.'/identity.php';
+require __DIR__.'/links.php';
+require __DIR__.'/sessions.php';
+require __DIR__.'/password_reset.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$desktop = in_array($origin, ['http://tauri.localhost','https://tauri.localhost','tauri://localhost'], true);
+if ($desktop) {
+    header('Access-Control-Allow-Origin: '.$origin);
+    header('Vary: Origin');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    if (!$desktop || !in_array($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '', ['GET','POST','PUT','DELETE'], true))
+        cloud_reply(403, ['error'=>'Origin unavailable']);
+    header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE');
+    header('Access-Control-Allow-Headers: Authorization, Content-Type, X-Sync-Offset');
+    http_response_code(204); exit;
+}
+if ($origin !== '' && $origin !== 'https://snpv.re' && !$desktop) cloud_reply(403, ['error'=>'Origin unavailable']);
 try { $root = cloud_root(); } catch (Throwable $error) { cloud_reply(503, ['error'=>'Cloud unavailable']); }
 try {
-    [$directory, $quota] = cloud_account($root);
-    $lock = fopen($directory.'/lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) cloud_reply(409, ['error'=>'Account busy']);
     $action = $_GET['action'] ?? '';
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
+    if ($action==='recover') {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        cloud_recover($root);
+    }
+    if (in_array($action,['identity_login','device_login'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        cloud_identity_login($root,$action==='device_login');
+    }
+    if (in_array($action,['password_reset_request','password_reset_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='password_reset_request') cloud_password_reset_request($root);
+        cloud_password_reset_finish($root);
+    }
+    $auth = cloud_lookup($root);
+    $directory = $auth['directory'];
+    $lock = cloud_lock($directory);
+    // Resolve access under the account lock; a waiting request cannot
+    // continue using a token that was rotated or suspended meanwhile.
+    $access = cloud_access($auth);
+    if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
+    if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
+    $current=cloud_session_current($access,$auth);
+    if ($current!==null && !in_array($action,['account','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
+        cloud_reply(403,['error'=>'Primary account access required']);
+    if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);
+    if ($action==='session_logout' && $method==='POST') {
+        if ($current===null) cloud_reply(409,['error'=>'Not a device session']);
+        cloud_session_revoke($auth,$access,$current['id'],$current);
+    }
+    if ($action==='session_revoke' && $method==='DELETE') {
+        if (!isset($access['hash'])) cloud_reply(409,['error'=>'Managed account required']);
+        cloud_session_revoke($auth,$access,$id,$current);
+    }
+    $billing = cloud_billing_config();
+    if (in_array($action, ['billing_checkout','billing_portal','billing_refresh'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
+        if ($action==='billing_checkout') cloud_billing_checkout($billing,$auth);
+        if ($action==='billing_portal') cloud_billing_portal($billing,$auth);
+        $managed=cloud_read_access($directory);
+        if ($managed!==null) cloud_billing_reconcile($billing,$directory,$auth['account'],$managed);
+        cloud_reply(200,['updated'=>true]);
+    }
+    $quota = $access['quota'];
+    if ($action === 'account' && $method === 'GET') cloud_reply(200, [
+        'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
+        'uploadAllowed'=>cloud_upload_allowed($access),
+        'billingAvailable'=>$billing!==null && isset($access['hash']),
+        'hasSubscription'=>isset($access['billing']['subscription']),
+        'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
+        'deviceSession'=>$current!==null, 'sessionId'=>$current['id'] ?? null, 'sessionExpires'=>$current['expires'] ?? null,
+        'emailVerified'=>isset($access['identity']), 'emailAvailable'=>cloud_identity_mail_config()!==null,
+        'emailPending'=>isset($access['identityPending']) && $access['identityPending']['expires']>=time()
+    ]);
+    if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
+    if ($action === 'recovery_setup' && $method === 'POST') cloud_recovery_setup($root,$auth,$access);
+    if ($action === 'identity_enroll' && $method === 'POST') cloud_identity_enroll($root,$auth,$access);
+    if ($action === 'identity_verify' && $method === 'POST') cloud_identity_verify($auth,$access);
+    if (in_array($action, ['upload','sync_begin','sync_chunk','sync_finish'], true) && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
+    if ($action === 'sync_begin' && $method === 'POST') cloud_sync_begin($directory, $quota);
+    if ($action === 'sync_chunk' && $method === 'PUT') cloud_sync_chunk($directory, $quota, $id);
+    if ($action === 'sync_finish' && $method === 'POST') cloud_sync_finish($directory, $quota, $id);
+    if ($action === 'sync_abort' && $method === 'DELETE') cloud_sync_abort($directory, $id);
+    if ($action === 'link_create' && $method === 'POST') cloud_link_create($root,$auth,$access,$id);
+    if ($action === 'link_revoke' && $method === 'DELETE') cloud_link_revoke($root,$auth,$id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);
-    if ($action === 'delete' && $method === 'DELETE') cloud_delete($directory, $id);
+    if ($action === 'delete' && $method === 'DELETE') {
+        cloud_meta($directory,$id);
+        // Revoke first, under the same lock, so reuploading identical
+        // content with the same deterministic ID cannot revive old links.
+        cloud_link_remove($root,$auth,$id);
+        cloud_delete($directory,$id);
+    }
     cloud_reply(405, ['error'=>'Unsupported request']);
 } catch (Throwable $error) {
     // Do not expose paths, credentials or exception details to the browser.

@@ -118,10 +118,39 @@ pub(super) fn resume(
     let Some(identity) = record.destination_identity.as_deref() else {
         verify(source, size, &job.digest, &job.identity)?;
         anyhow::ensure!(
-            !rename_exists(&stage)? && !rename_exists(destination)? && !rename_exists(&backup)?,
-            "Incomplete cross-volume copy retained for recovery"
+            !rename_exists(destination)? && !rename_exists(&backup)?,
+            "Unverified cross-volume destination or backup retained"
         );
-        return db.finish_rename(job, false);
+        if !rename_exists(&stage)? {
+            return db.finish_rename(job, false);
+        }
+        // A crash can occur after writing every byte but before persisting
+        // the destination identity. Adopt only a complete, verified stage.
+        // Partial or changed stages are retained, never silently removed.
+        let (mut file, actual_size) = crate::pinned_directory::open_bounded_staging(&stage, size)
+            .map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(actual_size == size, "Incomplete cross-volume copy retained");
+        crate::streaming::copy_exact(&mut file, &mut std::io::sink(), size, &job.digest)?;
+        let identity = file_identity(&file).map_err(anyhow::Error::msg)?;
+        file.sync_all()?;
+        drop(file);
+        let parent = stage
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Missing stage parent"))?;
+        PinnedDirectory::open(parent)
+            .map_err(anyhow::Error::msg)?
+            .sync_entries()
+            .map_err(anyhow::Error::msg)?;
+        db.record_cross_copy(&job.id, &identity)?;
+        return resume(
+            db,
+            job,
+            size,
+            &CrossMove {
+                token: record.token.clone(),
+                destination_identity: Some(identity),
+            },
+        );
     };
     // Verify the source or its staged original before publishing or committing.
     if rename_exists(source)? {

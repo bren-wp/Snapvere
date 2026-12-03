@@ -1,6 +1,6 @@
 # Snapvere — product roadmap and release acceptance
 
-Baseline: v1.0.4 was published on 2026-12-02 UTC with eight assets. PR #75 merged at `589662de714352a8dcb9f5d18c668e42cbb66e8f`; seven post-merge workflows reported success. The next development cycle targets v1.0.5 only after acceptance. Physical device and package installation coverage remains separately tracked.
+Baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets. PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`; seven post-merge workflows reported success. The next development cycle targets v1.0.6 only after acceptance. Physical device and package installation coverage remains separately tracked.
 
 ## Product contract
 
@@ -58,7 +58,7 @@ The currently published baseline contains Windows x64 EXE setup/MSI/portable, Li
 
 | Target | Required packages and verification | Current release state |
 |---|---|---|
-| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.4 baseline; next acceptance pending |
+| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.5 baseline; next acceptance pending |
 | Windows 10 x86 (32-bit/i686) | EXE, MSI where toolchain supports it, portable; memory bounds, 32-bit native APIs | Planned; no verified package |
 | Windows 11 ARM64 | Native ARM64 EXE/MSI/portable where supported; real ARM device and codec tests | Planned; no verified package |
 | Windows 7 SP1, 8, 8.1 | Separate audited legacy runtime/backend, per-OS x86/x64 installer and portable where feasible | Unsupported by current verified build |
@@ -129,3 +129,23 @@ Schema v11 introduces journaled cross-volume relocation with retained source rec
 Large-media MP4 playback now uses an expiring registered-ID native range capability and bounded 2 MiB responses; verify actual multi-GiB seeking and native playback before release.
 
 Optional Cloud now has a separately configured PHP storage API and browser dashboard, with operator-issued account tokens, quota and private storage. Real deployment, payment/registration, account recovery, desktop synchronization and security acceptance remain required.
+
+Post-v1.0.5: recover a completely written cross-volume staging file after restart only when the original and staged digest are verified, preserving partial or ambiguous artifacts. Cloud downloads reject same-size corrupted content before sending a success response. New exact-revision CI and physical acceptance remain required.
+
+### Cloud operator administration
+
+Opt-in /cloud/admin.php operator panel provides authenticated inventory, paging, manual entitlements and non-destructive suspension. Exact-revision HTTP tests and deployment acceptance pending. Named administrators, roles/MFA, customer identity lifecycle, durable audit, billing management, backups, observability and persistent two-way synchronization remain mandatory; local use is unaffected.
+
+Named operators now separate viewer, support, billing and administrator privileges. Web-issued invitation accounts start with inactive upload entitlement until paid or explicitly authorized. CLI/web entitlement changes share one policy and record the most recent 20 events in the atomic access state. MFA, full identity lifecycle, immutable audit and production deployment remain open.
+
+Opt-in customer recovery uses an independently saved random recovery code and account ID. Recovery replaces the active bearer and recovery code together, preserves existing entitlements, operator history and media, and cannot bypass suspension. Email/password registration, email recovery and per-device sessions remain required.
+
+Managed customers can optionally enroll an account-scoped email/password identity with existing bearer and recovery proof, mailbox verification, rate-limited sign-in and atomic bearer replacement. Existing access remains compatible. Production email delivery, public registration, password reset and individual device sessions remain open.
+
+Native-first Cloud UX: account activation, sign-in, recovery enrollment and email verification now have desktop forms rather than requiring browser navigation. Complete public registration, email recovery, independent OS-protected sessions, optional hosted image/video links with explicit upload consent, and native verified update install/restart remain required. Avoid displaying infrastructure host names as product labels; actual links, security prompts and privacy disclosures remain accurate.
+
+Optional hosted sharing now supports a 24-hour revocable link for an existing managed Cloud media original, with desktop create/copy/revoke and recipient preview/download without registration. Large files remain downloadable; browser preview limited to 64 MiB. Direct P2P remains free and independent; hosting, cleanup and physical acceptance remain required.
+
+Desktop device sign-in and logout now use the scoped API, with optional Windows DPAPI saved sign-in, explicit native-consent resume and local forget. Linux OS-protected persistence, native device inventory and public registration remain required.
+
+Verified email password reset now has an in-app localized request/finish form; all prior bearer credentials and device sessions revoked on success, existing original files and entitlements retained. Public account signup, mail transport deployment and native physical acceptance remain required.
