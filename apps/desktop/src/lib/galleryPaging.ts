@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
-export type GalleryFilter = "all" | "images" | "videos" | "favorites";
+export type BaseGalleryFilter = "all" | "images" | "videos" | "favorites";
+export type GalleryFilter = BaseGalleryFilter | `collection:${string}`;
 const FAVORITE_TAG = "snapvere:favorite";
 export function isFavoriteMedia(tags: readonly string[]): boolean {
   return tags.includes(FAVORITE_TAG);

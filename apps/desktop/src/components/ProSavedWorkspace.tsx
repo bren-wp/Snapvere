@@ -18,8 +18,8 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Pametne zbirke", "Profili izvoza po meri", "Ime", "Shrani trenutno", "Odstrani", "Shranjevanje ni uspelo. Uporabite enolično ime (1–48 znakov) ali odstranite vnos."],
 };
 
-export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, onSave, onApply, onDelete }: {
-  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean;
+export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, saveDisabled = false, onSave, onApply, onDelete }: {
+  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean; saveDisabled?: boolean;
   onSave: (name: string) => void | Promise<void>; onApply: (entry: T) => void; onDelete: (name: string) => void | Promise<void>;
 }) {
   const copy = labels[language] ?? labels.en;
@@ -43,10 +43,10 @@ export default function ProSavedWorkspace<T extends { name: string }>({ language
     <details className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">{title} · {entries.length}/{SAVED_LIMIT}</summary>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <input value={name} maxLength={48} disabled={blocked} aria-label={copy[2]}
+        <input value={name} maxLength={48} disabled={blocked || saveDisabled} aria-label={copy[2]}
           placeholder={copy[2]} onChange={event => { setName(event.target.value); setError(false); }}
           className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-        <button type="button" className={buttonClass} disabled={blocked || !name.trim() || entries.length >= SAVED_LIMIT}
+        <button type="button" className={buttonClass} disabled={blocked || saveDisabled || !name.trim() || entries.length >= SAVED_LIMIT}
           onClick={() => void mutate(() => onSave(name), true)}>{copy[3]}</button>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">

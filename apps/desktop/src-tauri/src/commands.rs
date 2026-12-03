@@ -2074,6 +2074,52 @@ pub fn remove_smart_collection(
     Ok(result)
 }
 
+/// Native collection catalog and membership operations never mutate media files.
+#[tauri::command]
+pub fn list_manual_collections(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+) -> Result<Vec<crate::models::ManualCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db).list_manual_collections().map_err(estr)
+}
+
+#[tauri::command]
+pub fn create_manual_collection(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    name: String,
+) -> Result<crate::models::ManualCollection, String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .create_manual_collection(name.trim())
+        .map_err(estr)
+}
+
+#[tauri::command]
+pub fn remove_manual_collection(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db).remove_manual_collection(&id).map_err(estr)
+}
+
+#[tauri::command]
+pub fn change_manual_collection_members(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+    ids: Vec<String>,
+    add: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .change_manual_members(&id, &ids, add)
+        .map_err(estr)
+}
+
 /// Home can reconcile a missed event without fetching the entire gallery.
 #[tauri::command]
 pub async fn get_gallery_revision(

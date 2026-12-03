@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
 import type { ProExportPreset } from "./proSelection";
 import type { SavedCollection } from "./proSavedWorkspaces";
+import type { GalleryFilter } from "./galleryPaging";
 import type {
   BatchExportReport,
   CaptureAction,
@@ -21,6 +22,8 @@ import type {
   LogicalRecordingSelection,
   Screenshot,
 } from "./types";
+
+export type ManualCollection = { id: string; name: string; count: number };
 
 export type PreviewMark = {
   kind: "rectangle" | "mask" | "ellipse" | "line" | "arrow" | "pen" | "marker" | "text" | "step";
@@ -140,6 +143,10 @@ export const ipc = {
   loadSmartCollections: (legacy: SavedCollection[]) => invoke<SavedCollection[]>("load_smart_collections", { legacy }),
   saveSmartCollection: (collection: SavedCollection) => invoke<SavedCollection[]>("save_smart_collection", { collection }),
   removeSmartCollection: (name: string) => invoke<SavedCollection[]>("remove_smart_collection", { name }),
+  listManualCollections: () => invoke<ManualCollection[]>("list_manual_collections"),
+  createManualCollection: (name: string) => invoke<ManualCollection>("create_manual_collection", { name }),
+  removeManualCollection: (id: string) => invoke<void>("remove_manual_collection", { id }),
+  changeManualCollectionMembers: (id: string, ids: string[], add: boolean) => invoke<void>("change_manual_collection_members", { id, ids, add }),
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
@@ -148,9 +155,9 @@ export const ipc = {
   findExactMediaDuplicates: (id: string) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id }),
   findSimilarMedia: (id: string) => invoke<import("./types").DuplicateReport>("find_similar_media", { id }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
-  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  listScreenshots: (limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
-  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind, cursor, order }),
   deleteScreenshot: (id: string) =>
     invoke<boolean>("delete_screenshot", { id }),

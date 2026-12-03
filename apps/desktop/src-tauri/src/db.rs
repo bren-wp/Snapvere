@@ -13,6 +13,7 @@ use crate::models::Screenshot;
 mod batch_metadata;
 mod collections;
 mod duplicates;
+mod manual_collections;
 mod naming;
 mod search;
 
@@ -73,7 +74,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=7).contains(&version),
+            (0..=8).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -235,7 +236,8 @@ impl Db {
         search::ensure(&tx, version)?;
         naming::ensure(&tx)?;
         collections::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 7)?;
+        manual_collections::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 8)?;
         tx.commit()?;
         Ok(())
     }
@@ -598,6 +600,13 @@ impl Db {
             query.chars().count() <= 128,
             "Search query exceeds 128 characters"
         );
+        let collection_id = match category.strip_prefix("collection:") {
+            Some(id) => {
+                manual_collections::validate_id(id)?;
+                id
+            }
+            None => "",
+        };
         let category_sql = match category {
             "all" => "1",
             "images" => "NOT (s.source = 'recording' OR s.format = 'mp4')",
@@ -607,6 +616,7 @@ impl Db {
                 JOIN tags t ON t.id = f.tag_id
                 WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')"
             }
+            _ if !collection_id.is_empty() => "1",
             _ => anyhow::bail!("Invalid gallery category"),
         };
         // Literal wildcard behavior must stay identical to legacy gallery search.
@@ -621,7 +631,7 @@ impl Db {
             format!("%{escaped}%")
         };
         let cursor_sql = if cursor.is_some() {
-            format!("AND ({column}, s.id) {comparison} (?4, ?5)")
+            format!("AND ({column}, s.id) {comparison} (?5, ?6)")
         } else {
             String::new()
         };
@@ -631,6 +641,8 @@ impl Db {
                       s.height, s.size_bytes, s.source, s.created_at, s.is_uploaded
                FROM screenshots s
                WHERE {category_sql}
+                 AND (?4 = '' OR EXISTS (SELECT 1 FROM manual_collection_members m
+                     WHERE m.collection_id = ?4 AND m.media_id = s.id))
                  AND ({search_sql})
                  {cursor_sql}
                ORDER BY {column} {direction}, s.id {direction}
@@ -639,10 +651,13 @@ impl Db {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
             Some((sort_value, id)) => stmt.query_map(
-                params![pattern, limit.min(500), 0, sort_value, id],
+                params![pattern, limit.min(500), 0, collection_id, sort_value, id],
                 Self::map_row,
             )?,
-            None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
+            None => stmt.query_map(
+                params![pattern, limit.min(500), offset, collection_id],
+                Self::map_row,
+            )?,
         };
         let mut out = Vec::new();
         for row in rows {
@@ -1110,6 +1125,45 @@ mod gallery_tests {
         assert_eq!(items.len(), 32);
         assert_eq!(items[0].id, "candidate-39");
         assert!(items.iter().all(|item| item.id != selected.id));
+        Ok(())
+    }
+
+    #[test]
+    fn manual_collection_membership_survives_reopen_and_media_recovery() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let id;
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 100))?;
+            db.insert(&shot("b", 200))?;
+            db.insert(&shot("c", 300))?;
+            let entry = db.create_manual_collection("Project")?;
+            id = entry.id;
+            let members = vec!["a".to_owned(), "b".to_owned()];
+            db.change_manual_members(&id, &members, true)?;
+            assert!(db
+                .change_manual_members(&id, &["c".into(), "missing".into()], true)
+                .is_err());
+            let category = format!("collection:{id}");
+            assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 2);
+            db.conn.execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+            assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 1);
+        }
+        let db = Db::open(&path)?;
+        db.insert(&shot("a", 100))?;
+        let category = format!("collection:{id}");
+        let first = db.gallery_page_sorted("", &category, 1, 0, None, "newest")?;
+        assert_eq!(first[0].id, "b");
+        let rest = db.gallery_page_sorted("", &category, 10, 0, Some((200, "b")), "newest")?;
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].id, "a");
+        db.change_manual_members(&id, &["a".into()], false)?;
+        assert_eq!(db.list_manual_collections()?[0].count, 1);
+        db.remove_manual_collection(&id)?;
+        assert!(db.get("a")?.is_some());
+        assert!(db.get("b")?.is_some());
+        assert!(db.list_manual_collections()?.is_empty());
         Ok(())
     }
 
@@ -1861,7 +1915,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 7);
+                assert_eq!(version, 8);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

@@ -37,7 +37,7 @@ import {
   writeGalleryLayout,
   type GalleryLayout,
 } from "../lib/galleryPaging";
-import type { GalleryFilter } from "../lib/galleryPaging";
+import type { GalleryFilter, GallerySelection } from "../lib/galleryPaging";
 import { galleryStatusCopy } from "../lib/galleryStatusCopy";
 import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
@@ -56,6 +56,7 @@ import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import BatchMetadataActions from "../components/home/BatchMetadataActions";
+import ManualCollections from "../components/home/ManualCollections";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -146,7 +147,7 @@ export default function Home() {
     setLoadingMore(false);
   }, []);
 
-  const applyCollection = (collection: SavedCollection) => {
+  const applyCollection = (collection: GallerySelection) => {
     if (proExportLock.current) return;
     const current = activeSelection.snapshot();
     if (current.query === collection.query && current.filter === collection.filter) return;
@@ -819,11 +820,22 @@ export default function Home() {
         <div className="mx-5 mb-3">
           <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
             unavailable={collectionsError}
-            onSave={async name => setCollections(await ipc.saveSmartCollection({ name: name.trim(), ...activeSelection.snapshot() }))}
+            saveDisabled={filter.startsWith("collection:")}
+            onSave={async name => {
+              const selection = activeSelection.snapshot();
+              if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
+              setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
+            }}
             onApply={applyCollection}
             onDelete={async name => setCollections(await ipc.removeSmartCollection(name))} />
         </div>
       )}
+      {STUDIO_ENABLED && <div className="mx-5 mb-3">
+        <ManualCollections language={language} activeFilter={filter} disabled={loading || proExportBusy}
+          selected={proBatchMode ? [...proSelected] : []}
+          onApply={id => applyCollection({ query: "", filter: id ? `collection:${id}` : "all" })}
+          onChanged={load} />
+      </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
@@ -969,7 +981,7 @@ export default function Home() {
               <p className="truncate text-sm font-medium" title={hiddenRecent.name}>{hiddenRecent.name}</p>
               <p className="text-xs text-muted">{galleryText.outsideFilter}</p>
             </div>
-            <button type="button" disabled={proExportBusy} onClick={() => { applyCollection({ name: "", query: "", filter: "all" }); changeOrder("newest"); }}
+            <button type="button" disabled={proExportBusy} onClick={() => { applyCollection({ query: "", filter: "all" }); changeOrder("newest"); }}
               className="snapvere-btn-secondary shrink-0 rounded-full px-3 py-2 text-sm">{galleryText.showAll}</button>
           </section>
         )}

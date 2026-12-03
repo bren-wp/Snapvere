@@ -112,6 +112,7 @@ TAURI_PREVIEW = r"""
         smartCollections = smartCollections.filter(item => item.name !== args.name);
         return structuredClone(smartCollections);
       }
+      if (command === "list_manual_collections") return [];
       if (command === "get_media_name_template") return nameTemplate;
       if (command === "set_media_name_template") {
         nameTemplate = args.template;

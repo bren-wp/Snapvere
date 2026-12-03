@@ -28,6 +28,15 @@ pub struct SmartCollection {
     pub filter: String,
 }
 
+/// User-owned manual collection; count includes only currently registered media.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualCollection {
+    pub id: String,
+    pub name: String,
+    pub count: u64,
+}
+
 /// Bounded, read-only exact-duplicate scan. Counts expose incomplete results.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
