@@ -64,11 +64,15 @@ fn catalog_der(key: &str) -> Result<Vec<u8>, String> {
     Ok(der)
 }
 
+struct CatalogTrust<'a> {
+    key: &'a str,
+    pin: &'a str,
+    installed_version: &'a str,
+}
+
 fn admit_catalog(
     catalog: &str,
-    key: &str,
-    pin: &str,
-    installed_version: &str,
+    trust: CatalogTrust<'_>,
     version: &str,
     name: &str,
     size: u64,
@@ -82,10 +86,10 @@ fn admit_catalog(
     };
     let selection = snapvere_native_update_auth::authenticate_catalog(
         catalog.as_bytes(),
-        &catalog_der(key)?,
-        pin,
+        &catalog_der(trust.key)?,
+        trust.pin,
         target,
-        installed_version,
+        trust.installed_version,
     )
     .map_err(|error| error.to_string())?;
     if selection.version != version
@@ -111,9 +115,11 @@ pub fn validate_catalog(
         .ok_or("Native update trust anchor not configured")?;
     admit_catalog(
         catalog,
-        key,
-        pin,
-        env!("CARGO_PKG_VERSION"),
+        CatalogTrust {
+            key,
+            pin,
+            installed_version: env!("CARGO_PKG_VERSION"),
+        },
         version,
         name,
         size,
@@ -450,7 +456,18 @@ mod tests {
         let digest = "a".repeat(64);
         // Exercise the historical signed fixture regardless of the build version.
         let admit = |catalog: &str, pin: &str, installed: &str, version: &str, size: u64| {
-            admit_catalog(catalog, key, pin, installed, version, name, size, &digest)
+            admit_catalog(
+                catalog,
+                CatalogTrust {
+                    key,
+                    pin,
+                    installed_version: installed,
+                },
+                version,
+                name,
+                size,
+                &digest,
+            )
         };
         assert!(admit(&catalog, pin, "1.0.7", "1.0.8", 1024).is_ok());
         assert!(admit(&catalog, pin, "1.0.8", "1.0.8", 1024).is_err());

@@ -1097,7 +1097,7 @@ mod gallery_tests {
         db.add_tag(&media.id, "Private")?;
         db.set_favorite(&media.id, true)?;
         let collection = db.create_manual_collection("Preserved collection")?;
-        db.change_manual_members(&collection.id, &[media.id.clone()], true)?;
+        db.change_manual_members(&collection.id, std::slice::from_ref(&media.id), true)?;
         db.save_smart_collection(&crate::models::SmartCollection {
             name: "Saved search".into(),
             query: "Private".into(),
