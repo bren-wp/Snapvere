@@ -14,9 +14,15 @@ async function request(action, options = {}, id = "") {
   return response;
 }
 async function refresh(expected = generation) {
+  const account = await (await request("account")).json();
   const result = await (await request("list")).json();
   if (expected !== generation) return;
   el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota);
+  el("account-status").textContent = "Account " + account.account + " · " +
+    (account.uploadAllowed ? "Storage active" : "Read-only storage") +
+    (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
+  el("media").disabled = !account.uploadAllowed;
+  el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
   for (const file of result.files) {
     const row = document.createElement("article");
@@ -32,11 +38,13 @@ async function refresh(expected = generation) {
       } else {
         if (file.size > 64 * 1024 * 1024) throw new Error("Use a browser supporting streaming file downloads for this file.");
         const blob = await (await request("download", {}, file.id)).blob();
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), value => value.toString(16).padStart(2, "0")).join("");
+        if (blob.size !== file.size || digest !== file.sha256) throw new Error("Downloaded media failed integrity verification.");
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a"); link.href = url; link.download = file.name; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       }
-      status("Download completed.");
+      status(typeof window.showSaveFilePicker === "function" ? "File saved." : "Verified download handed to your browser.");
     }));
     const remove = document.createElement("button"); remove.textContent = "Delete";
     remove.addEventListener("click", () => {
@@ -64,7 +72,8 @@ el("login").addEventListener("submit", event => {
 });
 el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
-  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); status("Disconnected.");
+  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
+  el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = ""; status("Disconnected.");
 });
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
@@ -74,5 +83,43 @@ el("upload").addEventListener("submit", event => {
     status("Uploading…");
     await request("upload", {method:"PUT", body:file, headers:{"X-File-Name":encodeURIComponent(file.name)}});
     el("media").value = ""; await refresh(); status("Upload completed.");
+  });
+});
+
+function generateKey(input, checkbox) {
+  el(input).value = Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, "0")).join("");
+  el(checkbox).checked = false;
+}
+el("generate-activation").addEventListener("click", () => generateKey("activate-key", "saved-activation"));
+el("generate-rotation").addEventListener("click", () => generateKey("rotate-key", "saved-rotation"));
+async function changeAccess(action, next) {
+  if (!/^[0-9a-f]{64}$/.test(next)) throw new Error("Generate and securely save a new access token first.");
+  await request(action, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({token:next})});
+  token = next;
+  await refresh();
+  status("Access token updated. Keep your saved token secure.");
+}
+el("activate").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    const invitation = el("invite").value.trim();
+    const next = el("activate-key").value;
+    if (!el("saved-activation").checked || !/^[0-9a-f]{64}$/.test(invitation)) throw new Error("Enter a valid invitation and save the new token.");
+    generation++; el("library").hidden = true; el("files").replaceChildren();
+    token = invitation;
+    try {
+      await changeAccess("activate", next);
+      el("activate").reset();
+      el("activate-key").value = "";
+    } catch (error) { token = ""; throw error; }
+  });
+});
+el("rotate").addEventListener("submit", event => {
+  event.preventDefault();
+  void run(async () => {
+    if (!el("saved-rotation").checked) throw new Error("Save the new access token first.");
+    await changeAccess("rotate", el("rotate-key").value);
+    el("rotate").reset();
+    el("rotate-key").value = "";
   });
 });

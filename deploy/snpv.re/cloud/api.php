@@ -2,17 +2,30 @@
 // Snapvere by Brendigo
 declare(strict_types=1);
 require __DIR__.'/core.php';
+require __DIR__.'/accounts.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 try { $root = cloud_root(); } catch (Throwable $error) { cloud_reply(503, ['error'=>'Cloud unavailable']); }
 try {
-    [$directory, $quota] = cloud_account($root);
-    $lock = fopen($directory.'/lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) cloud_reply(409, ['error'=>'Account busy']);
+    $auth = cloud_lookup($root);
+    $directory = $auth['directory'];
+    $lock = cloud_lock($directory);
     $action = $_GET['action'] ?? '';
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
+    // Resolve access under the account lock; a waiting request cannot
+    // continue using a token that was rotated or suspended meanwhile.
+    $access = cloud_access($auth);
+    if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
+    if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
+    $quota = $access['quota'];
+    if ($action === 'account' && $method === 'GET') cloud_reply(200, [
+        'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
+        'uploadAllowed'=>cloud_upload_allowed($access)
+    ]);
+    if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
+    if ($action === 'upload' && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);

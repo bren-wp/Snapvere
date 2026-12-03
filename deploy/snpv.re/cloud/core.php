@@ -75,23 +75,6 @@ function cloud_tls(): bool {
         && ($_SERVER['REMOTE_ADDR'] ?? '') === '127.0.0.1'
     );
 }
-function cloud_account(string $root): array {
-    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (!preg_match('/\ABearer ([0-9a-f]{64})\z/D', $auth, $match)) cloud_reply(401, ['error'=>'Unauthorized']);
-    $record = $root.'/token-'.hash('sha256', $match[1]).'.json';
-    if (!is_file($record) || is_link($record)) cloud_reply(401, ['error'=>'Unauthorized']);
-    $account = cloud_json_file($record);
-    $id = $account['account'] ?? '';
-    $quota = $account['quota'] ?? null;
-    if (!is_string($id) || !cloud_id($id) || !is_int($quota) || $quota < 1) {
-        throw new RuntimeException('Invalid account');
-    }
-    $directory = $root.'/account-'.$id;
-    if (!is_dir($directory) || is_link($directory) || (fileperms($directory)&0077)!==0) {
-        throw new RuntimeException('Account unavailable');
-    }
-    return [$directory, $quota];
-}
 function cloud_usage(string $directory): int {
     $used = 0;
     foreach (new DirectoryIterator($directory) as $entry) {

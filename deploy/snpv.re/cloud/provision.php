@@ -11,7 +11,14 @@ try {
     $account = bin2hex(random_bytes(16));
     $directory = $root.'/account-'.$account;
     if (!mkdir($directory, 0700)) throw new RuntimeException('Cannot create account');
-    cloud_write_json($root.'/token-'.hash('sha256', $token).'.json', ['account'=>$account,'quota'=>$quota]);
+    $mode = $argv[2] ?? '';
+    if (!in_array($mode, ['', '--invite'], true)) throw new RuntimeException('Invalid provisioning mode');
+    $record = ['account'=>$account,'quota'=>$quota];
+    if ($mode === '--invite') {
+        $record['kind'] = 'invite';
+        $record['expires'] = time() + 86400;
+    }
+    cloud_write_json($root.'/token-'.hash('sha256', $token).'.json', $record);
     // Never log this bearer capability to the web server or put it in a URL.
     echo $token.PHP_EOL;
 } catch (Throwable $error) { fwrite(STDERR, "Cloud provisioning failed\n"); exit(1); }

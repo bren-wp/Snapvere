@@ -20,9 +20,10 @@ with tempfile.TemporaryDirectory() as directory:
     storage.mkdir(mode=0o700)
     env = dict(os.environ, SNAPVERE_CLOUD_STORAGE=str(storage), SNAPVERE_CLOUD_TEST_HTTP="1")
     env.pop("DOCUMENT_ROOT", None)
-    def account(quota):
-        return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota)], env=env, text=True).strip()
+    def account(quota, *args):
+        return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
+    invitation = account(1024, "--invite")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -69,7 +70,33 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("list", token=first))["used"] == 0
         call("download", token=first, id=item["id"], expected=404)
         assert json.loads(call("list", token=second))["files"] == []
+        call("list", token=invitation, expected=401)
+        active = "c" * 64
+        rotated = "d" * 64
+        call("activate", "POST", invitation, json.dumps({"token":active}).encode())
+        call("activate", "POST", invitation, json.dumps({"token":rotated}).encode(), expected=401)
+        account_info = json.loads(call("account", token=active))
+        assert account_info["uploadAllowed"]
+        activated_item = json.loads(call("upload", "PUT", active, PNG, expected=201))
+        call("rotate", "POST", active, json.dumps({"token":rotated}).encode())
+        call("list", token=active, expected=401)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        manager = ["php", str(ROOT/"cloud/manage.php"), account_info["account"]]
+        subprocess.check_call(manager + ["entitlement", "2048", "1"], env=env)
+        assert not json.loads(call("account", token=rotated))["uploadAllowed"]
+        call("upload", "PUT", rotated, PNG, expected=403)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        subprocess.check_call(manager + ["entitlement", "2048", "0"], env=env)
+        assert json.loads(call("account", token=rotated))["quota"] == 2048
+        subprocess.check_call(manager + ["suspend"], env=env)
+        call("list", token=rotated, expected=401)
+        subprocess.check_call(manager + ["resume"], env=env)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        legacy_next = "e" * 64
+        call("rotate", "POST", second, json.dumps({"token":legacy_next}).encode())
+        call("list", token=second, expected=401)
+        assert json.loads(call("list", token=legacy_next))["files"] == []
     finally:
         server.terminate()
         server.wait(timeout=5)
-print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection and account isolation PASS")
+print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation and entitlement PASS")
