@@ -131,3 +131,7 @@ Large-media MP4 playback now uses an expiring registered-ID native range capabil
 Optional Cloud now has a separately configured PHP storage API and browser dashboard, with operator-issued account tokens, quota and private storage. Real deployment, payment/registration, account recovery, desktop synchronization and security acceptance remain required.
 
 Post-v1.0.5: recover a completely written cross-volume staging file after restart only when the original and staged digest are verified, preserving partial or ambiguous artifacts. Cloud downloads reject same-size corrupted content before sending a success response. New exact-revision CI and physical acceptance remain required.
+
+### Cloud operator administration
+
+Opt-in /cloud/admin.php operator panel provides authenticated inventory, paging, manual entitlements and non-destructive suspension. Exact-revision HTTP tests and deployment acceptance pending. Named administrators, roles/MFA, customer identity lifecycle, durable audit, billing management, backups, observability and persistent two-way synchronization remain mandatory; local use is unaffected.

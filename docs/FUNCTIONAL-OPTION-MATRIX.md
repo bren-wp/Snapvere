@@ -31,3 +31,5 @@ Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-
 | Release | v1.0.5 published with eight assets; v1.0.6 candidate | Pending | exact-commit acceptance and verified downloads |
 
 An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it passed on Windows and Linux in run 47016832982 (revision f5b8691). This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.
+
+| Cloud operator administration | Authenticated HTTPS account inventory, exact-ID filter and paging, manual quota/expiry, suspend/resume without deletion | Implementation candidate; new HTTP regression added; CI pending | RBAC, named operators, MFA, customer identity/recovery, durable audit, billing operations and production deployment remain open |

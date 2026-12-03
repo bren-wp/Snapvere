@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as directory:
     storage.mkdir(mode=0o700)
     env = dict(os.environ, SNAPVERE_CLOUD_STORAGE=str(storage), SNAPVERE_CLOUD_TEST_HTTP="1")
     env.pop("DOCUMENT_ROOT", None)
+    admin_secret = "a" * 64
+    env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     for key in list(env):
         if key.startswith("SNAPVERE_STRIPE_"): env.pop(key)
     def account(quota, *args):
@@ -112,6 +114,36 @@ with tempfile.TemporaryDirectory() as directory:
         call("list", token=rotated, expected=401)
         subprocess.check_call(manager + ["resume"], env=env)
         assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        # Separate operator credentials, no user bearer authority or CSRF bypass.
+        def admin_call(data=None, authorized=True, expected=200):
+            headers = {}
+            if authorized:
+                headers["Authorization"] = "Basic " + base64.b64encode(("admin:" + admin_secret).encode()).decode()
+            try:
+                response = urlopen(Request(f"http://127.0.0.1:{port}/cloud/admin.php", headers=headers, data=data), timeout=5)
+            except HTTPError as error:
+                response = error
+            with response:
+                assert response.code == expected, (response.code, expected)
+                return response.read()
+        from urllib.parse import urlencode
+        import re
+        admin_call(authorized=False, expected=401)
+        panel = admin_call()
+        assert account_info["account"].encode() in panel
+        assert rotated.encode() not in panel and active.encode() not in panel
+        csrf = re.search(rb'name="csrf" value="([0-9a-f]{64})"', panel).group(1).decode()
+        def admin_action(action, csrf_value=csrf, **fields):
+            return urlencode(dict(account=account_info["account"], action=action, csrf=csrf_value, **fields)).encode()
+        admin_call(admin_action("suspend", "invalid"), expected=403)
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        admin_call(admin_action("suspend"))
+        call("list", token=rotated, expected=401)
+        admin_call(admin_action("resume"))
+        assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        admin_call(admin_action("entitlement", quota=1, expires=0), expected=409)
+        admin_call(admin_action("entitlement", quota=4096, expires=0))
+        assert json.loads(call("account", token=rotated))["quota"] == 4096
         # Resumable storage protocol, independent of the legacy raw uploader.
         manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
         sync = json.loads(call("sync_begin", "POST", rotated, manifest))
