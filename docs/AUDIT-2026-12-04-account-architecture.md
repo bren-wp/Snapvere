@@ -14,3 +14,9 @@ Baseline: main 568f5eed, v1.0.8, PR #79 merged. No active development PR at base
 - Pending: TypeScript build, existing unit/security suite, Windows/Linux native CI, actual modal focus/keyboard, dark/light and DPI tests, offline and legacy account end-to-end testing.
 - Pending: verified email identity migration, global rate limiting, MFA challenge, idempotent registration and verification, consent and reset, native credential vault and session engine, full account center, actual production HTTPS/mail testing, 24 locales and all 30 product phases.
 - No production release or deployment authorized by this audit. No test disabled, no dependency change, no fabricated UI screenshots.
+
+## Second implementation slice
+
+- Preserve the active Cloud copy view when reopening the modal while an operation is running. Distinct guest mode keys clear previous form state when switching flows; interrupted registration restart/resume across mode changes still needs a durable safe protocol.
+- Added localized password visibility control and confirmation field (12 implemented languages). Server identity contract remains unchanged.
+- Updated real rendered Chromium preview acceptance to assert no guest Cloud navigation/Free plan, mutually exclusive login/registration/recovery/legacy views, password visibility, Escape/focus, small viewport and DPI fixtures, and light theme. Three additional English preview captures requested; not physical native screenshots or production account acceptance. No test disabled. New CI pending.

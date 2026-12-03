@@ -32,11 +32,21 @@ const retryLabels:Record<Language,readonly [string,string,string]>={
  sl:["Preveri ali ponovno pošlji kodo","Začni znova","Uporabite prejšnjo veljavno kodo. Nova se pošlje šele po poteku."]
 };
 export const cloudRegistrationTitle = (language:Language) => labels[language][0];
+const confirmationLabels:Record<Language,readonly [string,string]>={
+ en:["Confirm password","Passwords do not match."],hr:["Potvrdi lozinku","Lozinke se ne podudaraju."],de:["Passwort bestätigen","Die Passwörter stimmen nicht überein."],
+ es:["Confirmar contraseña","Las contraseñas no coinciden."],fr:["Confirmer le mot de passe","Les mots de passe ne correspondent pas."],
+ it:["Conferma password","Le password non coincidono."],pt:["Confirmar palavra-passe","As palavras-passe não coincidem."],
+ nl:["Bevestig wachtwoord","De wachtwoorden komen niet overeen."],pl:["Potwierdź hasło","Hasła nie są zgodne."],
+ cs:["Potvrdit heslo","Hesla se neshodují."],sk:["Potvrdiť heslo","Heslá sa nezhodujú."],sl:["Potrdi geslo","Gesli se ne ujemata."]
+};
 type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;report:(message:string)=>void};
 export default function CloudRegistration({language,disabled,execute,connect,report}:Props){
  const [title,emailLabel,send,sent,accountLabel,codeLabel,passwordLabel,tokenLabel,warning,confirm,finish,done]=labels[language];
  const [email,setEmail]=useState(""),[account,setAccount]=useState(""),[token,setToken]=useState(""),[code,setCode]=useState(""),[password,setPassword]=useState(""),[saved,setSaved]=useState(false);
+ const [confirmation,setConfirmation]=useState("");
+ const [confirmationLabel,mismatch]=confirmationLabels[language];
+ const matching=password===confirmation;
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const bytes=new TextEncoder().encode(password).length;
@@ -51,21 +61,24 @@ export default function CloudRegistration({language,disabled,execute,connect,rep
    });}}>
     <label className="block">{emailLabel}<input className={field} required type="email" maxLength={254} autoComplete="email" value={email} readOnly={!!account} onChange={event=>setEmail(event.target.value)}/></label>
     <button className={button} disabled={!email.trim()}>{account?retry:send}</button>
-    {account&&<button type="button" className={button+" ml-2"} onClick={()=>{setAccount("");setToken("");setSaved(false);setCode("");setPassword("");report("");}}>{restart}</button>}
+    {account&&<button type="button" className={button+" ml-2"} onClick={()=>{setAccount("");setToken("");setSaved(false);setCode("");setPassword("");setConfirmation("");report("");}}>{restart}</button>}
    </form>
    {account&&<form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
-     const secret=password,challenge=code.trim();setPassword("");setCode("");
+     if(!matching)return;
+     const secret=password,challenge=code.trim();setPassword("");setConfirmation("");setCode("");
      await cloudAccountChange("registration_finish","",{account,email:email.trim(),code:challenge,password:secret,token},signal);
      await connect(token,signal);report(done);setToken("");setSaved(false);
    });}}>
     <p className="mt-2 text-xs text-muted">{retryHint}</p>
     <label className="block">{codeLabel}<input className={field} required type="password" maxLength={64} autoComplete="one-time-code" value={code} onChange={event=>setCode(event.target.value)}/></label>
     <label className="block">{passwordLabel}<input className={field} required type="password" maxLength={72} autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
+    <label className="block">{confirmationLabel}<input className={field} required type="password" maxLength={72} autoComplete="new-password" value={confirmation} aria-invalid={confirmation.length>0&&!matching} onChange={event=>setConfirmation(event.target.value)}/></label>
+    {confirmation.length>0&&!matching&&<p role="alert" className="text-xs text-danger">{mismatch}</p>}
     <p className="mt-2 text-xs text-muted">{warning}</p>
     <label className="block">{accountLabel}<input className={field} readOnly value={account} onFocus={event=>event.currentTarget.select()}/></label>
     <label className="block">{tokenLabel}<input className={field} readOnly value={token} onFocus={event=>event.currentTarget.select()}/></label>
     <label className="mt-2 flex gap-2"><input type="checkbox" checked={saved} onChange={event=>setSaved(event.target.checked)}/>{confirm}</label>
-    <button className={button} disabled={!saved||!validCloudSecret(code.trim())||bytes<12||bytes>72}>{finish}</button>
+    <button className={button} disabled={!matching||!saved||!validCloudSecret(code.trim())||bytes<12||bytes>72}>{finish}</button>
    </form>}
   </fieldset>
  </section>;

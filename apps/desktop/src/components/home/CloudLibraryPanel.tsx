@@ -44,7 +44,7 @@ const logoutLabels:Record<Language,readonly [string,string]>={
 export const cloudLibraryTitle = (language: Language) => labels[language][0];
 
 export type CloudWorkspaceMode = "cloud" | "login" | "register" | "account" | "recovery" | "legacy";
-export default function CloudLibraryPanel({language,disabled,items,mode="login",onModeChange,onConnectedChange}:{language:Language;disabled:boolean;items:Screenshot[];mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void}){
+export default function CloudLibraryPanel({language,disabled,items,mode="login",onModeChange,onConnectedChange,onOperationChange}:{language:Language;disabled:boolean;items:Screenshot[];mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void;onOperationChange?:(running:boolean)=>void}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
@@ -52,6 +52,7 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
   const [logoutWarning,storageWarning]=logoutLabels[language];
   const connected = accountId !== "";
   useEffect(() => { onConnectedChange?.(connected); }, [connected, onConnectedChange]);
+  useEffect(() => { onOperationChange?.(busy||syncRunning); }, [busy,syncRunning,onOperationChange]);
   useEffect(()=>()=>{active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
   const run=async(action:(signal:AbortSignal)=>Promise<void>)=>{
     if(active.current||disabled||syncRunning)return;
@@ -64,8 +65,7 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
     signal.throwIfAborted();
     cloudActiveSession.clear();savedBinding.current=null;setInput("");setFiles(null);
-    // A verified account is independent of the media catalog. A failed
-    // listing must not turn a successfully registered account into a guest.
+    // A verified account is independent of the media catalog.
     signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);
     if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
     // Do not fetch media during authentication. The authenticated library
@@ -84,7 +84,7 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {view!=="cloud"&&<CloudAccountPanel key={connected?accountId:"signed-out"} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+    {view!=="cloud"&&<CloudAccountPanel key={connected?accountId:view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>}
     {(view==="login"||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>

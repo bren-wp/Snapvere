@@ -291,20 +291,51 @@ with sync_playwright() as p:
     page = app.new_page()
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
     page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
-    # The account header is a real route into the existing Cloud forms.
-    # Guest access never claims a paid entitlement or requires registration.
+    # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
+    # No account network calls may occur merely by opening or switching surfaces.
     header_account = page.locator(".snapvere-home-account")
-    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    nav = page.get_by_role("navigation", name="Library")
+    assert header_account.get_by_text("Free plan", exact=True).count() == 0
+    assert nav.get_by_role("button", name="Cloud library", exact=True).count() == 0
     assert page.get_by_role("button", name="Settings", exact=True).count() == 1
     assert page.get_by_text("Professional capture studio", exact=True).count() == 0
-    header_account.get_by_role("button", name="Sign in", exact=True).click()
-    cloud = page.locator(".snapvere-home-panel:visible")
+    page.route("https://snpv.re/cloud/**", lambda route: route.abort())
+    initial_workspace = nav.locator("button[aria-current=page]").get_attribute("aria-label")
+    sign_in = header_account.get_by_role("button", name="Sign in", exact=True)
+    sign_in.click()
+    cloud = page.get_by_role("dialog")
     cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
-    assert cloud.get_by_role("textbox", name="Account ID", exact=True).is_visible()
-    header_account.get_by_role("button", name="Create account", exact=True).click()
+    assert cloud.get_by_label("Account ID", exact=True).is_visible()  # legacy backend contract
+    assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
+    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
+    cloud.get_by_role("button", name="Show password", exact=True).click()
+    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "text"
+    cloud.get_by_role("button", name="Hide password", exact=True).click()
+    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        assert cloud.evaluate("(el) => el.contains(document.activeElement)")
+    english_screenshot(page, path=str(OUTPUT / "auth-sign-in.png"))
+    cloud.get_by_role("button", name="Create account", exact=True).click()
     cloud.get_by_role("button", name="Send verification code", exact=True).wait_for()
-    assert cloud.get_by_role("heading", name="Sign in", exact=True).count() == 0
-    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    assert cloud.get_by_label("Account ID", exact=True).count() == 0
+    assert cloud.get_by_role("heading", name="Create account", exact=True).is_visible()
+    english_screenshot(page, path=str(OUTPUT / "auth-registration.png"))
+    cloud.get_by_role("button", name="Forgot password?", exact=True).click()
+    cloud.get_by_role("button", name="Request code", exact=True).wait_for()
+    assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
+    cloud.get_by_role("button", name="Account recovery", exact=True).click()
+    cloud.get_by_label("Access token", exact=True).wait_for()
+    assert cloud.get_by_role("button", name="Request code", exact=True).count() == 0
+    page.keyboard.press("Escape")
+    cloud.wait_for(state="hidden")
+    assert nav.locator("button[aria-current=page]").get_attribute("aria-label") == initial_workspace
+    assert sign_in.evaluate("(el) => document.activeElement === el")
+    header_account.get_by_role("button", name="Create account", exact=True).click()
+    cloud.get_by_role("heading", name="Create account", exact=True).wait_for()
+    cloud.get_by_role("button", name="Close", exact=True).click()
+    cloud.wait_for(state="hidden")
+    page.unroute("https://snpv.re/cloud/**")
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3
@@ -332,7 +363,7 @@ with sync_playwright() as p:
     nav = page.get_by_role("navigation", name="Library")
     for width, height in ((1920, 1080), (1366, 768), (1120, 740), (880, 560), (640, 480)):
         page.set_viewport_size({"width": width, "height": height})
-        for destination in ("Smart collections", "My collections", "Cloud library", "Library indexing", "Move recovery copies"):
+        for destination in ("Smart collections", "My collections", "Library indexing", "Move recovery copies"):
             nav.get_by_role("button", name=destination, exact=True).click()
             assert nav.get_by_role("button", name=destination, exact=True).get_attribute("aria-current") == "page"
             assert page.locator(".snapvere-home-panel:visible").count() == 1
@@ -351,6 +382,12 @@ with sync_playwright() as p:
         assert overflow["scroll"] <= overflow["width"] + 2, (width, height, overflow)
         nav.get_by_role("button", name="Capture", exact=True).click()
         assert page.get_by_role("group", name="Capture actions").get_by_role("button").count() == 3
+        assert nav.get_by_role("button", name="Cloud library", exact=True).count() == 0
+        header_account.get_by_role("button", name="Sign in", exact=True).click()
+        cloud.get_by_label("Password", exact=True).wait_for()
+        assert cloud.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), (width, height)
+        cloud.get_by_role("button", name="Close", exact=True).click()
+        cloud.wait_for(state="hidden")
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
     smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
@@ -625,6 +662,12 @@ with sync_playwright() as p:
     assert style["primaryText"] == "rgb(255, 255, 255)", style
     assert not light_home.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
     light_home.screenshot(path=str(OUTPUT / "home-light.png"))
+    light_home.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
+    light_dialog = light_home.get_by_role("dialog")
+    light_dialog.get_by_label("Password", exact=True).wait_for()
+    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-light.png"))
+    light_dialog.get_by_role("button", name="Close", exact=True).click()
+    light_dialog.wait_for(state="hidden")
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).hover()
@@ -694,7 +737,11 @@ with sync_playwright() as p:
             assert button.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2;}"), (scale, control)
         assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
         dpi_page.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
-        dpi_page.locator(".snapvere-home-panel:visible").get_by_role("heading", name="Sign in", exact=True).wait_for()
+        dpi_dialog = dpi_page.get_by_role("dialog")
+        dpi_dialog.get_by_label("Password", exact=True).wait_for()
+        assert dpi_dialog.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), scale
+        dpi_page.keyboard.press("Escape")
+        dpi_dialog.wait_for(state="hidden")
         assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
         dpi.close()
 

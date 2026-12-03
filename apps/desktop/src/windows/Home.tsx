@@ -103,10 +103,13 @@ export default function Home() {
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudOperationRunning, setCloudOperationRunning] = useState(false);
   const [cloudVisited, setCloudVisited] = useState(false);
   const accountDialog = useRef<HTMLDialogElement>(null);
   const openCloud = (mode: CloudWorkspaceMode) => {
-    setCloudMode(mode);
+    // Reopen the current surface during an in-flight operation; switching
+    // away from Cloud Library must not unmount an active native copy session.
+    if (!cloudOperationRunning) setCloudMode(mode);
     setCloudVisited(true);
     setCloudOpen(true);
   };
@@ -743,7 +746,7 @@ export default function Home() {
             aria-label={t("Close")} onClick={() => setCloudOpen(false)}>×</button>
         </header>
         <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
-          <CloudLibraryPanel mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected}
+          <CloudLibraryPanel mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}
             language={language} disabled={loading || proExportBusy} items={items} />
         </Suspense>
       </dialog>}

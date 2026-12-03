@@ -36,6 +36,13 @@ const sessionCopy:Record<Language,string>={
  sl:"Prijava na tej napravi velja največ 30 dni. Druge naprave ostanejo povezane."
 };
 export const cloudAccountTitles = (language:Language) => [labels[language][0],labels[language][1]] as const;
+const passwordVisibility:Record<Language,readonly [string,string]>={
+ en:["Show password","Hide password"],hr:["Prikaži lozinku","Sakrij lozinku"],de:["Passwort anzeigen","Passwort ausblenden"],
+ es:["Mostrar contraseña","Ocultar contraseña"],fr:["Afficher le mot de passe","Masquer le mot de passe"],
+ it:["Mostra password","Nascondi password"],pt:["Mostrar palavra-passe","Ocultar palavra-passe"],
+ nl:["Wachtwoord tonen","Wachtwoord verbergen"],pl:["Pokaż hasło","Ukryj hasło"],cs:["Zobrazit heslo","Skrýt heslo"],
+ sk:["Zobraziť heslo","Skryť heslo"],sl:["Prikaži geslo","Skrij geslo"]
+};
 const recoveryTitles:Record<Language,string>={en:"Account recovery",hr:"Oporavak računa",de:"Kontowiederherstellung",es:"Recuperación de cuenta",fr:"Récupération du compte",it:"Recupero account",pt:"Recuperação da conta",nl:"Accountherstel",pl:"Odzyskiwanie konta",cs:"Obnovení účtu",sk:"Obnovenie účtu",sl:"Obnovitev računa"};
 export const cloudAccountRecoveryTitle=(language:Language)=>recoveryTitles[language];
 type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:"cloud"|"login"|"register"|"account"|"recovery"|"legacy";
@@ -47,10 +54,11 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
  const [mfa,setMfa]=useState("");
+ const [showPassword,setShowPassword]=useState(false);
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const submitLogin=()=>void execute(async signal=>{
-   const fresh=newCloudSecret(),secret=password,factor=mfa.trim();setPassword("");setMfa("");
+   const fresh=newCloudSecret(),secret=password,factor=mfa.trim();setPassword("");setMfa("");setShowPassword(false);
    await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh,mfa:factor},signal);
    await connect(fresh,signal);
  });
@@ -58,10 +66,10 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
   <fieldset disabled={disabled} className="min-w-0">
    {!connected?<div className="space-y-2">
     {mode==="login"&&<form onSubmit={event=>{event.preventDefault();submitLogin();}}>
-     <h4 className="mt-2 font-medium">{signIn}</h4>
      <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
      <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
-     <label className="block">{passwordLabel}<input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
+     <label className="block">{passwordLabel}<input className={field} type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
+     <button type="button" aria-pressed={showPassword} className={button} onClick={()=>setShowPassword(value=>!value)}>{passwordVisibility[language][showPassword?1:0]}</button>
      <label className="block">{mfaPrompt[language]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} maxLength={32} autoComplete="one-time-code"/></label>
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
