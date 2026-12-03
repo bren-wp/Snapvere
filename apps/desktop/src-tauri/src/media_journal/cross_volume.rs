@@ -15,12 +15,17 @@ pub(super) fn different_volume(
     destination: &Path,
     source_identity: &str,
 ) -> anyhow::Result<bool> {
-    let parent = destination.parent().ok_or_else(|| anyhow::anyhow!("Missing target folder"))?;
+    let parent = destination
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Missing target folder"))?;
     let directory = PinnedDirectory::open(parent).map_err(anyhow::Error::msg)?;
     let target = directory.identity().map_err(anyhow::Error::msg)?;
     let a = source_identity.rsplit_once(':').map(|(volume, _)| volume);
     let b = target.rsplit_once(':').map(|(volume, _)| volume);
-    anyhow::ensure!(a.is_some() && b.is_some() && source.is_absolute(), "Invalid volume identity");
+    anyhow::ensure!(
+        a.is_some() && b.is_some() && source.is_absolute(),
+        "Invalid volume identity"
+    );
     Ok(a != b)
 }
 
@@ -30,8 +35,11 @@ fn paths(job: &RenameIntent, token: &str) -> anyhow::Result<(PathBuf, PathBuf)> 
     let source = Path::new(&job.source);
     let destination = Path::new(&job.destination);
     anyhow::ensure!(
-        source.is_absolute() && destination.is_absolute() && source != destination
-            && source.file_name().is_some() && source.file_name() == destination.file_name(),
+        source.is_absolute()
+            && destination.is_absolute()
+            && source != destination
+            && source.file_name().is_some()
+            && source.file_name() == destination.file_name(),
         "Invalid cross-volume paths"
     );
     Ok((
@@ -52,18 +60,33 @@ fn verify(path: &Path, size: u64, digest: &str, identity: &str) -> anyhow::Resul
 pub(crate) fn start(db: &Db, job: &RenameIntent, size: u64) -> anyhow::Result<()> {
     let token = uuid::Uuid::new_v4().to_string();
     let (stage, backup) = paths(job, &token)?;
-    anyhow::ensure!(!rename_exists(&stage)? && !rename_exists(&backup)?, "Staging collision");
+    anyhow::ensure!(
+        !rename_exists(&stage)? && !rename_exists(&backup)?,
+        "Staging collision"
+    );
     db.begin_cross_move(job, &token)?;
-    let (mut reader, digest) = digest_file(Path::new(&job.source), size).map_err(anyhow::Error::msg)?;
+    let (mut reader, digest) =
+        digest_file(Path::new(&job.source), size).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(
         digest == job.digest && file_identity(&reader).map_err(anyhow::Error::msg)? == job.identity,
         "Source changed before copy"
     );
     reader.seek(SeekFrom::Start(0))?;
-    let directory = PinnedDirectory::open(stage.parent().ok_or_else(|| anyhow::anyhow!("Missing stage parent"))?)
-        .map_err(anyhow::Error::msg)?;
-    let pinned = directory.path.join(stage.file_name().ok_or_else(|| anyhow::anyhow!("Missing stage filename"))?);
-    let mut writer = std::fs::OpenOptions::new().write(true).create_new(true).open(pinned)?;
+    let directory = PinnedDirectory::open(
+        stage
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Missing stage parent"))?,
+    )
+    .map_err(anyhow::Error::msg)?;
+    let pinned = directory.path.join(
+        stage
+            .file_name()
+            .ok_or_else(|| anyhow::anyhow!("Missing stage filename"))?,
+    );
+    let mut writer = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(pinned)?;
     crate::streaming::copy_exact(&mut reader, &mut writer, size, &job.digest)?;
     writer.sync_all()?;
     let identity = file_identity(&writer).map_err(anyhow::Error::msg)?;
@@ -72,10 +95,23 @@ pub(crate) fn start(db: &Db, job: &RenameIntent, size: u64) -> anyhow::Result<()
     directory.sync_entries().map_err(anyhow::Error::msg)?;
     verify(&stage, size, &job.digest, &identity)?;
     db.record_cross_copy(&job.id, &identity)?;
-    resume(db, job, size, &CrossMove { token, destination_identity: Some(identity) })
+    resume(
+        db,
+        job,
+        size,
+        &CrossMove {
+            token,
+            destination_identity: Some(identity),
+        },
+    )
 }
 
-pub(super) fn resume(db: &Db, job: &RenameIntent, size: u64, record: &CrossMove) -> anyhow::Result<()> {
+pub(super) fn resume(
+    db: &Db,
+    job: &RenameIntent,
+    size: u64,
+    record: &CrossMove,
+) -> anyhow::Result<()> {
     let (stage, backup) = paths(job, &record.token)?;
     let source = Path::new(&job.source);
     let destination = Path::new(&job.destination);
@@ -107,5 +143,11 @@ pub(super) fn resume(db: &Db, job: &RenameIntent, size: u64, record: &CrossMove)
     }
     verify(&backup, size, &job.digest, &job.identity)?;
     verify(destination, size, &job.digest, identity)?;
-    db.finish_cross_move(job, &record.token, backup.to_str().ok_or_else(|| anyhow::anyhow!("Invalid recovery path"))?)
+    db.finish_cross_move(
+        job,
+        &record.token,
+        backup
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid recovery path"))?,
+    )
 }

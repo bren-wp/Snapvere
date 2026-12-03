@@ -1092,7 +1092,8 @@ mod gallery_tests {
         }
     }
     #[test]
-    fn cross_volume_copy_commits_original_identity_and_retains_recovery_source() -> anyhow::Result<()> {
+    fn cross_volume_copy_commits_original_identity_and_retains_recovery_source(
+    ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         #[cfg(target_os = "linux")]
         let target = tempfile::tempdir_in("/dev/shm").or_else(|_| tempfile::tempdir())?;
@@ -1115,9 +1116,12 @@ mod gallery_tests {
         drop(file);
         let destination = target_root.join("original.png");
         let job = crate::media_journal::RenameIntent {
-            id: item.id.clone(), source: item.file_path.clone(),
+            id: item.id.clone(),
+            source: item.file_path.clone(),
             destination: destination.to_str().unwrap().to_owned(),
-            name: item.name.clone(), digest, identity,
+            name: item.name.clone(),
+            digest,
+            identity,
         };
         crate::media_journal::cross_volume::start(&db, &job, item.size_bytes)?;
         assert!(!path.exists());
@@ -1126,11 +1130,15 @@ mod gallery_tests {
         assert!(!db.has_pending_rename("cross")?);
         let backup: String = db.conn.query_row(
             "SELECT recovery_path FROM retained_cross_volume_sources WHERE media_id='cross'",
-            [], |row| row.get(0),
+            [],
+            |row| row.get(0),
         )?;
         assert_eq!(std::fs::read(backup)?, bytes);
         drop(db);
-        assert_eq!(Db::open(&db_path)?.get("cross")?.unwrap().file_path, job.destination);
+        assert_eq!(
+            Db::open(&db_path)?.get("cross")?.unwrap().file_path,
+            job.destination
+        );
         Ok(())
     }
 

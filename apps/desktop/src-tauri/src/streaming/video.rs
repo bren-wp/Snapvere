@@ -31,7 +31,15 @@ pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
     if sessions.len() >= MAX_SESSIONS {
         return Err("Too many active media streams".into());
     }
-    sessions.insert(token.clone(), Session { file, size: expected, modified, expires: Instant::now() + TTL });
+    sessions.insert(
+        token.clone(),
+        Session {
+            file,
+            size: expected,
+            modified,
+            expires: Instant::now() + TTL,
+        },
+    );
     Ok(token)
 }
 
@@ -42,19 +50,33 @@ pub(crate) fn close(token: &str) {
 }
 
 fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
-    if size == 0 { return None; }
-    let Some(value) = value else { return Some((0, (size - 1).min(CHUNK - 1))); };
+    if size == 0 {
+        return None;
+    }
+    let Some(value) = value else {
+        return Some((0, (size - 1).min(CHUNK - 1)));
+    };
     let (a, b) = value.strip_prefix("bytes=")?.split_once('-')?;
     if a.is_empty() {
         let suffix: u64 = b.parse().ok()?;
-        if suffix == 0 { return None; }
+        if suffix == 0 {
+            return None;
+        }
         let start = size.saturating_sub(suffix);
         return Some((start, (size - 1).min(start.saturating_add(CHUNK - 1))));
     }
     let start: u64 = a.parse().ok()?;
-    if start >= size { return None; }
-    let end = if b.is_empty() { size - 1 } else { b.parse::<u64>().ok()?.min(size - 1) };
-    if end < start { return None; }
+    if start >= size {
+        return None;
+    }
+    let end = if b.is_empty() {
+        size - 1
+    } else {
+        b.parse::<u64>().ok()?.min(size - 1)
+    };
+    if end < start {
+        return None;
+    }
     Some((start, end.min(start.saturating_add(CHUNK - 1))))
 }
 
@@ -86,25 +108,40 @@ fn error(status: u16) -> Response<Vec<u8>> {
 }
 
 pub(crate) fn respond(home: bool, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    if !home { return error(403); }
+    if !home {
+        return error(403);
+    }
     let head = request.method() == tauri::http::Method::HEAD;
-    if !head && request.method() != tauri::http::Method::GET { return error(405); }
+    if !head && request.method() != tauri::http::Method::GET {
+        return error(405);
+    }
     let token = request.uri().path().trim_start_matches('/');
-    if token.len() != 36 || request.uri().query().is_some() { return error(404); }
-    let Ok(mut sessions) = SESSIONS.lock() else { return error(503); };
+    if token.len() != 36 || request.uri().query().is_some() {
+        return error(404);
+    }
+    let Ok(mut sessions) = SESSIONS.lock() else {
+        return error(503);
+    };
     sessions.retain(|_, session| session.expires > Instant::now());
-    let Some(session) = sessions.get_mut(token) else { return error(404); };
+    let Some(session) = sessions.get_mut(token) else {
+        return error(404);
+    };
     let size = session.size;
     let header = request.headers().get("Range");
     let range_header = match header {
-        Some(value) => match value.to_str() { Ok(value) => Some(value), Err(_) => return error(400) },
+        Some(value) => match value.to_str() {
+            Ok(value) => Some(value),
+            Err(_) => return error(400),
+        },
         None => None,
     };
     let Some((start, end)) = range(range_header, size) else {
-        return Response::builder().status(416)
+        return Response::builder()
+            .status(416)
             .header("Content-Range", format!("bytes */{size}"))
             .header("Cache-Control", "no-store")
-            .body(Vec::new()).unwrap_or_default();
+            .body(Vec::new())
+            .unwrap_or_default();
     };
     let partial = range_header.is_some() || (!head && end + 1 != size);
     let mut builder = Response::builder()
@@ -116,12 +153,21 @@ pub(crate) fn respond(home: bool, request: &Request<Vec<u8>>) -> Response<Vec<u8
     if partial {
         builder = builder.header("Content-Range", format!("bytes {start}-{end}/{size}"));
     }
-    let length = if head && range_header.is_none() { size } else { end - start + 1 };
+    let length = if head && range_header.is_none() {
+        size
+    } else {
+        end - start + 1
+    };
     builder = builder.header("Content-Length", length.to_string());
-    let bytes = if head { Vec::new() } else {
+    let bytes = if head {
+        Vec::new()
+    } else {
         match read(session, start, end) {
             Ok(bytes) => bytes,
-            Err(_) => { sessions.remove(token); return error(409); }
+            Err(_) => {
+                sessions.remove(token);
+                return error(409);
+            }
         }
     };
     session.expires = Instant::now() + TTL;
@@ -136,7 +182,10 @@ mod tests {
     #[test]
     fn bounded_ranges_reject_invalid_and_support_large_offsets() {
         let size = 5 * 1024 * 1024 * 1024;
-        assert_eq!(range(Some("bytes=4294967296-"), size), Some((4294967296, 4294967296 + CHUNK - 1)));
+        assert_eq!(
+            range(Some("bytes=4294967296-"), size),
+            Some((4294967296, 4294967296 + CHUNK - 1))
+        );
         assert_eq!(range(Some("bytes=-32"), size), Some((size - 32, size - 1)));
         assert_eq!(range(Some("bytes=0-0"), size), Some((0, 0)));
         assert!(range(Some("bytes=0-1,4-5"), size).is_none());
@@ -156,7 +205,11 @@ mod tests {
         file.write_all(b"TEST").unwrap();
         file.sync_all().unwrap();
         let token = open(file, size).unwrap();
-        let request = Request::builder().uri(format!("/{token}")).header("Range", "bytes=-4").body(Vec::new()).unwrap();
+        let request = Request::builder()
+            .uri(format!("/{token}"))
+            .header("Range", "bytes=-4")
+            .body(Vec::new())
+            .unwrap();
         assert_eq!(respond(false, &request).status(), 403);
         let response = respond(true, &request);
         assert_eq!(response.status(), 206);

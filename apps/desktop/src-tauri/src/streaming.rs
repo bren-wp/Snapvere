@@ -21,7 +21,10 @@ pub(crate) fn copy_exact(
         hash.update(&buffer[..count]);
         remaining -= count as u64;
     }
-    anyhow::ensure!(reader.read(&mut buffer[..1])? == 0, "Media grew during copy");
+    anyhow::ensure!(
+        reader.read(&mut buffer[..1])? == 0,
+        "Media grew during copy"
+    );
     anyhow::ensure!(
         format!("{:x}", hash.finalize()) == digest,
         "Media digest changed during copy"
@@ -38,10 +41,28 @@ mod tests {
         let bytes = vec![37_u8; 200_000];
         let digest = crate::media_journal::digest_bytes(&bytes);
         let mut output = Vec::new();
-        copy_exact(&mut bytes.as_slice(), &mut output, bytes.len() as u64, &digest).unwrap();
+        copy_exact(
+            &mut bytes.as_slice(),
+            &mut output,
+            bytes.len() as u64,
+            &digest,
+        )
+        .unwrap();
         assert_eq!(output, bytes);
-        assert!(copy_exact(&mut bytes.as_slice(), &mut std::io::sink(), 200_001, &digest).is_err());
-        assert!(copy_exact(&mut bytes.as_slice(), &mut std::io::sink(), 199_999, &digest).is_err());
+        assert!(copy_exact(
+            &mut bytes.as_slice(),
+            &mut std::io::sink(),
+            200_001,
+            &digest
+        )
+        .is_err());
+        assert!(copy_exact(
+            &mut bytes.as_slice(),
+            &mut std::io::sink(),
+            199_999,
+            &digest
+        )
+        .is_err());
         assert!(copy_exact(
             &mut bytes.as_slice(),
             &mut std::io::sink(),

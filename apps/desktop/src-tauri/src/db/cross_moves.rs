@@ -36,11 +36,19 @@ impl Db {
     }
 
     pub(crate) fn cross_move(&self, id: &str) -> anyhow::Result<Option<CrossMove>> {
-        Ok(self.conn.query_row(
-            "SELECT token, destination_identity FROM cross_volume_moves WHERE id = ?1",
-            params![id],
-            |row| Ok(CrossMove { token: row.get(0)?, destination_identity: row.get(1)? }),
-        ).optional()?)
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT token, destination_identity FROM cross_volume_moves WHERE id = ?1",
+                params![id],
+                |row| {
+                    Ok(CrossMove {
+                        token: row.get(0)?,
+                        destination_identity: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     pub(crate) fn record_cross_copy(&self, id: &str, identity: &str) -> anyhow::Result<()> {
@@ -73,7 +81,15 @@ impl Db {
             "INSERT INTO retained_cross_volume_sources
              (token, media_id, original_path, recovery_path, destination, digest, identity)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![token, job.id, job.source, recovery_path, job.destination, job.digest, job.identity],
+            params![
+                token,
+                job.id,
+                job.source,
+                recovery_path,
+                job.destination,
+                job.digest,
+                job.identity
+            ],
         )?;
         let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
         anyhow::ensure!(removed == 1, "Move intent missing");
