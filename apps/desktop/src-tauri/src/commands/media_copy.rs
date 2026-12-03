@@ -81,16 +81,54 @@ pub(super) fn duplicate_batch(
 ) -> Result<crate::models::BatchExportReport, String> {
     pro_batch::validate_ids(ids)?;
     let _guard = image_export::SaveAsGuard::acquire()?;
-    let mut items = Vec::with_capacity(ids.len());
-    for id in ids {
-        let succeeded = duplicate_one(app, id).is_ok();
-        items.push(crate::models::BatchExportItem {
-            id: id.clone(),
-            succeeded,
-        });
-    }
+    let items = pro_batch::export_results(ids.iter().cloned().map(|id| (id.clone(), id)), |id| {
+        duplicate_one(app, &id).map(|_| ())
+    });
     Ok(crate::models::BatchExportReport {
         cancelled: false,
         items,
     })
+}
+
+pub(super) fn move_batch(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    ids: &[String],
+) -> Result<crate::models::BatchExportReport, String> {
+    pro_batch::validate_ids(ids)?;
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(window)
+            .set_title("Snapvere")
+            .blocking_pick_folder();
+        let Some(selected) = selected else {
+            return Ok(crate::models::BatchExportReport {
+                cancelled: true,
+                items: Vec::new(),
+            });
+        };
+        let folder = selected.into_path().map_err(estr)?;
+        let state = app.state::<AppState>();
+        let items = pro_batch::export_results(ids.iter().cloned().map(|id| (id.clone(), id)), |id| {
+            let shot =
+                crate::media_journal::move_media(&lock(&state.db), &id, &folder).map_err(estr)?;
+            allow_media_dirs(app, std::slice::from_ref(&shot));
+            Ok(())
+        });
+        Ok(crate::models::BatchExportReport {
+            cancelled: false,
+            items,
+        })
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (app, window);
+        Err("Native move is unsupported on this platform".into())
+    }
 }

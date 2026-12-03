@@ -381,12 +381,14 @@ export default function Home() {
     }
   };
 
-  const duplicateBatch = async () => {
+  const runBatchFileOperation = async (operation: "duplicate" | "move") => {
     if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
     proExportLock.current = true;
     setProExportBusy(true);
     try {
-      const report = await ipc.duplicateGalleryBatch([...proSelected]);
+      const report = operation === "duplicate" ? await ipc.duplicateGalleryBatch([...proSelected])
+        : await ipc.moveGalleryBatch([...proSelected]);
+      if (report.cancelled) return report;
       const failed = report.items.filter(item => !item.succeeded);
       setProSelected(new Set(failed.map(item => item.id)));
       await load();
@@ -910,7 +912,8 @@ export default function Home() {
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
-            onChange={changeBatchTag} onDuplicate={duplicateBatch} />
+            onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
+            onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined} />
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

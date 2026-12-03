@@ -2404,6 +2404,19 @@ pub async fn duplicate_gallery_batch(
         .map_err(estr)?
 }
 
+/// Move selected media to a single native-picker destination using per-file recovery journals.
+#[tauri::command]
+pub async fn move_gallery_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<crate::models::BatchExportReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || media_copy::move_batch(&app, &window, &ids))
+        .await
+        .map_err(estr)?
+}
+
 /// Obnovi ograničenu WebP minijaturu registrirane slike, GIF-a ili podržanog MP4-a.
 #[tauri::command]
 pub async fn recover_gallery_preview(

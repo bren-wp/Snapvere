@@ -156,6 +156,7 @@ export const ipc = {
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
   duplicateGalleryBatch: (ids: string[]) => invoke<BatchExportReport>("duplicate_gallery_batch", { ids }),
+  moveGalleryBatch: (ids: string[]) => invoke<BatchExportReport>("move_gallery_batch", { ids }),
   listScreenshots: (limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
   searchScreenshots: (query: string, limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>

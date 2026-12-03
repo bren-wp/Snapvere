@@ -142,6 +142,15 @@ TAURI_PREVIEW = r"""
         nameTemplate = args.template;
         return null;
       }
+      if (command === "duplicate_gallery_batch" || command === "move_gallery_batch") {
+        const attempts = window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS ||= {};
+        const history = attempts[command] ||= [];
+        history.push([...args.ids]);
+        if (command === "move_gallery_batch" && history.length === 1) return { cancelled: true, items: [] };
+        return { cancelled: false, items: args.ids.map(id => ({
+          id, succeeded: id === "parity-image" || history.length > (command === "move_gallery_batch" ? 2 : 1)
+        })) };
+      }
       if (command === "change_batch_media_tag") {
         const attempts = window.__SNAPVERE_TEST_METADATA_ATTEMPTS ||= [];
         attempts.push(structuredClone(args));
@@ -703,6 +712,26 @@ with sync_playwright() as p:
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS[2]") == [
                         "parity-recording"
                     ], "Only the failed capture must be retried"
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    metadata.locator("summary").click()
+                    duplicate = metadata.get_by_role("button", name="Duplicate", exact=True)
+                    duplicate.click()
+                    gallery.get_by_text("Selected: 1 / 100", exact=True).wait_for()
+                    metadata.get_by_text("Duplicate: 1/2", exact=False).wait_for()
+                    duplicate.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.duplicate_gallery_batch[1]") == ["parity-recording"]
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    move = metadata.get_by_role("button", name="Move to folder", exact=True)
+                    move.click()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.move_gallery_batch?.length === 1")
+                    gallery.get_by_text("Selected: 2 / 100", exact=True).wait_for()
+                    move.click()
+                    gallery.get_by_text("Selected: 1 / 100", exact=True).wait_for()
+                    move.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.move_gallery_batch[2]") == ["parity-recording"]
+                    metadata.locator("summary").click()
                 restore_button = gallery.get_by_role("button", name="Restore last removed capture", exact=True)
                 if platform == "linux":
                     restore_button.click()

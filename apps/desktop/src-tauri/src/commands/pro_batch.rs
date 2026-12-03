@@ -88,7 +88,7 @@ fn copy_bounded(
     Ok(())
 }
 
-fn export_results<T>(
+pub(super) fn export_results<T>(
     items: impl IntoIterator<Item = (String, T)>,
     mut export_one: impl FnMut(T) -> Result<(), String>,
 ) -> Vec<crate::models::BatchExportItem> {

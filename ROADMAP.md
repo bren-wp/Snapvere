@@ -115,3 +115,5 @@ Schema v8 adds manual user collections with stable UUID membership, atomic selec
 Exact and visual comparison now supports successive bounded candidate batches rather than only the first 32 records. Continuation rejects changed gallery revision/reference bytes, and per-batch results remain explicitly scoped. Persistent visual indexing and native acceptance remain open.
 
 Schema v9 adds a persistent derived visual fingerprint cache that is reused only after current source SHA-256 verification. Single and batch duplication share the same streaming journal implementation. Batch results are per-file, not an atomic filesystem transaction; cancellation and remaining acceptance are still required.
+
+Batch move now uses a single native folder picker, same-volume relocation journals and per-file reporting; picker cancellation preserves the selection. Cross-volume move, batch deletion, active cancellation and native QA remain open.

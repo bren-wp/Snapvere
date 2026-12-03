@@ -20,15 +20,15 @@ const labels: Record<Language, readonly [string, string, string, string, string]
   sl: ["Paketni metapodatki","Oznaka","Dodaj oznako","Odstrani oznako","Izbor posodobljen."],
 };
 
-export default function BatchMetadataActions({ language, disabled, onChange, onDuplicate }: {
-  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>; onDuplicate: () => Promise<BatchExportReport>;
+export default function BatchMetadataActions({ language, disabled, onChange, onDuplicate, onMove }: {
+  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>; onDuplicate: () => Promise<BatchExportReport>; onMove?: () => Promise<BatchExportReport>;
 }) {
   const [title, label, add, remove, success] = labels[language];
   const favorites = galleryStatusCopy(language);
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState<"success" | "error" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [duplicateReport, setDuplicateReport] = useState<BatchExportReport | null>(null);
+  const [fileReport, setFileReport] = useState<{ label: string; report: BatchExportReport } | null>(null);
   const actions = mediaActionsCopy(language);
   const lock = useRef(false);
   const run = async (value: string, add: boolean) => {
@@ -40,13 +40,16 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
     catch { setStatus("error"); }
     finally { lock.current = false; setBusy(false); }
   };
-  const duplicate = async () => {
+  const runFileOperation = async (label: string, operation: () => Promise<BatchExportReport>) => {
     if (disabled || lock.current) return;
     lock.current = true;
     setBusy(true);
     setStatus(null);
-    setDuplicateReport(null);
-    try { setDuplicateReport(await onDuplicate()); }
+    setFileReport(null);
+    try {
+      const report = await operation();
+      if (!report.cancelled) setFileReport({ label, report });
+    }
     catch { setStatus("error"); }
     finally { lock.current = false; setBusy(false); }
   };
@@ -67,10 +70,13 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
         onClick={() => void run(tag, false)}>{remove}</button>
     </div>
     <button type="button" className={button + " mt-2"} disabled={disabled || busy}
-      onClick={() => void duplicate()}>{actions.duplicate}</button>
-    {duplicateReport && <p role="status" className="mt-2 text-xs">
-      {actions.duplicate}: {duplicateReport.items.filter(item => item.succeeded).length}/{duplicateReport.items.length}
-      {duplicateReport.items.some(item => !item.succeeded) && ` · ${actions.failed}`}
+      onClick={() => void runFileOperation(actions.duplicate, onDuplicate)}>{actions.duplicate}</button>
+    {onMove && <button type="button" className={button + " mt-2 ml-2"} disabled={disabled || busy}
+      title={actions.sameVolume} onClick={() => void runFileOperation(actions.move, onMove)}>{actions.move}</button>}
+    {onMove && <p className="mt-1 text-xs text-muted">{actions.sameVolume}</p>}
+    {fileReport && <p role="status" className="mt-2 text-xs">
+      {fileReport.label}: {fileReport.report.items.filter(item => item.succeeded).length}/{fileReport.report.items.length}
+      {fileReport.report.items.some(item => !item.succeeded) && ` · ${actions.failed}`}
     </p>}
     {status && <p role={status === "error" ? "alert" : "status"} className="mt-2 text-xs">
       {status === "error" ? mediaActionsCopy(language).failed : success}
