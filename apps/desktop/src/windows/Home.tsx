@@ -884,7 +884,7 @@ export default function Home() {
       {STUDIO_ENABLED && !proBatchMode && <div className="mx-5 mb-3">
         <LibraryIndexPanel language={language} disabled={loading || proExportBusy} />
         <MoveRecoveryPanel language={language} disabled={loading || proExportBusy} />
-        <CloudLibraryPanel language={language} disabled={loading || proExportBusy} />
+        <CloudLibraryPanel language={language} disabled={loading || proExportBusy} items={items} />
       </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>

@@ -7,6 +7,7 @@
 //! bilo kojoj od njih zna blokirati petlju poruka ili paničariti u tuđem FFI kodu,
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
+mod cloud_copy;
 mod batch_control;
 mod gallery_helpers;
 mod image_export;
@@ -2986,6 +2987,56 @@ pub(crate) fn show_capture_folder(app: &AppHandle) -> Result<(), String> {
 pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
     require_window_label(window.label(), &["home", "settings"])?;
     show_capture_folder(&app)
+}
+
+/// Authorize only the selected originals and a native-picker copy destination.
+#[tauri::command]
+pub async fn begin_cloud_copy_session(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn begin_cloud_copy_upload(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    session: String,
+    id: String,
+) -> Result<gallery_helpers::ShareSessionInfo, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn begin_cloud_copy_download(
+    window: tauri::WebviewWindow,
+    session: String,
+    id: String,
+    format: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        cloud_copy::download(&session, &id, &format, size, &sha256)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn stop_cloud_copy_session(window: tauri::WebviewWindow, session: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    cloud_copy::stop(&session);
+    Ok(())
 }
 
 /// Export a selected Cloud original through a native folder picker.

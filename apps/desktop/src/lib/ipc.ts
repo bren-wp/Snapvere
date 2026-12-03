@@ -178,6 +178,10 @@ export const ipc = {
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
   openMedia: (id: string) => invoke<void>("open_media", { id }),
+  beginCloudCopySession: (ids:string[]) => invoke<string|null>("begin_cloud_copy_session", {ids}),
+  beginCloudCopyUpload: (session:string,id:string) => invoke<{token:string;size:number;sha256:string}>("begin_cloud_copy_upload", {session,id}),
+  beginCloudCopyDownload: (session:string,id:string,format:string,size:number,sha256:string) => invoke<string|null>("begin_cloud_copy_download", {session,id,format,size,sha256}),
+  stopCloudCopySession: (session:string) => invoke<void>("stop_cloud_copy_session", {session}),
   beginCloudDownload: (id:string, format:string, size:number, sha256:string) => invoke<string|null>("begin_cloud_download", {id,format,size,sha256}),
   writeCloudDownload: (token:string, offset:number, block:string) => invoke<void>("write_cloud_download", {token,offset,block}),
   finishCloudDownload: (token:string) => invoke<void>("finish_cloud_download", {token}),

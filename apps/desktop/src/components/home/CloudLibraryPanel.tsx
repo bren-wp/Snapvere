@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from "react";
 import {ipc} from "../../lib/ipc";
 import {listCloudMedia,downloadCloudMedia,type CloudMedia} from "../../lib/cloudSync";
 import type {Language} from "../../lib/i18n";
+import type {Screenshot} from "../../lib/types";
+import CloudCopySession from "./CloudCopySession";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
   hr:["Cloud biblioteka","Pristupni token","Učitaj biblioteku","Preuzmi kopiju","Zaustavi","Odspoji","Provjerena kopija spremljena","Cloud operacija nije uspjela","Nema Cloud datoteka"],
@@ -17,7 +19,7 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
   sk:["Knižnica Cloud","Prístupový token","Načítať knižnicu","Stiahnuť kópiu","Zastaviť","Odpojiť","Overená kópia uložená","Operácia Cloud zlyhala","Žiadne súbory Cloud"],
   sl:["Knjižnica Cloud","Dostopni žeton","Naloži knjižnico","Prenesi kopijo","Ustavi","Prekini povezavo","Preverjena kopija shranjena","Operacija Cloud ni uspela","Ni datotek Cloud"],
 };
-export default function CloudLibraryPanel({language,disabled}:{language:Language;disabled:boolean}){
+export default function CloudLibraryPanel({language,disabled,items}:{language:Language;disabled:boolean;items:Screenshot[]}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const token=useRef(""),active=useRef<AbortController|null>(null);
@@ -39,6 +41,7 @@ export default function CloudLibraryPanel({language,disabled}:{language:Language
       {files&&<button type="button" className={button} disabled={busy} onClick={()=>{token.current="";setInput("");setFiles(null);setMessage("");}}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
+    {files&&<CloudCopySession language={language} disabled={busy||disabled} items={items} accessToken={token.current}/>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>
