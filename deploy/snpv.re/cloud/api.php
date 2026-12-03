@@ -80,7 +80,13 @@ try {
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);
-    if ($action === 'delete' && $method === 'DELETE') cloud_delete($directory, $id);
+    if ($action === 'delete' && $method === 'DELETE') {
+        cloud_meta($directory,$id);
+        // Revoke first, under the same lock, so reuploading identical
+        // content with the same deterministic ID cannot revive old links.
+        cloud_link_remove($root,$auth,$id);
+        cloud_delete($directory,$id);
+    }
     cloud_reply(405, ['error'=>'Unsupported request']);
 } catch (Throwable $error) {
     // Do not expose paths, credentials or exception details to the browser.

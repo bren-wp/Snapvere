@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -69,4 +69,15 @@ test("Hosted media links are fixed-origin capabilities and revocation is confirm
  assert.equal(await cloudLinkChange(token,id,true,signal,transport),url);
  assert.equal(await cloudLinkChange(token,id,false,signal,transport),null);
  await assert.rejects(cloudLinkChange(token,id,true,signal,async()=>new Response(JSON.stringify({url:"https://other.invalid/#"+"c".repeat(64),expires:123}),{headers:{"Content-Type":"application/json"}})),/Invalid shared link/);
+});
+
+test("Account identifier is read from authenticated account status",async()=>{
+ const token="a".repeat(64),id="b".repeat(32),signal=new AbortController().signal;
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).searchParams.get("action"),"account");
+   assert.equal(options.headers.Authorization,"Bearer "+token);
+   return new Response(JSON.stringify({account:id}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await cloudAccountId(token,signal,transport),id);
+ await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
 });

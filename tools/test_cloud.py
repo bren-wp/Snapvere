@@ -333,6 +333,18 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("sync_finish", "POST", rotated, id=sid))["complete"]
         assert json.loads(call("sync_begin", "POST", rotated, manifest))["complete"]
         assert call("download", token=rotated, id=sid) == PNG
+        # Deleting an original permanently revokes its capability even when
+        # the same resumable content ID is subsequently recreated.
+        old_share=json.loads(call("link_create","POST",rotated,id=sid,expected=201))["url"].split("#")[1]
+        assert share_read(old_share)==PNG
+        call("delete","DELETE",rotated,id=sid)
+        share_read(old_share,expected=404)
+        resumed=json.loads(call("sync_begin","POST",rotated,manifest))
+        assert resumed["id"]==sid and resumed["offset"]==0
+        call("sync_chunk","PUT",rotated,PNG,id=sid,offset=0)
+        call("sync_finish","POST",rotated,id=sid)
+        share_read(old_share,expected=404)
+        assert call("download",token=rotated,id=sid)==PNG
         # Simulate interruption immediately after moving visible metadata.
         sync_blob, = storage.glob("account-*/" + sid + ".blob")
         sync_meta = sync_blob.with_suffix(".json")

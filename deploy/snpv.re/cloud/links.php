@@ -45,13 +45,16 @@ function cloud_link_cleanup(string $root,string $hash,string $account,string $id
         }
     } catch (Throwable $error) {error_log('Snapvere Cloud link lookup cleanup pending');}
 }
-function cloud_link_revoke(string $root,array $auth,string $id): never {
+function cloud_link_remove(string $root,array $auth,string $id): void {
     $dir=$auth['directory'];
     $record=cloud_link_record($dir,$id);
     if ($record!==null) {
         if (!unlink($dir.'/share-'.$id.'.json')) throw new RuntimeException('Link revocation failed');
         cloud_link_cleanup($root,$record['hash'],$auth['account'],$id);
     }
+}
+function cloud_link_revoke(string $root,array $auth,string $id): never {
+    cloud_link_remove($root,$auth,$id);
     cloud_reply(200,['revoked'=>true]);
 }
 function cloud_link_open(string $root,mixed $key,bool $preview): never {

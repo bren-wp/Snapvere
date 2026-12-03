@@ -17,11 +17,11 @@ const labels:Record<Language,Copy>={
  sk:["Účet","Prihlásiť sa","Aktivovať pozvánku","ID účtu","E-mail","Heslo","Kód pozvánky","Vygenerovať prístupový token","Pred pokračovaním token bezpečne uložte.","Token som uložil.","Nastaviť obnovenie","Kód obnovenia","Predchádzajúci kód (ak je nastavený)","Pridať e-mailovú identitu","Odoslať overovací kód","Overovací kód","Overiť e-mail","Prihlásenie nahradí predchádzajúci token na všetkých zariadeniach."],
  sl:["Račun","Prijava","Aktiviraj povabilo","ID računa","E-pošta","Geslo","Koda povabila","Ustvari dostopni žeton","Pred nadaljevanjem varno shranite žeton.","Žeton sem shranil.","Nastavi obnovitev","Obnovitvena koda","Prejšnja koda (če je nastavljena)","Dodaj e-poštno identiteto","Pošlji potrditveno kodo","Potrditvena koda","Potrdi e-pošto","Prijava zamenja prejšnji žeton na vseh napravah."]
 };
-type Props={language:Language;disabled:boolean;connected:boolean;token:string;
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,execute,connect,report}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,execute,connect,report}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify,warning]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
@@ -58,6 +58,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,exe
      </form>
     </details>
    </div>:<div className="space-y-2">
+    <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
     <details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");

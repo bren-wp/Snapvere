@@ -7,3 +7,5 @@ button{cursor:pointer;background:#a7e54b;color:#101217;font-weight:600}button:fo
 
 /* Author form layout must not override the HTML hidden state. */
 [hidden]{display:none!important}
+
+#share-media img,#share-media video{display:block;max-width:100%;max-height:70vh;margin:16px auto 0;border-radius:8px;object-fit:contain}

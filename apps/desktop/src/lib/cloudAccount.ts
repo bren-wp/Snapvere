@@ -50,3 +50,20 @@ export async function cloudLinkChange(token:string,id:string,create:boolean,sign
      ||!Number.isSafeInteger(result.expires)||result.expires<1)throw new Error("Invalid shared link");
   return result.url;
 }
+
+export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
+  if(!validCloudSecret(token))throw new Error("Invalid account authorization");
+  signal.throwIfAborted();
+  const response=await transport(ENDPOINT+"?action=account",{method:"GET",headers:{Authorization:"Bearer "+token},
+    signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
+  if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
+    await response.body?.cancel().catch(()=>{});throw new Error("Account unavailable");
+  }
+  const reader=response.body.getReader(),buffer=new Uint8Array(4096);
+  let length=0;
+  try{for(;;){signal.throwIfAborted();const part=await reader.read();if(part.done)break;if(part.value.length>buffer.length-length)throw new Error("Account response too large");buffer.set(part.value,length);length+=part.value.length;}}
+  finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
+  if(typeof result?.account!=="string"||!validCloudAccount(result.account))throw new Error("Invalid account identity");
+  return result.account;
+}
