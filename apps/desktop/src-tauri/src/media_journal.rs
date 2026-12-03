@@ -294,6 +294,7 @@ fn relocate_media(
     }
     anyhow::ensure!(!rename_exists(destination)?, "Destination already exists");
     let (file, digest) = digest_file(source, shot.size_bytes).map_err(anyhow::Error::msg)?;
+    db.check_media_digest(id, &digest)?;
     let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
     drop(file);
     let job = RenameIntent {

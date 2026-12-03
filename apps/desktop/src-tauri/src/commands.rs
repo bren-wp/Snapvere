@@ -2184,6 +2184,9 @@ pub async fn verify_gallery_media(
         }
         let (_, digest) =
             crate::media_journal::digest_file(Path::new(&shot.file_path), shot.size_bytes)?;
+        lock(&state.db)
+            .check_media_digest(&id, &digest)
+            .map_err(estr)?;
         Ok(digest)
     })
     .await
@@ -2240,6 +2243,9 @@ pub async fn duplicate_gallery_media(
         copy.is_uploaded = false;
         copy.tags.clear();
         let (mut reader, digest) = crate::media_journal::digest_file(source, original.size_bytes)?;
+        lock(&state.db)
+            .check_media_digest(&id, &digest)
+            .map_err(estr)?;
         reader.seek(SeekFrom::Start(0)).map_err(estr)?;
         let staged = if copy.source == CaptureSource::Recording.as_str() {
             crate::media_journal::recording_write_path(&destination, &copy.id)?

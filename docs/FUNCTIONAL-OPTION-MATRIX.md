@@ -1,0 +1,33 @@
+# Snapvere — functional option matrix (initial source review)
+
+Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source presence, not native acceptance. Existing post-merge workflow success is not proof of every option. This is a partial matrix, not the complete application audit.
+
+| Option | Current evidence / handler | Status | Required acceptance |
+|---|---|---|---|
+| Capture / clipboard / editor registration | commands.rs: save_to_gallery, notify_gallery_registration | Present | Actual Windows/Linux files, live gallery |
+| MP4/GIF registration | journal_finalized_recording, register_media | Present | Real device long recording, crash recovery |
+| Persistent identity and names | db.rs: reserve_media_name; UUID; media_journal.rs | Present | Restart, collision, mixed formats |
+| Configurable naming templates | Fixed Snapvere_N in reserve_media_name | Open | Validate templates, collisions, migration |
+| Registered SHA-256 | schema v4 media_integrity, finish_media_intent, check_media_digest | Changed, CI pending | migration, same-size modification, reopen, duplicate/move/rename |
+| Grid/list | galleryPaging.ts, Home.tsx | Present | Native view and persistence |
+| Details view | Not established by reviewed source | Open review | Functional details layout |
+| Favorites / tags | db.rs set_favorite, add_tag, gallery_page_sorted | Present | Cross-page, restart |
+| Smart/user collections | proSavedWorkspaces.ts, proSelection.ts | Partial review | durable full-library collections |
+| Search | gallery_page_sorted literal LIKE | Partial | FTS5 and equivalent literal search |
+| Sort/filter | gallery_page_sorted | Present | stable cursor, 10k actual files |
+| Multiselect / batch | pro_selection, pro_export_batch | Present in part | multi-operation failure/cancellation |
+| Rename/move/duplicate | commands.rs, media_journal.rs | Present; fingerprint check added | source tamper, collisions, interruption |
+| Copy/export/properties | gallery_helpers.rs, pro_batch.rs, MediaActionsDialog | Partial review | all operations and real metadata |
+| Filesystem import | no confirmed handler in reviewed commands | Open | consent, streaming, decoded metadata |
+| Exact/visual duplicates | digest persisted; no confirmed duplicate UI | Open | indexed grouping, visual false positives |
+| Quarantine and restore | db.rs, gallery_delete; Linux restore; Windows parity not established | Partial | OS parity, restore collision, old snapshots |
+| Context menus / drag-out | Home.tsx, CaptureCard.tsx | Open review | keyboard, native drag, arbitrary paths denied |
+| Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |
+| Image viewer and video controls | Viewer.tsx, VideoStage.tsx, viewerKeyboard.ts | Present, not verified | 800% zoom, keyboard, actual video |
+| Storage recovery | media_journal, pending_deletions, pending_renames | Present in part | power loss, disk full, large files |
+| Free local / Cloud | edition.ts always enables local studio; optional hosted architecture remains design only | Partial | no new local restrictions; auth, billing, opt-in and data lifecycle |
+| Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
+| Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
+| Release | v1.0.4 published; v1.0.5 candidate not published | Pending | exact-commit acceptance and verified downloads |
+
+No 10,000 real media test, native hardware acceptance, full source review or new package verification has been executed in this cycle.

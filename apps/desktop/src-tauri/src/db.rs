@@ -67,7 +67,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=3).contains(&version),
+            (0..=4).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -217,7 +217,14 @@ impl Db {
                  phase TEXT NOT NULL CHECK (phase IN ('recording', 'finalized'))
              );
              CREATE INDEX IF NOT EXISTS idx_screenshots_file_path ON screenshots(file_path);
-             PRAGMA user_version = 3;
+             CREATE TABLE IF NOT EXISTS media_integrity (
+                 screenshot_id TEXT PRIMARY KEY NOT NULL
+                     REFERENCES screenshots(id) ON DELETE CASCADE,
+                 digest TEXT NOT NULL CHECK (length(digest) = 64
+                     AND digest NOT GLOB '*[^0-9a-f]*')
+             );
+             CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);
+             PRAGMA user_version = 4;
              COMMIT;",
         )?;
         Ok(())
@@ -463,12 +470,46 @@ impl Db {
             );
             self.insert(shot)?;
         }
+        // Commit the verified registration fingerprint before retiring its journal.
+        let pending_digest: Option<String> = tx
+            .query_row(
+                "SELECT digest FROM pending_media WHERE id = ?1",
+                params![shot.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(digest) = pending_digest {
+            tx.execute(
+                "INSERT INTO media_integrity(screenshot_id, digest) VALUES (?1, ?2)
+                 ON CONFLICT(screenshot_id) DO NOTHING",
+                params![shot.id, digest],
+            )?;
+            self.check_media_digest(&shot.id, &digest)?;
+        }
         tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
         tx.execute(
             "DELETE FROM recording_lifecycle WHERE file_path = ?1 AND phase = 'finalized'",
             params![shot.file_path],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Legacy rows have no attested fingerprint. Never silently establish a
+    /// new baseline from potentially modified bytes.
+    pub(crate) fn check_media_digest(&self, id: &str, actual: &str) -> anyhow::Result<()> {
+        let expected: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT digest FROM media_integrity WHERE screenshot_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        anyhow::ensure!(
+            expected.as_deref().is_none_or(|digest| digest == actual),
+            "Media differs from its registered SHA-256; original retained"
+        );
         Ok(())
     }
 
@@ -725,6 +766,7 @@ impl Db {
                      'remote_id', s.remote_id, 'remote_slug', s.remote_slug,
                      'remote_url', s.remote_url, 'remote_expires_at', s.remote_expires_at,
                      'is_uploaded', s.is_uploaded,
+                     'media_digest', (SELECT digest FROM media_integrity WHERE screenshot_id = s.id),
                      'tags', json((SELECT json_group_array(t.name)
                          FROM screenshot_tags st JOIN tags t ON t.id = st.tag_id
                          WHERE st.screenshot_id = s.id))
@@ -830,6 +872,13 @@ impl Db {
             params![snapshot],
         )?;
         anyhow::ensure!(inserted == 1, "Missing restored record");
+        // Old quarantine snapshots lack this field; leave them unattested.
+        tx.execute(
+            "INSERT INTO media_integrity(screenshot_id, digest)
+             SELECT ?1, json_extract(?2, '$.media_digest')
+             WHERE json_extract(?2, '$.media_digest') IS NOT NULL",
+            params![job.id, snapshot],
+        )?;
         tx.execute(
             "INSERT INTO tags(name)
              SELECT DISTINCT value FROM json_each(?1, '$.tags')
@@ -1087,6 +1136,8 @@ mod gallery_tests {
         db.finish_media_intent(&media)?;
         assert_eq!(db.gallery_revision()?, revision);
         assert!(db.pending_media_after("")?.is_empty());
+        db.check_media_digest(&media.id, &"a".repeat(64))?;
+        assert!(db.check_media_digest(&media.id, &"b".repeat(64)).is_err());
         assert_eq!(db.gallery_page("", "all", 10, 0)?.len(), 1);
         let mut conflict = media.clone();
         conflict.id = "different-id".into();
@@ -1123,6 +1174,8 @@ mod gallery_tests {
         {
             let db = Db::open(&path)?;
             assert!(db.get(&good.id)?.is_some());
+            db.check_media_digest(&good.id, &digest)?;
+            assert!(db.check_media_digest(&good.id, &"0".repeat(64)).is_err());
             assert!(db.get(&changed.id)?.is_none());
             assert_eq!(db.pending_media_after("")?.len(), 1);
             assert!(changed_path.exists());
@@ -1657,7 +1710,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 3);
+                assert_eq!(version, 4);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);
@@ -1676,6 +1729,28 @@ mod gallery_tests {
         // connections, leaving no real user data touched.
         let _ = std::fs::remove_dir_all(folder);
         result
+    }
+
+    #[test]
+    fn schema_v3_upgrade_preserves_legacy_media_without_inventing_digest() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("legacy-media", 100))?;
+        db.add_tag("legacy-media", "preserved")?;
+        db.conn.execute_batch(
+            "DROP TABLE media_integrity; PRAGMA user_version = 3;",
+        )?;
+        db.migrate()?;
+        let legacy = db.get("legacy-media")?.expect("legacy media");
+        assert_eq!(legacy.tags, vec!["preserved"]);
+        let count: i64 = db.conn.query_row(
+            "SELECT count(*) FROM media_integrity",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 0);
+        db.check_media_digest(&legacy.id, &"b".repeat(64))?;
+        db.migrate()?;
+        Ok(())
     }
 
     #[test]
