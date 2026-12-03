@@ -200,7 +200,12 @@ fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String>
 
 /// Cloud exports use a separate slot and only media extensions. The name
 /// is generated from a validated account-local ID, not an untrusted path.
-pub(crate) fn cloud_name(id: &str, format: &str, size: u64, digest: &str) -> Result<String, String> {
+pub(crate) fn cloud_name(
+    id: &str,
+    format: &str,
+    size: u64,
+    digest: &str,
+) -> Result<String, String> {
     let hex = |value: &str, len: usize| {
         value.len() == len
             && value
@@ -225,7 +230,9 @@ pub(crate) fn cloud_begin(
     digest: &str,
 ) -> Result<String, String> {
     let name = cloud_name(id, format, size, digest)?;
-    begin_in(&CLOUD, || Download::new_validated(target, &name, size, digest))
+    begin_in(&CLOUD, || {
+        Download::new_validated(target, &name, size, digest)
+    })
 }
 
 pub(crate) fn cloud_write(token: &str, offset: u64, block: &str) -> Result<(), String> {

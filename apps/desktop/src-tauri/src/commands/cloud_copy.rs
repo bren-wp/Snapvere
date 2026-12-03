@@ -56,13 +56,17 @@ pub(super) fn start(
         {
             return Err("Unsupported Cloud media".into());
         }
-        total = total.checked_add(shot.size_bytes).ok_or("Cloud size limit")?;
+        total = total
+            .checked_add(shot.size_bytes)
+            .ok_or("Cloud size limit")?;
         if total > MAX_BYTES {
             return Err("Cloud selection exceeds size limit".into());
         }
         let (path, _) = gallery_helpers::media_path(app, &id)?;
         let (_, digest) = crate::media_journal::digest_file(&path, shot.size_bytes)?;
-        lock(&state.db).check_media_digest(&id, &digest).map_err(estr)?;
+        lock(&state.db)
+            .check_media_digest(&id, &digest)
+            .map_err(estr)?;
         allowed.insert(id, digest);
         let name: String = shot
             .name
@@ -121,11 +125,15 @@ pub(super) fn upload(
     let _guard = image_export::SaveAsGuard::acquire()?;
     let expected = {
         let slot = lock(&SESSION);
-        approved(slot.as_ref().ok_or("Cloud copy authorization unavailable")?, session)?
-            .allowed
-            .get(id)
-            .cloned()
-            .ok_or("Media was not approved")?
+        approved(
+            slot.as_ref()
+                .ok_or("Cloud copy authorization unavailable")?,
+            session,
+        )?
+        .allowed
+        .get(id)
+        .cloned()
+        .ok_or("Media was not approved")?
     };
     let state = app.state::<AppState>();
     let shot = lock(&state.db)
@@ -135,8 +143,8 @@ pub(super) fn upload(
     let (path, _) = gallery_helpers::media_path(app, id)?;
     let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
     let info = gallery_helpers::begin_confirmed_share(path, source)?;
-    let valid = info.sha256 == expected
-        && lock(&state.db).check_media_digest(id, &info.sha256).is_ok();
+    let valid =
+        info.sha256 == expected && lock(&state.db).check_media_digest(id, &info.sha256).is_ok();
     let mut slot = lock(&SESSION);
     if !valid
         || slot
@@ -161,7 +169,9 @@ pub(super) fn download(
 ) -> Result<Option<String>, String> {
     let name = crate::update_download::cloud_name(id, format, size, sha256)?;
     let mut slot = lock(&SESSION);
-    let value = slot.as_mut().ok_or("Cloud copy authorization unavailable")?;
+    let value = slot
+        .as_mut()
+        .ok_or("Cloud copy authorization unavailable")?;
     approved(value, session)?;
     let current = crate::pinned_directory::PinnedDirectory::open(&value.directory.path)?;
     if current.identity()? != value.directory.identity()? {

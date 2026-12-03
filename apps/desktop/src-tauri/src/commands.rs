@@ -3034,7 +3034,10 @@ pub async fn begin_cloud_copy_download(
 }
 
 #[tauri::command]
-pub fn stop_cloud_copy_session(window: tauri::WebviewWindow, session: String) -> Result<(), String> {
+pub fn stop_cloud_copy_session(
+    window: tauri::WebviewWindow,
+    session: String,
+) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     cloud_copy::stop(&session);
     Ok(())
@@ -3099,8 +3102,8 @@ pub async fn finish_cloud_download(
         cloud_copy::check_transfer(&token)?;
         crate::update_download::cloud_finish(&token)
     })
-        .await
-        .map_err(estr)?
+    .await
+    .map_err(estr)?
 }
 
 #[tauri::command]
