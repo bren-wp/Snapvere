@@ -186,6 +186,8 @@ pub fn run() {
             commands::duplicate_gallery_media,
             commands::duplicate_gallery_batch,
             commands::move_gallery_batch,
+            commands::delete_gallery_batch,
+            commands::cancel_gallery_batch,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,
             commands::add_tag,

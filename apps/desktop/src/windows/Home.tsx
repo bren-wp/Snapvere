@@ -85,6 +85,7 @@ export default function Home() {
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
   const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => STUDIO_ENABLED ? readProExportPreset() : "original");
   const proExportLock = useRef(false);
+  const activeFileBatch = useRef<string | null>(null);
   const [collections, setCollections] = useState<SavedCollection[]>(() => STUDIO_ENABLED ? readCollections() : []);
   const [collectionsReady, setCollectionsReady] = useState(false);
   const [collectionsError, setCollectionsError] = useState(false);
@@ -381,22 +382,34 @@ export default function Home() {
     }
   };
 
-  const runBatchFileOperation = async (operation: "duplicate" | "move") => {
+  const runBatchFileOperation = async (operation: "duplicate" | "move" | "delete") => {
     if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
+    const operationId = crypto.randomUUID();
+    const ids = [...proSelected];
+    activeFileBatch.current = operationId;
     proExportLock.current = true;
     setProExportBusy(true);
     try {
-      const report = operation === "duplicate" ? await ipc.duplicateGalleryBatch([...proSelected])
-        : await ipc.moveGalleryBatch([...proSelected]);
-      if (report.cancelled) return report;
-      const failed = report.items.filter(item => !item.succeeded);
-      setProSelected(new Set(failed.map(item => item.id)));
+      const report = operation === "duplicate" ? await ipc.duplicateGalleryBatch(ids, operationId)
+        : operation === "move" ? await ipc.moveGalleryBatch(ids, operationId)
+        : await ipc.deleteGalleryBatch(ids, operationId);
+      if (report.cancelled && !report.items.length) return report;
+      const succeeded = new Set(report.items.filter(item => item.succeeded).map(item => item.id));
+      setProSelected(new Set(ids.filter(id => !succeeded.has(id))));
+      if (operation === "delete") {
+        setRecentSaved(previous => previous && succeeded.has(previous.id) ? null : previous);
+      }
       await load();
       return report;
     } finally {
+      activeFileBatch.current = null;
       proExportLock.current = false;
       setProExportBusy(false);
     }
+  };
+  const cancelFileBatch = async () => {
+    const operationId = activeFileBatch.current;
+    return operationId ? ipc.cancelGalleryBatch(operationId) : false;
   };
 
   const exportProSelection = async () => {
@@ -913,7 +926,8 @@ export default function Home() {
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
-            onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined} />
+            onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
+            onDelete={() => runBatchFileOperation("delete")} onCancel={cancelFileBatch} />
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

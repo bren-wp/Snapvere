@@ -117,3 +117,5 @@ Exact and visual comparison now supports successive bounded candidate batches ra
 Schema v9 adds a persistent derived visual fingerprint cache that is reused only after current source SHA-256 verification. Single and batch duplication share the same streaming journal implementation. Batch results are per-file, not an atomic filesystem transaction; cancellation and remaining acceptance are still required.
 
 Batch move now uses a single native folder picker, same-volume relocation journals and per-file reporting; picker cancellation preserves the selection. Cross-volume move, batch deletion, active cancellation and native QA remain open.
+
+Batch removal now requires native consent for the exact selection and uses the existing per-file deletion journal. Batch duplication, move and removal support ticket-scoped cooperative stop at file transaction boundaries; completed operations are not rolled back. Cross-volume moves and mid-file cancellation still require dedicated acceptance.

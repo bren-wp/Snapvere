@@ -406,3 +406,26 @@ pub fn vault_unlock_labels(language: &str) -> [&'static str; 4] {
         _ => ["Unlock saved passphrase?", "The saved passphrase will be available to the Snapvere window. Continue only if you trust this session.", "Unlock", "Cancel"],
     }
 }
+
+/// Native plural confirmation; platform policy remains identical to single deletion.
+pub(crate) fn batch_deletion_labels(language: &str) -> (&'static str, &'static str) {
+    let (title, delete_warning, quarantine_warning) = match language {
+        "hr" => ("Izbrisati odabrane medije?", "Odabrane stavke bit će uklonjene iz galerije i izbrisane s diska.", "Odabrane stavke bit će uklonjene iz galerije. Datoteke ostaju na disku radi oporavka; prostor se neće osloboditi."),
+        "de" => ("Ausgewählte Medien löschen?", "Die ausgewählten Elemente werden aus der Galerie und von der Festplatte gelöscht.", "Die ausgewählten Elemente werden aus der Galerie entfernt. Die Dateien bleiben zur Wiederherstellung erhalten; es wird kein Speicherplatz freigegeben."),
+        "es" => ("¿Eliminar los medios seleccionados?", "Los elementos seleccionados se eliminarán de la galería y del disco.", "Los elementos seleccionados se quitarán de la galería. Los archivos se conservarán para su recuperación; no se liberará espacio."),
+        "fr" => ("Supprimer les médias sélectionnés ?", "Les éléments sélectionnés seront supprimés de la galerie et du disque.", "Les éléments sélectionnés seront retirés de la galerie. Les fichiers restent disponibles pour la récupération ; aucun espace ne sera libéré."),
+        "it" => ("Eliminare i contenuti selezionati?", "Gli elementi selezionati verranno rimossi dalla galleria ed eliminati dal disco.", "Gli elementi selezionati verranno rimossi dalla galleria. I file resteranno sul disco per il recupero; lo spazio non verrà liberato."),
+        "pt" => ("Eliminar os meios selecionados?", "Os itens selecionados serão removidos da galeria e eliminados do disco.", "Os itens selecionados serão removidos da galeria. Os ficheiros permanecerão no disco para recuperação; não será libertado espaço."),
+        "nl" => ("Geselecteerde media verwijderen?", "De geselecteerde items worden uit de galerij en van de schijf verwijderd.", "De geselecteerde items worden uit de galerij verwijderd. De bestanden blijven beschikbaar voor herstel; er komt geen ruimte vrij."),
+        "pl" => ("Usunąć wybrane multimedia?", "Wybrane elementy zostaną usunięte z galerii i dysku.", "Wybrane elementy zostaną usunięte z galerii. Pliki pozostaną na dysku do odzyskania; miejsce nie zostanie zwolnione."),
+        "cs" => ("Smazat vybraná média?", "Vybrané položky budou odebrány z galerie a smazány z disku.", "Vybrané položky budou odebrány z galerie. Soubory zůstanou na disku pro obnovení; místo se neuvolní."),
+        "sk" => ("Odstrániť vybrané médiá?", "Vybrané položky budú odstránené z galérie a disku.", "Vybrané položky budú odstránené z galérie. Súbory zostanú na disku na obnovu; miesto sa neuvoľní."),
+        "sl" => ("Izbrisati izbrane medije?", "Izbrani elementi bodo odstranjeni iz galerije in z diska.", "Izbrani elementi bodo odstranjeni iz galerije. Datoteke ostanejo na disku za obnovitev; prostor se ne sprosti."),
+        _ => ("Delete selected media?", "The selected items will be removed from the gallery and deleted from disk.", "The selected items will be removed from the gallery. Files remain on disk for recovery; disk space will not be freed."),
+    };
+    if cfg!(target_os = "linux") {
+        (title, quarantine_warning)
+    } else {
+        (title, delete_warning)
+    }
+}

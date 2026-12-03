@@ -142,6 +142,16 @@ TAURI_PREVIEW = r"""
         nameTemplate = args.template;
         return null;
       }
+      if (command === "cancel_gallery_batch") {
+        window.__SNAPVERE_TEST_STOPPED_FILE_BATCH = args.operationId;
+        return true;
+      }
+      if (command === "delete_gallery_batch") {
+        const attempts = window.__SNAPVERE_TEST_DELETE_BATCH_ATTEMPTS ||= [];
+        attempts.push([...args.ids]);
+        if (attempts.length === 1) return { cancelled: true, items: [] };
+        return { cancelled: false, items: args.ids.map(id => ({ id, succeeded: true })) };
+      }
       if (command === "duplicate_gallery_batch" || command === "move_gallery_batch") {
         const attempts = window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS ||= {};
         const history = attempts[command] ||= [];
@@ -731,6 +741,14 @@ with sync_playwright() as p:
                     move.click()
                     gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.move_gallery_batch[2]") == ["parity-recording"]
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    delete_selection = metadata.get_by_role("button", name="Delete selection", exact=True)
+                    delete_selection.click()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_DELETE_BATCH_ATTEMPTS?.length === 1")
+                    gallery.get_by_text("Selected: 2 / 100", exact=True).wait_for()
+                    delete_selection.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    metadata.get_by_text("Delete selection: 2/2", exact=True).wait_for()
                     metadata.locator("summary").click()
                 restore_button = gallery.get_by_role("button", name="Restore last removed capture", exact=True)
                 if platform == "linux":

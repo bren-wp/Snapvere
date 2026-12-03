@@ -126,6 +126,8 @@ protected_ipc = {
     "duplicate_gallery_media": ["home"],
     "duplicate_gallery_batch": ["home"],
     "move_gallery_batch": ["home"],
+    "delete_gallery_batch": ["home"],
+    "cancel_gallery_batch": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
     "add_tag": ["home"],
@@ -187,6 +189,9 @@ print(f"Rust IPC origin boundary OK: {len(protected_ipc)} sensitive commands")
 delete_source = commands.split("pub async fn delete_screenshot(", 1)[1].split("#[tauri::command]", 1)[0]
 assert "crate::native_consent::confirm(" in delete_source and "if !confirmed" in delete_source
 assert delete_source.index("if !confirmed") < delete_source.index("crate::gallery_delete::delete(")
+batch_delete_source = (native_root / "commands" / "media_copy.rs").read_text(encoding="utf-8").split("pub(super) fn delete_batch(", 1)[1]
+assert "crate::native_consent::confirm(" in batch_delete_source and "if !confirmed" in batch_delete_source
+assert batch_delete_source.index("if !confirmed") < batch_delete_source.index("crate::gallery_delete::delete(")
 assert "dialog:allow-ask" not in home["permissions"]
 
 # Sharing original gallery bytes also requires trusted native confirmation.

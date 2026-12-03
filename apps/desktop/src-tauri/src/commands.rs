@@ -7,6 +7,7 @@
 //! bilo kojoj od njih zna blokirati petlju poruka ili paničariti u tuđem FFI kodu,
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
+mod batch_control;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
@@ -2397,11 +2398,16 @@ pub async fn duplicate_gallery_batch(
     window: tauri::WebviewWindow,
     app: AppHandle,
     ids: Vec<String>,
+    operation_id: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || media_copy::duplicate_batch(&app, &ids))
-        .await
-        .map_err(estr)?
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        media_copy::duplicate_batch(&app, &ids, &ticket)
+    })
+    .await
+    .map_err(estr)?
 }
 
 /// Move selected media to a single native-picker destination using per-file recovery journals.
@@ -2410,11 +2416,44 @@ pub async fn move_gallery_batch(
     window: tauri::WebviewWindow,
     app: AppHandle,
     ids: Vec<String>,
+    operation_id: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || media_copy::move_batch(&app, &window, &ids))
-        .await
-        .map_err(estr)?
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        media_copy::move_batch(&app, &window, &ids, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Delete only the confirmed selection, preserving the per-media recovery protocol.
+#[tauri::command]
+pub async fn delete_gallery_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+    operation_id: String,
+) -> Result<crate::models::BatchExportReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        media_copy::delete_batch(&app, &window, &ids, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Request a stop between completed per-file transactions.
+#[tauri::command]
+pub fn cancel_gallery_batch(
+    window: tauri::WebviewWindow,
+    operation_id: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    batch_control::cancel(&operation_id)
 }
 
 /// Obnovi ograničenu WebP minijaturu registrirane slike, GIF-a ili podržanog MP4-a.

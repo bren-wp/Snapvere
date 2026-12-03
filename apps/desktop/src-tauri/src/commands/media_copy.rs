@@ -78,28 +78,28 @@ pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, Str
 pub(super) fn duplicate_batch(
     app: &AppHandle,
     ids: &[String],
+    ticket: &batch_control::Ticket,
 ) -> Result<crate::models::BatchExportReport, String> {
-    pro_batch::validate_ids(ids)?;
     let _guard = image_export::SaveAsGuard::acquire()?;
-    let inputs = ids.iter().map(|id| (id.clone(), id.as_str()));
-    let items = pro_batch::export_results(inputs, |id| duplicate_one(app, id).map(|_| ()));
-    Ok(crate::models::BatchExportReport {
-        cancelled: false,
-        items,
-    })
+    Ok(batch_control::run(ids, ticket, |id| {
+        duplicate_one(app, id).map(|_| ())
+    }))
 }
 
 pub(super) fn move_batch(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     ids: &[String],
+    ticket: &batch_control::Ticket,
 ) -> Result<crate::models::BatchExportReport, String> {
-    pro_batch::validate_ids(ids)?;
     #[cfg(any(windows, target_os = "linux"))]
     {
         use tauri_plugin_dialog::DialogExt;
 
         let _guard = image_export::SaveAsGuard::acquire()?;
+        if ticket.stopped() {
+            return Ok(batch_control::cancelled());
+        }
         let selected = app
             .dialog()
             .file()
@@ -107,28 +107,79 @@ pub(super) fn move_batch(
             .set_title("Snapvere")
             .blocking_pick_folder();
         let Some(selected) = selected else {
-            return Ok(crate::models::BatchExportReport {
-                cancelled: true,
-                items: Vec::new(),
-            });
+            return Ok(batch_control::cancelled());
         };
         let folder = selected.into_path().map_err(estr)?;
         let state = app.state::<AppState>();
-        let inputs = ids.iter().map(|id| (id.clone(), id.as_str()));
-        let items = pro_batch::export_results(inputs, |id| {
+        Ok(batch_control::run(ids, ticket, |id| {
             let shot =
                 crate::media_journal::move_media(&lock(&state.db), id, &folder).map_err(estr)?;
             allow_media_dirs(app, std::slice::from_ref(&shot));
             Ok(())
-        });
-        Ok(crate::models::BatchExportReport {
-            cancelled: false,
-            items,
-        })
+        }))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = (app, window);
+        let _ = (app, window, ids, ticket);
         Err("Native move is unsupported on this platform".into())
     }
+}
+
+pub(super) fn delete_batch(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    ids: &[String],
+    ticket: &batch_control::Ticket,
+) -> Result<crate::models::BatchExportReport, String> {
+    let _guard = image_export::SaveAsGuard::acquire()?;
+    if ticket.stopped() {
+        return Ok(batch_control::cancelled());
+    }
+    let state = app.state::<AppState>();
+    let snapshots = {
+        let db = lock(&state.db);
+        ids.iter()
+            .map(|id| db.get(id).map_err(estr)?.ok_or("Media unavailable".into()))
+            .collect::<Result<Vec<_>, String>>()?
+    };
+    let language = get_app_language(window.clone(), app.clone())?;
+    let labels = crate::tray_locale::deletion_labels(&language);
+    let (title, warning) = crate::tray_locale::batch_deletion_labels(&language);
+    let names = snapshots
+        .iter()
+        .take(8)
+        .map(|shot| {
+            shot.name
+                .chars()
+                .filter(|ch| {
+                    !ch.is_control()
+                        && !matches!(*ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+                .take(100)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = format!("{} · {}\n\n{}\n\n{}", title, ids.len(), names, warning);
+    let confirmed =
+        crate::native_consent::confirm(app, window, title, &message, labels[3], labels[4])?;
+    if !confirmed {
+        return Ok(batch_control::cancelled());
+    }
+    Ok(batch_control::run(ids, ticket, |id| {
+        let snapshot = snapshots
+            .iter()
+            .find(|shot| shot.id == id)
+            .ok_or("Media unavailable")?;
+        let mut db = lock(&state.db);
+        let current = db.get(id).map_err(estr)?.ok_or("Media unavailable")?;
+        if current.file_path != snapshot.file_path
+            || current.thumb_path != snapshot.thumb_path
+            || current.size_bytes != snapshot.size_bytes
+            || current.name != snapshot.name
+        {
+            return Err("Gallery item changed during confirmation".into());
+        }
+        crate::gallery_delete::delete(&mut db, id).map_err(estr)
+    }))
 }

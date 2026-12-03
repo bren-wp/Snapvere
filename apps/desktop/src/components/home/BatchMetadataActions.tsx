@@ -20,14 +20,34 @@ const labels: Record<Language, readonly [string, string, string, string, string]
   sl: ["Paketni metapodatki","Oznaka","Dodaj oznako","Odstrani oznako","Izbor posodobljen."],
 };
 
-export default function BatchMetadataActions({ language, disabled, onChange, onDuplicate, onMove }: {
-  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>; onDuplicate: () => Promise<BatchExportReport>; onMove?: () => Promise<BatchExportReport>;
+const fileLabels: Record<Language, readonly [string, string, string, string]> = {
+  en: ["Delete selection","Stop after current file","Stop requested","Stopped"],
+  hr: ["Izbriši odabir","Zaustavi nakon trenutačne datoteke","Zaustavljanje zatraženo","Zaustavljeno"],
+  de: ["Auswahl löschen","Nach aktueller Datei stoppen","Stopp angefordert","Gestoppt"],
+  es: ["Eliminar selección","Detener tras el archivo actual","Detención solicitada","Detenido"],
+  fr: ["Supprimer la sélection","Arrêter après le fichier en cours","Arrêt demandé","Arrêté"],
+  it: ["Elimina selezione","Arresta dopo il file corrente","Arresto richiesto","Arrestato"],
+  pt: ["Eliminar seleção","Parar após o ficheiro atual","Paragem solicitada","Parado"],
+  nl: ["Selectie verwijderen","Stoppen na huidig bestand","Stop aangevraagd","Gestopt"],
+  pl: ["Usuń zaznaczenie","Zatrzymaj po bieżącym pliku","Zażądano zatrzymania","Zatrzymano"],
+  cs: ["Smazat výběr","Zastavit po aktuálním souboru","Vyžádáno zastavení","Zastaveno"],
+  sk: ["Odstrániť výber","Zastaviť po aktuálnom súbore","Vyžiadané zastavenie","Zastavené"],
+  sl: ["Izbriši izbor","Ustavi po trenutni datoteki","Zahtevana ustavitev","Ustavljeno"],
+};
+
+export default function BatchMetadataActions({ language, disabled, onChange, onDuplicate, onMove, onDelete, onCancel }: {
+  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>;
+  onDuplicate: () => Promise<BatchExportReport>; onMove?: () => Promise<BatchExportReport>;
+  onDelete: () => Promise<BatchExportReport>; onCancel: () => Promise<boolean>;
 }) {
   const [title, label, add, remove, success] = labels[language];
+  const [deleteSelection, stop, stopping, stopped] = fileLabels[language];
   const favorites = galleryStatusCopy(language);
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState<"success" | "error" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [stopRequested, setStopRequested] = useState(false);
   const [fileReport, setFileReport] = useState<{ label: string; report: BatchExportReport } | null>(null);
   const actions = mediaActionsCopy(language);
   const lock = useRef(false);
@@ -46,12 +66,14 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
     setBusy(true);
     setStatus(null);
     setFileReport(null);
+    setFileBusy(true);
+    setStopRequested(false);
     try {
       const report = await operation();
-      if (!report.cancelled) setFileReport({ label, report });
+      if (report.items.length || !report.cancelled) setFileReport({ label, report });
     }
     catch { setStatus("error"); }
-    finally { lock.current = false; setBusy(false); }
+    finally { lock.current = false; setBusy(false); setFileBusy(false); setStopRequested(false); }
   };
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
@@ -73,10 +95,16 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
       onClick={() => void runFileOperation(actions.duplicate, onDuplicate)}>{actions.duplicate}</button>
     {onMove && <button type="button" className={button + " mt-2 ml-2"} disabled={disabled || busy}
       title={actions.sameVolume} onClick={() => void runFileOperation(actions.move, onMove)}>{actions.move}</button>}
+    <button type="button" className={button + " mt-2 ml-2 text-danger"} disabled={disabled || busy}
+      onClick={() => void runFileOperation(deleteSelection, onDelete)}>{deleteSelection}</button>
+    {fileBusy && <button type="button" className={button + " mt-2 ml-2"} disabled={stopRequested}
+      onClick={() => { void onCancel().then(accepted => { if (accepted) setStopRequested(true); }).catch(() => setStatus("error")); }}>
+      {stopRequested ? stopping : stop}
+    </button>}
     {onMove && <p className="mt-1 text-xs text-muted">{actions.sameVolume}</p>}
     {fileReport && <p role="status" className="mt-2 text-xs">
       {fileReport.label}: {fileReport.report.items.filter(item => item.succeeded).length}/{fileReport.report.items.length}
-      {fileReport.report.items.some(item => !item.succeeded) && ` · ${actions.failed}`}
+      {fileReport.report.cancelled ? ` · ${stopped}` : fileReport.report.items.some(item => !item.succeeded) && ` · ${actions.failed}`}
     </p>}
     {status && <p role={status === "error" ? "alert" : "status"} className="mt-2 text-xs">
       {status === "error" ? mediaActionsCopy(language).failed : success}
