@@ -40,6 +40,8 @@ export interface MediaIndexPage {
   visual: number;
   visualUnavailable: number;
   unavailable: number;
+  candidateGroups: number | null;
+  candidateFiles: number | null;
   next: MediaIndexCursor | null;
 }
 

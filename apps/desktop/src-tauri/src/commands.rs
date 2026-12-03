@@ -2417,11 +2417,9 @@ pub async fn duplicate_gallery_batch(
     require_window_label(window.label(), &["home"])?;
     pro_batch::validate_ids(&ids)?;
     let ticket = batch_control::begin(&operation_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        media_copy::duplicate_batch(&app, &ids, &ticket)
-    })
-    .await
-    .map_err(estr)?
+    tauri::async_runtime::spawn_blocking(move || media_copy::duplicate_batch(&app, &ids, &ticket))
+        .await
+        .map_err(estr)?
 }
 
 /// Move selected media to a single native-picker destination using per-file recovery journals.

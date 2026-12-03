@@ -1136,6 +1136,10 @@ mod gallery_tests {
             |row| row.get(0),
         )?;
         assert_eq!(actual, digest);
+        db.store_observed_digest("item-001", &digest)?;
+        assert_eq!(db.observed_duplicate_groups()?, (1, 2));
+        db.forget_observation("item-001")?;
+        assert_eq!(db.observed_duplicate_groups()?, (0, 0));
         db.conn
             .execute("DELETE FROM screenshots WHERE id = 'item-000'", [])?;
         let count: i64 = db.conn.query_row(

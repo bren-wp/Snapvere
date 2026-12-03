@@ -54,6 +54,8 @@ pub struct MediaIndexPage {
     pub visual: u64,
     pub visual_unavailable: u64,
     pub unavailable: u64,
+    pub candidate_groups: Option<u64>,
+    pub candidate_files: Option<u64>,
     pub next: Option<MediaIndexCursor>,
 }
 

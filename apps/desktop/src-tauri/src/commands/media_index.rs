@@ -59,6 +59,8 @@ pub(super) fn scan(
         visual: 0,
         visual_unavailable: 0,
         unavailable: 0,
+        candidate_groups: None,
+        candidate_files: None,
         next: None,
     };
     let mut remaining = MAX_FILE_BYTES;
@@ -91,12 +93,17 @@ pub(super) fn scan(
         result.processed += 1;
         after = Some(shot.id);
     }
-    if lock(&state.db).gallery_revision().map_err(estr)?.to_string() != revision {
+    let db = lock(&state.db);
+    if db.gallery_revision().map_err(estr)?.to_string() != revision {
         return Err("Gallery changed; restart indexing".into());
     }
     if result.processed < total {
         let after_id = after.ok_or("Index made no progress")?;
         result.next = Some(MediaIndexCursor { after_id, revision });
+    } else {
+        let (groups, files) = db.observed_duplicate_groups().map_err(estr)?;
+        result.candidate_groups = Some(groups);
+        result.candidate_files = Some(files);
     }
     Ok(result)
 }

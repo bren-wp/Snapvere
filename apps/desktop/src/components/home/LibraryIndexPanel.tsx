@@ -18,8 +18,22 @@ const words: Record<Language, readonly [string, string, string, string, string, 
   sk: ["Indexovanie knižnice","Indexovať knižnicu","Zastaviť po aktuálnej stránke","Spracované","Kontrolné súčty obsahu","Vizuálne odtlačky","Nedostupné súbory","Nedostupné vizuálne odtlačky","Indexovanie zastavené","Indexovanie dokončené","Indexovanie zlyhalo. Spustite novú kontrolu."],
   sl: ["Indeksiranje knjižnice","Indeksiraj knjižnico","Ustavi po trenutni strani","Obdelano","Kontrolne vsote vsebine","Vizualni prstni odtisi","Nedostopne datoteke","Nedostopni vizualni odtisi","Indeksiranje ustavljeno","Indeksiranje končano","Indeksiranje ni uspelo. Zaženite nov pregled."],
 };
-type Counts = { processed: number; total: number; observed: number; visual: number; unavailable: number; visualUnavailable: number };
-const empty: Counts = { processed: 0, total: 0, observed: 0, visual: 0, unavailable: 0, visualUnavailable: 0 };
+const candidateLabels: Record<Language, string> = {
+  en: "Same-hash candidate groups / files (verify originals before acting)",
+  hr: "Grupe / datoteke s istim otiskom (provjerite originale prije radnje)",
+  de: "Kandidatengruppen / Dateien mit gleichem Hash (Originale vor einer Aktion prüfen)",
+  es: "Grupos / archivos candidatos con el mismo hash (verifica los originales antes de actuar)",
+  fr: "Groupes / fichiers candidats de même empreinte (vérifiez les originaux avant toute action)",
+  it: "Gruppi / file candidati con lo stesso hash (verifica gli originali prima di agire)",
+  pt: "Grupos / ficheiros candidatos com o mesmo hash (verifique os originais antes de agir)",
+  nl: "Kandidaatgroepen / bestanden met gelijke hash (controleer originelen vóór een actie)",
+  pl: "Grupy / pliki o tej samej sumie (sprawdź oryginały przed działaniem)",
+  cs: "Skupiny / soubory se stejným otiskem (před akcí ověřte originály)",
+  sk: "Skupiny / súbory s rovnakým odtlačkom (pred akciou overte originály)",
+  sl: "Skupine / datoteke z enakim odtisom (pred dejanjem preverite izvirnike)",
+};
+type Counts = { processed: number; total: number; observed: number; visual: number; unavailable: number; visualUnavailable: number; candidateGroups: number | null; candidateFiles: number | null };
+const empty: Counts = { processed: 0, total: 0, observed: 0, visual: 0, unavailable: 0, visualUnavailable: 0, candidateGroups: null, candidateFiles: null };
 
 export default function LibraryIndexPanel({ language, disabled }: { language: Language; disabled: boolean }) {
   const [title, start, stop, processed, hashes, fingerprints, unavailable, visualUnavailable, stopped, finished, failed] = words[language];
@@ -47,7 +61,8 @@ export default function LibraryIndexPanel({ language, disabled }: { language: La
           || (page.next && page.processed <= totals.processed)) throw new Error("Invalid index progress");
         totals = { processed: page.processed, total: page.total, observed: totals.observed + page.observed,
           visual: totals.visual + page.visual, unavailable: totals.unavailable + page.unavailable,
-          visualUnavailable: totals.visualUnavailable + page.visualUnavailable };
+          visualUnavailable: totals.visualUnavailable + page.visualUnavailable,
+          candidateGroups: page.candidateGroups, candidateFiles: page.candidateFiles };
         if (!mounted.current) return;
         setCounts(totals);
         cursor = page.next ?? undefined;
@@ -70,6 +85,8 @@ export default function LibraryIndexPanel({ language, disabled }: { language: La
       <p>{unavailable}: {counts.unavailable.toLocaleString(language)} · {visualUnavailable}: {counts.visualUnavailable.toLocaleString(language)}</p>
       {phase === "stopped" && <p>{stopped}</p>}
       {phase === "finished" && <p>{finished}</p>}
+      {phase === "finished" && counts.candidateGroups != null && counts.candidateFiles != null &&
+        <p>{candidateLabels[language]}: {counts.candidateGroups.toLocaleString(language)} / {counts.candidateFiles.toLocaleString(language)}</p>}
       {phase === "failed" && <p role="alert" className="text-danger">{failed}</p>}
     </div>}
   </details>;
