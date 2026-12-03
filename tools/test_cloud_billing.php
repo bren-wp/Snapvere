@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__.'/../deploy/snpv.re/cloud/core.php';
 require __DIR__.'/../deploy/snpv.re/cloud/billing.php';
+require __DIR__.'/../deploy/snpv.re/cloud/billing_events.php';
 function check(bool $value): void { if (!$value) throw new RuntimeException('Billing test failed'); }
 $now=1700000000; $body='{"id":"evt_fixture"}'; $secret='whsec_fixture';
 $signature='t='.$now.',v1='.hash_hmac('sha256',$now.'.'.$body,$secret);
@@ -50,3 +51,45 @@ $stored['summary']['invoice']['secret']='must not be exposed';
 check(cloud_billing_summary(['billing'=>$stored])===$summary);
 check(cloud_billing_summary([])===null);
 echo "Stripe billing signature, account binding, verified invoice periods, summary privacy and redirect validation PASS\n";
+
+$plans=cloud_billing_plans('{"monthly":{"price":"price_month","quota":1024,"interval":"month"},"annual":{"price":"price_year","quota":2048,"interval":"year"}}',false,false);
+$config=['plans'=>$plans,'defaultPlan'=>'monthly'];
+check(cloud_billing_pick_plan($config,'')['id']==='monthly');
+check(cloud_billing_pick_plan($config,'annual')['quota']===2048);
+check(!isset(cloud_billing_public_plans($config)[0]['price']));
+check(cloud_billing_plans(false,'price_legacy',1024)['default']['interval']===null);
+try { cloud_billing_pick_plan($config,'unknown'); throw new LogicException('Unknown plan accepted'); }
+catch (InvalidArgumentException $error) {}
+try { cloud_billing_plans('{"bad":{"price":"price_bad","quota":-1,"interval":"day"}}',false,false); throw new LogicException('Invalid plan accepted'); }
+catch (RuntimeException $error) {}
+$price=['id'=>'price_year','livemode'=>false,'active'=>true,'type'=>'recurring','recurring'=>['interval'=>'year','interval_count'=>1]];
+check(stripe_price_matches_plan($price,$plans['annual'],false));
+check(!stripe_price_matches_plan($price,$plans['annual'],true));
+check(!stripe_price_matches_plan($price,$plans['monthly'],false));
+$annualState=$state+['interval'=>'year'];
+check(stripe_paid_until($sub,$account,$annualState,$now)===null);
+$annualSub=$sub;
+$annualSub['items']['data'][0]['price']['recurring']=['interval'=>'year','interval_count'=>1];
+check(stripe_paid_until($annualSub,$account,$annualState,$now)===$end);
+$directory=sys_get_temp_dir().'/snapvere-billing-test-'.bin2hex(random_bytes(16));
+check(mkdir($directory,0700));
+try {
+    $event='evt_fixture_receipt';
+    check(!cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
+    cloud_billing_receipt_capacity($directory);
+    cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid');
+    check(cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
+    check(!cloud_billing_receipt_exists($directory,$event,true,$binding,'invoice.paid'));
+    cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid');
+    check(count(glob($directory.'/*'))===1);
+    try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.payment_failed'); throw new LogicException('Conflicting receipt accepted'); }
+    catch (RuntimeException $error) {}
+    $path=cloud_billing_receipt_path($directory,$event,false);
+    file_put_contents($path,'{}');
+    try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'); throw new LogicException('Damaged receipt accepted'); }
+    catch (RuntimeException $error) {}
+} finally {
+    foreach (glob($directory.'/*') as $path) unlink($path);
+    rmdir($directory);
+}
+echo "Configurable billing plans, interval/mode verification and persistent event receipt checks PASS\n";

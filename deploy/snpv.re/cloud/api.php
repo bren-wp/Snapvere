@@ -78,7 +78,7 @@ try {
     if (in_array($action, ['billing_checkout','billing_portal','billing_refresh'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
-        if ($action==='billing_checkout') cloud_billing_checkout($billing,$auth);
+        if ($action==='billing_checkout') cloud_billing_checkout($billing,$auth,$id);
         if ($action==='billing_portal') cloud_billing_portal($billing,$auth);
         $managed=cloud_read_access($directory);
         if ($managed!==null) cloud_billing_reconcile($billing,$directory,$auth['account'],$managed);
@@ -91,6 +91,7 @@ try {
         'billingAvailable'=>$current===null && $billing!==null && isset($access['hash']),
         'billingMode'=>$current===null && $billing!==null ? ($billing['live'] ? 'live' : 'test') : null,
         'billingSummary'=>$current===null ? cloud_billing_summary($access) : null,
+        'billingPlans'=>$current===null && $billing!==null ? cloud_billing_public_plans($billing) : [],
         'hasSubscription'=>isset($access['billing']['subscription']),
         'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
         'deviceSession'=>$current!==null, 'sessionId'=>$current['id'] ?? null, 'sessionExpires'=>$current['expires'] ?? null,

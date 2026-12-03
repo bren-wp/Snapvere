@@ -58,6 +58,14 @@ async function refresh(expected = generation) {
   }
   el("billing-summary").textContent=(account.billingMode === "test" ? "TEST MODE — no real payment. " : "")+billingText;
   el("checkout").hidden = account.hasSubscription;
+  el("billing-plan").hidden = account.hasSubscription;
+  el("billing-plan-label").hidden = account.hasSubscription;
+  const selector=el("billing-plan");
+  selector.replaceChildren(new Option("Default plan / resume checkout",""));
+  for (const plan of account.billingPlans ?? []) {
+    if (plan.interval !== "month" && plan.interval !== "year") continue;
+    selector.add(new Option(plan.id+" · "+bytes(plan.quota)+" · "+(plan.interval==="month"?"Monthly":"Annual"),plan.id));
+  }
   el("portal").hidden = !account.hasSubscription;
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
@@ -180,7 +188,8 @@ el("rotate").addEventListener("submit", event => {
 });
 
 async function billingLink(action,host) {
-  const result=await (await request(action,{method:"POST"})).json();
+  const plan=action==="billing_checkout"?el("billing-plan").value:"";
+  const result=await (await request(action,{method:"POST"},plan)).json();
   const url=new URL(result.url);
   if(url.protocol!=="https:"||url.hostname!==host||url.port||url.username||url.password)throw new Error("Invalid payment link.");
   window.location.assign(url.href);

@@ -3,6 +3,47 @@
 declare(strict_types=1);
 // Optional Stripe hosted subscriptions. No card data or provider keys reach the browser.
 const STRIPE_VERSION = '2025-04-30.basil';
+
+// An optional server-side catalog replaces the legacy single-price config.
+// The client never supplies a provider price, quota or billing interval.
+function cloud_billing_plans(mixed $raw,mixed $legacyPrice,mixed $legacyQuota): array {
+    if ($raw===false || $raw==='') {
+        if (!stripe_id($legacyPrice,'price') || !is_int($legacyQuota) || $legacyQuota<1) return [];
+        return ['default'=>['price'=>$legacyPrice,'quota'=>$legacyQuota,'interval'=>null]];
+    }
+    if (!is_string($raw)||strlen($raw)>8192) throw new RuntimeException('Invalid plan catalog');
+    $items=json_decode($raw,true,8,JSON_THROW_ON_ERROR);
+    if (!is_array($items)||array_is_list($items)||count($items)<1||count($items)>20)
+        throw new RuntimeException('Invalid plan catalog');
+    $plans=[]; $prices=[];
+    foreach ($items as $id=>$item) {
+        if (!is_string($id)||!preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/D',$id)||!is_array($item)
+            || !stripe_id($item['price'] ?? null,'price')||!is_int($item['quota'] ?? null)
+            || $item['quota']<1||$item['quota']>1099511627776
+            || !in_array($item['interval'] ?? null,['month','year'],true)
+            || isset($prices[$item['price']])) throw new RuntimeException('Invalid plan catalog');
+        $prices[$item['price']]=true;
+        $plans[$id]=['price'=>$item['price'],'quota'=>$item['quota'],'interval'=>$item['interval']];
+    }
+    return $plans;
+}
+function cloud_billing_public_plans(array $config): array {
+    $result=[];
+    foreach ($config['plans'] as $id=>$plan)
+        $result[]=['id'=>$id,'quota'=>$plan['quota'],'interval'=>$plan['interval']];
+    return $result;
+}
+function cloud_billing_pick_plan(array $config,string $requested): array {
+    $id=$requested==='' ? $config['defaultPlan'] : $requested;
+    if (!isset($config['plans'][$id])) throw new InvalidArgumentException('Unknown subscription plan');
+    return ['id'=>$id]+$config['plans'][$id];
+}
+function stripe_price_matches_plan(array $price,array $plan,bool $live): bool {
+    return ($price['id'] ?? null)===$plan['price'] && ($price['livemode'] ?? null)===$live
+        && ($price['active'] ?? null)===true && ($price['type'] ?? null)==='recurring'
+        && ($price['recurring']['interval'] ?? null)===$plan['interval']
+        && ($price['recurring']['interval_count'] ?? null)===1;
+}
 function cloud_billing_config(): ?array {
     $secret = getenv('SNAPVERE_STRIPE_SECRET');
     $webhook = getenv('SNAPVERE_STRIPE_WEBHOOK_SECRET');
@@ -12,9 +53,13 @@ function cloud_billing_config(): ?array {
     if (!in_array($mode, ['test','live'], true) || !is_string($secret)
         || !preg_match('/\A(?:sk|rk)_'.$mode.'_[A-Za-z0-9_]+\z/D', $secret)
         || !is_string($webhook) || !preg_match('/\Awhsec_[A-Za-z0-9]+\z/D', $webhook)
-        || !is_string($price) || !preg_match('/\Aprice_[A-Za-z0-9]+\z/D', $price)
-        || $quota === false || !function_exists('curl_init')) return null;
-    return ['secret'=>$secret,'webhook'=>$webhook,'price'=>$price,'quota'=>$quota,'live'=>$mode === 'live'];
+        || !function_exists('curl_init')) return null;
+    try {$plans=cloud_billing_plans(getenv('SNAPVERE_STRIPE_PLANS_JSON'),$price,$quota);}
+    catch (Throwable $error) {return null;}
+    if (!$plans) return null;
+    $default=array_key_exists('default',$plans)?'default':array_key_first($plans);
+    return ['secret'=>$secret,'webhook'=>$webhook,'price'=>$plans[$default]['price'],
+        'quota'=>$plans[$default]['quota'],'live'=>$mode === 'live','plans'=>$plans,'defaultPlan'=>$default];
 }
 function stripe_id(mixed $id, string $prefix): bool {
     return is_string($id) && strlen($id) <= 128 && preg_match('/\A'.$prefix.'_[A-Za-z0-9_]+\z/D', $id) === 1;
@@ -72,6 +117,8 @@ function cloud_billing_state(array $access): ?array {
         || !is_string($state['price'] ?? null) || !stripe_id($state['price'], 'price')
         || !is_int($state['started'] ?? null) || !is_bool($state['live'] ?? null)
         || !is_int($state['quota'] ?? null) || $state['quota'] < 1
+        || (isset($state['plan']) && (!is_string($state['plan']) || !preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/D',$state['plan'])))
+        || (isset($state['interval']) && !in_array($state['interval'],['month','year'],true))
         || (isset($state['session']) && !stripe_id($state['session'], 'cs'))
         || (isset($state['subscription']) && !stripe_id($state['subscription'], 'sub'))
         || (isset($state['customer']) && !stripe_id($state['customer'], 'cus'))) throw new RuntimeException('Invalid billing state');
@@ -88,6 +135,8 @@ function stripe_paid_until(array $subscription, string $account, array $state, i
     if (!is_array($items) || count($items)!==1 || ($subscription['items']['has_more'] ?? true)!==false) return null;
     $item = $items[0];
     $end = $item['current_period_end'] ?? null;
+    if (isset($state['interval']) && (($item['price']['recurring']['interval'] ?? null)!==$state['interval']
+        || ($item['price']['recurring']['interval_count'] ?? null)!==1)) return null;
     if (($item['price']['id'] ?? '')!==$state['price'] || ($item['quantity'] ?? null)!==1
         || !stripe_id($item['id'] ?? null, 'si') || !is_int($end) || $end<=$now) return null;
     $invoice = $subscription['latest_invoice'] ?? null;
@@ -189,13 +238,15 @@ function cloud_billing_reconcile(array $config, string $directory, string $accou
     cloud_write_access($directory,$access);
     return $access;
 }
-function cloud_billing_checkout(array $config, array $auth): never {
+function cloud_billing_checkout(array $config, array $auth,string $requested=''): never {
     $directory=$auth['directory']; $account=$auth['account'];
     $access=cloud_read_access($directory);
     if ($access===null) cloud_reply(409,['error'=>'Change access token before subscribing']);
     $access=cloud_billing_reconcile($config,$directory,$account,$access);
     $state=cloud_billing_state($access);
     if ($state!==null && isset($state['subscription'])) cloud_reply(409,['error'=>'Manage existing subscription']);
+    if ($state!==null && $requested!=='' && $requested!==($state['plan'] ?? 'default'))
+        cloud_reply(409,['error'=>'Resume existing checkout before changing plans']);
     if ($state!==null && isset($state['session'])) {
         $session=stripe_request($config,'checkout/sessions/'.$state['session']);
         if (($session['id'] ?? '')!==$state['session'] || !stripe_binding_matches($session,$account,$state)
@@ -203,7 +254,16 @@ function cloud_billing_checkout(array $config, array $auth): never {
         cloud_reply(200,['url'=>stripe_hosted_url($session['url'] ?? null,'checkout.stripe.com')]);
     }
     if ($state===null) {
-        $state=['binding'=>bin2hex(random_bytes(16)),'price'=>$config['price'],'started'=>time(),'live'=>$config['live'],'quota'=>$config['quota']];
+        try {$plan=cloud_billing_pick_plan($config,$requested);}
+        catch (InvalidArgumentException $error) {cloud_reply(400,['error'=>'Unknown subscription plan']);}
+        if ($plan['interval']!==null) {
+            $price=stripe_request($config,'prices/'.$plan['price']);
+            if (!stripe_price_matches_plan($price,$plan,$config['live']))
+                throw new RuntimeException('Configured recurring price mismatch');
+        }
+        $state=['binding'=>bin2hex(random_bytes(16)),'price'=>$plan['price'],'started'=>time(),
+            'live'=>$config['live'],'quota'=>$plan['quota'],'plan'=>$plan['id']];
+        if ($plan['interval']!==null) $state['interval']=$plan['interval'];
         $access['billing']=$state; cloud_write_access($directory,$access);
     }
     // Never automatically retry an ambiguous create beyond Stripe's
