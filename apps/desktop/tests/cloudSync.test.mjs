@@ -142,3 +142,18 @@ test("Cloud copy selection is account-scoped, bounded and contains no credential
  assert.deepEqual(readCloudCopyPlan(store,a),[id]);
  forgetCloudCopyPlan(store,a);assert.deepEqual(readCloudCopyPlan(store,a),[]);
 });
+
+import {publishCloudShare} from "../src/lib/cloudShare.ts";
+test("Hosted share waits for verified upload and reports stored media even when link creation fails",async()=>{
+ const id="a".repeat(32),url="https://snpv.re/cloud/shared.php#"+"b".repeat(64),signal=new AbortController().signal;
+ const steps=[];
+ assert.equal(await publishCloudShare(async()=>{steps.push("upload");return id;},async value=>{assert.equal(value,id);steps.push("link");return url;},signal,value=>{assert.equal(value,id);steps.push("stored");}),url);
+ assert.deepEqual(steps,["upload","stored","link"]);
+ let called=false;
+ await assert.rejects(publishCloudShare(async()=>{throw new Error("upload failed");},async()=>{called=true;return url;},signal,()=>{}),/upload failed/);
+ assert.equal(called,false);
+ let stored=false;
+ await assert.rejects(publishCloudShare(async()=>id,async()=>null,signal,()=>{stored=true;}),/not confirmed/);
+ assert.equal(stored,true);
+ await assert.rejects(publishCloudShare(async()=>id,async()=>"https://other.invalid/",signal,()=>{}),/not confirmed/);
+});

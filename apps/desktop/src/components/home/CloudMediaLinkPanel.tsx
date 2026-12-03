@@ -2,7 +2,7 @@
 import {useState} from "react";
 import type {Language} from "../../lib/i18n";
 import type {cloudLinkChange} from "../../lib/cloudAccount";
-const labels:Record<Language,readonly [string,string,string,string,string,string,string]>={
+export const cloudMediaLinkLabels:Record<Language,readonly [string,string,string,string,string,string,string]>={
  en:["Share link","Anyone with the link can download this file for up to 24 hours. Creating a link replaces the previous one.","Create link","Revoke link","Copy link","Copied","Link revoked"],
  hr:["Podijeli poveznicu","Svatko s poveznicom može preuzeti datoteku do 24 sata. Nova poveznica zamjenjuje prethodnu.","Stvori poveznicu","Opozovi poveznicu","Kopiraj poveznicu","Kopirano","Poveznica opozvana"],
  de:["Link teilen","Jeder mit dem Link kann die Datei bis zu 24 Stunden herunterladen. Ein neuer Link ersetzt den bisherigen.","Link erstellen","Link widerrufen","Link kopieren","Kopiert","Link widerrufen"],
@@ -18,7 +18,7 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
 };
 type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;fileId:string;token:string;change:typeof cloudLinkChange};
 export default function CloudMediaLinkPanel({language,disabled,execute,fileId,token,change}:Props){
- const [title,warning,create,revoke,copy,copied,revoked]=labels[language];
+ const [title,warning,create,revoke,copy,copied,revoked]=cloudMediaLinkLabels[language];
  const [link,setLink]=useState(""),[message,setMessage]=useState("");
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  return <details className="w-full text-xs"><summary className="cursor-pointer">{title}</summary>
