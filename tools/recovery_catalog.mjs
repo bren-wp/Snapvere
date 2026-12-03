@@ -4,12 +4,23 @@
 // The caller supplies immutable snapshots; never enumerate live app data here.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rmdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { STREAM_MAX_FILE, encryptStream, decryptStream } from "./recovery_stream.mjs";
+import { STREAM_BLOCK, STREAM_MAX_FILE, encryptStream, decryptStream } from "./recovery_stream.mjs";
 
 const MAX_FILE=16*1024*1024, MAX_TOTAL=64*1024*1024, MAX_FILES=64, MAX_GENERATIONS=1024;
 const MANIFEST_LIMIT=128*1024;
+const RECOVERY_HEADROOM=64n*1024n*1024n;
+
+// Advisory preflight, not a reservation. ENOSPC remains a failed transaction.
+export function requireRecoveryCapacity(available,required){
+ if(typeof available!=="bigint"||typeof required!=="bigint"||required<0n||available<required+RECOVERY_HEADROOM)
+  throw Error("Insufficient recovery disk space");
+}
+async function checkCapacity(path,required){
+ const fs=await statfs(path,{bigint:true});
+ requireRecoveryCapacity(fs.bavail*fs.bsize,required);
+}
 const hex64=/^[a-f0-9]{64}$/, idRE=/^[a-f0-9]{32}$/, nameRE=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const sha=data=>createHash("sha256").update(data).digest("hex");
 const json=data=>Buffer.from(JSON.stringify(data));
@@ -132,6 +143,8 @@ export async function createGeneration({store,authority,key,files}){
   const {entries,previous}=await catalog(a,b,key);
   const sequence=entries.length+1;
   if(sequence>MAX_GENERATIONS)throw Error("Recovery generation limit exceeded");
+  await checkCapacity(a,BigInt(snapshot.reduce((sum,file)=>sum+file.data.length+28,MANIFEST_LIMIT+4096)));
+  await checkCapacity(b,4096n);
   const id=randomBytes(16).toString("hex"),folder=join(a,id);
   await mkdir(folder,{mode:0o700});await syncDir(a);
   const manifest={schema:"snapvere-recovery-manifest-v1",id,sequence,files:[]};
@@ -172,8 +185,9 @@ async function streamingManifest(store,key,anchor){
  if(actual.length!==expected.length||actual.some((value,i)=>value!==expected[i]))throw Error("Unexpected recovery generation content");
  return {folder,manifest};
 }
-async function verifyStreamEntries(record,key,anchor,destination){
+async function verifyStreamEntries(record,key,anchor,destination,selection){
  for(const entry of record.manifest.files){
+  if(selection&&!selection.has(entry.name))continue;
   await decryptStream({source:join(record.folder,entry.blob),destination:destination===undefined?undefined:join(destination,entry.name),key,context:anchor.id+":"+entry.blob,size:entry.size,sha256:entry.sha256,cipherSha256:entry.cipherSha256});
  }
 }
@@ -197,6 +211,9 @@ export async function createGenerationFromPaths({store,authority,key,files}){
  try{
   const {entries,previous}=await catalog(a,b,key),sequence=entries.length+1;
   if(sequence>MAX_GENERATIONS)throw Error("Recovery generation limit exceeded");
+  const required=snapshot.reduce((sum,file)=>sum+BigInt(file.size)+8n+16n*BigInt(Math.max(1,Math.ceil(file.size/STREAM_BLOCK))),BigInt(MANIFEST_LIMIT+4096));
+  await checkCapacity(a,required);
+  await checkCapacity(b,4096n);
   const id=randomBytes(16).toString("hex"),folder=join(a,id);
   await mkdir(folder,{mode:0o700});await syncDir(a);
   const manifest={schema:"snapvere-recovery-manifest-v2",id,sequence,files:[]};
@@ -214,26 +231,47 @@ export async function createGenerationFromPaths({store,authority,key,files}){
   return {id,sequence};
  }finally{await rmdir(lock);await syncDir(b);}
 }
-export async function restoreGeneration({store,authority,key,id,destination}){
- const [a,b]=await roots(store,authority,key);
- const {entries}=await catalog(a,b,key),anchor=entries.find(entry=>entry.id===id);
+async function verifiedGeneration(store,authority,key,id){
+ const {entries}=await catalog(store,authority,key),anchor=entries.find(entry=>entry.id===id);
  if(!anchor)throw Error("Unknown recovery generation");
- // Authenticate all members before writing any plaintext. The output is a
- // fresh private staging directory, never the active application directory.
- const streamed=await streamingManifest(a,key,anchor);
- const files=streamed?null:await loadGeneration(a,key,anchor);
+ const streamed=await streamingManifest(store,key,anchor);
+ const files=streamed?null:await loadGeneration(store,key,anchor);
  if(streamed)await verifyStreamEntries(streamed,key,anchor,undefined);
+ const metadata=streamed?streamed.manifest.files.map(({name,size,sha256})=>({name,size,sha256}))
+  :files.map(({name,data})=>({name,size:data.length,sha256:sha(data)}));
+ return {anchor,streamed,files,metadata};
+}
+export async function previewGeneration({store,authority,key,id}){
+ const [a,b]=await roots(store,authority,key);
+ const {anchor,metadata}=await verifiedGeneration(a,b,key,id);
+ return {id:anchor.id,sequence:anchor.sequence,files:metadata,totalBytes:metadata.reduce((sum,file)=>sum+file.size,0)};
+}
+function selectEntries(metadata,names){
+ if(names===undefined)return metadata;
+ if(!Array.isArray(names)||names.length<1||names.length>MAX_FILES||new Set(names).size!==names.length
+  ||names.some(name=>typeof name!=="string"||!metadata.some(file=>file.name===name)))
+  throw Error("Invalid recovery selection");
+ const wanted=new Set(names);
+ return metadata.filter(file=>wanted.has(file.name));
+}
+export async function restoreGeneration({store,authority,key,id,destination,names}){
+ const [a,b]=await roots(store,authority,key);
+ // Authenticate all members, including those not selected, before plaintext.
+ const {anchor,streamed,files,metadata}=await verifiedGeneration(a,b,key,id);
+ const selected=selectEntries(metadata,names),selection=new Set(selected.map(file=>file.name));
  const output=resolve(destination),parent=await privateDir(resolve(output,".."));
  if(output===a||output.startsWith(a+sep)||a.startsWith(output+sep)||output===b||output.startsWith(b+sep)||b.startsWith(output+sep))throw Error("Restore destination overlaps protected storage");
+ await checkCapacity(parent,BigInt(selected.reduce((sum,file)=>sum+file.size,4096)));
  await mkdir(output,{mode:0o700});await syncDir(parent);
  if(streamed){
-  await verifyStreamEntries(streamed,key,anchor,output);
+  await verifyStreamEntries(streamed,key,anchor,output,selection);
   // Reopen the output, in bounded blocks, to verify persisted plaintext.
   for(const entry of streamed.manifest.files){
+   if(!selection.has(entry.name))continue;
    const fd=await open(join(output,entry.name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
    try{
     const before=await fd.stat(),digest=createHash("sha256"),buffer=Buffer.alloc(65536);
-    if(!before.isFile()||before.nlink!==1||before.size!==entry.size)throw Error("Invalid restored file");
+    if(!before.isFile()||before.nlink!==1||before.uid!==process.getuid()||(before.mode&0o777)!==0o600||before.size!==entry.size)throw Error("Invalid restored file");
     let offset=0;
     while(offset<entry.size){
      const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,entry.size-offset),offset);
@@ -245,13 +283,14 @@ export async function restoreGeneration({store,authority,key,id,destination}){
    }finally{await fd.close();}
   }
  }else{
-  for(const {name,data} of files)await writeNew(join(output,name),data);
+  for(const {name,data} of files)if(selection.has(name))await writeNew(join(output,name),data);
   for(const {name,data} of files){
-   if(!(await readBounded(join(output,name),MAX_FILE)).equals(data))throw Error("Restored file mismatch");
+   if(selection.has(name)&&!(await readBounded(join(output,name),MAX_FILE)).equals(data))throw Error("Restored file mismatch");
   }
  }
  await syncDir(output);
- await writeNew(join(output,".restore-complete"),json({id,sequence:anchor.sequence}));
+ const receipt={schema:"snapvere-restore-receipt-v1",id,sequence:anchor.sequence,manifest:anchor.manifest,files:selected};
+ await writeNew(join(output,".restore-complete"),json({...receipt,mac:createHmac("sha256",derive(key,"restore-receipt")).update(json(receipt)).digest("hex")}));
  await syncDir(output);await syncDir(parent);
  return {id,sequence:anchor.sequence,destination:output};
 }

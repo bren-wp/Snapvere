@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createGeneration, createGenerationFromPaths, listGenerations, restoreGeneration } from "../recovery_catalog.mjs";
+import { createGeneration, createGenerationFromPaths, listGenerations, previewGeneration, requireRecoveryCapacity, restoreGeneration } from "../recovery_catalog.mjs";
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),"snapvere-catalog-"));
@@ -91,4 +91,43 @@ test("zero length streaming file is authenticated and restored",posix,async t=>{
  const output=join(f.root,"empty-output");
  await restoreGeneration({...f,id:entry.id,destination:output});
  assert.equal((await readFile(join(output,"empty"))).length,0);
+});
+
+test("preview and selective recovery work for v1 and v2 without overwriting",posix,async t=>{
+ const f=await fixture(t),first=Buffer.from("gallery fixture"),second=Buffer.from("media fixture");
+ const legacy=await createGeneration({...f,files:[{name:"gallery.sqlite",data:first},{name:"capture.png",data:second}]});
+ const a=join(f.root,"snapshot-a"),b=join(f.root,"snapshot-b");
+ await writeFile(a,first,{mode:0o600});await writeFile(b,second,{mode:0o600});
+ const streamed=await createGenerationFromPaths({...f,files:[{name:"gallery.sqlite",path:a},{name:"capture.png",path:b}]});
+ for(const entry of [legacy,streamed]){
+  const preview=await previewGeneration({...f,id:entry.id});
+  assert.equal(preview.totalBytes,first.length+second.length);
+  assert.deepEqual(preview.files.map(file=>file.name),["gallery.sqlite","capture.png"]);
+  const destination=join(f.root,"select-"+entry.sequence);
+  for(const names of [[],["unknown"],["gallery.sqlite","gallery.sqlite"],["../outside"]]){
+   await assert.rejects(restoreGeneration({...f,id:entry.id,destination,names}),/Invalid recovery selection/);
+   assert.ok(!(await readdir(f.root)).includes("select-"+entry.sequence));
+  }
+  await restoreGeneration({...f,id:entry.id,destination,names:["gallery.sqlite"]});
+  assert.deepEqual((await readdir(destination)).sort(),[".restore-complete","gallery.sqlite"]);
+  assert.deepEqual(await readFile(join(destination,"gallery.sqlite")),first);
+  const receipt=JSON.parse(await readFile(join(destination,".restore-complete"),"utf8"));
+  assert.deepEqual(receipt.files,[preview.files[0]]);
+  assert.match(receipt.mac,/^[a-f0-9]{64}$/);
+  await assert.rejects(restoreGeneration({...f,id:entry.id,destination}),/EEXIST/);
+ }
+});
+test("tampering with an unselected file blocks preview and selective restore",posix,async t=>{
+ const f=await fixture(t),entry=await createGeneration({...f,files:[{name:"keep",data:Buffer.from("good")},{name:"other",data:Buffer.from("bad")}]});
+ const blob=join(f.store,entry.id,"001.enc"),data=await readFile(blob);data[data.length-1]^=1;await writeFile(blob,data);
+ await assert.rejects(previewGeneration({...f,id:entry.id}),/hash mismatch/);
+ await assert.rejects(restoreGeneration({...f,id:entry.id,destination:join(f.root,"never"),names:["keep"]}),/hash mismatch/);
+ assert.ok(!(await readdir(f.root)).includes("never"));
+});
+test("capacity preflight preserves a 64 MiB reserve",()=>{
+ const reserve=64n*1024n*1024n;
+ assert.doesNotThrow(()=>requireRecoveryCapacity(reserve+100n,100n));
+ assert.throws(()=>requireRecoveryCapacity(reserve+99n,100n),/Insufficient/);
+ assert.throws(()=>requireRecoveryCapacity(0n,0n),/Insufficient/);
+ assert.throws(()=>requireRecoveryCapacity(reserve,-1n),/Insufficient/);
 });
