@@ -16,9 +16,9 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
 
 impl Db {
     pub(crate) fn index_page(&self, after: &str) -> anyhow::Result<(u64, u64, Vec<Screenshot>)> {
-        let total: i64 = self.conn.query_row("SELECT count(*) FROM screenshots", [], |row| {
-            row.get(0)
-        })?;
+        let total: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM screenshots", [], |row| row.get(0))?;
         let processed: i64 = self.conn.query_row(
             "SELECT count(*) FROM screenshots WHERE id <= ?1",
             params![after],

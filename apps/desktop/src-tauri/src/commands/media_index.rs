@@ -68,7 +68,11 @@ pub(super) fn scan(
     for shot in items {
         // Small image decode may fall back to streaming; budget for both reads.
         let cost = shot.size_bytes.saturating_mul(
-            if shot.size_bytes <= visual_similarity::MAX_IMAGE_BYTES { 2 } else { 1 },
+            if shot.size_bytes <= visual_similarity::MAX_IMAGE_BYTES {
+                2
+            } else {
+                1
+            },
         );
         if cost > remaining && shot.size_bytes <= MAX_FILE_BYTES {
             break;
@@ -84,9 +88,7 @@ pub(super) fn scan(
                 result.visual_unavailable += u64::from(visual_unavailable);
             }
             Err(_) => {
-                lock(&state.db)
-                    .forget_observation(&shot.id)
-                    .map_err(estr)?;
+                lock(&state.db).forget_observation(&shot.id).map_err(estr)?;
                 result.unavailable += 1;
             }
         }
