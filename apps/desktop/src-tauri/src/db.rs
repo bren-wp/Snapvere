@@ -1143,7 +1143,8 @@ mod gallery_tests {
     }
 
     #[test]
-    fn cross_volume_reopen_recovers_complete_stage_and_preserves_partial_stage() -> anyhow::Result<()> {
+    fn cross_volume_reopen_recovers_complete_stage_and_preserves_partial_stage(
+    ) -> anyhow::Result<()> {
         for complete in [true, false] {
             let root = tempfile::tempdir()?;
             let target = tempfile::tempdir()?;

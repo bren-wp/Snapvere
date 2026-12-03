@@ -22,7 +22,10 @@ function cloud_lock(string $directory) {
     $path = $directory.'/lock';
     if (is_link($path)) throw new RuntimeException('Invalid account lock');
     $lock = fopen($path, 'c');
-    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) cloud_reply(409, ['error'=>'Account busy']);
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+        if (PHP_SAPI === 'cli') throw new RuntimeException('Account busy');
+        cloud_reply(409, ['error'=>'Account busy']);
+    }
     return $lock;
 }
 function cloud_read_access(string $directory): ?array {
@@ -72,14 +75,11 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     $hash = cloud_next_token();
     if (hash_equals($hash, $auth['hash'])) cloud_reply(400, ['error'=>'New token required']);
     $path = $root.'/token-'.$hash.'.json';
-    // Reserve the new lookup first. A crash before publishing account state
-    // leaves it unusable. Retry may reuse only a matching managed reservation.
-    if (file_exists($path) || is_link($path)) {
-        $existing = cloud_json_file($path);
-        if (($existing['account'] ?? '') !== $auth['account'] || ($existing['kind'] ?? '') !== 'managed') cloud_reply(409, ['error'=>'Token unavailable']);
-    } else {
-        cloud_write_json($path, ['account'=>$auth['account'],'quota'=>$access['quota'],'kind'=>'managed']);
-    }
+    // Never resurrect a previously reserved or revoked key. If interrupted
+    // before publication, the previous access still works and a fresh key
+    // can be generated; if publication succeeded, the saved new key works.
+    if (file_exists($path) || is_link($path)) cloud_reply(409, ['error'=>'Token unavailable']);
+    cloud_write_json($path, ['account'=>$auth['account'],'quota'=>$access['quota'],'kind'=>'managed']);
     cloud_write_access($auth['directory'], [
         'hash'=>$hash,'quota'=>$access['quota'],'expires'=>$access['expires'],'suspended'=>false
     ]);

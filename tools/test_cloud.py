@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory() as directory:
         return subprocess.check_output(["php", str(ROOT/"cloud/provision.php"), str(quota), *args], env=env, text=True).strip()
     first, second = account(1024), account(1024)
     invitation = account(1024, "--invite")
+    expired = account(1024, "--invite")
+    record = storage / ("token-" + hashlib.sha256(expired.encode()).hexdigest() + ".json")
+    expired_record = json.loads(record.read_text())
+    expired_record["expires"] = 1
+    record.write_text(json.dumps(expired_record))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -71,6 +76,7 @@ with tempfile.TemporaryDirectory() as directory:
         call("download", token=first, id=item["id"], expected=404)
         assert json.loads(call("list", token=second))["files"] == []
         call("list", token=invitation, expected=401)
+        call("activate", "POST", expired, json.dumps({"token":"f" * 64}).encode(), expected=401)
         active = "c" * 64
         rotated = "d" * 64
         call("activate", "POST", invitation, json.dumps({"token":active}).encode())
@@ -80,6 +86,8 @@ with tempfile.TemporaryDirectory() as directory:
         activated_item = json.loads(call("upload", "PUT", active, PNG, expected=201))
         call("rotate", "POST", active, json.dumps({"token":rotated}).encode())
         call("list", token=active, expected=401)
+        call("rotate", "POST", rotated, json.dumps({"token":active}).encode(), expected=409)
+        call("rotate", "POST", rotated, json.dumps({"token":first}).encode(), expected=409)
         assert call("download", token=rotated, id=activated_item["id"]) == PNG
         manager = ["php", str(ROOT/"cloud/manage.php"), account_info["account"]]
         subprocess.check_call(manager + ["entitlement", "2048", "1"], env=env)
