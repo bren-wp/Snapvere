@@ -1143,6 +1143,62 @@ mod gallery_tests {
     }
 
     #[test]
+    fn cross_volume_reopen_recovers_complete_stage_and_preserves_partial_stage() -> anyhow::Result<()> {
+        for complete in [true, false] {
+            let root = tempfile::tempdir()?;
+            let target = tempfile::tempdir()?;
+            let source_root = root.path().canonicalize()?;
+            let target_root = target.path().canonicalize()?;
+            let path = source_root.join("original.png");
+            let destination = target_root.join("original.png");
+            let bytes = vec![19_u8; 100_000];
+            std::fs::write(&path, &bytes)?;
+            let db_path = source_root.join("gallery.sqlite");
+            let db = Db::open(&db_path)?;
+            let mut item = shot("interrupted", 123);
+            item.file_path = path.to_str().unwrap().to_owned();
+            item.size_bytes = bytes.len() as u64;
+            db.insert(&item)?;
+            let (file, digest) = crate::media_journal::digest_file(&path, item.size_bytes)
+                .map_err(anyhow::Error::msg)?;
+            let identity =
+                crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+            drop(file);
+            let job = crate::media_journal::RenameIntent {
+                id: item.id.clone(),
+                source: item.file_path.clone(),
+                destination: destination.to_str().unwrap().to_owned(),
+                name: item.name.clone(),
+                digest,
+                identity,
+            };
+            let token = uuid::Uuid::new_v4().to_string();
+            db.begin_cross_move(&job, &token)?;
+            let stage = target_root.join(format!(".snapvere-move-{token}.pending"));
+            let staged = if complete { &bytes[..] } else { &bytes[..32] };
+            std::fs::write(&stage, staged)?;
+            drop(db);
+            let db = Db::open(&db_path)?;
+            if complete {
+                assert!(!db.has_pending_rename(&item.id)?);
+                assert!(!path.exists());
+                assert!(!stage.exists());
+                assert_eq!(std::fs::read(&destination)?, bytes);
+                assert_eq!(db.get(&item.id)?.unwrap().file_path, job.destination);
+                let (_, recovery, _, _) = db.retained_move_source(&token)?;
+                assert_eq!(std::fs::read(recovery)?, bytes);
+            } else {
+                assert!(db.has_pending_rename(&item.id)?);
+                assert_eq!(std::fs::read(&path)?, bytes);
+                assert_eq!(std::fs::read(&stage)?, staged);
+                assert!(!destination.exists());
+                assert_eq!(db.get(&item.id)?.unwrap().file_path, job.source);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn naming_template_survives_reopen_without_resetting_sequence() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("gallery.sqlite");

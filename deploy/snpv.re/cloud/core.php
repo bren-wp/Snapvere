@@ -189,12 +189,33 @@ function cloud_download(string $directory, string $id): never {
     $meta = cloud_meta($directory, $id);
     $file = fopen($directory.'/'.$id.'.blob', 'rb');
     if (!$file) throw new RuntimeException('Download unavailable');
+    // Verify the exact open handle before sending any successful response.
+    // The account lock prevents concurrent application writes/deletes.
+    $before = fstat($file);
+    $hash = hash_init('sha256');
+    $verified = 0;
+    while ($verified < $meta['size']) {
+        $chunk = fread($file, min(65536, $meta['size'] - $verified));
+        if ($chunk === false || $chunk === '') break;
+        $verified += strlen($chunk);
+        hash_update($hash, $chunk);
+    }
+    $after = fstat($file);
+    if (!$before || !$after || $before['size'] !== $meta['size']
+        || $verified !== $meta['size'] || fread($file, 1) !== ''
+        || $before['size'] !== $after['size'] || $before['mtime'] !== $after['mtime']
+        || !hash_equals($meta['sha256'], hash_final($hash)) || !rewind($file)) {
+        fclose($file);
+        cloud_reply(409, ['error'=>'Stored media integrity check failed']);
+    }
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
     header('Content-Length: '.(string)$meta['size']);
-    while (!feof($file)) {
-        $chunk = fread($file, 65536);
-        if ($chunk === false) break;
+    $remaining = $meta['size'];
+    while ($remaining > 0) {
+        $chunk = fread($file, min(65536, $remaining));
+        if ($chunk === false || $chunk === '') break;
+        $remaining -= strlen($chunk);
         echo $chunk;
         if (connection_aborted()) break;
     }

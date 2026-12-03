@@ -53,6 +53,14 @@ with tempfile.TemporaryDirectory() as directory:
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()
         assert json.loads(call("list", token=first))["used"] == len(PNG)
         assert call("download", token=first, id=item["id"]) == PNG
+        blob, = storage.glob("account-*/" + item["id"] + ".blob")
+        corrupt = PNG[:-1] + bytes([PNG[-1] ^ 1])
+        blob.write_bytes(corrupt)
+        failure = json.loads(call("download", token=first, id=item["id"], expected=409))
+        assert failure["error"] == "Stored media integrity check failed"
+        assert blob.read_bytes() == corrupt
+        blob.write_bytes(PNG)
+        assert call("download", token=first, id=item["id"]) == PNG
         call("download", token=second, id=item["id"], expected=404)
         call("delete", "DELETE", second, id=item["id"], expected=404)
         call("upload", "PUT", first, b"x"*2048, expected=507)
@@ -64,4 +72,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.terminate()
         server.wait(timeout=5)
-print("Cloud lifecycle: authenticated upload/list/download/delete, quotas and account isolation PASS")
+print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection and account isolation PASS")

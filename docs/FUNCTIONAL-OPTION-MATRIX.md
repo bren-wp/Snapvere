@@ -1,6 +1,6 @@
 # Snapvere — functional option matrix (initial source review)
 
-Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source presence, not native acceptance. Existing post-merge workflow success is not proof of every option. This is a partial matrix, not the complete application audit.
+Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-03 04:28 UTC. All seven post-merge workflows passed; PR #76 native suites passed 224 Windows and 211 Linux tests, with 2 and 1 ignored respectively. Status denotes source presence, not native acceptance. Existing post-merge workflow success is not proof of every option. This is a partial matrix, not the complete application audit.
 
 | Option | Current evidence / handler | Status | Required acceptance |
 |---|---|---|---|
@@ -24,10 +24,10 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Native drag-in / drag-out | native home WebView Enter/Leave/Drop events and visual hover, bounded file import; registered-ID copy-only Windows Shell / GTK URI drag, multi-selection | Changed; current CI pending | real Explorer, GTK X11/Wayland drop targets, cancellation, external source safety |
 | Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |
 | Image viewer and video controls | Viewer.tsx, VideoStage.tsx, viewerKeyboard.ts; native token-bound MP4 range protocol (2 MiB response cap) | Changed; native CI pending | 800% zoom, real multi-GiB playback/seeking and WebKit/WebView2 compatibility |
-| Storage recovery | media_journal, pending_deletions, pending_renames | Retained-source catalog and verified recovery export added; CI pending | power loss, disk full, large files, cleanup lifecycle |
-| Free local / Cloud | edition.ts always enables local studio; separate optional token-authenticated PHP cloud dashboard/API with operator provisioning, quota, upload/list/download/delete; disabled without private storage | Changed; current CI pending | production hosting, billing, self-registration, account recovery, client sync, lifecycle acceptance |
+| Storage recovery | media_journal, pending_deletions, pending_renames | Retained-source catalog and verified recovery export passed v1.0.5 native regressions; complete-stage recovery added, new CI pending | power loss, disk full, large files, cleanup lifecycle |
+| Free local / Cloud | edition.ts always enables local studio; separate optional token-authenticated PHP cloud dashboard/API with operator provisioning, quota, upload/list/download/delete; disabled without private storage | Changed; current CI pending | production hosting, billing, self-registration, account recovery, client sync, lifecycle acceptance; same-size corruption rejection added |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
-| Release | v1.0.4 published; v1.0.5 candidate not published | Pending | exact-commit acceptance and verified downloads |
+| Release | v1.0.5 published with eight assets; v1.0.6 candidate | Pending | exact-commit acceptance and verified downloads |
 
 An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it passed on Windows and Linux in run 47016832982 (revision f5b8691). This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.

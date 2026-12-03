@@ -1,6 +1,6 @@
 # Snapvere — product roadmap and release acceptance
 
-Baseline: v1.0.4 was published on 2026-12-02 UTC with eight assets. PR #75 merged at `589662de714352a8dcb9f5d18c668e42cbb66e8f`; seven post-merge workflows reported success. The next development cycle targets v1.0.5 only after acceptance. Physical device and package installation coverage remains separately tracked.
+Baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets. PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`; seven post-merge workflows reported success. The next development cycle targets v1.0.6 only after acceptance. Physical device and package installation coverage remains separately tracked.
 
 ## Product contract
 
@@ -58,7 +58,7 @@ The currently published baseline contains Windows x64 EXE setup/MSI/portable, Li
 
 | Target | Required packages and verification | Current release state |
 |---|---|---|
-| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.4 baseline; next acceptance pending |
+| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.5 baseline; next acceptance pending |
 | Windows 10 x86 (32-bit/i686) | EXE, MSI where toolchain supports it, portable; memory bounds, 32-bit native APIs | Planned; no verified package |
 | Windows 11 ARM64 | Native ARM64 EXE/MSI/portable where supported; real ARM device and codec tests | Planned; no verified package |
 | Windows 7 SP1, 8, 8.1 | Separate audited legacy runtime/backend, per-OS x86/x64 installer and portable where feasible | Unsupported by current verified build |
@@ -129,3 +129,5 @@ Schema v11 introduces journaled cross-volume relocation with retained source rec
 Large-media MP4 playback now uses an expiring registered-ID native range capability and bounded 2 MiB responses; verify actual multi-GiB seeking and native playback before release.
 
 Optional Cloud now has a separately configured PHP storage API and browser dashboard, with operator-issued account tokens, quota and private storage. Real deployment, payment/registration, account recovery, desktop synchronization and security acceptance remain required.
+
+Post-v1.0.5: recover a completely written cross-volume staging file after restart only when the original and staged digest are verified, preserving partial or ambiguous artifacts. Cloud downloads reject same-size corrupted content before sending a success response. New exact-revision CI and physical acceptance remain required.
