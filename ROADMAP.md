@@ -159,3 +159,5 @@ Registration lifecycle now supports retry after lost response and expiry, with l
 Gallery share dialog now supports explicit upload and hosted link creation for approved image/video originals, with same-account link retry/revocation after upload, separate partial-success reporting, and copy. Free direct P2P remains unchanged. Live deployment, large-video preview and native acceptance remain required.
 
 Verified device sessions now provide a same-home-renderer memory-only lease to the gallery share dialog. Device sign-out/replacement aborts active lease operations; primary and legacy credentials are not distributed. Persistent background sync and Linux secure credential storage remain open.
+
+Hosted MP4 playback now has a range transport candidate without full video buffering in browser memory. Preview explicitly creates a temporary first-party playback cookie; no raw capability in URL. Each request reauthorizes and verifies original digest. Production load/rate limits, real codec/seek acceptance, and persistent native background sync remain open.

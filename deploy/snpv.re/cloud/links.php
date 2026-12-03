@@ -57,7 +57,7 @@ function cloud_link_revoke(string $root,array $auth,string $id): never {
     cloud_link_remove($root,$auth,$id);
     cloud_reply(200,['revoked'=>true]);
 }
-function cloud_link_open(string $root,mixed $key,bool $preview): never {
+function cloud_link_authorize(string $root,mixed $key): array {
     if (!is_string($key) || !preg_match('/\A[0-9a-f]{64}\z/D',$key)) cloud_reply(404,['error'=>'Link unavailable']);
     $hash=hash('sha256',$key);
     $path=$root.'/share-'.$hash.'.json';
@@ -77,6 +77,28 @@ function cloud_link_open(string $root,mixed $key,bool $preview): never {
         cloud_reply(404,['error'=>'Link unavailable']);
     $meta=cloud_meta($dir,$id);
     if (!hash_equals($record['sha256'],$meta['sha256'])) cloud_reply(404,['error'=>'Link unavailable']);
-    if ($preview && $meta['size']>64*1024*1024) cloud_reply(413,['error'=>'Use download for this media']);
-    cloud_download($dir,$id,$preview);
+    return ['directory'=>$dir,'id'=>$id,'meta'=>$meta,'expires'=>$record['expires'],'lock'=>$lock];
+}
+function cloud_link_open(string $root,mixed $key,bool $preview): never {
+    $context=cloud_link_authorize($root,$key);
+    if ($preview && $context['meta']['size']>64*1024*1024) cloud_reply(413,['error'=>'Use download for this media']);
+    cloud_download($context['directory'],$context['id'],$preview);
+}
+function cloud_link_video_prepare(string $root,mixed $key): never {
+    $context=cloud_link_authorize($root,$key);
+    if (($context['meta']['mime'] ?? '')!=='video/mp4') cloud_reply(415,['error'=>'Not a video']);
+    // Per-player, first-party, HttpOnly cookie. The original capability
+    // stays out of URLs and is not stored in a new server-side ledger.
+    $player=bin2hex(random_bytes(16));
+    $expires=min(time()+900,$context['expires']);
+    if (!setcookie('__Secure-snapvere-video-'.$player,$key,[
+        'expires'=>$expires,'path'=>'/cloud/shared.php','secure'=>true,'httponly'=>true,'samesite'=>'Strict'
+    ])) throw new RuntimeException('Video authorization unavailable');
+    cloud_reply(200,['player'=>$player]);
+}
+function cloud_link_video_stream(string $root,mixed $player): never {
+    if (!is_string($player)||!cloud_id($player)) cloud_reply(404,['error'=>'Link unavailable']);
+    $key=$_COOKIE['__Secure-snapvere-video-'.$player] ?? null;
+    $context=cloud_link_authorize($root,$key);
+    cloud_download($context['directory'],$context['id'],true,true,$context['lock']);
 }

@@ -408,6 +408,47 @@ with tempfile.TemporaryDirectory() as directory:
         key=share_create()
         assert share_read(key)==PNG
         assert share_read(key,"preview")==PNG
+        share_read(key,"video_prepare",expected=415)
+        # ISO BMFF transport fixture: exercise byte ranges, not codec playback.
+        mp4=bytes.fromhex("00000018667479706d703432000000006d70343269736f6d")+bytes.fromhex("0000000866726565")
+        video=json.loads(call("upload","PUT",rotated,mp4,name="range.mp4",expected=201))
+        assert video["mime"]=="video/mp4"
+        video_key=json.loads(call("link_create","POST",rotated,id=video["id"],expected=201))["url"].split("#")[1]
+        video_base=f"http://127.0.0.1:{port}/cloud/shared.php"
+        from http.cookies import SimpleCookie
+        with urlopen(Request(video_base,data=urlencode(dict(key=video_key,mode="video_prepare")).encode()),timeout=5) as response:
+            player=json.loads(response.read())["player"]
+            cookie=SimpleCookie();cookie.load(response.headers["Set-Cookie"])
+            cookie_name="__Secure-snapvere-video-"+player
+            assert cookie[cookie_name].value==video_key and cookie[cookie_name]["secure"]
+            assert cookie[cookie_name]["httponly"] and cookie[cookie_name]["samesite"]=="Strict"
+            assert cookie[cookie_name]["path"]=="/cloud/shared.php"
+        def video_read(range_value=None,expected=206,authorized=True):
+            headers={"Cookie":cookie_name+"="+video_key} if authorized else {}
+            if range_value is not None: headers["Range"]=range_value
+            try:
+                response=urlopen(Request(video_base+"?player="+player,headers=headers),timeout=5)
+            except HTTPError as error:
+                response=error
+            with response:
+                assert response.code==expected,(response.code,expected)
+                return response.read(),response.headers
+        video_read("bytes=0-7",404,False)
+        data,headers=video_read("bytes=0-7")
+        assert data==mp4[:8] and headers["Content-Range"]==f"bytes 0-7/{len(mp4)}"
+        assert headers["Content-Type"]=="video/mp4" and headers["Accept-Ranges"]=="bytes"
+        assert video_read("bytes=-4")[0]==mp4[-4:]
+        assert video_read("bytes=8-")[0]==mp4[8:]
+        assert video_read(None,200)[0]==mp4
+        video_read("bytes=9999-",416)
+        video_read("bytes=0-1,4-5",416)
+        video_blob=storage/("account-"+account_info["account"])/(video["id"]+".blob")
+        video_blob.write_bytes(mp4[:-1]+b"X")
+        video_read("bytes=0-7",409)
+        video_blob.write_bytes(mp4)
+        call("link_revoke","DELETE",rotated,id=video["id"])
+        video_read("bytes=0-7",404)
+        call("delete","DELETE",rotated,id=video["id"])
         assert key not in (storage/("account-"+account_info["account"])/("share-"+link_id+".json")).read_text()
         assert key.encode() not in admin_call()
         share_read("b"*64,expected=404)

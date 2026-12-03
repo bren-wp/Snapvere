@@ -206,8 +206,33 @@ function cloud_upload(string $directory, int $quota): never {
     if (file_exists($meta) || is_link($meta) || !rename($temporary, $meta)) throw new RuntimeException('Cloud catalog publish failed');
     cloud_reply(201, $record);
 }
-function cloud_download(string $directory, string $id, bool $preview=false): never {
+// Single HTTP byte range; reject multiple or malformed ranges, not silently
+// fall back to the full object. Only the hosted MP4 endpoint opts into this.
+function cloud_video_range(int $size): array {
+    $range=$_SERVER['HTTP_RANGE'] ?? '';
+    if ($range==='') return [0,$size-1,false];
+    $valid=is_string($range) && preg_match('/\Abytes=([0-9]{0,10})-([0-9]{0,10})\z/D',$range,$match)===1
+        && ($match[1]!=='' || $match[2]!=='');
+    if ($valid) {
+        if ($match[1]==='') {
+            $suffix=(int)$match[2];
+            $start=max(0,$size-$suffix);
+            $end=$size-1;
+        } else {
+            $start=(int)$match[1];
+            $end=$match[2]==='' ? $size-1 : min($size-1,(int)$match[2]);
+        }
+        if ($start<$size && $start<=$end) return [$start,$end,true];
+    }
+    header('Content-Range: bytes */'.$size);
+    header('Accept-Ranges: bytes');
+    cloud_reply(416,['error'=>'Range unavailable']);
+}
+function cloud_download(string $directory, string $id, bool $preview=false, bool $video=false, $accountLock=null): never {
     $meta = cloud_meta($directory, $id);
+    if ($video && (($meta['mime'] ?? '')!=='video/mp4' || $meta['size']>CLOUD_MAX_FILE))
+        cloud_reply(415,['error'=>'Unsupported media']);
+    [$start,$end,$partial]=$video ? cloud_video_range($meta['size']) : [0,$meta['size']-1,false];
     $file = fopen($directory.'/'.$id.'.blob', 'rb');
     if (!$file) throw new RuntimeException('Download unavailable');
     // Verify the exact open handle before sending any successful response.
@@ -234,10 +259,28 @@ function cloud_download(string $directory, string $id, bool $preview=false): nev
         fclose($file);
         cloud_reply(415,['error'=>'Unsupported media']);
     }
+    if ($video) {
+        if (!is_resource($accountLock) || fseek($file,$start)!==0) {
+            fclose($file);
+            throw new RuntimeException('Video range unavailable');
+        }
+        // Keep the verified open handle. Published originals are immutable;
+        // the application may unlink, but never edits their bytes in place.
+        // Subsequent requests must acquire the lock and reauthorize again.
+        if (!flock($accountLock,LOCK_UN)) {
+            fclose($file);
+            throw new RuntimeException('Video unlock failed');
+        }
+        header('Accept-Ranges: bytes');
+        if ($partial) {
+            http_response_code(206);
+            header('Content-Range: bytes '.$start.'-'.$end.'/'.$meta['size']);
+        }
+    }
     header('Content-Type: '.($preview ? $mime : 'application/octet-stream'));
     header('Content-Disposition: '.($preview ? 'inline' : 'attachment').'; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
-    header('Content-Length: '.(string)$meta['size']);
-    $remaining = $meta['size'];
+    $remaining = $end-$start+1;
+    header('Content-Length: '.(string)$remaining);
     while ($remaining > 0) {
         $chunk = fread($file, min(65536, $remaining));
         if ($chunk === false || $chunk === '') break;
