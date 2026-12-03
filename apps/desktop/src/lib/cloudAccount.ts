@@ -5,11 +5,11 @@ export const validCloudAccount=(value:string)=>/^[a-f0-9]{32}$/.test(value);
 export function newCloudSecret(){
   return Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
-type Action="activate"|"identity_login"|"identity_enroll"|"identity_verify"|"recovery_setup";
+type Action="activate"|"identity_login"|"device_login"|"session_logout"|"identity_enroll"|"identity_verify"|"recovery_setup";
 type Payload=Record<string,string>;
 export async function cloudAccountChange(action:Action,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch=fetch){
-  const publicLogin=action==="identity_login";
-  if(!["activate","identity_login","identity_enroll","identity_verify","recovery_setup"].includes(action)
+  const publicLogin=action==="identity_login"||action==="device_login";
+  if(!["activate","identity_login","device_login","session_logout","identity_enroll","identity_verify","recovery_setup"].includes(action)
      ||(publicLogin?token!=="":!validCloudSecret(token)))throw new Error("Invalid account authorization");
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
@@ -51,7 +51,7 @@ export async function cloudLinkChange(token:string,id:string,create:boolean,sign
   return result.url;
 }
 
-export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
+export async function cloudAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<{account:string;deviceSession:boolean}>{
   if(!validCloudSecret(token))throw new Error("Invalid account authorization");
   signal.throwIfAborted();
   const response=await transport(ENDPOINT+"?action=account",{method:"GET",headers:{Authorization:"Bearer "+token},
@@ -65,5 +65,8 @@ export async function cloudAccountId(token:string,signal:AbortSignal,transport:t
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
   if(typeof result?.account!=="string"||!validCloudAccount(result.account))throw new Error("Invalid account identity");
-  return result.account;
+  return {account:result.account,deviceSession:result.deviceSession===true};
+}
+export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
+  return (await cloudAccountStatus(token,signal,transport)).account;
 }

@@ -11,6 +11,7 @@ fn entropy(scope: &str) -> Result<&'static [u8], String> {
     match scope {
         "history" => Ok(b"Snapvere Free share history DPAPI v1"),
         "transfer" => Ok(b"Snapvere Free transfer checkpoint DPAPI v1"),
+        "cloud-session" => Ok(b"Snapvere Cloud device session DPAPI v1"),
         _ => Err("Invalid vault scope".into()),
     }
 }
@@ -196,6 +197,8 @@ mod tests {
             b"Snapvere Free transfer checkpoint DPAPI v1"
         );
         assert_ne!(entropy("history")?, entropy("transfer")?);
+        assert_ne!(entropy("history")?, entropy("cloud-session")?);
+        assert_ne!(entropy("transfer")?, entropy("cloud-session")?);
         assert!(entropy("other").is_err());
         Ok(())
     }
@@ -217,6 +220,11 @@ mod tests {
         assert!(!wrapped.contains(secret));
         assert_eq!(unprotect("history", &wrapped)?, secret);
         assert!(unprotect("transfer", &wrapped).is_err());
+        assert!(unprotect("cloud-session", &wrapped).is_err());
+        let token = "a".repeat(64);
+        let protected = protect("cloud-session", token.clone())?;
+        assert_eq!(unprotect("cloud-session", &protected)?, token);
+        assert!(unprotect("history", &protected).is_err());
         let mut blob = STANDARD.decode(&wrapped).map_err(|e| e.to_string())?;
         let index = blob.len() / 2;
         blob[index] ^= 1;
@@ -229,5 +237,6 @@ mod tests {
     fn unsupported_platform_never_falls_back_to_plaintext() {
         assert!(protect("history", "private-test-passphrase".into()).is_err());
         assert!(unprotect("history", "QUJD").is_err());
+        assert!(protect("cloud-session", "a".repeat(64)).is_err());
     }
 }

@@ -17,19 +17,33 @@ const labels:Record<Language,Copy>={
  sk:["Účet","Prihlásiť sa","Aktivovať pozvánku","ID účtu","E-mail","Heslo","Kód pozvánky","Vygenerovať prístupový token","Pred pokračovaním token bezpečne uložte.","Token som uložil.","Nastaviť obnovenie","Kód obnovenia","Predchádzajúci kód (ak je nastavený)","Pridať e-mailovú identitu","Odoslať overovací kód","Overovací kód","Overiť e-mail","Prihlásenie nahradí predchádzajúci token na všetkých zariadeniach."],
  sl:["Račun","Prijava","Aktiviraj povabilo","ID računa","E-pošta","Geslo","Koda povabila","Ustvari dostopni žeton","Pred nadaljevanjem varno shranite žeton.","Žeton sem shranil.","Nastavi obnovitev","Obnovitvena koda","Prejšnja koda (če je nastavljena)","Dodaj e-poštno identiteto","Pošlji potrditveno kodo","Potrditvena koda","Potrdi e-pošto","Prijava zamenja prejšnji žeton na vseh napravah."]
 };
-type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;
+const sessionCopy:Record<Language,string>={
+ en:"Sign in on this device for up to 30 days. Other devices remain connected.",
+ hr:"Prijava na ovom uređaju vrijedi do 30 dana. Ostali uređaji ostaju povezani.",
+ de:"Auf diesem Gerät bis zu 30 Tage anmelden. Andere Geräte bleiben verbunden.",
+ es:"Inicia sesión en este dispositivo durante un máximo de 30 días. Los demás siguen conectados.",
+ fr:"Connexion sur cet appareil jusqu’à 30 jours. Les autres appareils restent connectés.",
+ it:"Accedi su questo dispositivo per un massimo di 30 giorni. Gli altri restano connessi.",
+ pt:"Inicie sessão neste dispositivo durante até 30 dias. Os restantes permanecem ligados.",
+ nl:"Meld dit apparaat maximaal 30 dagen aan. Andere apparaten blijven verbonden.",
+ pl:"Zaloguj się na tym urządzeniu na maksymalnie 30 dni. Inne pozostają połączone.",
+ cs:"Přihlášení na tomto zařízení platí až 30 dní. Ostatní zařízení zůstanou připojena.",
+ sk:"Prihlásenie na tomto zariadení platí až 30 dní. Ostatné zariadenia zostanú pripojené.",
+ sl:"Prijava na tej napravi velja največ 30 dni. Druge naprave ostanejo povezane."
+};
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,execute,connect,report}:Props){
- const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify,warning]=labels[language];
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report}:Props){
+ const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const submitLogin=()=>void execute(async signal=>{
    const fresh=newCloudSecret(),secret=password;setPassword("");
-   await cloudAccountChange("identity_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh},signal);
+   await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh},signal);
    await connect(fresh,signal);
  });
  return <details className="mt-2 rounded-lg border border-border p-2">
@@ -41,7 +55,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
      <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
      <label className="block">{passwordLabel}<input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
-     <p className="mt-1 text-xs text-muted">{warning}</p>
+     <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
      <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
     </form>
     <details><summary className="cursor-pointer">{activate}</summary>
@@ -59,7 +73,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
     </details>
    </div>:<div className="space-y-2">
     <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
-    <details><summary className="cursor-pointer">{recoverySetup}</summary>
+    {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");
        await cloudAccountChange("recovery_setup",token,{code:fresh,previous:old},signal);setRecovery("");setRecoverySaved(false);report(recoverySetup+" ✓");
@@ -87,7 +101,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
        <label className="block">{codeLabel}<input className={field} type="password" value={code} onChange={e=>setCode(e.target.value)} required maxLength={64} autoComplete="one-time-code"/></label>
        <button className={button} disabled={!validCloudSecret(code.trim())}>{verify}</button>
       </form>
-    </details>
+    </details></>}
    </div>}
   </fieldset>
  </details>;
