@@ -59,9 +59,11 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
    </>}
    {!status.billingAvailable&&<p role="status">{unavailable}</p>}
    {status.billingAvailable&&<><p>{browser}</p><button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
+      setStatus(null);
       const verified=await readCloudBilling(credential,accountId,signal);
       if(!verified.billingAvailable)throw new Error("Billing unavailable");
       const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);
+      setStatus(verified);
    })}>{status.hasSubscription?manage:subscribe}</button></>}
   </div>}
  </details>;

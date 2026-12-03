@@ -672,6 +672,27 @@ with sync_playwright() as p:
     compact_page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     english_screenshot(compact_page, path=str(OUTPUT / "home-compact.png"))
     compact.close()
+    # Chromium scale fixtures approximate the CSS work area of a 1920x1080
+    # display at Windows 125–200% scaling. They do not prove native DPI behavior.
+    for scale in (1, 1.25, 1.5, 1.75, 2):
+        dpi = browser.new_context(viewport={"width": int(1920/scale), "height": int(1080/scale)},
+                                  device_scale_factor=scale, color_scheme="dark", reduced_motion="reduce")
+        dpi.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
+        dpi_page = dpi.new_page()
+        dpi_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+        dpi_nav = dpi_page.get_by_role("navigation", name="Library")
+        dpi_nav.get_by_role("button", name="Library", exact=True).click()
+        for control in ("Open capture folder", "Import from clipboard", "Import media"):
+            button = dpi_page.get_by_role("button", name=control, exact=True)
+            button.scroll_into_view_if_needed()
+            assert button.is_visible(), (scale, control)
+            assert button.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2;}"), (scale, control)
+        assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
+        dpi_page.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
+        dpi_page.locator(".snapvere-home-panel:visible").get_by_role("heading", name="Sign in", exact=True).wait_for()
+        assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
+        dpi.close()
+
     # Compare the unified app with the same platform-specific IPC contract at the
     # same viewport. These are deterministic Chromium fixtures, NOT real OS QA.
     parity_report = []
@@ -843,6 +864,11 @@ with sync_playwright() as p:
                     metadata.locator("summary").click()
                 restore_button = gallery.get_by_role("button", name="Restore last removed capture", exact=True)
                 if platform == "linux":
+                    # Recovery must be reachable from both Library and Capture.
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
+                    assert restore_button.is_visible()
+                    gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
+                    assert restore_button.is_visible()
                     restore_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_RESTORE_ATTEMPTS === 1")
                     gallery.get_by_text("Capture restored.", exact=True).wait_for()

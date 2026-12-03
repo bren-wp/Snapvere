@@ -58,9 +58,10 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
   };
   const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
     const previousBinding=token.current===secret?savedBinding.current:null;
-    cloudActiveSession.clear();savedBinding.current=null;token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
     const status=await cloudAccountStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
+    signal.throwIfAborted();
+    cloudActiveSession.clear();savedBinding.current=null;setInput("");setFiles(null);
     // A verified account is independent of the media catalog. A failed
     // listing must not turn a successfully registered account into a guest.
     signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);
@@ -73,10 +74,10 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details open={expanded} className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}{syncRunning&&<span aria-hidden="true" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent"/>}</summary>
-    <CloudAccountPanel key={connected?"signed-in":"signed-out"} mode={mode} language={language} disabled={busy||disabled||syncRunning} connected={connected} token={token.current}
+    <CloudAccountPanel key={connected?accountId:"signed-out"} mode={mode} language={language} disabled={busy||disabled||syncRunning} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>
     <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>
-    <details className="mt-2 rounded-lg border border-border p-2" open={mode==="cloud" && !connected ? undefined : false}>
+    {!connected&&<details className="mt-2 rounded-lg border border-border p-2">
     <summary className="cursor-pointer font-medium">{access}</summary>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
@@ -85,10 +86,11 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
         await connect(secret,signal);
       })}>{load}</button>
     </div>
-    </details>
+    </details>}
     <div className="mt-2 flex flex-wrap gap-2">
-      {connected&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
-        setFiles(await listCloudMedia(token.current,AbortSignal.any([signal,AbortSignal.timeout(60000)])));
+      {connected&&mode==="cloud"&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
+        const media=await listCloudMedia(token.current,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
+        signal.throwIfAborted();setFiles(media);
       })}>{load}</button>}
       {connected&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
         const secret=token.current,expected=savedBinding.current;

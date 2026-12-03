@@ -724,23 +724,8 @@ export default function Home() {
               disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
-          <div className="snapvere-home-nav-divider" />
-          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")}
-            onClick={() => void openSettings()}><SettingsIcon size={19} aria-hidden="true" /><span>{t("Settings")}</span></button>
-          <button type="button" className="snapvere-home-nav-button snapvere-home-nav-collapse"
-            aria-label={collapseLabel} title={collapseLabel} aria-expanded={!compactNavigation}
-            onClick={() => setCompactNavigation(value => !value)}>
-            {compactNavigation ? <PanelLeftOpen size={19} aria-hidden="true" /> : <PanelLeftClose size={19} aria-hidden="true" />}
-            <span>{collapseLabel}</span>
-          </button>
-        </nav>
-        <main className="snapvere-home-content" ref={workspaceContent}>
-      <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
-        <div className="snapvere-workspace-heading" hidden={!linuxQuarantine}>
-          <h1 className="sr-only">{t("Capture")}</h1>
-          <div className="flex shrink-0 items-center gap-2">
-            {linuxQuarantine && (
-              <button type="button" className="snapvere-btn-secondary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-accent"
+          {linuxQuarantine && (
+              <button type="button" className="snapvere-home-nav-button"
                 aria-label={recoveryText.restore} title={recoveryText.restore}
                 disabled={restoreBusy || proExportBusy}
                 onClick={async () => {
@@ -762,12 +747,22 @@ export default function Home() {
                     setRestoreBusy(false);
                   }
                 }}>
-                <Undo2 size={17} aria-hidden="true" />
+                <Undo2 size={19} aria-hidden="true" /><span>{recoveryText.restore}</span>
               </button>
             )}
-
-          </div>
-        </div>
+          <div className="snapvere-home-nav-divider" />
+          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")}
+            onClick={() => void openSettings()}><SettingsIcon size={19} aria-hidden="true" /><span>{t("Settings")}</span></button>
+          <button type="button" className="snapvere-home-nav-button snapvere-home-nav-collapse"
+            aria-label={collapseLabel} title={collapseLabel} aria-expanded={!compactNavigation}
+            onClick={() => setCompactNavigation(value => !value)}>
+            {compactNavigation ? <PanelLeftOpen size={19} aria-hidden="true" /> : <PanelLeftClose size={19} aria-hidden="true" />}
+            <span>{collapseLabel}</span>
+          </button>
+        </nav>
+        <main className="snapvere-home-content" ref={workspaceContent}>
+      <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
+        <h1 className="sr-only">{t("Capture")}</h1>
         <div role="group" aria-label={t("Capture actions")} className="snapvere-workspace-actions">
           <button
             type="button"

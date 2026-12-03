@@ -117,7 +117,12 @@ for source in app_src.rglob("*.tsx"):
     assert '@tauri-apps/plugin-autostart' not in value, source
     if source == app_src / "components/home/CloudBillingPanel.tsx":
         assert value.count('@tauri-apps/plugin-opener') == 1
-        assert 'const url=await cloudBillingLink(token,status.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);' in value
+        assert value.count("await openUrl(") == 1, source
+        # A fresh primary-account verification must precede every hosted
+        # payment launch, including a device session's separate billing token.
+        assert ('const verified=await readCloudBilling(credential,accountId,signal);\n'
+                '      if(!verified.billingAvailable)throw new Error("Billing unavailable");\n'
+                '      const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);') in value
     else:
         assert '@tauri-apps/plugin-opener' not in value, source
 for source in app_src.rglob("*"):
