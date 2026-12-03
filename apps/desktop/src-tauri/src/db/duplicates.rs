@@ -11,7 +11,7 @@ impl Db {
         digest: &str,
     ) -> anyhow::Result<(u64, Vec<Screenshot>)> {
         let size = i64::try_from(size)?;
-        let count: u64 = self.conn.query_row(
+        let count: i64 = self.conn.query_row(
             "SELECT count(*) FROM screenshots WHERE size_bytes = ?1 AND id <> ?2",
             params![size, id],
             |row| row.get(0),
@@ -25,6 +25,6 @@ impl Db {
         )?;
         let rows = stmt.query_map(params![size, id, digest], Self::map_row)?;
         let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok((count, items))
+        Ok((u64::try_from(count)?, items))
     }
 }
