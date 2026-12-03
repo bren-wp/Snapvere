@@ -127,3 +127,5 @@ Native drag-in now reuses the bounded media import journal; native drag-out offe
 Schema v11 introduces journaled cross-volume relocation with retained source recovery copies and a shared 64 KiB digest-verifying copy primitive. Retention management, interruption recovery tests, native acceptance and disk-space reclamation remain open.
 
 Large-media MP4 playback now uses an expiring registered-ID native range capability and bounded 2 MiB responses; verify actual multi-GiB seeking and native playback before release.
+
+Optional Cloud now has a separately configured PHP storage API and browser dashboard, with operator-issued account tokens, quota and private storage. Real deployment, payment/registration, account recovery, desktop synchronization and security acceptance remain required.

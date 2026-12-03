@@ -1,0 +1,6 @@
+/* Snapvere by Brendigo */
+:root{color-scheme:dark;font:16px/1.5 system-ui;background:#101217;color:#edf1f7}
+*{box-sizing:border-box}main{max-width:900px;margin:auto;padding:40px 20px}a{color:#a7e54b;text-decoration:none;font-weight:800;letter-spacing:.15em}
+h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15}section{border:1px solid #343943;border-radius:16px;padding:24px;margin:24px 0;background:#191c23}
+form,.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}label{flex-basis:100%}input,button{font:inherit;border:1px solid #424856;border-radius:8px;padding:10px;background:#11141a;color:inherit;min-width:0}input{flex:1}
+button{cursor:pointer;background:#a7e54b;color:#101217;font-weight:600}button:focus-visible,input:focus-visible{outline:2px solid #a7e54b;outline-offset:3px}article{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;padding:16px;border:1px solid #343943;border-radius:10px}article strong,article small{flex-basis:100%;overflow-wrap:anywhere}small,p{color:#b6c0cd}

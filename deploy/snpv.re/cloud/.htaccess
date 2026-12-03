@@ -1,0 +1,6 @@
+# Snapvere by Brendigo
+DirectoryIndex index.php
+Options -Indexes
+<FilesMatch "^(core|provision)\.php$">
+  Require all denied
+</FilesMatch>

@@ -25,7 +25,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |
 | Image viewer and video controls | Viewer.tsx, VideoStage.tsx, viewerKeyboard.ts; native token-bound MP4 range protocol (2 MiB response cap) | Changed; native CI pending | 800% zoom, real multi-GiB playback/seeking and WebKit/WebView2 compatibility |
 | Storage recovery | media_journal, pending_deletions, pending_renames | Present in part | power loss, disk full, large files |
-| Free local / Cloud | edition.ts always enables local studio; optional hosted architecture remains design only | Partial | no new local restrictions; auth, billing, opt-in and data lifecycle |
+| Free local / Cloud | edition.ts always enables local studio; separate optional token-authenticated PHP cloud dashboard/API with operator provisioning, quota, upload/list/download/delete; disabled without private storage | Changed; current CI pending | production hosting, billing, self-registration, account recovery, client sync, lifecycle acceptance |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
 | Release | v1.0.4 published; v1.0.5 candidate not published | Pending | exact-commit acceptance and verified downloads |
