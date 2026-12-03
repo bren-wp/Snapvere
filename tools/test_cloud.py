@@ -643,6 +643,73 @@ with tempfile.TemporaryDirectory() as directory:
         call("rotate", "POST", second, json.dumps({"token":legacy_next}).encode())
         call("list", token=second, expected=401)
         assert json.loads(call("list", token=legacy_next))["files"] == []
+        # Explicit migration of all existing verified identities; do not
+        # choose between duplicate case-folded email addresses.
+        for n, mailbox in ((91,"Duplicate@example.invalid"),(92,"duplicate@example.invalid")):
+            duplicate_dir=storage/("account-"+format(n,"02x")*16)
+            duplicate_dir.mkdir(mode=0o700)
+            duplicate_state={"hash":format(n,"02x")*32,"quota":1024,"expires":0,"suspended":False,
+                "identity":{"email":mailbox,"passwordHash":password_hash,"verifiedAt":int(time.time())}}
+            (duplicate_dir/"access.json").write_text(json.dumps(duplicate_state))
+            (duplicate_dir/"access.json").chmod(0o600)
+        email_login={"email":email.upper(),"password":reset_payload["password"],"token":"81"*32}
+        identity_request("email_device_login",email_login,expected=503)
+        migrated=json.loads(subprocess.check_output(["php",str(ROOT/"cloud/email_identity.php"),"migrate"],env=env,text=True))
+        assert migrated["verifiedAccounts"]>=5 and migrated["conflictingMailboxes"]==1
+        assert subprocess.run(["php",str(ROOT/"cloud/email_identity.php"),"migrate"],env=env,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
+        assert json.loads(identity_request("email_device_login",email_login))["updated"]
+        assert call("download",token=email_login["token"],id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=email_login["token"]))["deviceSession"]
+        call("session_logout","POST",email_login["token"])
+        call("list",token=email_login["token"],expected=401)
+        generic_failure=identity_request("email_device_login",dict(email_login,email="missing@example.invalid",token="82"*32),expected=401)
+        assert identity_request("email_device_login",dict(email_login,password="wrong test password",token="83"*32),expected=401)==generic_failure
+        assert identity_request("email_device_login",dict(email_login,email="duplicate@example.invalid",password=interrupted_finish["password"],token="84"*32),expected=401)==generic_failure
+        # Confirm a new authenticator on the previously registered account.
+        setup=json.loads(identity_request("mfa_begin",{"password":signup_finish["password"],"recovery":recovery},registered))
+        secret=base64.b32decode(setup["secret"])
+        identity_request("mfa_confirm",{"code":totp(int(time.time())//30),"saved":True},registered)
+        email_mfa={"email":signup["email"],"password":signup_finish["password"],"token":"85"*32}
+        challenge=json.loads(identity_request("email_device_login",email_mfa))
+        assert challenge["mfaRequired"] and "updated" not in challenge and "account" not in challenge
+        call("list",token=email_mfa["token"],expected=401)
+        factor={"email":signup["email"],"challenge":challenge["challenge"],"token":email_mfa["token"],"mfa":setup["codes"][0]}
+        assert challenge["challenge"] not in state_path.read_text()
+        assert identity_request("email_device_mfa",dict(factor,token="86"*32),expected=401)==generic_failure
+        identity_request("email_device_mfa",dict(factor,mfa="00000000000000000000000000000000"),expected=401)
+        identity_request("email_device_mfa",factor)
+        assert json.loads(call("account",token=email_mfa["token"]))["deviceSession"]
+        identity_request("email_device_mfa",factor,expected=401)
+        call("session_logout","POST",email_mfa["token"])
+        # A fresh challenge cannot be used after credential rotation.
+        email_mfa["token"]="87"*32
+        challenge=json.loads(identity_request("email_device_login",email_mfa))
+        call("rotate","POST",registered,json.dumps({"token":"88"*32}).encode())
+        registered="88"*32
+        identity_request("email_device_mfa",dict(factor,challenge=challenge["challenge"],token=email_mfa["token"],mfa=setup["codes"][1]),expected=401)
+        call("list",token=email_mfa["token"],expected=401)
+        # Registration against an already verified mailbox fails only after
+        # possession of its mail code has been demonstrated. No account is merged.
+        duplicate_signup={"account":"89"*16,"email":signup["email"]}
+        identity_request("registration_start",duplicate_signup)
+        duplicate_mail,=storage.glob("test-mail-*.json")
+        duplicate_code=json.loads(duplicate_mail.read_text())["code"]
+        duplicate_mail.unlink()
+        identity_request("registration_finish",dict(duplicate_signup,code=duplicate_code,password="duplicate test password",token="89"*32),expected=409)
+        assert not (storage/("account-"+duplicate_signup["account"])).exists()
+        # A new verified mailbox is indexed under the same lock as publication.
+        fresh_signup={"account":"8a"*16,"email":"indexed@example.invalid"}
+        identity_request("registration_start",fresh_signup)
+        fresh_mail,=storage.glob("test-mail-*.json")
+        fresh_code=json.loads(fresh_mail.read_text())["code"]
+        fresh_mail.unlink()
+        fresh_password="fresh indexed password"
+        identity_request("registration_finish",dict(fresh_signup,code=fresh_code,password=fresh_password,token="8a"*32),expected=201)
+        identity_request("email_device_login",{"email":fresh_signup["email"].upper(),"password":fresh_password,"token":"8b"*32})
+        assert json.loads(call("account",token="8b"*32))["account"]==fresh_signup["account"]
+        call("session_logout","POST","8b"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
     finally:
         server.terminate()
         server.wait(timeout=5)

@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserRound,
+  X,
 } from "lucide-react";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -755,7 +756,7 @@ export default function Home() {
           <BrandMark className="snapvere-app-logo" />
           <h2 id="snapvere-account-title">{dialogTitle}</h2>
           <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
-            aria-label={t("Close")} onClick={() => setCloudOpen(false)}>×</button>
+            aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
         </header>
         <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
           <CloudLibraryPanel mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}

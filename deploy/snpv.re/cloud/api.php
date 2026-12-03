@@ -13,6 +13,7 @@ require __DIR__.'/password_reset.php';
 require __DIR__.'/registration.php';
 require __DIR__.'/trash.php';
 require __DIR__.'/mfa.php';
+require __DIR__.'/email_identity.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -35,6 +36,13 @@ try {
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
+    if (in_array($action,['identity_verify','registration_finish'],true) && $method==='POST')
+        $identityIndexLock=cloud_email_index_lock($root);
+    if (in_array($action,['email_device_login','email_device_mfa'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_device_login') cloud_email_device_login($root);
+        cloud_email_device_mfa($root);
+    }
     if ($action==='recover') {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_recover($root);

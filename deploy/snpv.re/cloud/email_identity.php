@@ -1,0 +1,230 @@
+<?php
+// Snapvere by Brendigo
+declare(strict_types=1);
+
+// All identity creation/verification uses this root lock before account or
+// registration locks. A migration publishes the complete private index once.
+// Older deployments must be stopped before installing/migrating this version.
+function cloud_email_index_lock(string $root) {
+    $path=$root.'/email-index.lock';
+    if (is_link($path)) throw new RuntimeException('Invalid identity lock');
+    $lock=fopen($path,'c');
+    if (!$lock || !chmod($path,0600) || !flock($lock,LOCK_EX|LOCK_NB))
+        throw new RuntimeException('Identity index busy');
+    return $lock;
+}
+function cloud_email_key(string $email): string {
+    // Existing local-part case-sensitive accounts remain accessible via their
+    // original ID. Case-folded collisions cannot select an arbitrary account.
+    return strtolower($email);
+}
+function cloud_email_index(string $root): ?array {
+    $dir=$root.'/email-index-v1';
+    if (!file_exists($dir) && !is_link($dir)) return null;
+    if (is_link($dir)||!is_dir($dir)||(fileperms($dir)&0077)!==0)
+        throw new RuntimeException('Invalid identity index');
+    $key=cloud_json_file($dir.'/key.json');
+    if (!is_string($key['key'] ?? null)||!preg_match('/\A[0-9a-f]{64}\z/D',$key['key'])
+        || !is_string($key['dummyHash'] ?? null)||!password_get_info($key['dummyHash'])['algo'])
+        throw new RuntimeException('Invalid identity index key');
+    return ['dir'=>$dir,'key'=>hex2bin($key['key']),'dummyHash'=>$key['dummyHash']];
+}
+function cloud_email_index_record_path(array $index,string $email): string {
+    return $index['dir'].'/email-'.hash_hmac('sha256','email:'.cloud_email_key($email),$index['key']).'.json';
+}
+function cloud_email_index_record(array $index,string $email): ?array {
+    $path=cloud_email_index_record_path($index,$email);
+    if (!file_exists($path)&&!is_link($path)) return null;
+    $record=cloud_json_file($path);
+    if ($record===['conflict'=>true]) return $record;
+    if (count($record)!==1||!is_string($record['account'] ?? null)||!cloud_id($record['account']))
+        throw new RuntimeException('Invalid email identity record');
+    return $record;
+}
+function cloud_email_atomic_json(string $path,array $value): void {
+    $stage=dirname($path).'/.stage-'.bin2hex(random_bytes(16));
+    cloud_write_json($stage,$value);
+    if (is_link($path)||!rename($stage,$path)) {
+        @unlink($stage);
+        throw new RuntimeException('Identity publication failed');
+    }
+}
+// The caller has already verified the mailbox proof and holds the root lock.
+// Reserve before account publication: a crash can deny access, never assign
+// the same mailbox to a different account. Operators review orphan claims.
+function cloud_email_index_claim(string $root,string $email,string $account): void {
+    $index=cloud_email_index($root);
+    if ($index===null) return; // legacy deployment, before explicit migration
+    $existing=cloud_email_index_record($index,$email);
+    if ($existing!==null && ($existing['account'] ?? null)!==$account)
+        cloud_reply(409,['error'=>'Email identity unavailable']);
+    if ($existing===null)
+        cloud_email_atomic_json(cloud_email_index_record_path($index,$email),['account'=>$account]);
+}
+function cloud_email_index_migrate(string $root): array {
+    $lock=cloud_email_index_lock($root);
+    if (cloud_email_index($root)!==null) throw new RuntimeException('Index already exists');
+    $stage=$root.'/email-index-stage-'.bin2hex(random_bytes(16));
+    if (!mkdir($stage,0700)) throw new RuntimeException('Index staging failed');
+    $key=random_bytes(32);
+    $dummy=password_hash(bin2hex(random_bytes(32)),PASSWORD_DEFAULT);
+    if (!is_string($dummy)) throw new RuntimeException('Password hashing failed');
+    cloud_write_json($stage.'/key.json',['key'=>bin2hex($key),'dummyHash'=>$dummy]);
+    $index=['dir'=>$stage,'key'=>$key];
+    $verified=0; $conflicts=0;
+    foreach (new DirectoryIterator($root) as $entry) {
+        if (!preg_match('/\Aaccount-([0-9a-f]{32})\z/D',$entry->getFilename(),$match)) continue;
+        if ($entry->isLink()||!$entry->isDir()||(fileperms($entry->getPathname())&0077)!==0)
+            throw new RuntimeException('Invalid account during index migration');
+        $accountLock=cloud_lock($entry->getPathname());
+        $access=cloud_read_access($entry->getPathname());
+        $identity=$access['identity'] ?? null;
+        if ($identity!==null) {
+            if (!is_array($identity)||!cloud_identity_mailbox($identity['email'] ?? null)
+                ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1
+                ||!is_string($identity['passwordHash'] ?? null)||!password_get_info($identity['passwordHash'])['algo'])
+                throw new RuntimeException('Invalid verified identity during migration');
+            $email=$identity['email'];
+            $record=cloud_email_index_record($index,$email);
+            $path=cloud_email_index_record_path($index,$email);
+            if ($record===null) cloud_email_atomic_json($path,['account'=>$match[1]]);
+            elseif (!isset($record['conflict'])) {
+                cloud_email_atomic_json($path,['conflict'=>true]); $conflicts++;
+            }
+            $verified++;
+        }
+        fclose($accountLock);
+    }
+    $target=$root.'/email-index-v1';
+    if (file_exists($target)||is_link($target)||!rename($stage,$target))
+        throw new RuntimeException('Index activation failed');
+    return ['verifiedAccounts'=>$verified,'conflictingMailboxes'=>$conflicts];
+}
+function cloud_email_index_required(string $root): array {
+    $index=cloud_email_index($root);
+    if ($index===null) cloud_reply(503,['error'=>'Email sign-in unavailable']);
+    return $index;
+}
+// Fixed-size HMAC bucket namespaces avoid an unbounded file per attacker
+// address. Collisions conservatively share a budget; proxy limits are still
+// required for distributed abuse. Trust only the actual connection address.
+function cloud_email_rate(array $index,string $email,string $purpose): void {
+    $ip=$_SERVER['REMOTE_ADDR'] ?? '';
+    if (!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP)) cloud_reply(429,['error'=>'Try again later']);
+    $lockPath=$index['dir'].'/rate.lock';
+    if (is_link($lockPath)) throw new RuntimeException('Invalid rate lock');
+    $lock=fopen($lockPath,'c');
+    if (!$lock||!chmod($lockPath,0600)||!flock($lock,LOCK_EX|LOCK_NB))
+        cloud_reply(429,['error'=>'Try again later']);
+    $now=time();
+    foreach (['ip'=>[$ip,48],'mail'=>[cloud_email_key($email),16]] as $kind=>[$value,$limit]) {
+        $bucket=substr(hash_hmac('sha256',$purpose.':'.$kind.':'.$value,$index['key']),0,3);
+        $path=$index['dir'].'/rate-'.$purpose.'-'.$kind.'-'.$bucket.'.json';
+        $state=file_exists($path)||is_link($path)?cloud_json_file($path):['start'=>$now,'count'=>0];
+        if (!is_int($state['start'] ?? null)||!is_int($state['count'] ?? null)||$state['count']<0
+            ||$state['start']>$now) throw new RuntimeException('Invalid authentication budget');
+        if ($state['start']<=$now-900) $state=['start'=>$now,'count'=>0];
+        if ($state['count']>=$limit) cloud_reply(429,['error'=>'Try again later']);
+        $state['count']++;
+        cloud_email_atomic_json($path,$state);
+    }
+    fclose($lock);
+}
+// An index entry alone is not authorization. Revalidate the authoritative
+// verified identity under the account lock; duplicate, missing, suspended,
+// busy or stale records all fail closed.
+function cloud_email_account(string $root,array $index,string $email): ?array {
+    $record=cloud_email_index_record($index,$email);
+    $id=$record['account'] ?? null;
+    if ($id===null) return null;
+    $dir=$root.'/account-'.$id;
+    if (is_link($dir)||!is_dir($dir)||(fileperms($dir)&0077)!==0) return null;
+    $lockPath=$dir.'/lock';
+    if (is_link($lockPath)) throw new RuntimeException('Invalid account lock');
+    $lock=fopen($lockPath,'c');
+    if (!$lock||!flock($lock,LOCK_EX|LOCK_NB)) {
+        if (is_resource($lock)) fclose($lock);
+        return null;
+    }
+    $state=cloud_read_access($dir);
+    $identity=$state['identity'] ?? null;
+    if ($state===null||$state['suspended']||!is_array($identity)
+        ||!cloud_identity_mailbox($identity['email'] ?? null)
+        ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1
+        ||!is_string($identity['passwordHash'] ?? null)
+        ||!hash_equals(cloud_email_key($identity['email']),cloud_email_key($email))) {
+        fclose($lock); return null;
+    }
+    return ['id'=>$id,'dir'=>$dir,'state'=>$state,'lock'=>$lock];
+}
+function cloud_email_binding(array $state): string {
+    return hash('sha256',json_encode([$state['hash'],$state['identity']['passwordHash'],$state['mfa'] ?? null],JSON_THROW_ON_ERROR));
+}
+function cloud_email_token_available(string $root,array $state,string $token): void {
+    $path=$root.'/token-'.$token.'.json';
+    if (hash_equals($state['hash'],$token)||isset($state['recoveryHash'])&&hash_equals($state['recoveryHash'],$token)
+        ||file_exists($path)||is_link($path)) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+}
+function cloud_email_device_login(string $root): never {
+    $index=cloud_email_index_required($root);
+    $body=cloud_identity_body();
+    $email=cloud_identity_email($body['email'] ?? null);
+    $password=cloud_identity_password($body['password'] ?? null);
+    $token=cloud_recovery_secret($body['token'] ?? null);
+    cloud_email_rate($index,$email,'login');
+    $context=cloud_email_account($root,$index,$email);
+    // Always perform a password check for a well-formed email, including
+    // unknown/conflicting addresses. Historical hash costs can differ.
+    $valid=password_verify($password,$context['state']['identity']['passwordHash'] ?? $index['dummyHash']);
+    if ($context===null||!$valid) cloud_reply(401,['error'=>'Sign-in failed']);
+    $state=$context['state'];
+    cloud_email_token_available($root,$state,$token);
+    if (cloud_mfa_record($state)===null) {
+        unset($state['emailLoginChallenge']);
+        cloud_session_issue($root,$context['dir'],$context['id'],$state,$token);
+    }
+    $challenge=bin2hex(random_bytes(32));
+    $state['emailLoginChallenge']=['hash'=>hash('sha256',$challenge),'tokenHash'=>$token,
+        'binding'=>cloud_email_binding($state),'expires'=>time()+300,'attempts'=>0];
+    cloud_write_access($context['dir'],$state);
+    cloud_reply(200,['mfaRequired'=>true,'challenge'=>$challenge]);
+}
+function cloud_email_device_mfa(string $root): never {
+    $index=cloud_email_index_required($root);
+    $body=cloud_identity_body();
+    $email=cloud_identity_email($body['email'] ?? null);
+    $challenge=cloud_recovery_secret($body['challenge'] ?? null);
+    $token=cloud_recovery_secret($body['token'] ?? null);
+    cloud_email_rate($index,$email,'login');
+    $context=cloud_email_account($root,$index,$email);
+    if ($context===null) cloud_reply(401,['error'=>'Sign-in failed']);
+    $state=$context['state'];
+    $pending=$state['emailLoginChallenge'] ?? null;
+    if (!is_array($pending)||!is_int($pending['expires'] ?? null)||$pending['expires']<time()
+        ||!is_int($pending['attempts'] ?? null)||$pending['attempts']>=5||$pending['attempts']<0
+        ||!is_string($pending['hash'] ?? null)||!hash_equals($pending['hash'],$challenge)
+        ||!is_string($pending['tokenHash'] ?? null)||!hash_equals($pending['tokenHash'],$token)
+        ||!is_string($pending['binding'] ?? null)||!hash_equals($pending['binding'],cloud_email_binding($state))
+        ||cloud_mfa_record($state)===null) cloud_reply(401,['error'=>'Sign-in failed']);
+    cloud_email_token_available($root,$state,$token);
+    $verified=cloud_mfa_factor($context['id'],$state,$body['mfa'] ?? null,time());
+    if ($verified===null) {
+        $state['emailLoginChallenge']['attempts']++;
+        cloud_write_access($context['dir'],$state);
+        cloud_reply(401,['error'=>'Sign-in failed']);
+    }
+    unset($verified['emailLoginChallenge']);
+    cloud_session_issue($root,$context['dir'],$context['id'],$verified,$token);
+}
+if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) {
+    require __DIR__.'/core.php';
+    require __DIR__.'/accounts.php';
+    require __DIR__.'/identity.php';
+    try {
+        if (($argv[1] ?? '')!=='migrate') throw new RuntimeException('Use migrate');
+        echo json_encode(cloud_email_index_migrate(cloud_root()),JSON_THROW_ON_ERROR).PHP_EOL;
+    } catch (Throwable $error) {
+        fwrite(STDERR,"Identity migration failed; preserve private state for operator review.\n");
+        exit(1);
+    }
+}

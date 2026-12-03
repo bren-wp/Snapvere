@@ -94,6 +94,7 @@ function cloud_identity_verify(array $auth,array $access): never {
         cloud_reply(401,['error'=>'Verification failed']);
     if (!is_string($pending['email'] ?? null) || !is_string($pending['passwordHash'] ?? null))
         throw new RuntimeException('Invalid identity state');
+    cloud_email_index_claim(dirname($auth['directory']),$pending['email'],$auth['account']);
     unset($access['kind'],$access['identityPending']);
     $access['identity']=['email'=>$pending['email'],'passwordHash'=>$pending['passwordHash'],'verifiedAt'=>time()];
     cloud_write_access($auth['directory'],$access);

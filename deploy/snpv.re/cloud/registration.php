@@ -147,6 +147,7 @@ function cloud_registration_finish(string $root): never {
     } elseif ($staged['quota']!==$quota || !cloud_registration_receipt_matches($staged,$email,$password,$code,$token)) {
         cloud_reply(409,['error'=>'Use fresh independent credentials']);
     }
+    cloud_email_index_claim($root,$email,$id);
     $expectedLookup=['account'=>$id,'quota'=>$quota,'kind'=>'managed'];
     if (file_exists($lookup)) {
         // Only a lookup already reserved by this exact staged registration
