@@ -34,3 +34,26 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  assert.deepEqual(offsets,[0,65536,131072]);
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
+
+import {cloudAccountChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
+ const signal=new AbortController().signal;
+ const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
+ const calls=[];
+ const transport=async(url,options)=>{
+  assert.equal(new URL(url).origin,"https://snpv.re");assert.equal(options.method,"POST");
+  assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="identity_login")assert.equal(options.headers.Authorization,undefined);
+  else assert.equal(options.headers.Authorization,"Bearer "+token);
+  return new Response(JSON.stringify({updated:true,sent:true,verified:true}),{headers:{"Content-Type":"application/json"}});
+ };
+ await cloudAccountChange("identity_login","",{account:"a".repeat(32),email:"test@example.invalid",password:"test password",token},signal,transport);
+ await cloudAccountChange("activate",token,{token:newCloudSecret()},signal,transport);
+ await cloudAccountChange("recovery_setup",token,{code:newCloudSecret()},signal,transport);
+ await cloudAccountChange("identity_enroll",token,{email:"test@example.invalid",password:"test password",recovery:newCloudSecret()},signal,transport);
+ await cloudAccountChange("identity_verify",token,{code:newCloudSecret()},signal,transport);
+ assert.deepEqual(calls,["identity_login","activate","recovery_setup","identity_enroll","identity_verify"]);
+ await assert.rejects(cloudAccountChange("identity_login",token,{},signal,transport),/authorization/);
+ await assert.rejects(cloudAccountChange("identity_verify",token,{},signal,async()=>new Response('{"verified":false}',{headers:{"Content-Type":"application/json"}})),/not confirmed/);
+});

@@ -5,6 +5,7 @@ import {listCloudMedia,downloadCloudMedia,type CloudMedia} from "../../lib/cloud
 import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
+import CloudAccountPanel from "./CloudAccountPanel";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
   hr:["Cloud biblioteka","Pristupni token","Učitaj biblioteku","Preuzmi kopiju","Zaustavi","Odspoji","Provjerena kopija spremljena","Cloud operacija nije uspjela","Nema Cloud datoteka"],
@@ -33,13 +34,15 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}</summary>
+    <CloudAccountPanel key={files===null?"signed-out":"signed-in"} language={language} disabled={busy||disabled||syncRunning} connected={files!==null} token={token.current}
+      execute={run} report={setMessage} connect={async(secret,signal)=>{token.current=secret;setInput("");setFiles(await listCloudMedia(secret,signal));}}/>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className={button} disabled={busy||disabled||syncRunning||(!/^[0-9a-f]{64}$/.test(input)&&!token.current)} onClick={()=>void run(async signal=>{
         if(input){token.current=input;setInput("");}setFiles(null);
         try{setFiles(await listCloudMedia(token.current,signal));}catch(error){token.current="";throw error;}
       })}>{load}</button>
-      {files&&<button type="button" className={button} disabled={busy} onClick={()=>{token.current="";setInput("");setFiles(null);setMessage("");}}>{disconnect}</button>}
+      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>{token.current="";setInput("");setFiles(null);setMessage("");}}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
     {files&&<CloudCopySession language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
