@@ -19,9 +19,11 @@ fn begin_page(
         return Ok(String::new());
     };
     if cursor.revision != revision
-        || !expected.as_ref().is_some_and(|(issued_revision, issued_id)| {
-            issued_revision == revision && issued_id == &cursor.after_id
-        })
+        || !expected
+            .as_ref()
+            .is_some_and(|(issued_revision, issued_id)| {
+                issued_revision == revision && issued_id == &cursor.after_id
+            })
     {
         return Err("Invalid or outdated index continuation; restart indexing".into());
     }

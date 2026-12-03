@@ -192,3 +192,9 @@ Baseline: v1.0.7 was published on 2026-12-03 21:14 UTC, with eight release asset
 - Library index pagination consumes only the next native-issued cursor for the current gallery revision. Skipped and replayed pages cannot manufacture a completed scan; restarting starts at the beginning. No original media or schema is modified.
 - Three Rust regressions cover source metadata changes, MP4 HEAD invalidation and index cursor progression. New exact-revision native execution is pending.
 - Existing locale inventory is 12, not the required 24. Prior 10,000-file acceptance used PNGs, not a mixed native UI library. Full source/semantic clone audit, Windows/Linux physical acceptance, production Cloud, 24 locales and all 30 phase exits remain open. No version bump, merge, or release until the candidate is verified.
+
+## CI remediation and mixed-media acceptance candidate
+
+Run 47205513317 failed Windows and Linux at rustfmt (one formatting difference in media_index.rs) and frontend at duplicate release tag v1.0.7. Applied the reported formatting and synchronized Cargo, Cargo.lock, Tauri, npm and package-lock to 1.0.8 (candidate, not published). Prior web 47205513226 and HTTPS 47205513188 passed; Wayland/PipeWire jobs passed. New revision CI pending.
+
+Extended the 10,000 physical-file database regression to 2,000 files of each PNG, JPEG, WebP, GIF and MP4, with valid encoded stills and a locally generated 16x16 one-frame H.264 MP4 (FFmpeg decode verified; base64 fixture is test-only). Reopen persistent SQLite, check all keyset IDs, actual bytes, observed SHA-256, five duplicate groups, image/video filters and FTS tag results. Fixtures deliberately repeat content; this is not 10,000 distinct media contents, production import/registration, video playback or UI/hardware acceptance. Native execution pending. No new dependencies or user data changes.

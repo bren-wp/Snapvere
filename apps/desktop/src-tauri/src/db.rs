@@ -1900,20 +1900,56 @@ mod gallery_tests {
     }
 
     #[test]
-    fn gallery_pages_ten_thousand_real_png_files() -> anyhow::Result<()> {
+    fn gallery_pages_ten_thousand_real_mixed_media_files() -> anyhow::Result<()> {
+        use base64::Engine;
+        use std::io::Cursor;
+
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("gallery.sqlite");
+        let mp4 = base64::engine::general_purpose::STANDARD
+            .decode(include_str!("db/mixed_media_fixture.b64").trim())?;
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            16,
+            16,
+            image::Rgb([31, 63, 95]),
+        ));
+        let mut fixtures = Vec::new();
+        for (extension, format) in [
+            ("png", image::ImageFormat::Png),
+            ("jpg", image::ImageFormat::Jpeg),
+            ("webp", image::ImageFormat::WebP),
+            ("gif", image::ImageFormat::Gif),
+        ] {
+            let mut encoded = Cursor::new(Vec::new());
+            image.write_to(&mut encoded, format)?;
+            let bytes = encoded.into_inner();
+            assert_eq!(image::guess_format(&bytes)?, format);
+            assert_eq!(image::load_from_memory(&bytes)?.width(), 16);
+            fixtures.push((extension, bytes));
+        }
+        assert_eq!(&mp4[4..8], b"ftyp");
+        fixtures.push(("mp4", mp4));
         {
             let db = Db::open(&path)?;
             let tx = db.conn.unchecked_transaction()?;
             for i in 0..10_000_u32 {
                 let mut item = shot(&format!("asset-{i:05}"), i64::from(i));
-                let file = folder.path().join(format!("{}.png", item.id));
-                let color = image::Rgba([i as u8, (i >> 8) as u8, 0, 255]);
-                image::RgbaImage::from_pixel(4, 4, color).save(&file)?;
+                let (extension, bytes) = &fixtures[(i % 5) as usize];
+                let file = folder.path().join(format!("{}.{extension}", item.id));
+                std::fs::write(&file, bytes)?;
                 item.file_path = file.to_string_lossy().into_owned();
+                item.format = (*extension).into();
+                item.width = 16;
+                item.height = 16;
+                if matches!(*extension, "gif" | "mp4") {
+                    item.source = "recording".into();
+                }
                 item.size_bytes = std::fs::metadata(&file)?.len();
                 db.insert(&item)?;
+                tx.execute(
+                    "INSERT INTO observed_media_digests(media_id, digest) VALUES (?1, ?2)",
+                    params![item.id, crate::media_journal::digest_bytes(bytes)],
+                )?;
                 if i % 10 == 0 {
                     db.add_tag(&item.id, "project-alpha")?;
                 }
@@ -1926,7 +1962,7 @@ mod gallery_tests {
         loop {
             let page = db.gallery_page_after(
                 "asset",
-                "images",
+                "all",
                 120,
                 0,
                 cursor
@@ -1939,10 +1975,38 @@ mod gallery_tests {
             for item in &page {
                 assert!(seen.insert(item.id.clone()));
                 assert_eq!(std::fs::metadata(&item.file_path)?.len(), item.size_bytes);
+                let bytes = std::fs::read(&item.file_path)?;
+                let expected = fixtures
+                    .iter()
+                    .find(|(extension, _)| *extension == item.format.as_str())
+                    .unwrap();
+                assert_eq!(&bytes, &expected.1);
+                let observed: String = db.conn.query_row(
+                    "SELECT digest FROM observed_media_digests WHERE media_id = ?1",
+                    params![item.id],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(observed, crate::media_journal::digest_bytes(&bytes));
             }
             cursor = page.last().map(|item| (item.created_at, item.id.clone()));
         }
         assert_eq!(seen.len(), 10_000);
+        assert_eq!(db.observed_duplicate_groups()?, (5, 10_000));
+        for (category, count) in [("images", 6000), ("videos", 4000)] {
+            let mut offset = 0;
+            loop {
+                let page = db.gallery_page("asset", category, 500, offset)?;
+                if page.is_empty() {
+                    break;
+                }
+                assert!(page.iter().all(|item| {
+                    let video = item.source == "recording" || item.format == "mp4";
+                    video == (category == "videos")
+                }));
+                offset += page.len() as u32;
+            }
+            assert_eq!(offset, count);
+        }
         assert_eq!(db.gallery_page("project-alpha", "all", 500, 0)?.len(), 500);
         assert_eq!(
             db.gallery_page("project-alpha", "all", 500, 500)?.len(),
