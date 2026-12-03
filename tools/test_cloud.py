@@ -34,11 +34,12 @@ with tempfile.TemporaryDirectory() as directory:
         port = sock.getsockname()[1]
     server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", str(ROOT)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png"):
+        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png", offset=None):
             url = f"http://127.0.0.1:{port}/cloud/api.php?action={action}" + (f"&id={id}" if id else "")
             headers = {}
             if token: headers["Authorization"] = "Bearer " + token
             if data is not None: headers["X-File-Name"] = name
+            if offset is not None: headers["X-Sync-Offset"] = str(offset)
             try:
                 response = urlopen(Request(url, data=data, method=method, headers=headers), timeout=5)
             except HTTPError as error:
@@ -100,6 +101,24 @@ with tempfile.TemporaryDirectory() as directory:
         call("list", token=rotated, expected=401)
         subprocess.check_call(manager + ["resume"], env=env)
         assert call("download", token=rotated, id=activated_item["id"]) == PNG
+        # Resumable storage protocol, independent of the legacy raw uploader.
+        manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
+        sync = json.loads(call("sync_begin", "POST", rotated, manifest))
+        sid = sync["id"]
+        assert sync["offset"] == 0 and not sync["complete"]
+        call("sync_chunk", "PUT", second, PNG[:16], id=sid, offset=0, expected=404)
+        call("sync_finish", "POST", rotated, id=sid, expected=409)
+        assert json.loads(call("sync_chunk", "PUT", rotated, PNG[:16], id=sid, offset=0))["offset"] == 16
+        call("sync_chunk", "PUT", rotated, PNG[:16], id=sid, offset=0, expected=409)
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["offset"] == 16
+        assert json.loads(call("sync_chunk", "PUT", rotated, PNG[16:], id=sid, offset=16))["offset"] == len(PNG)
+        assert json.loads(call("sync_finish", "POST", rotated, id=sid))["complete"]
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["complete"]
+        assert call("download", token=rotated, id=sid) == PNG
+        call("sync_abort", "DELETE", rotated, id=sid, expected=409)
+        call("delete", "DELETE", rotated, id=sid)
+        assert json.loads(call("sync_begin", "POST", rotated, manifest))["offset"] == 0
+        call("sync_abort", "DELETE", rotated, id=sid)
         legacy_next = "e" * 64
         call("rotate", "POST", second, json.dumps({"token":legacy_next}).encode())
         call("list", token=second, expected=401)
@@ -107,4 +126,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.terminate()
         server.wait(timeout=5)
-print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation and entitlement PASS")
+print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation, entitlement and resumable sync PASS")

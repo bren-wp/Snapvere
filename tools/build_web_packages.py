@@ -77,7 +77,7 @@ def build(release, out):
                             "direct.mjs":ROOT/"snpv.re/direct.mjs",
                             "direct.css":ROOT/"snpv.re/direct.css",
                             "robots.txt":ROOT/"snpv.re/robots.txt"})
-        for n in (".htaccess", "index.php", "api.php", "core.php", "accounts.php", "manage.php", "provision.php", "cloud.js", "cloud.css"):
+        for n in (".htaccess", "index.php", "api.php", "core.php", "accounts.php", "sync.php", "manage.php", "provision.php", "cloud.js", "cloud.css"):
             share_files["cloud/" + n] = share / "cloud" / n
         for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2"):
             share_files[n] = ROOT/"site"/n

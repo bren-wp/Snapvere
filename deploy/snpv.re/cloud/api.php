@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__.'/core.php';
 require __DIR__.'/accounts.php';
+require __DIR__.'/sync.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 try { $root = cloud_root(); } catch (Throwable $error) { cloud_reply(503, ['error'=>'Cloud unavailable']); }
@@ -25,7 +26,11 @@ try {
         'uploadAllowed'=>cloud_upload_allowed($access)
     ]);
     if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
-    if ($action === 'upload' && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
+    if (in_array($action, ['upload','sync_begin','sync_chunk','sync_finish'], true) && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
+    if ($action === 'sync_begin' && $method === 'POST') cloud_sync_begin($directory, $quota);
+    if ($action === 'sync_chunk' && $method === 'PUT') cloud_sync_chunk($directory, $quota, $id);
+    if ($action === 'sync_finish' && $method === 'POST') cloud_sync_finish($directory, $id);
+    if ($action === 'sync_abort' && $method === 'DELETE') cloud_sync_abort($directory, $id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);
     if ($action === 'download' && $method === 'GET') cloud_download($directory, $id);

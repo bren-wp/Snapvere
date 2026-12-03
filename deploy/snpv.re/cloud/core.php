@@ -122,16 +122,12 @@ function cloud_upload(string $directory, int $quota): never {
         || preg_match('/[\x00-\x1f\x7f\/\\\\]/', $name) || !preg_match('//u', $name)) {
         cloud_reply(400, ['error'=>'Invalid file']);
     }
-    $used = cloud_usage($directory);
+    $used = cloud_reserved_usage($directory);
     $free = disk_free_space($directory);
     if ($used > $quota || $size > $quota-$used || $free === false || $free < $size+CLOUD_HEADROOM) {
         cloud_reply(507, ['error'=>'Storage limit']);
     }
-    $count = 0;
-    foreach (new DirectoryIterator($directory) as $entry) {
-        if (preg_match('/\A[0-9a-f]{32}\.(json|part)\z/D', $entry->getFilename())) $count++;
-    }
-    if ($count >= CLOUD_MAX_FILES) cloud_reply(507, ['error'=>'Item limit']);
+    if (cloud_item_count($directory) >= CLOUD_MAX_FILES) cloud_reply(507, ['error'=>'Item limit']);
     $id = bin2hex(random_bytes(16));
     $stage = $directory.'/'.$id.'.part';
     $blob = $directory.'/'.$id.'.blob';
@@ -210,6 +206,9 @@ function cloud_delete(string $directory, string $id): never {
     $meta = $directory.'/'.$id.'.json';
     $marker = $directory.'/'.$id.'.deleted';
     if (file_exists($marker) || is_link($marker) || !rename($meta, $marker)) throw new RuntimeException('Delete unavailable');
-    if (!unlink($directory.'/'.$id.'.blob') || !unlink($marker)) throw new RuntimeException('Delete cleanup pending');
+    if (!unlink($directory.'/'.$id.'.blob')) throw new RuntimeException('Delete cleanup pending');
+    $manifest = $directory.'/'.$id.'.sync';
+    if (is_link($manifest) || (file_exists($manifest) && !unlink($manifest))) throw new RuntimeException('Sync cleanup pending');
+    if (!unlink($marker)) throw new RuntimeException('Delete cleanup pending');
     cloud_reply(200, ['deleted'=>true]);
 }
