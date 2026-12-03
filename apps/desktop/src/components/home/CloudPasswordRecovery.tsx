@@ -17,6 +17,7 @@ const labels:Record<Language,Copy>={
  sk:["Zabudnuté heslo?","ID účtu","Overený e-mail","Vyžiadať kód","Ak účet spĺňa podmienky, kód sa odošle na overený e-mail.","Kód obnovenia z e-mailu","Nové heslo (12–72 bajtov)","Vygenerovať nový token","Nový token bezpečne uložte. Obnovenie zruší staré relácie a predchádzajúci token.","Nový token som uložil.","Obnoviť heslo","Heslo obnovené."],
  sl:["Pozabljeno geslo?","ID računa","Preverjena e-pošta","Zahtevaj kodo","Če račun izpolnjuje pogoje, bo koda poslana na preverjeni e-poštni naslov.","Obnovitvena koda iz e-pošte","Novo geslo (12–72 bajtov)","Ustvari nov žeton","Nov žeton varno shranite. Ponastavitev prekliče stare seje in prejšnji žeton.","Novi žeton sem shranil.","Ponastavi geslo","Geslo ponastavljeno."]
 };
+export const cloudPasswordRecoveryTitle=(language:Language)=>labels[language][0];
 type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;report:(message:string)=>void};
 export default function CloudPasswordRecovery({language,disabled,execute,connect,report}:Props){
@@ -28,7 +29,7 @@ export default function CloudPasswordRecovery({language,disabled,execute,connect
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const eligible=validCloudAccount(account.trim())&&email.trim().length>0;
  const bytes=new TextEncoder().encode(password).length;
- return <details className="space-y-2"><summary className="cursor-pointer">{title}</summary>
+ return <section aria-label={title} className="space-y-2">
   <fieldset disabled={disabled} className="min-w-0">
    <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
     await cloudAccountChange("password_reset_request","",{account:account.trim(),email:email.trim()},signal);report(requested);
@@ -53,5 +54,5 @@ export default function CloudPasswordRecovery({language,disabled,execute,connect
     <button className={button} disabled={!eligible||!validCloudSecret(code.trim())||bytes<12||bytes>72||!saved||!validCloudSecret(token)}>{reset}</button>
    </form>
   </fieldset>
- </details>;
+ </section>;
 }

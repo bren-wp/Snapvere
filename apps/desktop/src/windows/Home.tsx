@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
@@ -21,7 +21,6 @@ import {
   Search,
   Video,
   Layers,
-  Cloud,
   PanelLeftClose,
   PanelLeftOpen,
   UserRound,
@@ -65,7 +64,10 @@ import BatchMetadataActions from "../components/home/BatchMetadataActions";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
-import CloudLibraryPanel, { cloudLibraryTitle, type CloudWorkspaceMode } from "../components/home/CloudLibraryPanel";
+import { type CloudWorkspaceMode } from "../components/home/CloudLibraryPanel";
+import BrandMark from "../components/BrandMark";
+import { cloudAccountRecoveryTitle } from "../components/home/CloudAccountPanel";
+import { cloudPasswordRecoveryTitle } from "../components/home/CloudPasswordRecovery";
 import { cloudAccountTitles } from "../components/home/CloudAccountPanel";
 import { cloudRegistrationTitle } from "../components/home/CloudRegistration";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
@@ -74,12 +76,8 @@ import UpdateNotice from "../components/UpdateNotice";
 import { quarantineCopy } from "../lib/quarantineCopy";
 
 type Filter = GalleryFilter;
-type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "cloud";
-const freePlanCopy = {
-  en: "Free plan", hr: "Besplatni plan", de: "Kostenloser Tarif", es: "Plan gratuito",
-  fr: "Offre gratuite", it: "Piano gratuito", pt: "Plano gratuito", nl: "Gratis abonnement",
-  pl: "Plan bezpłatny", cs: "Bezplatný tarif", sk: "Bezplatný plán", sl: "Brezplačni paket",
-} as const;
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery";
+const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
 const sidebarCopy = {
   en: ["Collapse navigation", "Expand navigation"],
   hr: ["Sažmi navigaciju", "Proširi navigaciju"],
@@ -102,12 +100,28 @@ export default function Home() {
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
-  const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("cloud");
+  const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudVisited, setCloudVisited] = useState(false);
+  const accountDialog = useRef<HTMLDialogElement>(null);
   const openCloud = (mode: CloudWorkspaceMode) => {
     setCloudMode(mode);
-    setWorkspace("cloud");
+    setCloudVisited(true);
+    setCloudOpen(true);
   };
+  const handleCloudConnected = useCallback((connected: boolean) => {
+    setCloudConnected(connected);
+    setCloudMode(previous => connected
+      ? (previous === "cloud" ? "cloud" : "account")
+      : (previous === "account" || previous === "cloud" ? "login" : previous));
+  }, []);
+  useEffect(() => {
+    const dialog = accountDialog.current;
+    if (!dialog) return;
+    if (cloudOpen && !dialog.open) dialog.showModal();
+    else if (!cloudOpen && dialog.open) dialog.close();
+  }, [cloudOpen, cloudVisited]);
   const [compactNavigation, setCompactNavigation] = useState(false);
   const workspaceContent = useRef<HTMLDivElement>(null);
   const pendingSearchFocus = useRef(false);
@@ -190,7 +204,7 @@ export default function Home() {
       searchInput.current?.focus();
       searchInput.current?.select();
     }
-  }, [workspace, cloudMode]);
+  }, [workspace]);
 
   // A new query, refresh, or deletion must supersede any older page request.
   // Tokens also keep an obsolete promise's finally block from clearing the
@@ -694,7 +708,6 @@ export default function Home() {
     ...(STUDIO_ENABLED ? [
       { id: "smart" as const, label: smartCollectionsTitle(language), icon: Layers },
       { id: "manual" as const, label: manualCollectionsTitle(language), icon: FolderOpen },
-      { id: "cloud" as const, label: cloudLibraryTitle(language), icon: Cloud },
       { id: "index" as const, label: libraryIndexTitle(language), icon: Search },
       { id: "recovery" as const, label: moveRecoveryTitle(language), icon: Undo2 },
     ] : []),
@@ -702,9 +715,9 @@ export default function Home() {
   const collapseLabel = sidebarCopy[language][compactNavigation ? 1 : 0];
   const [accountTitle, signInTitle] = cloudAccountTitles(language);
   const registerTitle = cloudRegistrationTitle(language);
+  const dialogTitle = cloudConnected ? accountTitle : cloudMode === "register" ? registerTitle : cloudMode === "recovery" ? cloudPasswordRecoveryTitle(language) : cloudMode === "legacy" ? cloudAccountRecoveryTitle(language) : signInTitle;
   const accountHeader = STUDIO_ENABLED ? (
     <div className="snapvere-home-account">
-      {!cloudConnected && <span className="snapvere-home-plan">{freePlanCopy[language]}</span>}
       {cloudConnected ? (
         <button type="button" className="snapvere-btn-secondary snapvere-account-action"
           onClick={() => openCloud("account")} aria-label={accountTitle}>
@@ -720,6 +733,20 @@ export default function Home() {
   ) : undefined;
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
+      {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
+        className="snapvere-account-dialog" aria-labelledby="snapvere-account-title"
+        onCancel={event => { event.preventDefault(); setCloudOpen(false); }}>
+        <header className="snapvere-account-dialog-header">
+          <BrandMark className="snapvere-app-logo" />
+          <h2 id="snapvere-account-title">{dialogTitle}</h2>
+          <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
+            aria-label={t("Close")} onClick={() => setCloudOpen(false)}>×</button>
+        </header>
+        <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
+          <CloudLibraryPanel mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected}
+            language={language} disabled={loading || proExportBusy} items={items} />
+        </Suspense>
+      </dialog>}
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <div className="snapvere-home-layout" data-compact={compactNavigation}>
@@ -727,7 +754,7 @@ export default function Home() {
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
               aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => id === "cloud" ? openCloud("cloud") : setWorkspace(id)}>
+              onClick={() => setWorkspace(id)}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
@@ -863,9 +890,6 @@ export default function Home() {
       </div>}
       {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "recovery"}>
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
-      </div>}
-      {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "cloud"}>
-        <CloudLibraryPanel expanded={workspace === "cloud"} mode={cloudMode} onConnectedChange={setCloudConnected} language={language} disabled={loading || proExportBusy} items={items} />
       </div>}
 
       <div className="snapvere-home-gallery" hidden={workspace !== "studio" && workspace !== "library"}>

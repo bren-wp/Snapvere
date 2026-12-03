@@ -5,7 +5,9 @@ import {listCloudMedia,downloadCloudMedia,type CloudMedia} from "../../lib/cloud
 import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
-import CloudAccountPanel from "./CloudAccountPanel";
+import CloudAccountPanel, {cloudAccountTitles,cloudAccountRecoveryTitle} from "./CloudAccountPanel";
+import {cloudRegistrationTitle} from "./CloudRegistration";
+import {cloudPasswordRecoveryTitle} from "./CloudPasswordRecovery";
 import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
@@ -41,8 +43,8 @@ const logoutLabels:Record<Language,readonly [string,string]>={
 };
 export const cloudLibraryTitle = (language: Language) => labels[language][0];
 
-export type CloudWorkspaceMode = "cloud" | "login" | "register" | "account";
-export default function CloudLibraryPanel({language,disabled,items,expanded,mode="cloud",onConnectedChange}:{language:Language;disabled:boolean;items:Screenshot[];expanded?:boolean;mode?:CloudWorkspaceMode;onConnectedChange?:(connected:boolean)=>void}){
+export type CloudWorkspaceMode = "cloud" | "login" | "register" | "account" | "recovery" | "legacy";
+export default function CloudLibraryPanel({language,disabled,items,mode="login",onModeChange,onConnectedChange}:{language:Language;disabled:boolean;items:Screenshot[];mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
@@ -66,19 +68,26 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
     // listing must not turn a successfully registered account into a guest.
     signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);
     if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
-    try {
-      const media=await listCloudMedia(secret,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
-      signal.throwIfAborted();setFiles(media);
-    } catch { setFiles(null);setMessage(failed); }
+    // Do not fetch media during authentication. The authenticated library
+    // loads only on explicit request from the account center.
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
-  return <details open={expanded} className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">{title}{syncRunning&&<span aria-hidden="true" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent"/>}</summary>
-    <CloudAccountPanel key={connected?accountId:"signed-out"} mode={mode} language={language} disabled={busy||disabled||syncRunning} connected={connected} token={token.current}
-      execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>
-    <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>
-    {!connected&&<details className="mt-2 rounded-lg border border-border p-2">
-    <summary className="cursor-pointer font-medium">{access}</summary>
+  const [accountTitle,signInTitle]=cloudAccountTitles(language);
+  const blocked=busy||disabled||syncRunning;
+  const view=connected?(mode==="cloud"?"cloud":"account"):(mode==="cloud"||mode==="account"?"login":mode);
+  const navigate=(next:CloudWorkspaceMode)=>{if(!blocked){setMessage("");setInput("");onModeChange(next);}};
+  const destinations:readonly [CloudWorkspaceMode,string][]=connected
+    ? [["account",accountTitle],["cloud",title]]
+    : [["login",signInTitle],["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)],["legacy",cloudAccountRecoveryTitle(language)]];
+  return <section className="snapvere-account-dialog-body" aria-busy={busy||syncRunning}>
+    <nav className="snapvere-account-tabs" aria-label={accountTitle}>
+      {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
+        aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
+    </nav>
+    {view!=="cloud"&&<CloudAccountPanel key={connected?accountId:"signed-out"} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+      execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>}
+    {(view==="login"||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>}
+    {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className={button} disabled={busy||disabled||syncRunning||!/^[0-9a-f]{64}$/.test(input)} onClick={()=>void run(async signal=>{
@@ -86,9 +95,9 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
         await connect(secret,signal);
       })}>{load}</button>
     </div>
-    </details>}
+    </section>}
     <div className="mt-2 flex flex-wrap gap-2">
-      {connected&&mode==="cloud"&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
+      {connected&&view==="cloud"&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
         const media=await listCloudMedia(token.current,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
         signal.throwIfAborted();setFiles(media);
       })}>{load}</button>}
@@ -101,9 +110,8 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
       })}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
-    <div hidden={mode!=="cloud" && connected}>
+    {connected&&view==="cloud"&&<section aria-label={title}>
     {connected&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
-    {connected&&files===null&&<p role="status" className="mt-2 text-muted">{failed}</p>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>
@@ -122,8 +130,8 @@ export default function CloudLibraryPanel({language,disabled,items,expanded,mode
       })}>{download}</button>
       <CloudMediaLinkPanel language={language} disabled={busy||disabled||syncRunning} execute={run} fileId={file.id} token={token.current} change={cloudLinkChange}/>
     </div>)}
-    </div>
+    </section>}
     {busy&&total>0&&<progress className="mt-2 w-full" aria-label={download} value={progress} max={total}/>}
     {message&&<p role="status" className="mt-2 text-xs">{message}</p>}
-  </details>;
+  </section>;
 }
