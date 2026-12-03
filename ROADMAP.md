@@ -183,3 +183,12 @@ Native destination remediation: Cloud copy uses a duplicated approved directory 
 Critical native transfer remediation: serialize child IPC authorization with operation and revocation, keeping replacement/stop cleanup inside the session lock. Prevents the check/use gap in Cloud copy transfer handles. Existing native approval and expiry remain unchanged. Background service, E2EE, signed update activation and release acceptance remain open.
 
 Native update download admission now independently authenticates the signed catalog envelope with the existing locked Ed25519 library and build-provisioned public key plus DER fingerprint. Renderer-supplied filename/length/hash/version cannot override the signed package. No production trust anchor, execution, activation, rollback or new automatic update permission is introduced. Exact native CI pending.
+
+## v1.0.8 candidate — media integrity and indexing
+
+Baseline: v1.0.7 was published on 2026-12-03 21:14 UTC, with eight release assets. PR #78 merged; main 73155194a2cbb4c5e708705b5cb72600da2adf2f. The eight latest main workflow runs inspected were successful (including quality 47195796621, release 47195796811 and previews 47195796579). These are baseline results, not evidence for the new candidate.
+
+- Shared open-handle source stamp checks size, file type and modification time before and after bounded SHA-256 and image reads. MP4 HEAD and GET reject a changed source and revoke the stream. This is best-effort concurrent modification detection, not cryptographic proof against timestamp-preserving external writers.
+- Library index pagination consumes only the next native-issued cursor for the current gallery revision. Skipped and replayed pages cannot manufacture a completed scan; restarting starts at the beginning. No original media or schema is modified.
+- Three Rust regressions cover source metadata changes, MP4 HEAD invalidation and index cursor progression. New exact-revision native execution is pending.
+- Existing locale inventory is 12, not the required 24. Prior 10,000-file acceptance used PNGs, not a mixed native UI library. Full source/semantic clone audit, Windows/Linux physical acceptance, production Cloud, 24 locales and all 30 phase exits remain open. No version bump, merge, or release until the candidate is verified.

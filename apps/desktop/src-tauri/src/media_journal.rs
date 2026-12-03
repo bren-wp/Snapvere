@@ -30,6 +30,8 @@ pub(crate) fn digest_opened_file(
     if size != expected {
         return Err("Media size differs from journal".into());
     }
+    let stamp = crate::media_source::SourceStamp::capture(&file, expected)
+        .map_err(|error| error.to_string())?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
     let mut remaining = expected;
@@ -44,11 +46,10 @@ pub(crate) fn digest_opened_file(
         hasher.update(&buffer[..count]);
         remaining -= count as u64;
     }
-    if file.read(&mut buffer[..1]).map_err(|e| e.to_string())? != 0
-        || file.metadata().map_err(|e| e.to_string())?.len() != expected
-    {
+    if file.read(&mut buffer[..1]).map_err(|e| e.to_string())? != 0 {
         return Err("Media changed during verification".into());
     }
+    stamp.verify(&file).map_err(|error| error.to_string())?;
     Ok((file, format!("{:x}", hasher.finalize())))
 }
 

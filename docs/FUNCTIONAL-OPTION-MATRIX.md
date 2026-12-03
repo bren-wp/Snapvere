@@ -68,3 +68,12 @@ Hosted playback security: signed cookie binds player selector, original capabili
 Critical native destination repair: Cloud copy duplicates the approved live directory handle instead of reopening its internal Linux /proc/self/fd path. Existing copies are verified through the pinned handle. Cloud and update sinks retain the pinned destination throughout verification and no-clobber publication; Linux directory entries are synchronized. Native regression covers renamed destination and replacement directory. Windows power-loss and real installer activation remain unverified. CI pending.
 
 Native copy authorization race remediation: child read/write/finish runs under the same session mutex as expiry checks, session replacement and revocation. Once stop returns, old child handles are closed; a previously authorized in-flight operation may complete before stop. Independent manual transfers retain their existing token checks. Regression added for mutex ownership and expired child scope. Native CI pending.
+
+## v1.0.8 candidate — media integrity and indexing
+
+Baseline: v1.0.7 was published on 2026-12-03 21:14 UTC, with eight release assets. PR #78 merged; main 73155194a2cbb4c5e708705b5cb72600da2adf2f. The eight latest main workflow runs inspected were successful (including quality 47195796621, release 47195796811 and previews 47195796579). These are baseline results, not evidence for the new candidate.
+
+- Shared open-handle source stamp checks size, file type and modification time before and after bounded SHA-256 and image reads. MP4 HEAD and GET reject a changed source and revoke the stream. This is best-effort concurrent modification detection, not cryptographic proof against timestamp-preserving external writers.
+- Library index pagination consumes only the next native-issued cursor for the current gallery revision. Skipped and replayed pages cannot manufacture a completed scan; restarting starts at the beginning. No original media or schema is modified.
+- Three Rust regressions cover source metadata changes, MP4 HEAD invalidation and index cursor progression. New exact-revision native execution is pending.
+- Existing locale inventory is 12, not the required 24. Prior 10,000-file acceptance used PNGs, not a mixed native UI library. Full source/semantic clone audit, Windows/Linux physical acceptance, production Cloud, 24 locales and all 30 phase exits remain open. No version bump, merge, or release until the candidate is verified.

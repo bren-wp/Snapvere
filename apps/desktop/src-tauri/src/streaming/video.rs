@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
+
+use crate::media_source::SourceStamp;
 use tauri::http::{Request, Response};
 
 const CHUNK: u64 = 2 * 1024 * 1024;
@@ -13,18 +15,17 @@ const MAX_SESSIONS: usize = 4;
 struct Session {
     file: File,
     size: u64,
-    modified: SystemTime,
+    stamp: SourceStamp,
     expires: Instant,
 }
 static SESSIONS: LazyLock<Mutex<HashMap<String, Session>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
-    if expected == 0 || metadata.len() != expected {
-        return Err("Media size changed".into());
+    if expected == 0 {
+        return Err("Empty media".into());
     }
-    let modified = metadata.modified().map_err(|error| error.to_string())?;
+    let stamp = SourceStamp::capture(&file, expected).map_err(|error| error.to_string())?;
     let token = uuid::Uuid::new_v4().to_string();
     let mut sessions = SESSIONS.lock().map_err(|error| error.to_string())?;
     sessions.retain(|_, session| session.expires > Instant::now());
@@ -36,7 +37,7 @@ pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
         Session {
             file,
             size: expected,
-            modified,
+            stamp,
             expires: Instant::now() + TTL,
         },
     );
@@ -81,10 +82,7 @@ fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
 }
 
 fn read(session: &mut Session, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
-    let metadata = session.file.metadata()?;
-    if metadata.len() != session.size || metadata.modified()? != session.modified {
-        return Err(std::io::Error::other("Media changed"));
-    }
+    session.stamp.verify(&session.file)?;
     let count = end - start + 1;
     if count > CHUNK || end >= session.size {
         return Err(std::io::Error::other("Invalid range"));
@@ -92,10 +90,7 @@ fn read(session: &mut Session, start: u64, end: u64) -> std::io::Result<Vec<u8>>
     let mut bytes = vec![0; count as usize];
     session.file.seek(SeekFrom::Start(start))?;
     session.file.read_exact(&mut bytes)?;
-    let metadata = session.file.metadata()?;
-    if metadata.len() != session.size || metadata.modified()? != session.modified {
-        return Err(std::io::Error::other("Media changed"));
-    }
+    session.stamp.verify(&session.file)?;
     Ok(bytes)
 }
 
@@ -126,6 +121,10 @@ pub(crate) fn respond(home: bool, request: &Request<Vec<u8>>) -> Response<Vec<u8
     let Some(session) = sessions.get_mut(token) else {
         return error(404);
     };
+    if session.stamp.verify(&session.file).is_err() {
+        sessions.remove(token);
+        return error(409);
+    }
     let size = session.size;
     let header = request.headers().get("Range");
     let range_header = match header {
@@ -191,6 +190,29 @@ mod tests {
         assert!(range(Some("bytes=0-1,4-5"), size).is_none());
         assert!(range(Some("bytes=5-3"), size).is_none());
         assert!(range(Some("bytes=-0"), size).is_none());
+    }
+
+    #[test]
+    fn head_rejects_changed_media_and_revokes_stream() {
+        use std::time::UNIX_EPOCH;
+
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"original").unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_600_000_000))
+            .unwrap();
+        let writer = file.try_clone().unwrap();
+        let token = open(file, 8).unwrap();
+        let request = Request::builder()
+            .method("HEAD")
+            .uri(format!("/{token}"))
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(respond(true, &request).status(), 200);
+        writer
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+            .unwrap();
+        assert_eq!(respond(true, &request).status(), 409);
+        assert_eq!(respond(true, &request).status(), 404);
     }
 
     #[test]
