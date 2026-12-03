@@ -1,10 +1,10 @@
 # Snapvere — product roadmap and release acceptance
 
-Baseline: v1.0.3 is the last verified published release (eight assets). PR #71 merged into main at `93abc77c8c4f14b890b8ecb33d33cc9916269259`; its post-merge quality gates failed. The sole successor PR #74 targets v1.0.4. No production certification is implied by a merged PR or a compiled binary.
+Baseline: v1.0.4 was published on 2026-12-02 UTC with eight assets. PR #75 merged at `589662de714352a8dcb9f5d18c668e42cbb66e8f`; seven post-merge workflows reported success. The next development cycle targets v1.0.5 only after acceptance. Physical device and package installation coverage remains separately tracked.
 
 ## Product contract
 
-- Windows and Linux only; original Snapvere design, English primary, free single edition, offline capture/editor/library. No account, telemetry, mandatory server or automatic media upload. Preserve existing user data and upstream license rights.
+- Windows and Linux only; original Snapvere design, English primary, one free local edition, offline capture/editor/library. No required account, telemetry, mandatory server or automatic media upload. Optional Snapvere Cloud may add explicitly opted-in paid hosted capabilities without restricting existing local or sharing tools. Preserve existing user data and upstream license rights.
 - Keep one active development PR. Never disable a test, suppress a security finding, misrepresent a placeholder as functionality, or publish a package that did not pass its exact-revision gate.
 - Capture and recording use real native devices; every visible control must have a working handler, validated input, progress, failure and cancellation states where applicable. Unavailable capabilities are clearly disclosed.
 - Recording must support short and long sessions, with an explicit optional timer, streaming encoders and no arbitrary product-level file-size or duration cap. Storage capacity, filesystem limits, codec limits, RAM, CPU/GPU and failure handling remain real constraints. Do not remove resource limits on untrusted decoding, IPC payloads or image allocation; use streaming/seekable readers for large media instead.
@@ -31,7 +31,7 @@ Each phase is open until its exit evidence is attached to the exact commit and v
 | 14 Recording studio | Device selection, levels, presets, annotations, privacy masks, cursor zoom | Actual encoded frames, 2× zoom at edges, privacy redaction before zoom, real audio levels |
 | 15 Native P2P sharing | Explicit consent, authenticated transport, cancel/retry, receiving integrity | Cross-network real transfer, no plaintext storage on server, abuse/timeout tests |
 | 16 Link shortener | Consistent app and snpv.re create/manage/revoke, validation and expiry | Real HTTPS round trip, no open redirect abuse, token and rate-limit tests |
-| 17 Free single edition | Remove paid restrictions, retired entitlement UI and code; preserve provenance | Distribution inspection, all features accessible without subscription |
+| 17 Free local edition and optional Cloud | Keep all existing local tools and sharing free; design separate hosted authentication, subscriptions, quotas and consent boundaries | Offline entitlement independence, explicit opt-in, cancellation, privacy and verified hosted acceptance; no Cloud claims before deployment |
 | 18 Encrypted backup | Native authenticated streaming backup of DB, settings and media | Large-file backup, wrong key rejection, tamper detection and recovery-key export |
 | 19 Transactional restore | Independent recovery catalog, atomic staging/rollback and writer coordination | Crash interruption, disk full, existing user files and authenticated restore tests |
 | 20 Signed updater | Independent native trust anchor, signed catalog, staged packages, anti-rollback | Wrong signer, stale version, substitution, interrupted install/rollback; no auto-execution of untrusted artifacts |
@@ -44,7 +44,7 @@ Each phase is open until its exit evidence is attached to the exact commit and v
 | 27 Web acceptance | Original design on snapvere.com, snpv.re and update.snapvere.com | Deployment integrity, CSP, HTTPS, real download and short-link flows |
 | 28 Native functional acceptance | All option matrix rows tested, especially reported recording failure | Physical single and dual-monitor sessions, MP4/GIF, pause/resume/stop, saved file and preview; no false pass |
 | 29 CI/CD & distribution | Exact-commit build, test, signing, packaging, architecture matrix | Platform-specific artifacts and checksums, clean install/upgrade/uninstall and portable tests |
-| 30 Verified release | Publish only after gates; independently confirm tag, release assets, checksums and install | v1.0.4 release URL, exact commit and downloaded verified packages; later versions only after equivalent evidence |
+| 30 Verified release | Publish only after gates; independently confirm tag, release assets, checksums and install | v1.0.5 or later release URL, exact commit and downloaded verified packages |
 
 ## Recording and large media acceptance
 
@@ -58,7 +58,7 @@ The currently published baseline contains Windows x64 EXE setup/MSI/portable, Li
 
 | Target | Required packages and verification | Current release state |
 |---|---|---|
-| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing baseline; 1.0.4 pending |
+| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.4 baseline; next acceptance pending |
 | Windows 10 x86 (32-bit/i686) | EXE, MSI where toolchain supports it, portable; memory bounds, 32-bit native APIs | Planned; no verified package |
 | Windows 11 ARM64 | Native ARM64 EXE/MSI/portable where supported; real ARM device and codec tests | Planned; no verified package |
 | Windows 7 SP1, 8, 8.1 | Separate audited legacy runtime/backend, per-OS x86/x64 installer and portable where feasible | Unsupported by current verified build |
@@ -82,4 +82,50 @@ Before enabling each locale, inventory core/general/editor/help/feedback/misc ke
 
 ## Release gate and audit evidence
 
-First repair the post-merge failures: exact CSP hashes in both host configurations, Rust format, then full quality, screenshot, native update authentication, differential package, and web acceptance. Do not publish from a failing revision. Require actual physical capture acceptance before describing the reported issue as resolved. See [audit register](docs/AUDIT-2026-12-01-v1.0.4.md), [QA](docs/TASK-BREAKDOWN.md), [specification](docs/SPECIFICATION.md) and [source provenance](SOURCE-PROVENANCE.md). Keep a single active PR and record each finding, fix, test, commit and remaining blocker. 
+Require successful exact-revision quality, screenshot, native update authentication, differential package, and web acceptance; baseline workflows do not certify new changes. Do not publish from a failing revision. Require actual physical capture acceptance before describing the reported issue as resolved. See [audit register](docs/AUDIT-2026-12-01-v1.0.4.md), [QA](docs/TASK-BREAKDOWN.md), [specification](docs/SPECIFICATION.md) and [source provenance](SOURCE-PROVENANCE.md). Keep a single active PR and record each finding, fix, test, commit and remaining blocker. 
+
+## Media integrity and functional audit
+
+See [functional matrix](docs/FUNCTIONAL-OPTION-MATRIX.md) and [current audit](docs/AUDIT-2026-12-03-media-integrity.md). Persistent SHA-256 registration is implemented in schema v4; native acceptance is pending. Legacy rows remain unattested; do not silently rebaseline them. FTS5, filesystem import, full collection and duplicate workflows, 10,000 real media fixtures and hosted Cloud implementation remain open.
+
+### Indexed search and large-library acceptance
+
+Schema v5 adds FTS5 name/tag search with preserved literal fallback. The native 10,000-PNG fixture tests database pagination and file metadata; mixed-media, UI responsiveness and physical-device acceptance remain separate mandatory gates. v1.0.5 manifests and root lockfile entries are synchronized; do not merge until the remaining required gates pass.
+
+### Exact duplicate detection
+
+The properties dialog can request an explicit native read-only SHA-256 scan. Same-size candidates are bounded, indexed and prioritized by registered fingerprint; results report incomplete scans rather than claiming absence of duplicates. Whole-library duplicate management, perceptual matching, MP4 import and native acceptance remain required.
+
+### Filename templates and MP4 import
+
+Schema v6 persists a validated filename template with a required monotonic `{seq}` and optional UTC `{date}`; the default remains `Snapvere_{seq}`. Existing names remain untouched. Windows MP4 import uses real Media Foundation frame decoding and preserves original bytes up to the existing 64 MiB decoder limit. Linux MP4, streaming large-file import, full native acceptance and other unfinished phases are not waived.
+
+The third persisted Details layout displays real metadata and existing media actions. Independent local SQL acceptance over 10,000 physical PNG files completed in 3.114 seconds; see the audit for scope and limits. Mixed-media and native UI acceptance are still required.
+
+Visual comparison is now available for bounded PNG/JPEG/WebP first-frame candidates with explicit approximate-result and incomplete-scan notices. Full-library visual indexing, threshold evaluation, video similarity and all native acceptance gates remain open.
+
+### Persistent smart collections
+
+Schema v7 migrates existing smart-filter definitions to SQLite, preserving legacy storage and preventing replay after deletion. Native writes are restricted to Home and await committed results. User-defined manual membership collections, native visual verification and the remaining acceptance gates are still required.
+
+Batch metadata actions now support atomic add/remove tag and favorite changes for the existing 100-ID selection limit. Group filesystem operations, manual membership collections, native acceptance and other required phases remain open.
+
+Schema v8 adds manual user collections with stable UUID membership, atomic selection changes, full-library filter/pagination, and preservation of dormant membership when a media ID is temporarily absent. All remaining native acceptance, visual testing, cloud, streaming, localization and release gates still apply.
+
+Exact and visual comparison now supports successive bounded candidate batches rather than only the first 32 records. Continuation rejects changed gallery revision/reference bytes, and per-batch results remain explicitly scoped. Persistent visual indexing and native acceptance remain open.
+
+Schema v9 adds a persistent derived visual fingerprint cache that is reused only after current source SHA-256 verification. Single and batch duplication share the same streaming journal implementation. Batch results are per-file, not an atomic filesystem transaction; cancellation and remaining acceptance are still required.
+
+Batch move now uses a single native folder picker, same-volume relocation journals and per-file reporting; picker cancellation preserves the selection. Cross-volume move, batch deletion, active cancellation and native QA remain open.
+
+Batch removal now requires native consent for the exact selection and uses the existing per-file deletion journal. Batch duplication, move and removal support ticket-scoped cooperative stop at file transaction boundaries; completed operations are not rolled back. Cross-volume moves and mid-file cancellation still require dedicated acceptance.
+
+Schema v10 introduces an explicit full-library indexing pass with separate observed SHA-256 data and verified visual-cache population. Bounded pages expose failures and stop at page boundaries; indexing does not attest legacy content. Native mixed-media acceptance, indexed candidate optimization and large-file work remain open.
+
+Native drag-in now reuses the bounded media import journal; native drag-out offers copy-only registered gallery files through Windows Shell and GTK. Physical desktop drag acceptance, Linux Wayland behavior, large media and cross-volume recovery remain open.
+
+Schema v11 introduces journaled cross-volume relocation with retained source recovery copies and a shared 64 KiB digest-verifying copy primitive. Retention management, interruption recovery tests, native acceptance and disk-space reclamation remain open.
+
+Large-media MP4 playback now uses an expiring registered-ID native range capability and bounded 2 MiB responses; verify actual multi-GiB seeking and native playback before release.
+
+Optional Cloud now has a separately configured PHP storage API and browser dashboard, with operator-issued account tokens, quota and private storage. Real deployment, payment/registration, account recovery, desktop synchronization and security acceptance remain required.

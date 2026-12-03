@@ -281,7 +281,7 @@ pub(super) fn decode_copy_image_file(file: fs::File) -> Result<image::RgbaImage,
     decode_image_bytes(&bytes, expected)
 }
 
-fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, String> {
+pub(super) fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, String> {
     use std::io::Read;
 
     let size = usize::try_from(expected).map_err(estr)?;
@@ -298,7 +298,7 @@ fn read_image_source(mut file: fs::File, expected: u64) -> Result<Vec<u8>, Strin
     Ok(bytes)
 }
 
-fn decode_image_bytes(bytes: &[u8], expected: u64) -> Result<image::RgbaImage, String> {
+pub(super) fn decode_image_bytes(bytes: &[u8], expected: u64) -> Result<image::RgbaImage, String> {
     use std::io::Cursor;
 
     let mut header = image::ImageReader::new(Cursor::new(bytes))
@@ -346,6 +346,9 @@ pub(super) fn recover_preview(app: &AppHandle, id: &str) -> Result<String, Strin
     let digest = crate::media_journal::digest_bytes(&source);
     let path = path.to_str().ok_or("Invalid gallery path")?;
     let state = app.state::<AppState>();
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
     let cached = lock(&state.db)
         .cached_preview(id, path, size, &digest)
         .map_err(estr)?;

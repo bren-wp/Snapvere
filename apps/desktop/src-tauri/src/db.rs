@@ -10,6 +10,16 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod batch_metadata;
+mod collections;
+mod cross_moves;
+mod duplicates;
+mod manual_collections;
+mod media_index;
+mod naming;
+mod search;
+mod visual_index;
+
 pub struct Db {
     conn: Connection,
 }
@@ -67,7 +77,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=3).contains(&version),
+            (0..=11).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -132,9 +142,10 @@ impl Db {
     // Idempotent index maintenance also runs for already migrated galleries.
     // Never replay the ALTER TABLE statements for a schema-v2 database.
     fn ensure_gallery_indexes(&self) -> anyhow::Result<()> {
-        self.conn.execute_batch(
-            "BEGIN IMMEDIATE;
-             CREATE INDEX IF NOT EXISTS idx_screenshots_order
+        let tx = self.conn.unchecked_transaction()?;
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_screenshots_order
                  ON screenshots(created_at DESC, id DESC);
              DROP INDEX IF EXISTS idx_screenshots_created;
              CREATE INDEX IF NOT EXISTS idx_screenshots_name ON screenshots(name);
@@ -217,9 +228,23 @@ impl Db {
                  phase TEXT NOT NULL CHECK (phase IN ('recording', 'finalized'))
              );
              CREATE INDEX IF NOT EXISTS idx_screenshots_file_path ON screenshots(file_path);
-             PRAGMA user_version = 3;
-             COMMIT;",
+             CREATE TABLE IF NOT EXISTS media_integrity (
+                 screenshot_id TEXT PRIMARY KEY NOT NULL
+                     REFERENCES screenshots(id) ON DELETE CASCADE,
+                 digest TEXT NOT NULL CHECK (length(digest) = 64
+                     AND digest NOT GLOB '*[^0-9a-f]*')
+             );
+             CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);",
         )?;
+        search::ensure(&tx, version)?;
+        naming::ensure(&tx)?;
+        collections::ensure(&tx)?;
+        manual_collections::ensure(&tx)?;
+        visual_index::ensure(&tx)?;
+        media_index::ensure(&tx)?;
+        cross_moves::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 11)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -235,6 +260,8 @@ impl Db {
     /// Rezerviraj broj prije stvaranja datoteke. Broj se ne vraća nakon brisanja
     /// ili otkazivanja snimanja, tako da ponovni pokušaj ne prepisuje stare medije.
     pub(crate) fn reserve_media_name(&self) -> anyhow::Result<String> {
+        let template = self.media_name_template()?;
+        naming::validate(&template)?;
         let next: i64 = self.conn.query_row(
             "UPDATE media_name_sequence SET last_value = last_value + 1
              WHERE singleton = 1 AND last_value < 9223372036854775807
@@ -242,7 +269,11 @@ impl Db {
             [],
             |row| row.get(0),
         )?;
-        Ok(format!("Snapvere_{next}"))
+        naming::render(
+            &template,
+            next,
+            &chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        )
     }
 
     /// Record the intended output before any encoder creates it.
@@ -463,12 +494,46 @@ impl Db {
             );
             self.insert(shot)?;
         }
+        // Commit the verified registration fingerprint before retiring its journal.
+        let pending_digest: Option<String> = tx
+            .query_row(
+                "SELECT digest FROM pending_media WHERE id = ?1",
+                params![shot.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(digest) = pending_digest {
+            tx.execute(
+                "INSERT INTO media_integrity(screenshot_id, digest) VALUES (?1, ?2)
+                 ON CONFLICT(screenshot_id) DO NOTHING",
+                params![shot.id, digest],
+            )?;
+            self.check_media_digest(&shot.id, &digest)?;
+        }
         tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
         tx.execute(
             "DELETE FROM recording_lifecycle WHERE file_path = ?1 AND phase = 'finalized'",
             params![shot.file_path],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Legacy rows have no attested fingerprint. Never silently establish a
+    /// new baseline from potentially modified bytes.
+    pub(crate) fn check_media_digest(&self, id: &str, actual: &str) -> anyhow::Result<()> {
+        let expected: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT digest FROM media_integrity WHERE screenshot_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        anyhow::ensure!(
+            expected.as_deref().is_none_or(|digest| digest == actual),
+            "Media differs from its registered SHA-256; original retained"
+        );
         Ok(())
     }
 
@@ -541,6 +606,13 @@ impl Db {
             query.chars().count() <= 128,
             "Search query exceeds 128 characters"
         );
+        let collection_id = match category.strip_prefix("collection:") {
+            Some(id) => {
+                manual_collections::validate_id(id)?;
+                id
+            }
+            None => "",
+        };
         let category_sql = match category {
             "all" => "1",
             "images" => "NOT (s.source = 'recording' OR s.format = 'mp4')",
@@ -550,6 +622,7 @@ impl Db {
                 JOIN tags t ON t.id = f.tag_id
                 WHERE f.screenshot_id = s.id AND t.name = 'snapvere:favorite')"
             }
+            _ if !collection_id.is_empty() => "1",
             _ => anyhow::bail!("Invalid gallery category"),
         };
         // Literal wildcard behavior must stay identical to legacy gallery search.
@@ -564,21 +637,19 @@ impl Db {
             format!("%{escaped}%")
         };
         let cursor_sql = if cursor.is_some() {
-            format!("AND ({column}, s.id) {comparison} (?4, ?5)")
+            format!("AND ({column}, s.id) {comparison} (?5, ?6)")
         } else {
             String::new()
         };
+        let search_sql = search::clause(query.trim());
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
                       s.height, s.size_bytes, s.source, s.created_at, s.is_uploaded
                FROM screenshots s
                WHERE {category_sql}
-                 AND (?1 = '' OR s.name LIKE ?1 ESCAPE '\'
-                      OR EXISTS (
-                          SELECT 1 FROM screenshot_tags st
-                          JOIN tags t ON t.id = st.tag_id
-                          WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
-                      ))
+                 AND (?4 = '' OR EXISTS (SELECT 1 FROM manual_collection_members m
+                     WHERE m.collection_id = ?4 AND m.media_id = s.id))
+                 AND ({search_sql})
                  {cursor_sql}
                ORDER BY {column} {direction}, s.id {direction}
                LIMIT ?2 OFFSET ?3"#
@@ -586,10 +657,13 @@ impl Db {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
             Some((sort_value, id)) => stmt.query_map(
-                params![pattern, limit.min(500), 0, sort_value, id],
+                params![pattern, limit.min(500), 0, collection_id, sort_value, id],
                 Self::map_row,
             )?,
-            None => stmt.query_map(params![pattern, limit.min(500), offset], Self::map_row)?,
+            None => stmt.query_map(
+                params![pattern, limit.min(500), offset, collection_id],
+                Self::map_row,
+            )?,
         };
         let mut out = Vec::new();
         for row in rows {
@@ -725,6 +799,7 @@ impl Db {
                      'remote_id', s.remote_id, 'remote_slug', s.remote_slug,
                      'remote_url', s.remote_url, 'remote_expires_at', s.remote_expires_at,
                      'is_uploaded', s.is_uploaded,
+                     'media_digest', (SELECT digest FROM media_integrity WHERE screenshot_id = s.id),
                      'tags', json((SELECT json_group_array(t.name)
                          FROM screenshot_tags st JOIN tags t ON t.id = st.tag_id
                          WHERE st.screenshot_id = s.id))
@@ -830,6 +905,13 @@ impl Db {
             params![snapshot],
         )?;
         anyhow::ensure!(inserted == 1, "Missing restored record");
+        // Old quarantine snapshots lack this field; leave them unattested.
+        tx.execute(
+            "INSERT INTO media_integrity(screenshot_id, digest)
+             SELECT ?1, json_extract(?2, '$.media_digest')
+             WHERE json_extract(?2, '$.media_digest') IS NOT NULL",
+            params![job.id, snapshot],
+        )?;
         tx.execute(
             "INSERT INTO tags(name)
              SELECT DISTINCT value FROM json_each(?1, '$.tags')
@@ -930,25 +1012,7 @@ impl Db {
 
     /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
     pub(crate) fn set_favorite(&self, id: &str, favorite: bool) -> anyhow::Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        let available: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM screenshots s WHERE s.id = ?1
-                AND NOT EXISTS (SELECT 1 FROM pending_deletions p WHERE p.id = s.id))",
-            params![id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(available, "Gallery item is unavailable");
-        if favorite {
-            self.add_tag(id, "snapvere:favorite")?;
-        } else {
-            tx.execute(
-                "DELETE FROM screenshot_tags WHERE screenshot_id = ?1
-                    AND tag_id = (SELECT id FROM tags WHERE name = 'snapvere:favorite')",
-                params![id],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
+        self.change_batch_tag(&[id.to_owned()], "snapvere:favorite", favorite)
     }
 
     /// Load tags for one page using one SQL query (avoids N+1 tag lookups).
@@ -1028,6 +1092,247 @@ mod gallery_tests {
         }
     }
     #[test]
+    fn cross_volume_copy_commits_original_identity_and_retains_recovery_source(
+    ) -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        #[cfg(target_os = "linux")]
+        let target = tempfile::tempdir_in("/dev/shm").or_else(|_| tempfile::tempdir())?;
+        #[cfg(windows)]
+        let target = tempfile::tempdir()?;
+        let source_root = root.path().canonicalize()?;
+        let target_root = target.path().canonicalize()?;
+        let path = source_root.join("original.png");
+        let bytes = vec![7_u8; 300_000];
+        std::fs::write(&path, &bytes)?;
+        let db_path = source_root.join("gallery.sqlite");
+        let db = Db::open(&db_path)?;
+        let mut item = shot("cross", 123);
+        item.file_path = path.to_str().unwrap().to_owned();
+        item.size_bytes = bytes.len() as u64;
+        db.insert(&item)?;
+        let (file, digest) = crate::media_journal::digest_file(&path, item.size_bytes)
+            .map_err(anyhow::Error::msg)?;
+        let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+        drop(file);
+        let destination = target_root.join("original.png");
+        let job = crate::media_journal::RenameIntent {
+            id: item.id.clone(),
+            source: item.file_path.clone(),
+            destination: destination.to_str().unwrap().to_owned(),
+            name: item.name.clone(),
+            digest,
+            identity,
+        };
+        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes)?;
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&destination)?, bytes);
+        assert_eq!(db.get("cross")?.unwrap().file_path, job.destination);
+        assert!(!db.has_pending_rename("cross")?);
+        let backup: String = db.conn.query_row(
+            "SELECT recovery_path FROM retained_cross_volume_sources WHERE media_id='cross'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(std::fs::read(backup)?, bytes);
+        drop(db);
+        assert_eq!(
+            Db::open(&db_path)?.get("cross")?.unwrap().file_path,
+            job.destination
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn naming_template_survives_reopen_without_resetting_sequence() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        {
+            let db = Db::open(&path)?;
+            assert_eq!(db.reserve_media_name()?, "Snapvere_1");
+            db.set_media_name_template("Work_{seq}")?;
+            assert_eq!(db.reserve_media_name()?, "Work_2");
+            assert!(db.set_media_name_template("../{seq}").is_err());
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.media_name_template()?, "Work_{seq}");
+        assert_eq!(db.reserve_media_name()?, "Work_3");
+        db.set_media_name_template("Snapvere_{seq}")?;
+        assert_eq!(db.reserve_media_name()?, "Snapvere_4");
+        Ok(())
+    }
+
+    #[test]
+    fn library_index_pages_and_observed_digests_are_not_attestations() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        for i in 0..70 {
+            db.insert(&shot(&format!("item-{i:03}"), i))?;
+        }
+        let revision = db.gallery_revision()?;
+        let (total, processed, first) = db.index_page("")?;
+        assert_eq!((total, processed, first.len()), (70, 0, 32));
+        let (_, processed, second) = db.index_page(&first.last().unwrap().id)?;
+        assert_eq!((processed, second.len()), (32, 32));
+        let (_, processed, last) = db.index_page(&second.last().unwrap().id)?;
+        assert_eq!((processed, last.len()), (64, 6));
+        let digest = "a".repeat(64);
+        db.store_observed_digest("item-000", &digest)?;
+        assert_eq!(db.gallery_revision()?, revision);
+        let attested: i64 = db.conn.query_row(
+            "SELECT count(*) FROM media_integrity WHERE screenshot_id = 'item-000'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(attested, 0);
+        let actual: String = db.conn.query_row(
+            "SELECT digest FROM observed_media_digests WHERE media_id = 'item-000'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(actual, digest);
+        db.store_observed_digest("item-001", &digest)?;
+        assert_eq!(db.observed_duplicate_groups()?, (1, 2));
+        db.forget_observation("item-001")?;
+        assert_eq!(db.observed_duplicate_groups()?, (0, 0));
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'item-000'", [])?;
+        let count: i64 =
+            db.conn
+                .query_row("SELECT count(*) FROM observed_media_digests", [], |row| {
+                    row.get(0)
+                })?;
+        assert_eq!(count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn visual_index_reopens_and_never_reuses_a_different_digest() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let digest = "a".repeat(64);
+        let pixels = vec![42_u8; 768];
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 100))?;
+            db.store_visual_fingerprint("a", &digest, 1.5, &pixels)?;
+            assert!(db
+                .cached_visual_fingerprint("a", &"b".repeat(64))?
+                .is_none());
+            assert!(db
+                .store_visual_fingerprint("a", &digest, 0.0, &pixels)
+                .is_err());
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.cached_visual_fingerprint("a", &digest)?,
+            Some((1.5, pixels))
+        );
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+        assert!(db.cached_visual_fingerprint("a", &digest)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn exact_duplicate_candidates_are_bounded_and_include_legacy() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let selected = shot("selected", 100);
+        db.insert(&selected)?;
+        for i in 0..40 {
+            db.insert(&shot(&format!("candidate-{i:02}"), i))?;
+        }
+        let mut different = shot("different", 1);
+        different.size_bytes = 99;
+        db.insert(&different)?;
+        let digest = "a".repeat(64);
+        db.conn.execute(
+            "INSERT INTO media_integrity(screenshot_id, digest) VALUES ('candidate-39', ?1)",
+            params![digest],
+        )?;
+        let (count, items) =
+            db.duplicate_candidates(&selected.id, selected.size_bytes, &digest, 0)?;
+        assert_eq!(count, 40);
+        assert_eq!(items.len(), 32);
+        assert_eq!(items[0].id, "candidate-39");
+        assert!(items.iter().all(|item| item.id != selected.id));
+        let (_, rest) = db.duplicate_candidates(&selected.id, selected.size_bytes, &digest, 32)?;
+        assert_eq!(rest.len(), 8);
+        assert!(rest
+            .iter()
+            .all(|item| !items.iter().any(|first| first.id == item.id)));
+        let (_, first_visual) = db.visual_candidates(&selected.id, 0)?;
+        let (_, rest_visual) = db.visual_candidates(&selected.id, 32)?;
+        assert!(rest_visual
+            .iter()
+            .all(|item| !first_visual.iter().any(|first| first.id == item.id)));
+        Ok(())
+    }
+
+    #[test]
+    fn manual_collection_membership_survives_reopen_and_media_recovery() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let id;
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 100))?;
+            db.insert(&shot("b", 200))?;
+            db.insert(&shot("c", 300))?;
+            let entry = db.create_manual_collection("Project")?;
+            id = entry.id;
+            let members = vec!["a".to_owned(), "b".to_owned()];
+            db.change_manual_members(&id, &members, true)?;
+            assert!(db
+                .change_manual_members(&id, &["c".into(), "missing".into()], true)
+                .is_err());
+            let category = format!("collection:{id}");
+            assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 2);
+            db.conn
+                .execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+            assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 1);
+        }
+        let db = Db::open(&path)?;
+        db.insert(&shot("a", 100))?;
+        let category = format!("collection:{id}");
+        let first = db.gallery_page_sorted("", &category, 1, 0, None, "newest")?;
+        assert_eq!(first[0].id, "b");
+        let rest = db.gallery_page_sorted("", &category, 10, 0, Some((200, "b")), "newest")?;
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].id, "a");
+        db.change_manual_members(&id, &["a".into()], false)?;
+        assert_eq!(db.list_manual_collections()?[0].count, 1);
+        db.remove_manual_collection(&id)?;
+        assert!(db.get("a")?.is_some());
+        assert!(db.get("b")?.is_some());
+        assert!(db.list_manual_collections()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn batch_metadata_is_atomic_and_idempotent() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("a", 100))?;
+        db.insert(&shot("b", 200))?;
+        let ids = vec!["a".to_owned(), "b".to_owned()];
+        let invalid = vec!["a".to_owned(), "missing".to_owned()];
+        assert!(db.change_batch_tag(&invalid, "work", true).is_err());
+        assert!(db.get("a")?.unwrap().tags.is_empty());
+        db.change_batch_tag(&ids, "work", true)?;
+        db.change_batch_tag(&ids, "work", true)?;
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
+        assert!(db.change_batch_tag(&invalid, "work", false).is_err());
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        let duplicate = vec!["a".to_owned(), "a".to_owned()];
+        assert!(db.change_batch_tag(&duplicate, "work", false).is_err());
+        db.change_batch_tag(&ids, "work", false)?;
+        assert!(db.get("a")?.unwrap().tags.is_empty());
+        assert!(db.get("b")?.unwrap().tags.is_empty());
+        db.change_batch_tag(&ids, "snapvere:favorite", true)?;
+        assert_eq!(db.gallery_page("", "favorites", 10, 0)?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn gallery_revision_tracks_commits_and_ignores_rollbacks() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let initial = db.gallery_revision()?;
@@ -1087,6 +1392,8 @@ mod gallery_tests {
         db.finish_media_intent(&media)?;
         assert_eq!(db.gallery_revision()?, revision);
         assert!(db.pending_media_after("")?.is_empty());
+        db.check_media_digest(&media.id, &"a".repeat(64))?;
+        assert!(db.check_media_digest(&media.id, &"b".repeat(64)).is_err());
         assert_eq!(db.gallery_page("", "all", 10, 0)?.len(), 1);
         let mut conflict = media.clone();
         conflict.id = "different-id".into();
@@ -1123,6 +1430,8 @@ mod gallery_tests {
         {
             let db = Db::open(&path)?;
             assert!(db.get(&good.id)?.is_some());
+            db.check_media_digest(&good.id, &digest)?;
+            assert!(db.check_media_digest(&good.id, &"0".repeat(64)).is_err());
             assert!(db.get(&changed.id)?.is_none());
             assert_eq!(db.pending_media_after("")?.len(), 1);
             assert!(changed_path.exists());
@@ -1498,6 +1807,95 @@ mod gallery_tests {
     }
 
     #[test]
+    fn fts_search_survives_migration_and_mutations() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("alpha", 100))?;
+        db.add_tag("alpha", "Project Delta")?;
+        db.conn.execute_batch(
+            "DROP TRIGGER gallery_name_fts_insert;
+             DROP TRIGGER gallery_name_fts_update;
+             DROP TRIGGER gallery_name_fts_delete;
+             DROP TRIGGER gallery_tag_fts_insert;
+             DROP TRIGGER gallery_tag_fts_update;
+             DROP TRIGGER gallery_tag_fts_delete;
+             DROP TABLE gallery_name_fts;
+             DROP TABLE gallery_tag_fts;
+             PRAGMA user_version = 4;",
+        )?;
+        db.migrate()?;
+        assert_eq!(db.gallery_page("ALPHA", "all", 10, 0)?.len(), 1);
+        assert_eq!(db.gallery_page("Delta", "all", 10, 0)?.len(), 1);
+        db.conn.execute_batch(
+            "UPDATE screenshots SET name = 'Renamed' WHERE id = 'alpha';
+             UPDATE tags SET name = 'Project Gamma' WHERE name = 'Project Delta';",
+        )?;
+        assert!(db.gallery_page("Delta", "all", 10, 0)?.is_empty());
+        assert!(db.gallery_page("alpha", "all", 10, 0)?.is_empty());
+        assert_eq!(db.gallery_page("Gamma", "all", 10, 0)?.len(), 1);
+        assert_eq!(db.gallery_page("Renamed", "all", 10, 0)?.len(), 1);
+        db.conn.execute_batch("VACUUM;")?;
+        assert_eq!(db.gallery_page("Renamed", "all", 10, 0)?.len(), 1);
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'alpha'", [])?;
+        assert!(db.gallery_page("Renamed", "all", 10, 0)?.is_empty());
+        assert!(db.gallery_page("Gamma", "all", 10, 0)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn gallery_pages_ten_thousand_real_png_files() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        {
+            let db = Db::open(&path)?;
+            let tx = db.conn.unchecked_transaction()?;
+            for i in 0..10_000_u32 {
+                let mut item = shot(&format!("asset-{i:05}"), i64::from(i));
+                let file = folder.path().join(format!("{}.png", item.id));
+                let color = image::Rgba([i as u8, (i >> 8) as u8, 0, 255]);
+                image::RgbaImage::from_pixel(4, 4, color).save(&file)?;
+                item.file_path = file.to_string_lossy().into_owned();
+                item.size_bytes = std::fs::metadata(&file)?.len();
+                db.insert(&item)?;
+                if i % 10 == 0 {
+                    db.add_tag(&item.id, "project-alpha")?;
+                }
+            }
+            tx.commit()?;
+        }
+        let db = Db::open(&path)?;
+        let mut cursor = None;
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let page = db.gallery_page_after(
+                "asset",
+                "images",
+                120,
+                0,
+                cursor
+                    .as_ref()
+                    .map(|(time, id): &(i64, String)| (*time, id.as_str())),
+            )?;
+            if page.is_empty() {
+                break;
+            }
+            for item in &page {
+                assert!(seen.insert(item.id.clone()));
+                assert_eq!(std::fs::metadata(&item.file_path)?.len(), item.size_bytes);
+            }
+            cursor = page.last().map(|item| (item.created_at, item.id.clone()));
+        }
+        assert_eq!(seen.len(), 10_000);
+        assert_eq!(db.gallery_page("project-alpha", "all", 500, 0)?.len(), 500);
+        assert_eq!(
+            db.gallery_page("project-alpha", "all", 500, 500)?.len(),
+            500
+        );
+        assert!(db.gallery_page("project-alpha", "all", 1, 1000)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn gallery_order_index_replaces_legacy_timestamp_index() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let index: String = db.conn.query_row(
@@ -1657,7 +2055,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 3);
+                assert_eq!(version, 11);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);
@@ -1676,6 +2074,25 @@ mod gallery_tests {
         // connections, leaving no real user data touched.
         let _ = std::fs::remove_dir_all(folder);
         result
+    }
+
+    #[test]
+    fn schema_v3_upgrade_preserves_legacy_media_without_inventing_digest() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("legacy-media", 100))?;
+        db.add_tag("legacy-media", "preserved")?;
+        db.conn
+            .execute_batch("DROP TABLE media_integrity; PRAGMA user_version = 3;")?;
+        db.migrate()?;
+        let legacy = db.get("legacy-media")?.expect("legacy media");
+        assert_eq!(legacy.tags, vec!["preserved"]);
+        let count: i64 = db
+            .conn
+            .query_row("SELECT count(*) FROM media_integrity", [], |row| row.get(0))?;
+        assert_eq!(count, 0);
+        db.check_media_digest(&legacy.id, &"b".repeat(64))?;
+        db.migrate()?;
+        Ok(())
     }
 
     #[test]

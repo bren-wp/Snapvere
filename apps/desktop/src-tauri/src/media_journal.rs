@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use crate::db::Db;
 use crate::models::Screenshot;
 
+pub(crate) mod cross_volume;
+
 pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -294,6 +296,7 @@ fn relocate_media(
     }
     anyhow::ensure!(!rename_exists(destination)?, "Destination already exists");
     let (file, digest) = digest_file(source, shot.size_bytes).map_err(anyhow::Error::msg)?;
+    db.check_media_digest(id, &digest)?;
     let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
     drop(file);
     let job = RenameIntent {
@@ -307,6 +310,12 @@ fn relocate_media(
         digest,
         identity,
     };
+    if cross_volume::different_volume(source, destination, &job.identity)? {
+        cross_volume::start(db, &job, shot.size_bytes)?;
+        return db
+            .get(id)?
+            .ok_or_else(|| anyhow::anyhow!("Moved media unavailable"));
+    }
     db.begin_rename(&job)?;
     if let Err(error) =
         crate::gallery_delete::relocate_verified(source, destination, &job.digest, &job.identity)
@@ -360,6 +369,9 @@ pub(crate) fn recover_renames(db: &Db) -> anyhow::Result<()> {
                         && source != destination,
                     "Invalid relocation intent"
                 );
+                if let Some(record) = db.cross_move(&job.id)? {
+                    return cross_volume::resume(db, &job, shot.size_bytes, &record);
+                }
                 if rename_exists(source)? {
                     // Ako izvor još postoji s istim identitetom, odustani od namjere.
                     // Nikada ne briši drugu datoteku koja se pojavila na odredištu.

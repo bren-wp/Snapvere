@@ -7,10 +7,18 @@
 //! bilo kojoj od njih zna blokirati petlju poruka ili paničariti u tuđem FFI kodu,
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
+mod batch_control;
 mod gallery_helpers;
 mod image_export;
+mod media_copy;
+mod media_drag;
+mod media_duplicates;
+mod media_import;
+mod media_index;
+mod media_recovery;
 mod pro_batch;
 mod record_windows;
+mod visual_similarity;
 
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
@@ -253,6 +261,32 @@ pub fn set_app_language(
         .map_err(estr)
 }
 
+/// Only Settings may read or update the persistent media naming template.
+#[tauri::command]
+pub fn get_media_name_template(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["settings"])?;
+    let state = app.state::<AppState>();
+    let template = lock(&state.db).media_name_template().map_err(estr)?;
+    Ok(template)
+}
+
+#[tauri::command]
+pub fn set_media_name_template(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    template: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["settings"])?;
+    let state = app.state::<AppState>();
+    lock(&state.db)
+        .set_media_name_template(&template)
+        .map_err(estr)?;
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn language_codes_are_strictly_whitelisted() {
@@ -459,19 +493,29 @@ fn save_to_gallery(
     quality: u8,
 ) -> Result<Screenshot, String> {
     let bytes = capture::encode(img, format, quality).map_err(estr)?;
+    save_encoded_to_gallery(app, state, img, source, format.ext(), &bytes)
+}
 
+/// Shared registration for encoded captures and explicitly imported originals.
+fn save_encoded_to_gallery(
+    app: &AppHandle,
+    state: &State<AppState>,
+    img: &image::RgbaImage,
+    source: CaptureSource,
+    extension: &str,
+    bytes: &[u8],
+) -> Result<Screenshot, String> {
     let dir = gallery_dir(app)?;
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
-    let (name, path) =
-        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, format.ext())?;
+    let (name, path) = crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
     let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
         thumb_path: None,
         name,
-        format: format.ext().to_string(),
+        format: extension.to_owned(),
         width: img.width(),
         height: img.height(),
         size_bytes: bytes.len() as u64,
@@ -482,11 +526,11 @@ fn save_to_gallery(
     };
 
     let write_path = crate::media_journal::capture_write_path(&shot)?;
-    let digest = crate::media_journal::digest_bytes(&bytes);
+    let digest = crate::media_journal::digest_bytes(bytes);
     lock(&state.db)
         .begin_media_intent(&shot, &digest)
         .map_err(estr)?;
-    if let Err(error) = write_new_capture(&write_path, &bytes) {
+    if let Err(error) = write_new_capture(&write_path, bytes) {
         if let Err(cleanup) = lock(&state.db).cancel_media_intent(&shot.id) {
             log(&format!("Media intent cleanup failed: {cleanup}"));
         }
@@ -1491,6 +1535,43 @@ pub async fn import_clipboard_image(
     .map_err(|e| format!("Clipboard import worker failed: {e}"))?
 }
 
+/// Import an explicitly selected local image without re-encoding its bytes.
+#[tauri::command]
+pub async fn import_local_image(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<Screenshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        media_import::pick_image(&app, &window)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Trusted OS-originated drop; no renderer command accepts arbitrary import paths.
+pub(crate) fn native_media_hover(app: &AppHandle, entering: bool) {
+    media_drag::hover(app, entering);
+}
+
+pub(crate) fn native_media_drop(app: &AppHandle, paths: Vec<PathBuf>) {
+    media_drag::import_drop(app, paths);
+}
+
+/// Copy registered media into another application through the OS drag protocol.
+#[tauri::command]
+pub async fn drag_gallery_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    media_drag::start(app, window, ids).await
+}
+
 // ─────────────────────────── snimanje ekrana ───────────────────────────
 
 /// Pokreni snimanje. `region` je u koordinatama monitora (fizički px); bez njega
@@ -1976,6 +2057,95 @@ pub fn close_rec_hud(
 
 // ──────────────────────────────── galerija ────────────────────────────────
 
+/// Migrate the previous WebView collection catalog once, without deleting it.
+#[tauri::command]
+pub fn load_smart_collections(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    legacy: Vec<crate::models::SmartCollection>,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .import_smart_collections(&legacy)
+        .map_err(estr)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn save_smart_collection(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    collection: crate::models::SmartCollection,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .save_smart_collection(&collection)
+        .map_err(estr)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn remove_smart_collection(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    name: String,
+) -> Result<Vec<crate::models::SmartCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let state = app.state::<AppState>();
+    let result = lock(&state.db)
+        .remove_smart_collection(&name)
+        .map_err(estr)?;
+    Ok(result)
+}
+
+/// Native collection catalog and membership operations never mutate media files.
+#[tauri::command]
+pub fn list_manual_collections(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+) -> Result<Vec<crate::models::ManualCollection>, String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db).list_manual_collections().map_err(estr)
+}
+
+#[tauri::command]
+pub fn create_manual_collection(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    name: String,
+) -> Result<crate::models::ManualCollection, String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .create_manual_collection(name.trim())
+        .map_err(estr)
+}
+
+#[tauri::command]
+pub fn remove_manual_collection(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db).remove_manual_collection(&id).map_err(estr)
+}
+
+#[tauri::command]
+pub fn change_manual_collection_members(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+    ids: Vec<String>,
+    add: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .change_manual_members(&id, &ids, add)
+        .map_err(estr)
+}
+
 /// Home can reconcile a missed event without fetching the entire gallery.
 #[tauri::command]
 pub async fn get_gallery_revision(
@@ -2184,10 +2354,60 @@ pub async fn verify_gallery_media(
         }
         let (_, digest) =
             crate::media_journal::digest_file(Path::new(&shot.file_path), shot.size_bytes)?;
+        lock(&state.db)
+            .check_media_digest(&id, &digest)
+            .map_err(estr)?;
         Ok(digest)
     })
     .await
     .map_err(estr)?
+}
+
+/// Index one bounded page of the local library, without changing original files.
+#[tauri::command]
+pub async fn index_media_library(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    cursor: Option<crate::models::MediaIndexCursor>,
+) -> Result<crate::models::MediaIndexPage, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || media_index::scan(&app, cursor))
+        .await
+        .map_err(estr)?
+}
+
+/// Compare actual file bytes against same-size gallery candidates off the UI thread.
+#[tauri::command]
+pub async fn find_exact_media_duplicates(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    cursor: Option<crate::models::DuplicateScanCursor>,
+) -> Result<crate::models::DuplicateReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || media_duplicates::find(&app, &id, cursor))
+        .await
+        .map_err(estr)?
+}
+
+/// Compare decoded still-image content using a bounded local similarity scan.
+#[tauri::command]
+pub async fn find_similar_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    cursor: Option<crate::models::DuplicateScanCursor>,
+) -> Result<crate::models::DuplicateReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || visual_similarity::find(&app, &id, cursor))
+        .await
+        .map_err(estr)?
 }
 
 /// Stvori novu verificiranu kopiju s vlastitim rednim brojem i dnevnikom.
@@ -2202,76 +2422,73 @@ pub async fn duplicate_gallery_media(
         return Err("Invalid gallery media id".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        use std::io::{Read, Seek, SeekFrom};
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let state = app.state::<AppState>();
-        let original = {
-            let db = lock(&state.db);
-            if db.has_pending_rename(&id).map_err(estr)?
-                || db.pending_delete(&id).map_err(estr)?.is_some()
-            {
-                return Err("Media operation pending".into());
-            }
-            db.get(&id).map_err(estr)?.ok_or("Media unavailable")?
-        };
-        if original.size_bytes == 0 || original.size_bytes > 16 * 1024 * 1024 * 1024 {
-            return Err("Media exceeds duplication limit".into());
-        }
-        let source = Path::new(&original.file_path);
-        let extension = match original.format.as_str() {
-            "jpeg" => "jpg",
-            ext @ ("png" | "jpg" | "webp" | "gif" | "mp4") => ext,
-            _ => return Err("Unsupported media format".into()),
-        };
-        let dir = gallery_dir(&app)?;
-        fs::create_dir_all(&dir).map_err(estr)?;
-        let (name, destination) =
-            crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
-        let mut copy = original.clone();
-        copy.id = Uuid::new_v4().to_string();
-        copy.name = name;
-        copy.format = extension.to_owned();
-        copy.file_path = destination
-            .to_str()
-            .ok_or("Invalid destination path")?
-            .to_owned();
-        copy.thumb_path = None;
-        copy.created_at = Utc::now().timestamp_millis();
-        copy.is_uploaded = false;
-        copy.tags.clear();
-        let (mut reader, digest) = crate::media_journal::digest_file(source, original.size_bytes)?;
-        reader.seek(SeekFrom::Start(0)).map_err(estr)?;
-        let staged = if copy.source == CaptureSource::Recording.as_str() {
-            crate::media_journal::recording_write_path(&destination, &copy.id)?
-        } else {
-            crate::media_journal::capture_write_path(&copy)?
-        };
-        lock(&state.db)
-            .begin_media_intent(&copy, &digest)
-            .map_err(estr)?;
-        let mut writer = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged)
-            .map_err(estr)?;
-        let copied =
-            std::io::copy(&mut (&mut reader).take(copy.size_bytes), &mut writer).map_err(estr)?;
-        if copied != copy.size_bytes || reader.read(&mut [0_u8; 1]).map_err(estr)? != 0 {
-            return Err("Media changed during duplication".into());
-        }
-        writer.sync_all().map_err(estr)?;
-        drop(writer);
-        drop(reader);
-        crate::media_journal::publish_capture(&copy, &digest)?;
-        commit_gallery_registration(
-            &copy,
-            || lock(&state.db).finish_media_intent(&copy),
-            || notify_gallery_registration(&app, &copy),
-        )?;
-        Ok(copy)
+        media_copy::duplicate_one(&app, &id)
     })
     .await
     .map_err(estr)?
+}
+
+/// Duplicate each selected registered file using the same durable journal as a single copy.
+#[tauri::command]
+pub async fn duplicate_gallery_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+    operation_id: String,
+) -> Result<crate::models::BatchExportReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || media_copy::duplicate_batch(&app, &ids, &ticket))
+        .await
+        .map_err(estr)?
+}
+
+/// Move selected media to a single native-picker destination using per-file recovery journals.
+#[tauri::command]
+pub async fn move_gallery_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+    operation_id: String,
+) -> Result<crate::models::BatchExportReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        media_copy::move_batch(&app, &window, &ids, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Delete only the confirmed selection, preserving the per-media recovery protocol.
+#[tauri::command]
+pub async fn delete_gallery_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    ids: Vec<String>,
+    operation_id: String,
+) -> Result<crate::models::BatchExportReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    pro_batch::validate_ids(&ids)?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        media_copy::delete_batch(&app, &window, &ids, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Request a stop between completed per-file transactions.
+#[tauri::command]
+pub fn cancel_gallery_batch(
+    window: tauri::WebviewWindow,
+    operation_id: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    batch_control::cancel(&operation_id)
 }
 
 /// Obnovi ograničenu WebP minijaturu registrirane slike, GIF-a ili podržanog MP4-a.
@@ -2342,6 +2559,40 @@ pub async fn copy_media_image(
     })
     .await
     .map_err(|e| format!("copy task: {e}"))?
+}
+
+/// Issue a short-lived native stream capability for a registered MP4.
+#[tauri::command]
+pub async fn open_video_stream(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let shot = lock(&state.db)
+            .get(&id)
+            .map_err(estr)?
+            .ok_or("Media unavailable")?;
+        if shot.format != "mp4" {
+            return Err("Only MP4 can be streamed".into());
+        }
+        let (_, file) = media_path(&app, &id)?;
+        crate::streaming::video::open(file, shot.size_bytes)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn close_video_stream(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    crate::streaming::video::close(&token);
+    Ok(())
 }
 
 /// Read only a registered gallery item, never a caller-provided filesystem path.
@@ -2522,6 +2773,35 @@ pub async fn delete_screenshot(
     .map_err(estr)?
 }
 
+/// List retained cross-volume originals independently of current gallery rows.
+#[tauri::command]
+pub fn list_move_recovery(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    after: String,
+) -> Result<Vec<crate::models::RetainedMove>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !after.is_empty() && !media_recovery::valid_token(&after) {
+        return Err("Invalid recovery cursor".into());
+    }
+    let state = app.state::<AppState>();
+    let result = lock(&state.db).retained_move_page(&after).map_err(estr)?;
+    Ok(result)
+}
+
+/// Copy a verified retained source into a user-selected folder.
+#[tauri::command]
+pub async fn export_move_recovery(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    token: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || media_recovery::export(&app, &window, &token))
+        .await
+        .map_err(estr)?
+}
+
 /// Restore the latest removed capture only after native user confirmation.
 #[tauri::command]
 pub async fn restore_latest_quarantined_capture(
@@ -2591,6 +2871,21 @@ pub fn set_media_favorite(
         return Err("Invalid gallery media id".into());
     }
     lock(&state.db).set_favorite(&id, favorite).map_err(estr)
+}
+
+/// Change metadata for a bounded set of registered IDs in one transaction.
+#[tauri::command]
+pub fn change_batch_media_tag(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    ids: Vec<String>,
+    tag: String,
+    add: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .change_batch_tag(&ids, tag.trim(), add)
+        .map_err(estr)
 }
 
 /// Export selected registered gallery items to a folder chosen in the OS

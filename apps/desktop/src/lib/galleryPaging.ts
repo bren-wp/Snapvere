@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
-export type GalleryFilter = "all" | "images" | "videos" | "favorites";
+export type BaseGalleryFilter = "all" | "images" | "videos" | "favorites";
+export type GalleryFilter = BaseGalleryFilter | `collection:${string}`;
 const FAVORITE_TAG = "snapvere:favorite";
 export function isFavoriteMedia(tags: readonly string[]): boolean {
   return tags.includes(FAVORITE_TAG);
@@ -74,13 +75,14 @@ export function galleryPreviewPaths(thumbPath: string | null, filePath: string, 
   return [...new Set(candidates.filter((path): path is string => typeof path === "string" && path.trim().length > 0))];
 }
 
-export type GalleryLayout = "grid" | "list";
+export type GalleryLayout = "grid" | "list" | "details";
 const LAYOUT_KEY = "snapvere.gallery.layout";
 
 /** Pohrana izgleda ne smije spriječiti pokretanje biblioteke. */
 export function readGalleryLayout(storage?: Pick<Storage, "getItem">): GalleryLayout {
   try {
-    return (storage ?? localStorage).getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+    const value = (storage ?? localStorage).getItem(LAYOUT_KEY);
+    return value === "list" || value === "details" ? value : "grid";
   } catch {
     return "grid";
   }

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
-import { clipboardImportCopy } from "../lib/clipboardImportCopy";
+import { clipboardImportCopy, localImportCopy } from "../lib/clipboardImportCopy";
+import { dragCopy } from "../lib/dragCopy";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
@@ -13,6 +14,7 @@ import {
   Monitor,
   LayoutGrid,
   List,
+  FileText,
   RefreshCw,
   Undo2,
   Settings as SettingsIcon,
@@ -36,7 +38,7 @@ import {
   writeGalleryLayout,
   type GalleryLayout,
 } from "../lib/galleryPaging";
-import type { GalleryFilter } from "../lib/galleryPaging";
+import type { GalleryFilter, GallerySelection } from "../lib/galleryPaging";
 import { galleryStatusCopy } from "../lib/galleryStatusCopy";
 import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
@@ -49,11 +51,15 @@ import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
 import { summarizeProGallery } from "../lib/proInsights";
 import ProSavedWorkspace from "../components/ProSavedWorkspace";
-import { readCollections, readExportProfiles, saveCollection, saveExportProfile, deleteCollection, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
+import { readCollections, readExportProfiles, saveExportProfile, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
 import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
+import BatchMetadataActions from "../components/home/BatchMetadataActions";
+import ManualCollections from "../components/home/ManualCollections";
+import LibraryIndexPanel from "../components/home/LibraryIndexPanel";
+import MoveRecoveryPanel from "../components/home/MoveRecoveryPanel";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -82,7 +88,10 @@ export default function Home() {
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
   const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => STUDIO_ENABLED ? readProExportPreset() : "original");
   const proExportLock = useRef(false);
-  const [collections, setCollections] = useState(() => STUDIO_ENABLED ? readCollections() : []);
+  const activeFileBatch = useRef<string | null>(null);
+  const [collections, setCollections] = useState<SavedCollection[]>(() => STUDIO_ENABLED ? readCollections() : []);
+  const [collectionsReady, setCollectionsReady] = useState(false);
+  const [collectionsError, setCollectionsError] = useState(false);
   const [exportProfiles, setExportProfiles] = useState(() => STUDIO_ENABLED ? readExportProfiles() : []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -96,10 +105,23 @@ export default function Home() {
   const [captureBusy, setCaptureBusy] = useState(false);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
+  const importText = localImportCopy(language, nativeMp4Preview);
+  const dragText = dragCopy(language);
+  const [dropBusy, setDropBusy] = useState(false);
+  const [dropHover, setDropHover] = useState(false);
   const [nativeFileOperations, setNativeFileOperations] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
   const recoveryText = quarantineCopy(language);
+  useEffect(() => {
+    if (!STUDIO_ENABLED) return;
+    let active = true;
+    void ipc.loadSmartCollections(readCollections()).then(entries => {
+      if (!Array.isArray(entries)) throw new Error("Invalid smart collection catalog");
+      if (active) { setCollections(entries); setCollectionsReady(true); setCollectionsError(false); }
+    }).catch(() => { if (active) setCollectionsError(true); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let active = true;
     void ipc.getPlatformCapabilities().then((platform) => {
@@ -132,7 +154,7 @@ export default function Home() {
     setLoadingMore(false);
   }, []);
 
-  const applyCollection = (collection: SavedCollection) => {
+  const applyCollection = (collection: GallerySelection) => {
     if (proExportLock.current) return;
     const current = activeSelection.snapshot();
     if (current.query === collection.query && current.filter === collection.filter) return;
@@ -302,13 +324,19 @@ export default function Home() {
         }
       }),
       listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
+      listen<boolean>("snapvere:drop-busy", event => setDropBusy(event.payload)),
+      listen<boolean>("snapvere:drop-hover", event => setDropHover(event.payload)),
+      listen<{ imported: number; rejected: number }>("snapvere:drop-result", event => {
+        setToast(dragCopy(language).result + ": " + event.payload.imported + " · " + dragCopy(language).rejected + ": " + event.payload.rejected);
+        void load();
+      }),
       listen<string>("snapvere:toast", (e) => setToast(t(e.payload))),
       listen<string>("snapvere:recording-error", (e) => setRecordingError(e.payload)),
     ];
     return () => {
       subs.forEach((x) => void x.then((un) => un()).catch(() => undefined));
     };
-  }, [load, t, noteSaved]);
+  }, [load, t, language, noteSaved]);
 
   useEffect(() => {
     if (!toast) return;
@@ -351,6 +379,49 @@ export default function Home() {
       else setToast(proText.limit);
       return next;
     });
+  };
+
+  const changeBatchTag = async (tag: string, add: boolean) => {
+    if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      await ipc.changeBatchMediaTag([...proSelected], tag, add);
+      await load();
+    } finally {
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
+  };
+
+  const runBatchFileOperation = async (operation: "duplicate" | "move" | "delete") => {
+    if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
+    const operationId = crypto.randomUUID();
+    const ids = [...proSelected];
+    activeFileBatch.current = operationId;
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      const report = operation === "duplicate" ? await ipc.duplicateGalleryBatch(ids, operationId)
+        : operation === "move" ? await ipc.moveGalleryBatch(ids, operationId)
+        : await ipc.deleteGalleryBatch(ids, operationId);
+      if (report.cancelled && !report.items.length) return report;
+      const succeeded = new Set(report.items.filter(item => item.succeeded).map(item => item.id));
+      setProSelected(new Set(ids.filter(id => !succeeded.has(id))));
+      if (operation === "delete") {
+        setRecentSaved(previous => previous && succeeded.has(previous.id) ? null : previous);
+      }
+      await load();
+      return report;
+    } finally {
+      activeFileBatch.current = null;
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
+  };
+  const cancelFileBatch = async () => {
+    const operationId = activeFileBatch.current;
+    return operationId ? ipc.cancelGalleryBatch(operationId) : false;
   };
 
   const exportProSelection = async () => {
@@ -470,6 +541,25 @@ export default function Home() {
     } catch (error) {
       console.error("User-initiated clipboard import failed", error);
       setToast(clipboardText.failed);
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+
+  const importFromFile = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    try {
+      const shot = await ipc.importLocalImage();
+      if (!shot) return;
+      noteSaved(shot);
+      await load();
+      setToast(importText.saved);
+    } catch (error) {
+      console.error("Local image import failed", error);
+      setToast(importText.failed);
     } finally {
       captureLock.current = false;
       setCaptureBusy(false);
@@ -712,6 +802,10 @@ export default function Home() {
                 aria-label={galleryText.list} title={galleryText.list} aria-pressed={layout === "list"} onClick={() => changeLayout("list")}>
                 <List size={16} aria-hidden="true" />
               </button>
+              <button type="button" className={`snapvere-gallery-filter ${layout === "details" ? "is-active" : ""}`}
+                aria-label={galleryText.details} title={galleryText.details} aria-pressed={layout === "details"} onClick={() => changeLayout("details")}>
+                <FileText size={16} aria-hidden="true" />
+              </button>
             </div>
             {STUDIO_ENABLED && (
               <button type="button"
@@ -755,18 +849,41 @@ export default function Home() {
               <ClipboardPaste size={16} aria-hidden="true" />
               <span>{clipboardText.action}</span>
             </button>
+            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
+            </button>
+            <span role="status" className="text-xs text-muted">{dropBusy ? dragText.importing : dragText.drop}</span>
           </div>
         </div>
       </section>
 
       {STUDIO_ENABLED && !proBatchMode && (
         <div className="mx-5 mb-3">
-          <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy}
-            onSave={name => setCollections(saveCollection(name, activeSelection.snapshot()))}
+          <ProSavedWorkspace language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
+            unavailable={collectionsError}
+            saveDisabled={filter.startsWith("collection:")}
+            onSave={async name => {
+              const selection = activeSelection.snapshot();
+              if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
+              setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
+            }}
             onApply={applyCollection}
-            onDelete={name => setCollections(deleteCollection(name))} />
+            onDelete={async name => setCollections(await ipc.removeSmartCollection(name))} />
         </div>
       )}
+      {STUDIO_ENABLED && <div className="mx-5 mb-3">
+        <ManualCollections language={language} activeFilter={filter} disabled={loading || proExportBusy}
+          selected={proBatchMode ? [...proSelected] : []}
+          onApply={id => applyCollection({ query: "", filter: id ? `collection:${id}` : "all" })}
+          onChanged={load} />
+      </div>}
+      {STUDIO_ENABLED && !proBatchMode && <div className="mx-5 mb-3">
+        <LibraryIndexPanel language={language} disabled={loading || proExportBusy} />
+        <MoveRecoveryPanel language={language} disabled={loading || proExportBusy} />
+      </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
@@ -824,6 +941,10 @@ export default function Home() {
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
+          <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
+            onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
+            onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
+            onDelete={() => runBatchFileOperation("delete")} onCancel={cancelFileBatch} />
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}
@@ -910,7 +1031,7 @@ export default function Home() {
               <p className="truncate text-sm font-medium" title={hiddenRecent.name}>{hiddenRecent.name}</p>
               <p className="text-xs text-muted">{galleryText.outsideFilter}</p>
             </div>
-            <button type="button" disabled={proExportBusy} onClick={() => { applyCollection({ name: "", query: "", filter: "all" }); changeOrder("newest"); }}
+            <button type="button" disabled={proExportBusy} onClick={() => { applyCollection({ query: "", filter: "all" }); changeOrder("newest"); }}
               className="snapvere-btn-secondary shrink-0 rounded-full px-3 py-2 text-sm">{galleryText.showAll}</button>
           </section>
         )}
@@ -932,7 +1053,7 @@ export default function Home() {
         ) : visible.length === 0 ? (
           <EmptyGallery onCapture={captureRegion} hasQuery={!!query.trim() || filter !== "all"} />
         ) : (
-          <div className={layout === "list" ? "snapvere-manager-list" : "snapvere-manager-grid"}>
+          <div className={layout === "grid" ? "snapvere-manager-grid" : "snapvere-manager-list"}>
             {visible.map((s) => (
               <CaptureCard
                 key={s.id}
@@ -941,6 +1062,12 @@ export default function Home() {
                 nativeMp4={nativeMp4Preview}
                 onOpen={() => setViewId(s.id)}
                 onOpenMenu={() => setMediaActions(s)}
+                onDragOut={nativeFileOperations && !proExportBusy && !dropBusy ? async () => {
+                  try {
+                    const ids = proBatchMode && proSelected.has(s.id) ? [...proSelected] : [s.id];
+                    await ipc.dragGalleryMedia(ids);
+                  } catch { setToast(dragText.failed); }
+                } : undefined}
                 onFavorite={async favorite => {
                   try { await ipc.setMediaFavorite(s.id, favorite); await load(); }
                   catch { setToast(galleryText.favoriteFailed); }
@@ -997,6 +1124,13 @@ export default function Home() {
         />
       )}
 
+      {dropHover && <div role="status" aria-label={dragText.drop}
+        className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-black/55">
+        <div className="rounded-xl border border-accent bg-elevated px-6 py-5 text-center shadow-card">
+          <FolderOpen size={28} aria-hidden="true" className="mx-auto mb-2 text-accent" />
+          <p className="text-base font-semibold">{dragText.drop}</p>
+        </div>
+      </div>}
       {toast && <BrandToast message={toast} />}
     </WindowFrame>
   );

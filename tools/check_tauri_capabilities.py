@@ -70,6 +70,8 @@ protected_ipc = {
     "list_linux_audio_devices": ["settings"],
     "select_linux_audio_devices": ["settings"],
     "set_app_language": ["settings"],
+    "get_media_name_template": ["settings"],
+    "set_media_name_template": ["settings"],
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_overlay_recording_preferences": ["overlay"],
     "set_overlay_audio_preference": ["overlay"],
@@ -103,7 +105,16 @@ protected_ipc = {
     "begin_region_capture": ["home"],
     "capture_fullscreen": ["home"],
     "import_clipboard_image": ["home"],
+    "import_local_image": ["home"],
+    "drag_gallery_media": ["home"],
     "save_edited_image": ["overlay", "editor"],
+    "load_smart_collections": ["home"],
+    "save_smart_collection": ["home"],
+    "remove_smart_collection": ["home"],
+    "list_manual_collections": ["home"],
+    "create_manual_collection": ["home"],
+    "remove_manual_collection": ["home"],
+    "change_manual_collection_members": ["home"],
     "get_gallery_revision": ["home"],
     "list_screenshots": ["home"],
     "search_screenshots": ["home"],
@@ -111,14 +122,26 @@ protected_ipc = {
     "rename_gallery_media": ["home"],
     "move_gallery_media": ["home"],
     "verify_gallery_media": ["home"],
+    "index_media_library": ["home"],
+    "find_exact_media_duplicates": ["home"],
+    "find_similar_media": ["home"],
     "duplicate_gallery_media": ["home"],
+    "duplicate_gallery_batch": ["home"],
+    "move_gallery_batch": ["home"],
+    "delete_gallery_batch": ["home"],
+    "cancel_gallery_batch": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
+    "list_move_recovery": ["home"],
+    "export_move_recovery": ["home"],
     "add_tag": ["home"],
     "set_media_favorite": ["home"],
+    "change_batch_media_tag": ["home"],
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],
+    "open_video_stream": ["home"],
+    "close_video_stream": ["home"],
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],
@@ -172,6 +195,9 @@ print(f"Rust IPC origin boundary OK: {len(protected_ipc)} sensitive commands")
 delete_source = commands.split("pub async fn delete_screenshot(", 1)[1].split("#[tauri::command]", 1)[0]
 assert "crate::native_consent::confirm(" in delete_source and "if !confirmed" in delete_source
 assert delete_source.index("if !confirmed") < delete_source.index("crate::gallery_delete::delete(")
+batch_delete_source = (native_root / "commands" / "media_copy.rs").read_text(encoding="utf-8").split("pub(super) fn delete_batch(", 1)[1]
+assert "crate::native_consent::confirm(" in batch_delete_source and "if !confirmed" in batch_delete_source
+assert batch_delete_source.index("if !confirmed") < batch_delete_source.index("crate::gallery_delete::delete(")
 assert "dialog:allow-ask" not in home["permissions"]
 
 # Sharing original gallery bytes also requires trusted native confirmation.
@@ -193,3 +219,13 @@ assert "Ok(selected == ACCEPT_BUTTON)" in native_consent
 assert ".blocking_show()" in native_consent
 restore_source = commands.split("pub async fn restore_latest_quarantined_capture(", 1)[1].split("#[tauri::command]", 1)[0]
 assert restore_source.index("crate::native_consent::confirm(") < restore_source.index("if !confirmed") < restore_source.index("crate::gallery_delete::restore_quarantined(")
+
+# Drop paths originate only in the native WebView event; drag-out is ID-based.
+drag_source = (native_root / "commands" / "media_drag.rs").read_text(encoding="utf-8")
+assert "WebviewEvent::DragDrop" in registry and "commands::native_media_drop(" in registry
+assert 'webview.label() != "home"' in registry
+assert "media_import::import_path(" in drag_source and "gallery_helpers::media_path(" in drag_source
+assert "DROPEFFECT_COPY" in drag_source and "DragAction::COPY" in drag_source
+
+assert 'ctx.webview_label() == "home"' in registry
+assert 'register_asynchronous_uri_scheme_protocol("snapvere-media"' in registry

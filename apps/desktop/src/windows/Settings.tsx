@@ -20,6 +20,7 @@ import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
 import { DEFAULTS, normalizeSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
+import NamingSettings from "./settings/NamingSettings";
 import { version as appVersion } from "../../package.json";
 
 type Tab =
@@ -600,6 +601,7 @@ export default function Settings() {
 
         {tab === "save" && (
           <Section title={t("Save")}>
+            <NamingSettings language={language} />
             <Row label={t("Folder")}>
               <div className="flex items-center gap-2">
                 <code className="max-w-xs truncate rounded bg-elevated px-2 py-1 text-xs">{s.saveFolder}</code>

@@ -1,8 +1,8 @@
 // Snapvere by Brendigo
-import type { GallerySelection } from "./galleryPaging.ts";
+import type { BaseGalleryFilter, GallerySelection } from "./galleryPaging.ts";
 import { isProExportPreset, type ProExportPreset } from "./proSelection.ts";
 
-export type SavedCollection = GallerySelection & { name: string };
+export type SavedCollection = { name: string; query: string; filter: BaseGalleryFilter };
 export type SavedExportProfile = { name: string; preset: ProExportPreset };
 export const SAVED_LIMIT = 12;
 export const COLLECTION_KEY = "snapvere-pro-collections-v1";

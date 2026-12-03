@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Language } from "../lib/i18n";
 import { SAVED_LIMIT } from "../lib/proSavedWorkspaces";
 
@@ -18,34 +18,46 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Pametne zbirke", "Profili izvoza po meri", "Ime", "Shrani trenutno", "Odstrani", "Shranjevanje ni uspelo. Uporabite enolično ime (1–48 znakov) ali odstranite vnos."],
 };
 
-export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, onSave, onApply, onDelete }: {
-  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean;
-  onSave: (name: string) => void; onApply: (entry: T) => void; onDelete: (name: string) => void;
+export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, saveDisabled = false, onSave, onApply, onDelete }: {
+  language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean; saveDisabled?: boolean;
+  onSave: (name: string) => void | Promise<void>; onApply: (entry: T) => void; onDelete: (name: string) => void | Promise<void>;
 }) {
   const copy = labels[language] ?? labels.en;
   const [name, setName] = useState("");
   const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const blocked = disabled || busy;
+  const mutate = async (operation: () => void | Promise<void>, clearName: boolean) => {
+    if (lock.current || disabled) return;
+    lock.current = true;
+    setBusy(true);
+    setError(false);
+    try { await operation(); if (clearName) setName(""); }
+    catch { setError(true); }
+    finally { lock.current = false; setBusy(false); }
+  };
   const title = copy[kind === "collection" ? 0 : 1];
   const buttonClass = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return (
     <details className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">{title} · {entries.length}/{SAVED_LIMIT}</summary>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <input value={name} maxLength={48} disabled={disabled} aria-label={copy[2]}
+        <input value={name} maxLength={48} disabled={blocked || saveDisabled} aria-label={copy[2]}
           placeholder={copy[2]} onChange={event => { setName(event.target.value); setError(false); }}
           className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-        <button type="button" className={buttonClass} disabled={disabled || !name.trim() || entries.length >= SAVED_LIMIT}
-          onClick={() => { try { onSave(name); setName(""); setError(false); } catch { setError(true); } }}>{copy[3]}</button>
+        <button type="button" className={buttonClass} disabled={blocked || saveDisabled || !name.trim() || entries.length >= SAVED_LIMIT}
+          onClick={() => void mutate(() => onSave(name), true)}>{copy[3]}</button>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         {entries.map(entry => <div key={entry.name} className="flex max-w-full items-center gap-1 rounded-lg border border-border p-1">
-          <button type="button" className={buttonClass + " min-w-0 truncate"} disabled={disabled}
+          <button type="button" className={buttonClass + " min-w-0 truncate"} disabled={blocked}
             title={entry.name} onClick={() => onApply(entry)}>{entry.name}</button>
-          <button type="button" className={buttonClass} disabled={disabled} aria-label={copy[4] + ": " + entry.name}
-            onClick={() => { try { onDelete(entry.name); setError(false); } catch { setError(true); } }}>{copy[4]}</button>
+          <button type="button" className={buttonClass} disabled={blocked} aria-label={copy[4] + ": " + entry.name}
+            onClick={() => void mutate(() => onDelete(entry.name), false)}>{copy[4]}</button>
         </div>)}
       </div>
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{copy[5]}</p>}
+      {(error || unavailable) && <p role="alert" className="mt-2 text-xs text-danger">{copy[5]}</p>}
     </details>
   );
 }

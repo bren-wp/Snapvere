@@ -19,6 +19,7 @@ mod shortcuts;
 mod shutdown;
 mod startup;
 mod state;
+mod streaming;
 mod tray;
 mod tray_locale;
 mod update_download;
@@ -50,6 +51,12 @@ pub fn run() {
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webview_args);
 
     let app = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("snapvere-media", |ctx, request, responder| {
+            let home = ctx.webview_label() == "home";
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(streaming::video::respond(home, &request));
+            });
+        })
         // Keep login startup silent even if an instance is already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !startup::is_background_start(args) {
@@ -135,6 +142,8 @@ pub fn run() {
             commands::list_linux_audio_devices,
             commands::select_linux_audio_devices,
             commands::set_app_language,
+            commands::get_media_name_template,
+            commands::set_media_name_template,
             commands::get_capture_preferences,
             commands::get_overlay_recording_preferences,
             commands::set_overlay_audio_preference,
@@ -150,6 +159,8 @@ pub fn run() {
             commands::save_image_as,
             commands::copy_base64_to_clipboard,
             commands::import_clipboard_image,
+            commands::import_local_image,
+            commands::drag_gallery_media,
             commands::start_recording,
             commands::stop_recording,
             commands::cancel_recording,
@@ -164,6 +175,13 @@ pub fn run() {
             commands::get_crop_preview_packet,
             commands::acknowledge_crop_preview,
             commands::resume_crop_preview,
+            commands::load_smart_collections,
+            commands::save_smart_collection,
+            commands::remove_smart_collection,
+            commands::list_manual_collections,
+            commands::create_manual_collection,
+            commands::remove_manual_collection,
+            commands::change_manual_collection_members,
             commands::get_gallery_revision,
             commands::list_screenshots,
             commands::search_screenshots,
@@ -171,15 +189,27 @@ pub fn run() {
             commands::rename_gallery_media,
             commands::move_gallery_media,
             commands::verify_gallery_media,
+            commands::index_media_library,
+            commands::find_exact_media_duplicates,
+            commands::find_similar_media,
             commands::duplicate_gallery_media,
+            commands::duplicate_gallery_batch,
+            commands::move_gallery_batch,
+            commands::delete_gallery_batch,
+            commands::cancel_gallery_batch,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,
+            commands::list_move_recovery,
+            commands::export_move_recovery,
             commands::add_tag,
             commands::set_media_favorite,
+            commands::change_batch_media_tag,
             commands::open_media,
             commands::reveal_media,
             commands::copy_media_image,
             commands::copy_media_path,
+            commands::open_video_stream,
+            commands::close_video_stream,
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
@@ -201,6 +231,26 @@ pub fn run() {
         // ── window lifecycle: X na glavnom prozoru SAKRIJE (tray app), ne uništi ──
         // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home (tray klik,
         // hotkey, single-instance) više ne može vratiti. Pravi izlaz = tray "Quit".
+        .on_webview_event(|webview, event| {
+            if webview.label() != "home" {
+                return;
+            }
+            if let tauri::WebviewEvent::DragDrop(event) = event {
+                match event {
+                    tauri::DragDropEvent::Enter { .. } => {
+                        commands::native_media_hover(webview.app_handle(), true);
+                    }
+                    tauri::DragDropEvent::Leave => {
+                        commands::native_media_hover(webview.app_handle(), false);
+                    }
+                    tauri::DragDropEvent::Drop { paths, .. } => {
+                        commands::native_media_hover(webview.app_handle(), false);
+                        commands::native_media_drop(webview.app_handle(), paths.clone());
+                    }
+                    _ => {}
+                }
+            }
+        })
         .on_window_event(|window, event| {
             // Klik na sloj za crtanje ga aktivira i digne iznad HUD-a → HUD odmah natrag na vrh,
             // inače "Stop" ispod njega postane nedostupan (i svaki klik crta).

@@ -19,6 +19,83 @@ pub struct BatchExportReport {
     pub items: Vec<BatchExportItem>,
 }
 
+/// Saved full-library filter, independent of the loaded gallery page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SmartCollection {
+    pub name: String,
+    pub query: String,
+    pub filter: String,
+}
+
+/// User-owned manual collection; count includes only currently registered media.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualCollection {
+    pub id: String,
+    pub name: String,
+    pub count: u64,
+}
+
+/// A retained source is not an assertion that the backup is currently readable.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetainedMove {
+    pub token: String,
+    pub original_path: String,
+    pub destination: String,
+}
+
+/// Keyset continuation for an explicit full-library indexing pass.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaIndexCursor {
+    pub after_id: String,
+    pub revision: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaIndexPage {
+    pub total: u64,
+    pub processed: u64,
+    pub observed: u64,
+    pub visual: u64,
+    pub visual_unavailable: u64,
+    pub unavailable: u64,
+    pub candidate_groups: Option<u64>,
+    pub candidate_files: Option<u64>,
+    pub next: Option<MediaIndexCursor>,
+}
+
+/// Continuation bound to a gallery revision and current reference bytes.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DuplicateScanCursor {
+    pub offset: u32,
+    pub revision: String,
+    pub reference_digest: String,
+}
+
+/// Bounded, read-only duplicate scan. Counts apply to the current batch.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateReport {
+    pub candidates: u64,
+    pub checked: u64,
+    pub unavailable: u64,
+    pub matches: Vec<DuplicateMatch>,
+    pub offset: u32,
+    pub next: Option<DuplicateScanCursor>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateMatch {
+    pub id: String,
+    pub name: String,
+}
+
 /// Izlazni format slike.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -48,6 +125,7 @@ pub enum CaptureSource {
     Window,
     Recording,
     Clipboard,
+    Import,
 }
 
 impl CaptureSource {
@@ -58,6 +136,7 @@ impl CaptureSource {
             CaptureSource::Window => "window",
             CaptureSource::Recording => "recording",
             CaptureSource::Clipboard => "clipboard",
+            CaptureSource::Import => "import",
         }
     }
 }

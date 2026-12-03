@@ -34,6 +34,13 @@ TAURI_PREVIEW = r"""
   let nextCallback = 1;
   const callbacks = new Map();
   const eventCallbacks = new Map();
+  // In-memory native contract fixtures. These exercise React event handling,
+  // not native database durability; Rust integration tests cover that separately.
+  let smartCollections = [];
+  let importedCollections = false;
+  let nameTemplate = "Snapvere_{seq}";
+  let manualCollections = [];
+  const manualMembers = new Map();
   async function previewRgbaPacket() {
     const img = new Image();
     img.src = window.__SNAPVERE_PREVIEW_FRAME_URL;
@@ -60,6 +67,11 @@ TAURI_PREVIEW = r"""
     transformCallback(cb) { const id = nextCallback++; callbacks.set(id, cb); return id; },
     unregisterCallback(id) { callbacks.delete(id); },
     previewListenerReady() { return eventCallbacks.has("snapvere:capture"); },
+    previewEmitNative(event, payload) {
+      const callback = callbacks.get(eventCallbacks.get(event));
+      if (!callback) throw new Error("Missing native event listener: " + event);
+      callback({ event, id: 1, payload });
+    },
     previewEmitCapture(payload) {
       const callback = callbacks.get(eventCallbacks.get("snapvere:capture"));
       if (!callback) throw new Error("Native screenshot event listener not registered");
@@ -89,6 +101,89 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "load_smart_collections") {
+        if (!importedCollections) {
+          smartCollections = structuredClone(args.legacy);
+          importedCollections = true;
+        }
+        return structuredClone(smartCollections);
+      }
+      if (command === "save_smart_collection") {
+        if (smartCollections.some(item => item.name === args.collection.name)) {
+          throw new Error("Duplicate collection");
+        }
+        smartCollections.push(structuredClone(args.collection));
+        return structuredClone(smartCollections);
+      }
+      if (command === "remove_smart_collection") {
+        smartCollections = smartCollections.filter(item => item.name !== args.name);
+        return structuredClone(smartCollections);
+      }
+      if (command === "list_manual_collections") {
+        return manualCollections.map(item => ({ ...item, count: manualMembers.get(item.id).size }));
+      }
+      if (command === "create_manual_collection") {
+        const entry = { id: crypto.randomUUID(), name: args.name, count: 0 };
+        manualCollections.push(entry);
+        manualMembers.set(entry.id, new Set());
+        return entry;
+      }
+      if (command === "remove_manual_collection") {
+        manualCollections = manualCollections.filter(item => item.id !== args.id);
+        manualMembers.delete(args.id);
+        return null;
+      }
+      if (command === "change_manual_collection_members") {
+        const members = manualMembers.get(args.id);
+        if (!members) throw new Error("Missing collection fixture");
+        for (const id of args.ids) {
+          if (args.add) members.add(id); else members.delete(id);
+        }
+        window.__SNAPVERE_TEST_MANUAL_MEMBERS = [...members];
+        return null;
+      }
+      if (command === "get_media_name_template") return nameTemplate;
+      if (command === "set_media_name_template") {
+        nameTemplate = args.template;
+        return null;
+      }
+      if (command === "drag_gallery_media") {
+        (window.__SNAPVERE_TEST_NATIVE_DRAGS ||= []).push([...args.ids]);
+        return null;
+      }
+      if (command === "index_media_library") {
+        const history = window.__SNAPVERE_TEST_INDEX_PAGES ||= [];
+        history.push(args?.cursor ?? null);
+        if (!args?.cursor) return {total:2, processed:1, observed:1, visual:1, unavailable:0, visualUnavailable:0,
+          candidateGroups:null, candidateFiles:null, next:{afterId:"parity-image", revision:"fixture"}};
+        if (args.cursor.afterId !== "parity-image" || args.cursor.revision !== "fixture") throw new Error("Invalid index fixture cursor");
+        return {total:2, processed:2, observed:0, visual:0, unavailable:1, visualUnavailable:0,
+          candidateGroups:0, candidateFiles:0, next:null};
+      }
+      if (command === "cancel_gallery_batch") {
+        window.__SNAPVERE_TEST_STOPPED_FILE_BATCH = args.operationId;
+        return true;
+      }
+      if (command === "delete_gallery_batch") {
+        const attempts = window.__SNAPVERE_TEST_DELETE_BATCH_ATTEMPTS ||= [];
+        attempts.push([...args.ids]);
+        if (attempts.length === 1) return { cancelled: true, items: [] };
+        return { cancelled: false, items: args.ids.map(id => ({ id, succeeded: true })) };
+      }
+      if (command === "duplicate_gallery_batch" || command === "move_gallery_batch") {
+        const attempts = window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS ||= {};
+        const history = attempts[command] ||= [];
+        history.push([...args.ids]);
+        if (command === "move_gallery_batch" && history.length === 1) return { cancelled: true, items: [] };
+        return { cancelled: false, items: args.ids.map(id => ({
+          id, succeeded: id === "parity-image" || history.length > (command === "move_gallery_batch" ? 2 : 1)
+        })) };
+      }
+      if (command === "change_batch_media_tag") {
+        const attempts = window.__SNAPVERE_TEST_METADATA_ATTEMPTS ||= [];
+        attempts.push(structuredClone(args));
+        return null;
+      }
       if (command === "get_frozen_rgba") return previewRgbaPacket();
       if (command === "get_frozen_frame") return window.__SNAPVERE_PREVIEW_FRAME_URL;
       if (command === "import_clipboard_image") {
@@ -218,6 +313,18 @@ with sync_playwright() as p:
     )
     page.wait_for_timeout(1200)
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
+    smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
+    smart.locator("summary").click()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Preview collection")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("button", name="Preview collection", exact=True).wait_for()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Preview collection")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("alert").wait_for()
+    assert smart.get_by_role("textbox", name="Name", exact=True).input_value() == "Preview collection"
+    smart.get_by_role("button", name="Remove: Preview collection", exact=True).click()
+    smart.get_by_role("button", name="Preview collection", exact=True).wait_for(state="hidden")
+    smart.locator("summary").click()
     clipboard_import = page.get_by_role("button", name="Import from clipboard", exact=True)
     clipboard_import.wait_for(timeout=10000)
     bounds = clipboard_import.bounding_box()
@@ -571,6 +678,29 @@ with sync_playwright() as p:
                 card_path = OUTPUT / f"parity-card-{edition}-{platform}-{theme}.png"
                 image_card.screenshot(path=str(card_path), animations="disabled")
                 card_paths.append(card_path)
+                # Browser fixtures assert real pointer gestures and IPC IDs,
+                # not the native Shell/GTK destination transfer.
+                if edition == "unified":
+                    grip = image_card.get_by_role("button", name="Drag files out (copy): Parity capture", exact=True)
+                    grip.wait_for()
+                    grip.scroll_into_view_if_needed()
+                    rect = grip.bounding_box()
+                    assert rect is not None
+                    gallery.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
+                    gallery.mouse.down()
+                    gallery.mouse.move(rect["x"] + rect["width"] / 2 + 12, rect["y"] + rect["height"] / 2, steps=4)
+                    gallery.mouse.up()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_NATIVE_DRAGS?.length === 1")
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_NATIVE_DRAGS[0]") == ["parity-image"]
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-hover', true)")
+                    hover = gallery.get_by_role("status", name="Drop files here to import", exact=True)
+                    hover.wait_for()
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-hover', false)")
+                    hover.wait_for(state="hidden")
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', true)")
+                    gallery.get_by_text("Importing dropped files…", exact=True).wait_for()
+                    gallery.evaluate("() => { window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', false); window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-result', {imported:1,rejected:1}); }")
+                    gallery.get_by_text("Imported: 1 · Rejected: 1", exact=True).wait_for()
                 # Exercise actual keyboard dispatch, not just a source-code pattern.
                 open_capture = image_card.get_by_role("button", name="View screenshot: Parity capture", exact=True)
                 open_capture.focus()
@@ -592,8 +722,44 @@ with sync_playwright() as p:
                 actions_dialog.get_by_role("button", name="Cancel", exact=True).click()
                 actions_dialog.wait_for(state="hidden")
                 if edition == "unified":
+                    index_panel = gallery.locator("details").filter(has=gallery.get_by_text("Library indexing", exact=True))
+                    index_panel.locator("summary").click()
+                    index_panel.get_by_role("button", name="Index library", exact=True).click()
+                    index_panel.get_by_text("Indexing finished", exact=True).wait_for()
+                    index_panel.get_by_text("Processed: 2/2", exact=True).wait_for()
+                    index_panel.get_by_text("Unavailable files: 1", exact=False).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_INDEX_PAGES") == [
+                        None, {"afterId": "parity-image", "revision": "fixture"}
+                    ]
+                    index_panel.locator("summary").click()
                     gallery.get_by_role("button", name="Select captures", exact=True).click()
                     gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    metadata = gallery.locator("details").filter(has=gallery.get_by_text("Batch metadata", exact=True))
+                    metadata.locator("summary").click()
+                    metadata.get_by_role("textbox", name="Tag", exact=True).fill("preview-tag")
+                    metadata.get_by_role("button", name="Add tag", exact=True).click()
+                    metadata.get_by_text("Selection updated.", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_METADATA_ATTEMPTS[0]") == {
+                        "ids": ["parity-image", "parity-recording"], "tag": "preview-tag", "add": True
+                    }
+                    metadata.locator("summary").click()
+                    manual = gallery.locator("details").filter(has=gallery.get_by_text("My collections", exact=False))
+                    manual.locator("summary").click()
+                    manual.get_by_role("textbox", name="Collection name").fill("Preview project")
+                    manual.get_by_role("button", name="Create", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for()
+                    manual.get_by_role("button", name="Add selection", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 2", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_MANUAL_MEMBERS") == [
+                        "parity-image", "parity-recording"
+                    ]
+                    manual.get_by_role("button", name="Remove selection", exact=True).click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for()
+                    manual.get_by_role("button", name="Delete collection", exact=True).click()
+                    manual.get_by_text("Delete collection only? Media files will be retained.", exact=True).wait_for()
+                    manual.get_by_role("button", name="Delete collection", exact=True).last.click()
+                    manual.get_by_role("button", name="Preview project · 0", exact=True).wait_for(state="hidden")
+                    manual.locator("summary").click()
                     export_button = gallery.get_by_role("button", name="Export to folder", exact=True)
                     export_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS?.length === 1")
@@ -607,6 +773,34 @@ with sync_playwright() as p:
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS[2]") == [
                         "parity-recording"
                     ], "Only the failed capture must be retried"
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    metadata.locator("summary").click()
+                    duplicate = metadata.get_by_role("button", name="Duplicate", exact=True)
+                    duplicate.click()
+                    gallery.get_by_text("Selected: 1 / 100", exact=True).wait_for()
+                    metadata.get_by_text("Duplicate: 1/2", exact=False).wait_for()
+                    duplicate.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.duplicate_gallery_batch[1]") == ["parity-recording"]
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    move = metadata.get_by_role("button", name="Move to folder", exact=True)
+                    move.click()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.move_gallery_batch?.length === 1")
+                    gallery.get_by_text("Selected: 2 / 100", exact=True).wait_for()
+                    move.click()
+                    gallery.get_by_text("Selected: 1 / 100", exact=True).wait_for()
+                    move.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_FILE_BATCH_ATTEMPTS.move_gallery_batch[2]") == ["parity-recording"]
+                    gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    delete_selection = metadata.get_by_role("button", name="Delete selection", exact=True)
+                    delete_selection.click()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_DELETE_BATCH_ATTEMPTS?.length === 1")
+                    gallery.get_by_text("Selected: 2 / 100", exact=True).wait_for()
+                    delete_selection.click()
+                    gallery.get_by_text("Selected: 0 / 100", exact=True).wait_for()
+                    metadata.get_by_text("Delete selection: 2/2", exact=True).wait_for()
+                    metadata.locator("summary").click()
                 restore_button = gallery.get_by_role("button", name="Restore last removed capture", exact=True)
                 if platform == "linux":
                     restore_button.click()

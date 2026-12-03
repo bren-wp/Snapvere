@@ -29,6 +29,43 @@ export interface Region {
   height: number;
 }
 
+export interface RetainedMove {
+  token: string;
+  originalPath: string;
+  destination: string;
+}
+
+export interface MediaIndexCursor {
+  afterId: string;
+  revision: string;
+}
+export interface MediaIndexPage {
+  total: number;
+  processed: number;
+  observed: number;
+  visual: number;
+  visualUnavailable: number;
+  unavailable: number;
+  candidateGroups: number | null;
+  candidateFiles: number | null;
+  next: MediaIndexCursor | null;
+}
+
+export interface DuplicateScanCursor {
+  offset: number;
+  revision: string;
+  referenceDigest: string;
+}
+
+export interface DuplicateReport {
+  candidates: number;
+  checked: number;
+  unavailable: number;
+  matches: { id: string; name: string }[];
+  offset: number;
+  next: DuplicateScanCursor | null;
+}
+
 export interface Screenshot {
   id: string;
   filePath: string;

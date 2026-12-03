@@ -1,0 +1,211 @@
+<?php
+// Snapvere by Brendigo
+declare(strict_types=1);
+const CLOUD_MAX_FILE = 2147483648;
+const CLOUD_MAX_FILES = 1000;
+const CLOUD_HEADROOM = 67108864;
+
+function cloud_root(): string {
+    $configured = getenv('SNAPVERE_CLOUD_STORAGE');
+    if (!is_string($configured) || $configured === '' || is_link($configured)) {
+        throw new RuntimeException('Cloud disabled');
+    }
+    $root = realpath($configured);
+    $web = realpath(dirname(__DIR__));
+    $doc = realpath($_SERVER['DOCUMENT_ROOT'] ?? dirname(__DIR__));
+    if (!$root || !$web || !is_dir($root) || (fileperms($root) & 0077) !== 0) {
+        throw new RuntimeException('Cloud storage unavailable');
+    }
+    foreach (array_filter([$web, $doc]) as $public) {
+        if ($root === $public || str_starts_with($root, $public.DIRECTORY_SEPARATOR)
+            || str_starts_with($public, $root.DIRECTORY_SEPARATOR)) {
+            throw new RuntimeException('Cloud storage is not private');
+        }
+    }
+    return $root;
+}
+function cloud_id(string $id): bool {
+    return preg_match('/\A[0-9a-f]{32}\z/D', $id) === 1;
+}
+function cloud_json_file(string $path): array {
+    if (is_link($path) || !is_file($path) || filesize($path) > 16384) {
+        throw new RuntimeException('Invalid cloud record');
+    }
+    $raw = file_get_contents($path);
+    if (!is_string($raw)) throw new RuntimeException('Cannot read cloud record');
+    $data = json_decode($raw, true, 12, JSON_THROW_ON_ERROR);
+    if (!is_array($data)) throw new RuntimeException('Invalid cloud record');
+    return $data;
+}
+function cloud_write_all($file, string $bytes): void {
+    $offset = 0;
+    $length = strlen($bytes);
+    while ($offset < $length) {
+        $n = fwrite($file, substr($bytes, $offset));
+        if (!$n) throw new RuntimeException('Cloud write failed');
+        $offset += $n;
+    }
+}
+function cloud_write_json(string $path, array $data): void {
+    $file = fopen($path, 'xb');
+    if (!$file) throw new RuntimeException('Cloud record collision');
+    try {
+        if (!chmod($path, 0600)) throw new RuntimeException('Cloud permissions failed');
+        cloud_write_all($file, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        if (!fflush($file) || !fsync($file)) throw new RuntimeException('Cloud sync failed');
+    } finally { fclose($file); }
+}
+function cloud_headers(): void {
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Referrer-Policy: no-referrer');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+}
+function cloud_reply(int $status, array $data): never {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+function cloud_tls(): bool {
+    return ($_SERVER['HTTPS'] ?? '') === 'on' || (
+        PHP_SAPI === 'cli-server' && getenv('SNAPVERE_CLOUD_TEST_HTTP') === '1'
+        && ($_SERVER['REMOTE_ADDR'] ?? '') === '127.0.0.1'
+    );
+}
+function cloud_account(string $root): array {
+    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (!preg_match('/\ABearer ([0-9a-f]{64})\z/D', $auth, $match)) cloud_reply(401, ['error'=>'Unauthorized']);
+    $record = $root.'/token-'.hash('sha256', $match[1]).'.json';
+    if (!is_file($record) || is_link($record)) cloud_reply(401, ['error'=>'Unauthorized']);
+    $account = cloud_json_file($record);
+    $id = $account['account'] ?? '';
+    $quota = $account['quota'] ?? null;
+    if (!is_string($id) || !cloud_id($id) || !is_int($quota) || $quota < 1) {
+        throw new RuntimeException('Invalid account');
+    }
+    $directory = $root.'/account-'.$id;
+    if (!is_dir($directory) || is_link($directory) || (fileperms($directory)&0077)!==0) {
+        throw new RuntimeException('Account unavailable');
+    }
+    return [$directory, $quota];
+}
+function cloud_usage(string $directory): int {
+    $used = 0;
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if ($entry->isDot()) continue;
+        if ($entry->isLink() || !$entry->isFile()) throw new RuntimeException('Unexpected account entry');
+        if (preg_match('/\A[0-9a-f]{32}\.(blob|part)\z/D', $entry->getFilename())) {
+            $used += $entry->getSize();
+        }
+    }
+    return $used;
+}
+function cloud_meta(string $directory, string $id): array {
+    if (!cloud_id($id)) cloud_reply(404, ['error'=>'Unavailable']);
+    $path = $directory.'/'.$id.'.json';
+    if (!is_file($path) || is_link($path)) cloud_reply(404, ['error'=>'Unavailable']);
+    $meta = cloud_json_file($path);
+    if (($meta['id'] ?? '') !== $id || !is_string($meta['name'] ?? null)
+        || !is_int($meta['size'] ?? null) || $meta['size'] < 1
+        || !is_string($meta['sha256'] ?? null)
+        || !preg_match('/\A[0-9a-f]{64}\z/D', $meta['sha256'])) {
+        throw new RuntimeException('Invalid media record');
+    }
+    $blob = $directory.'/'.$id.'.blob';
+    if (is_link($blob) || !is_file($blob) || filesize($blob) !== $meta['size']) {
+        throw new RuntimeException('Media unavailable');
+    }
+    return $meta;
+}
+function cloud_list(string $directory, int $quota): never {
+    $files = [];
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if (!preg_match('/\A([0-9a-f]{32})\.json\z/D', $entry->getFilename(), $m)) continue;
+        if (count($files) >= CLOUD_MAX_FILES) throw new RuntimeException('Account item limit');
+        $files[] = cloud_meta($directory, $m[1]);
+    }
+    usort($files, fn(array $a, array $b) => ($b['created'] ?? 0) <=> ($a['created'] ?? 0));
+    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files]);
+}
+function cloud_upload(string $directory, int $quota): never {
+    $length = $_SERVER['CONTENT_LENGTH'] ?? '';
+    if (!is_string($length) || !preg_match('/\A[0-9]{1,10}\z/D', $length)) cloud_reply(411, ['error'=>'Length required']);
+    $size = (int)$length;
+    $name = rawurldecode($_SERVER['HTTP_X_FILE_NAME'] ?? '');
+    if ($size < 1 || $size > CLOUD_MAX_FILE || strlen($name) < 1 || strlen($name) > 240
+        || preg_match('/[\x00-\x1f\x7f\/\\\\]/', $name) || !preg_match('//u', $name)) {
+        cloud_reply(400, ['error'=>'Invalid file']);
+    }
+    $used = cloud_usage($directory);
+    $free = disk_free_space($directory);
+    if ($used > $quota || $size > $quota-$used || $free === false || $free < $size+CLOUD_HEADROOM) {
+        cloud_reply(507, ['error'=>'Storage limit']);
+    }
+    $count = 0;
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if (preg_match('/\A[0-9a-f]{32}\.(json|part)\z/D', $entry->getFilename())) $count++;
+    }
+    if ($count >= CLOUD_MAX_FILES) cloud_reply(507, ['error'=>'Item limit']);
+    $id = bin2hex(random_bytes(16));
+    $stage = $directory.'/'.$id.'.part';
+    $blob = $directory.'/'.$id.'.blob';
+    $meta = $directory.'/'.$id.'.json';
+    $out = fopen($stage, 'xb');
+    if (!$out) throw new RuntimeException('Cloud stage unavailable');
+    $in = fopen('php://input', 'rb');
+    $hash = hash_init('sha256');
+    $written = 0;
+    try {
+        if (!$in || !chmod($stage, 0600)) throw new RuntimeException('Cloud input unavailable');
+        while ($written < $size) {
+            $chunk = fread($in, min(65536, $size-$written));
+            if ($chunk === false || $chunk === '') throw new RuntimeException('Upload interrupted');
+            cloud_write_all($out, $chunk);
+            hash_update($hash, $chunk);
+            $written += strlen($chunk);
+        }
+        if (fread($in, 1) !== '' || !fflush($out) || !fsync($out)) throw new RuntimeException('Upload size or sync failed');
+    } finally {
+        if (is_resource($in)) fclose($in);
+        fclose($out);
+    }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($stage);
+    if (!in_array($mime, ['image/png','image/jpeg','image/webp','image/gif','video/mp4'], true)) {
+        unlink($stage);
+        cloud_reply(415, ['error'=>'Unsupported media']);
+    }
+    $record = ['id'=>$id, 'name'=>$name, 'size'=>$size, 'sha256'=>hash_final($hash), 'mime'=>$mime, 'created'=>time()];
+    if (file_exists($blob) || is_link($blob) || !rename($stage, $blob)) throw new RuntimeException('Cloud publish failed');
+    // Metadata publication makes the file visible. Interrupted artifacts stay private and quota-accounted.
+    $temporary = $directory.'/'.$id.'.meta';
+    cloud_write_json($temporary, $record);
+    if (file_exists($meta) || is_link($meta) || !rename($temporary, $meta)) throw new RuntimeException('Cloud catalog publish failed');
+    cloud_reply(201, $record);
+}
+function cloud_download(string $directory, string $id): never {
+    $meta = cloud_meta($directory, $id);
+    $file = fopen($directory.'/'.$id.'.blob', 'rb');
+    if (!$file) throw new RuntimeException('Download unavailable');
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
+    header('Content-Length: '.(string)$meta['size']);
+    while (!feof($file)) {
+        $chunk = fread($file, 65536);
+        if ($chunk === false) break;
+        echo $chunk;
+        if (connection_aborted()) break;
+    }
+    fclose($file);
+    exit;
+}
+function cloud_delete(string $directory, string $id): never {
+    cloud_meta($directory, $id);
+    $meta = $directory.'/'.$id.'.json';
+    $marker = $directory.'/'.$id.'.deleted';
+    if (file_exists($marker) || is_link($marker) || !rename($meta, $marker)) throw new RuntimeException('Delete unavailable');
+    if (!unlink($directory.'/'.$id.'.blob') || !unlink($marker)) throw new RuntimeException('Delete cleanup pending');
+    cloud_reply(200, ['deleted'=>true]);
+}

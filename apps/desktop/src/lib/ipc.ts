@@ -5,6 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
 import type { ProExportPreset } from "./proSelection";
+import type { SavedCollection } from "./proSavedWorkspaces";
+import type { GalleryFilter } from "./galleryPaging";
 import type {
   BatchExportReport,
   CaptureAction,
@@ -20,6 +22,8 @@ import type {
   LogicalRecordingSelection,
   Screenshot,
 } from "./types";
+
+export type ManualCollection = { id: string; name: string; count: number };
 
 export type PreviewMark = {
   kind: "rectangle" | "mask" | "ellipse" | "line" | "arrow" | "pen" | "marker" | "text" | "step";
@@ -46,6 +50,8 @@ export type CropPreview = {
 export const ipc = {
   // Language preferences are read-only to non-settings windows.
   getAppLanguage: () => invoke<string>("get_app_language"),
+  getMediaNameTemplate: () => invoke<string>("get_media_name_template"),
+  setMediaNameTemplate: (template: string) => invoke<void>("set_media_name_template", { template }),
   getPlatformCapabilities: () => invoke<PlatformCapabilities>("get_platform_capabilities"),
   listLinuxAudioDevices: () => invoke<LinuxAudioSnapshot | null>("list_linux_audio_devices"),
   selectLinuxAudioDevices: (cookie: number, microphone: string | null, monitor: string | null) =>
@@ -131,24 +137,43 @@ export const ipc = {
   /** Import the PNG the user explicitly copied from a browser extension. */
   importClipboardImage: () =>
     invoke<Screenshot>("import_clipboard_image"),
+  importLocalImage: () => invoke<Screenshot | null>("import_local_image"),
 
   // ── galerija ──
+  loadSmartCollections: (legacy: SavedCollection[]) => invoke<SavedCollection[]>("load_smart_collections", { legacy }),
+  saveSmartCollection: (collection: SavedCollection) => invoke<SavedCollection[]>("save_smart_collection", { collection }),
+  removeSmartCollection: (name: string) => invoke<SavedCollection[]>("remove_smart_collection", { name }),
+  listManualCollections: () => invoke<ManualCollection[]>("list_manual_collections"),
+  createManualCollection: (name: string) => invoke<ManualCollection>("create_manual_collection", { name }),
+  removeManualCollection: (id: string) => invoke<void>("remove_manual_collection", { id }),
+  changeManualCollectionMembers: (id: string, ids: string[], add: boolean) => invoke<void>("change_manual_collection_members", { id, ids, add }),
   getGalleryRevision: () => invoke<string>("get_gallery_revision"),
   recoverGalleryPreview: (id: string) => invoke<string>("recover_gallery_preview", { id }),
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
+  indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),
+  findExactMediaDuplicates: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id, cursor }),
+  findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
+  dragGalleryMedia: (ids: string[]) => invoke<void>("drag_gallery_media", { ids }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
-  listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  duplicateGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("duplicate_gallery_batch", { ids, operationId }),
+  moveGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("move_gallery_batch", { ids, operationId }),
+  deleteGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("delete_gallery_batch", { ids, operationId }),
+  cancelGalleryBatch: (operationId: string) => invoke<boolean>("cancel_gallery_batch", { operationId }),
+  listScreenshots: (limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
-  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
+  searchScreenshots: (query: string, limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind, cursor, order }),
   deleteScreenshot: (id: string) =>
     invoke<boolean>("delete_screenshot", { id }),
+  listMoveRecovery: (after: string) => invoke<import("./types").RetainedMove[]>("list_move_recovery", { after }),
+  exportMoveRecovery: (token: string) => invoke<boolean>("export_move_recovery", { token }),
   restoreLatestQuarantinedCapture: () =>
     invoke<boolean>("restore_latest_quarantined_capture"),
   addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),
   setMediaFavorite: (id: string, favorite: boolean) => invoke<void>("set_media_favorite", { id, favorite }),
+  changeBatchMediaTag: (ids: string[], tag: string, add: boolean) => invoke<void>("change_batch_media_tag", { ids, tag, add }),
 
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
@@ -161,6 +186,8 @@ export const ipc = {
   revealMedia: (id: string) => invoke<void>("reveal_media", { id }),
   copyMediaImage: (id: string) => invoke<void>("copy_media_image", { id }),
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
+  openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
+  closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
