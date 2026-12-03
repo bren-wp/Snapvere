@@ -238,3 +238,22 @@ test("Hosted Checkout preserves provider URL fragments without changing the allo
  const url="https://checkout.stripe.com/c/pay/cs_test_fixture#fixture";
  assert.equal(await cloudBillingLink("c".repeat(64),false,new AbortController().signal,async()=>new Response(JSON.stringify({url}),{headers:{"Content-Type":"application/json"}})),url);
 });
+
+import {disconnectCloudSession,forgetMatchingCloudSession,unlockCloudSessionRecord} from "../src/lib/cloudSessionMemory.ts";
+test("Offline disconnect clears local authority first and preserves another saved account",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const old="A".repeat(128),other="B".repeat(128),secret="c".repeat(64),signal=new AbortController().signal;
+ assert.equal(await rememberCloudSession(store,secret,true,async()=>old,signal),old);
+ assert.deepEqual(await unlockCloudSessionRecord(store,async()=>secret,signal),{token:secret,wrapped:old});
+ store.setItem(CLOUD_SESSION_KEY,other);
+ let cleared=false;
+ const outcome=await disconnectCloudSession(store,old,async()=>{assert.equal(cleared,true);throw new Error("offline");},()=>{cleared=true;});
+ assert.deepEqual(outcome,{revoked:false,forgotten:false,storageFailed:false});
+ assert.equal(store.getItem(CLOUD_SESSION_KEY),other);
+ assert.equal(forgetMatchingCloudSession(store,null),false);
+ const second=await disconnectCloudSession(store,other,async()=>{},()=>{});
+ assert.deepEqual(second,{revoked:true,forgotten:true,storageFailed:false});
+ assert.equal(store.getItem(CLOUD_SESSION_KEY),null);
+ const broken={...store,getItem:()=>{throw new Error("storage");}};
+ assert.deepEqual(await disconnectCloudSession(broken,old,async()=>{},()=>{}),{revoked:true,forgotten:false,storageFailed:true});
+});

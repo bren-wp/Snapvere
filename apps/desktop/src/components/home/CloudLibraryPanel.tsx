@@ -9,7 +9,7 @@ import CloudAccountPanel from "./CloudAccountPanel";
 import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
-import {forgetCloudSession} from "../../lib/cloudSessionMemory";
+import {disconnectCloudSession} from "../../lib/cloudSessionMemory";
 import {cloudActiveSession} from "../../lib/cloudActiveSession";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
@@ -25,11 +25,26 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
   sk:["Knižnica Cloud","Prístupový token","Načítať knižnicu","Stiahnuť kópiu","Zastaviť","Odpojiť","Overená kópia uložená","Operácia Cloud zlyhala","Žiadne súbory Cloud"],
   sl:["Knjižnica Cloud","Dostopni žeton","Naloži knjižnico","Prenesi kopijo","Ustavi","Prekini povezavo","Preverjena kopija shranjena","Operacija Cloud ni uspela","Ni datotek Cloud"],
 };
+const logoutLabels:Record<Language,readonly [string,string]>={
+ en:["Signed out on this device. Remote revocation was not confirmed; revoke the session from your account when online.","Saved sign-in could not be removed. Use Forget saved sign-in before resuming."],
+ hr:["Odjavljeni ste na ovom uređaju. Opoziv na poslužitelju nije potvrđen; opozovite sesiju s računa kada budete na mreži.","Spremljenu prijavu nije moguće ukloniti. Upotrijebite Zaboravi spremljenu prijavu prije nastavka."],
+ de:["Auf diesem Gerät abgemeldet. Widerruf auf dem Server nicht bestätigt; widerrufen Sie die Sitzung online im Konto.","Gespeicherte Anmeldung konnte nicht entfernt werden. Vergessen Sie die Anmeldung vor dem Fortsetzen."],
+ es:["Sesión cerrada en este dispositivo. Revocación remota no confirmada; revoca la sesión desde tu cuenta al conectarte.","No se pudo eliminar la sesión guardada. Olvídala antes de reanudar."],
+ fr:["Déconnecté sur cet appareil. Révocation distante non confirmée ; révoquez la session depuis votre compte en ligne.","Impossible de supprimer la connexion enregistrée. Oubliez-la avant de reprendre."],
+ it:["Disconnesso su questo dispositivo. Revoca remota non confermata; revoca la sessione dall’account quando online.","Impossibile rimuovere l’accesso salvato. Dimenticalo prima di riprendere."],
+ pt:["Sessão terminada neste dispositivo. Revogação remota não confirmada; revogue a sessão na conta quando estiver online.","Não foi possível remover a sessão guardada. Esqueça-a antes de retomar."],
+ nl:["Afgemeld op dit apparaat. Intrekking op de server niet bevestigd; trek de sessie online in via uw account.","Opgeslagen aanmelding kon niet worden verwijderd. Vergeet deze voordat u hervat."],
+ pl:["Wylogowano na tym urządzeniu. Unieważnienie zdalne niepotwierdzone; unieważnij sesję na koncie po połączeniu.","Nie można usunąć zapisanego logowania. Zapomnij je przed wznowieniem."],
+ cs:["Odhlášeno na tomto zařízení. Vzdálené zrušení nepotvrzeno; zrušte relaci v účtu po připojení.","Uložené přihlášení nelze odstranit. Před obnovením ho zapomeňte."],
+ sk:["Odhlásené na tomto zariadení. Vzdialené zrušenie nepotvrdené; zrušte reláciu v účte po pripojení.","Uložené prihlásenie nemožno odstrániť. Pred obnovením ho zabudnite."],
+ sl:["Odjavljeni ste na tej napravi. Oddaljeni preklic ni potrjen; prekličite sejo v računu, ko ste povezani.","Shranjene prijave ni bilo mogoče odstraniti. Pozabite jo pred nadaljevanjem."]
+};
 export default function CloudLibraryPanel({language,disabled,items}:{language:Language;disabled:boolean;items:Screenshot[]}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
-  const token=useRef(""),active=useRef<AbortController|null>(null);
+  const token=useRef(""),active=useRef<AbortController|null>(null),savedBinding=useRef<string|null>(null);
+  const [logoutWarning,storageWarning]=logoutLabels[language];
   useEffect(()=>()=>{active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
   const run=async(action:(signal:AbortSignal)=>Promise<void>)=>{
     if(active.current||disabled||syncRunning)return;
@@ -37,7 +52,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
   const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
-    cloudActiveSession.clear();token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
+    cloudActiveSession.clear();savedBinding.current=null;token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
     const status=await cloudAccountStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
     const media=await listCloudMedia(secret,signal);
@@ -49,14 +64,20 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
     <summary className="cursor-pointer font-medium">{title}{syncRunning&&<span aria-hidden="true" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent"/>}</summary>
     <CloudAccountPanel key={files===null?"signed-out":"signed-in"} language={language} disabled={busy||disabled||syncRunning} connected={files!==null} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>
-    <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={files!==null} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage}/>
+    <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={files!==null} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className={button} disabled={busy||disabled||syncRunning||(!/^[0-9a-f]{64}$/.test(input)&&!token.current)} onClick={()=>void run(async signal=>{
         const secret=input||token.current;
         await connect(secret,signal);
       })}>{load}</button>
-      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession){cloudActiveSession.clear();await cloudAccountChange("session_logout",token.current,{},signal);}token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");if(deviceSession)forgetCloudSession(localStorage);})}>{disconnect}</button>}
+      {files&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
+        const secret=token.current,expected=savedBinding.current;
+        const outcome=await disconnectCloudSession(localStorage,expected,deviceSession?()=>cloudAccountChange("session_logout",secret,{},signal):null,()=>{
+          cloudActiveSession.clear();savedBinding.current=null;token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
+        });
+        setMessage([!outcome.revoked?logoutWarning:"",outcome.storageFailed?storageWarning:""].filter(Boolean).join(" "));
+      })}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
     {files&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
