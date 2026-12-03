@@ -651,14 +651,7 @@ impl Db {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
             Some((sort_value, id)) => stmt.query_map(
-                params![
-                    pattern,
-                    limit.min(500),
-                    0,
-                    collection_id,
-                    sort_value,
-                    id
-                ],
+                params![pattern, limit.min(500), 0, collection_id, sort_value, id],
                 Self::map_row,
             )?,
             None => stmt.query_map(

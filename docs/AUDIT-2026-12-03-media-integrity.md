@@ -66,3 +66,7 @@ Schema v8 adds user collections with native UUID IDs, names, up to 100 collectio
 The frontend policy job 143953302059 failed an obsolete source assertion requiring the retired WebView collection save/delete calls in Home. Updated the assertion to require the replacement frontend calls, registered native handlers, SQLite transaction and migration marker, and added corresponding manual membership/batch checks. The old legacy-reader and export-profile checks remain. Chromium mock IPC now explicitly exercises manual collection creation, assignment, unassignment and deletion while retaining selected media; no native acceptance claim is made for this fixture.
 
 Applied the five exact rustfmt corrections reported by Windows job 143953302080 for the smart-collection and batch-metadata modules. The equivalent selection-size macro in the new manual collection module was normalized as well. Formatting remains a mandatory CI gate; no new native acceptance result is claimed.
+
+## CI follow-up for manual collection pagination
+
+Run [47018686606](https://github.com/bren-wp/Snapvere/actions/runs/47018686606) passed frontend/brand, RustSec, PipeWire and Wayland. Both native jobs failed on a single rustfmt difference in the collection paging parameter list. Applied the exact emitted correction, reverting the unnecessary manual line wrap. Screenshot run 47018686617, web packages 47018687068 and live HTTPS 47018686666 also completed successfully. Native compilation and tests for the collection revision still require a successful rerun.
