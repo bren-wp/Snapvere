@@ -70,8 +70,18 @@ fn read_fingerprint(state: &AppState, shot: &Screenshot) -> Result<(Fingerprint,
     ) {
         return Err("Unsupported comparison format".into());
     }
+    if let Some((aspect, rgb)) = lock(&state.db)
+        .cached_visual_fingerprint(&shot.id, &digest)
+        .map_err(estr)?
+    {
+        return Ok((Fingerprint { aspect, rgb }, digest));
+    }
     let decoded = gallery_helpers::decode_image_bytes(&bytes, size)?;
-    Ok((fingerprint(&decoded)?, digest))
+    let result = fingerprint(&decoded)?;
+    lock(&state.db)
+        .store_visual_fingerprint(&shot.id, &digest, result.aspect, &result.rgb)
+        .map_err(estr)?;
+    Ok((result, digest))
 }
 
 pub(super) fn find(

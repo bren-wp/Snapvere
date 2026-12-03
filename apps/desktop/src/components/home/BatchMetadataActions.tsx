@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 import { useRef, useState } from "react";
 import type { Language } from "../../lib/i18n";
+import type { BatchExportReport } from "../../lib/types";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
 
@@ -19,14 +20,16 @@ const labels: Record<Language, readonly [string, string, string, string, string]
   sl: ["Paketni metapodatki","Oznaka","Dodaj oznako","Odstrani oznako","Izbor posodobljen."],
 };
 
-export default function BatchMetadataActions({ language, disabled, onChange }: {
-  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>;
+export default function BatchMetadataActions({ language, disabled, onChange, onDuplicate }: {
+  language: Language; disabled: boolean; onChange: (tag: string, add: boolean) => Promise<void>; onDuplicate: () => Promise<BatchExportReport>;
 }) {
   const [title, label, add, remove, success] = labels[language];
   const favorites = galleryStatusCopy(language);
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState<"success" | "error" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [duplicateReport, setDuplicateReport] = useState<BatchExportReport | null>(null);
+  const actions = mediaActionsCopy(language);
   const lock = useRef(false);
   const run = async (value: string, add: boolean) => {
     if (disabled || lock.current || !value.trim()) return;
@@ -34,6 +37,16 @@ export default function BatchMetadataActions({ language, disabled, onChange }: {
     setBusy(true);
     setStatus(null);
     try { await onChange(value.trim(), add); setStatus("success"); }
+    catch { setStatus("error"); }
+    finally { lock.current = false; setBusy(false); }
+  };
+  const duplicate = async () => {
+    if (disabled || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setStatus(null);
+    setDuplicateReport(null);
+    try { setDuplicateReport(await onDuplicate()); }
     catch { setStatus("error"); }
     finally { lock.current = false; setBusy(false); }
   };
@@ -53,6 +66,12 @@ export default function BatchMetadataActions({ language, disabled, onChange }: {
       <button type="button" className={button} disabled={disabled || busy || !tag.trim()}
         onClick={() => void run(tag, false)}>{remove}</button>
     </div>
+    <button type="button" className={button + " mt-2"} disabled={disabled || busy}
+      onClick={() => void duplicate()}>{actions.duplicate}</button>
+    {duplicateReport && <p role="status" className="mt-2 text-xs">
+      {actions.duplicate}: {duplicateReport.items.filter(item => item.succeeded).length}/{duplicateReport.items.length}
+      {duplicateReport.items.some(item => !item.succeeded) && ` · ${actions.failed}`}
+    </p>}
     {status && <p role={status === "error" ? "alert" : "status"} className="mt-2 text-xs">
       {status === "error" ? mediaActionsCopy(language).failed : success}
     </p>}

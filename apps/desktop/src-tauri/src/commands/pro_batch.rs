@@ -266,7 +266,7 @@ fn transform_with_scratch(
     })
 }
 
-fn validate_ids(ids: &[String]) -> Result<(), String> {
+pub(super) fn validate_ids(ids: &[String]) -> Result<(), String> {
     if ids.is_empty() || ids.len() > MAX_BATCH {
         return Err("Choose between one and 100 gallery items".into());
     }

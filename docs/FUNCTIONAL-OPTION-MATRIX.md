@@ -15,11 +15,11 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Smart/user collections | schema v8 durable smart filters and UUID-backed manual collections with atomic membership and full-library SQL paging | Changed; native CI pending | native creation, membership, restoration, migration/reopen and visual acceptance |
 | Search | schema v5 FTS5 trigram indexes for names/tags, literal LIKE fallback | Changed; native CI pending | migration, rename/tag/delete, short and wildcard queries, full-library pagination |
 | Sort/filter | gallery_page_sorted | Present | stable cursor, 10k actual files |
-| Multiselect / batch | pro_selection, pro_export_batch, atomic batch tag/favorite changes for up to 100 registered IDs | Partial; native CI pending | group move/delete/duplicate, native failure/cancellation acceptance |
+| Multiselect / batch | pro_selection, pro_export_batch, atomic batch tag/favorite changes and per-file journaled batch duplication for up to 100 registered IDs | Partial; native CI pending | group move/delete, cancellation and physical failure acceptance |
 | Rename/move/duplicate | commands.rs, media_journal.rs | Present; fingerprint check added | source tamper, collisions, interruption |
 | Copy/export/properties | gallery_helpers.rs, pro_batch.rs, MediaActionsDialog | Partial review | all operations and real metadata |
 | Filesystem import | native home-only picker, bounded validated PNG/JPEG/WebP/GIF and Windows MP4 up to 64 MiB, original-byte journal registration | Partial; native CI pending | Linux MP4, large video streaming, drag/drop, native picker acceptance |
-| Exact/visual duplicates | home-only SHA-256 comparison and decoded first-frame RGB similarity for PNG/JPEG/WebP, bounded paginated candidates with revision/reference checks and explicit incomplete counts | Partial; native CI pending | persistent visual indexing, threshold calibration, physical tamper tests |
+| Exact/visual duplicates | home-only SHA-256 comparison and decoded first-frame RGB similarity for PNG/JPEG/WebP, schema v9 digest-keyed persistent visual fingerprint cache, bounded paginated candidates with revision/reference checks and explicit incomplete counts | Partial; native CI pending | eager/full-library fingerprint generation, threshold calibration, physical tamper tests |
 | Quarantine and restore | db.rs, gallery_delete; Linux restore; Windows parity not established | Partial | OS parity, restore collision, old snapshots |
 | Context menus / drag-out | Home.tsx, CaptureCard.tsx | Open review | keyboard, native drag, arbitrary paths denied |
 | Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |

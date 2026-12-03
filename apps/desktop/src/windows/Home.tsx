@@ -381,6 +381,22 @@ export default function Home() {
     }
   };
 
+  const duplicateBatch = async () => {
+    if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      const report = await ipc.duplicateGalleryBatch([...proSelected]);
+      const failed = report.items.filter(item => !item.succeeded);
+      setProSelected(new Set(failed.map(item => item.id)));
+      await load();
+      return report;
+    } finally {
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
+  };
+
   const exportProSelection = async () => {
     if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size || incompatibleCount > 0) return;
     proExportLock.current = true;
@@ -894,7 +910,7 @@ export default function Home() {
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
-            onChange={changeBatchTag} />
+            onChange={changeBatchTag} onDuplicate={duplicateBatch} />
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

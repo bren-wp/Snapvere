@@ -16,6 +16,7 @@ mod duplicates;
 mod manual_collections;
 mod naming;
 mod search;
+mod visual_index;
 
 pub struct Db {
     conn: Connection,
@@ -74,7 +75,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=8).contains(&version),
+            (0..=9).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -237,7 +238,8 @@ impl Db {
         naming::ensure(&tx)?;
         collections::ensure(&tx)?;
         manual_collections::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 8)?;
+        visual_index::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 9)?;
         tx.commit()?;
         Ok(())
     }
@@ -1105,6 +1107,33 @@ mod gallery_tests {
     }
 
     #[test]
+    fn visual_index_reopens_and_never_reuses_a_different_digest() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let digest = "a".repeat(64);
+        let pixels = vec![42_u8; 768];
+        {
+            let db = Db::open(&path)?;
+            db.insert(&shot("a", 100))?;
+            db.store_visual_fingerprint("a", &digest, 1.5, &pixels)?;
+            assert!(db
+                .cached_visual_fingerprint("a", &"b".repeat(64))?
+                .is_none());
+            assert!(db
+                .store_visual_fingerprint("a", &digest, 0.0, &pixels)
+                .is_err());
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.cached_visual_fingerprint("a", &digest)?,
+            Some((1.5, pixels))
+        );
+        db.conn.execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+        assert!(db.cached_visual_fingerprint("a", &digest)?.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn exact_duplicate_candidates_are_bounded_and_include_legacy() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let selected = shot("selected", 100);
@@ -1927,7 +1956,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 8);
+                assert_eq!(version, 9);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

@@ -124,6 +124,7 @@ protected_ipc = {
     "find_exact_media_duplicates": ["home"],
     "find_similar_media": ["home"],
     "duplicate_gallery_media": ["home"],
+    "duplicate_gallery_batch": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
     "add_tag": ["home"],
