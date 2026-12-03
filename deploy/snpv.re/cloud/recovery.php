@@ -68,7 +68,7 @@ function cloud_recover(string $root): never {
     cloud_write_json($root.'/token-'.$token.'.json',['account'=>$id,'quota'=>$state['quota'],'kind'=>'managed']);
     $state['hash']=$token;
     $state['recoveryHash']=$replacement;
-    unset($state['identityPending']);
+    unset($state['identityPending'],$state['sessions']);
     cloud_write_access($directory,$state);
     // Previous bearer and recovery code no longer authorize any request.
     // The client already saved both new secrets, including if response is lost.

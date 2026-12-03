@@ -8,6 +8,7 @@ require __DIR__.'/billing.php';
 require __DIR__.'/recovery.php';
 require __DIR__.'/identity.php';
 require __DIR__.'/links.php';
+require __DIR__.'/sessions.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -34,9 +35,9 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_recover($root);
     }
-    if ($action==='identity_login') {
+    if (in_array($action,['identity_login','device_login'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
-        cloud_identity_login($root);
+        cloud_identity_login($root,$action==='device_login');
     }
     $auth = cloud_lookup($root);
     $directory = $auth['directory'];
@@ -46,6 +47,18 @@ try {
     $access = cloud_access($auth);
     if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
+    $current=cloud_session_current($access,$auth);
+    if ($current!==null && !in_array($action,['account','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
+        cloud_reply(403,['error'=>'Primary account access required']);
+    if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);
+    if ($action==='session_logout' && $method==='POST') {
+        if ($current===null) cloud_reply(409,['error'=>'Not a device session']);
+        cloud_session_revoke($auth,$access,$current['id'],$current);
+    }
+    if ($action==='session_revoke' && $method==='DELETE') {
+        if (!isset($access['hash'])) cloud_reply(409,['error'=>'Managed account required']);
+        cloud_session_revoke($auth,$access,$id,$current);
+    }
     $billing = cloud_billing_config();
     if (in_array($action, ['billing_checkout','billing_portal','billing_refresh'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
@@ -63,6 +76,7 @@ try {
         'billingAvailable'=>$billing!==null && isset($access['hash']),
         'hasSubscription'=>isset($access['billing']['subscription']),
         'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
+        'deviceSession'=>$current!==null, 'sessionId'=>$current['id'] ?? null, 'sessionExpires'=>$current['expires'] ?? null,
         'emailVerified'=>isset($access['identity']), 'emailAvailable'=>cloud_identity_mail_config()!==null,
         'emailPending'=>isset($access['identityPending']) && $access['identityPending']['expires']>=time()
     ]);

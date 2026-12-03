@@ -43,7 +43,10 @@ function cloud_access(array $auth): array {
     $record = $auth['record'];
     $kind = $record['kind'] ?? 'legacy';
     if ($state !== null) {
-        if (!hash_equals($state['hash'], $auth['hash']) || $state['suspended']) cloud_reply(401, ['error'=>'Unauthorized']);
+        if ($state['suspended']) cloud_reply(401, ['error'=>'Unauthorized']);
+        if (($auth['record']['kind'] ?? '')==='session') {
+            if (cloud_session_current($state,$auth)===null) cloud_reply(401,['error'=>'Unauthorized']);
+        } elseif (!hash_equals($state['hash'],$auth['hash'])) cloud_reply(401,['error'=>'Unauthorized']);
         return $state + ['kind'=>'active'];
     }
     if ($kind === 'invite' && is_int($record['expires'] ?? null) && $record['expires'] >= time()) {

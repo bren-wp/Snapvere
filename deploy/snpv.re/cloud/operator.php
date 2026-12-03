@@ -65,6 +65,7 @@ function cloud_operator_update(string $directory, array $state, string $actor, s
         $state['expires']=$expires;
     } elseif (in_array($action, ['suspend','resume'], true)) {
         $state['suspended']=$action==='suspend';
+        if ($state['suspended']) unset($state['sessions']);
     } else throw new InvalidArgumentException('Invalid operation');
     $history[] = ['actor'=>$actor,'at'=>time(),'action'=>$action,
         'quota'=>$state['quota'],'expires'=>$state['expires'],'suspended'=>$state['suspended']];

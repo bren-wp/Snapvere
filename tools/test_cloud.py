@@ -272,6 +272,43 @@ with tempfile.TemporaryDirectory() as directory:
         call("rotate","POST",rotated,json.dumps({"token":new_token}).encode())
         rotated=new_token
         assert json.loads(call("account",token=rotated))["emailVerified"]
+        # Independent device credentials do not replace the primary token.
+        device1="b1"*32
+        device2="b2"*32
+        identity_request("device_login",dict(login_payload,token=device1))
+        identity_request("device_login",dict(login_payload,token=device2))
+        assert not json.loads(call("account",token=rotated))["deviceSession"]
+        status1=json.loads(call("account",token=device1))
+        assert status1["deviceSession"] and status1["sessionExpires"]>time.time()
+        assert call("download",token=device1,id=activated_item["id"])==PNG
+        assert call("download",token=device2,id=activated_item["id"])==PNG
+        sessions=json.loads(call("session_list",token=rotated))["sessions"]
+        assert len(sessions)==2 and all("hash" not in s for s in sessions)
+        assert device1 not in access_path.read_text() and device2 not in access_path.read_text()
+        call("rotate","POST",device1,json.dumps({"token":"b3"*32}).encode(),expected=403)
+        call("recovery_setup","POST",device1,json.dumps({"code":"b3"*32}).encode(),expected=403)
+        call("billing_checkout","POST",device1,expected=403)
+        call("delete","DELETE",device1,id=activated_item["id"],expected=403)
+        call("session_revoke","DELETE",device1,id=sessions[1]["id"],expected=403)
+        call("session_logout","POST",device1)
+        call("list",token=device1,expected=401)
+        assert call("download",token=device2,id=activated_item["id"])==PNG
+        device2id=json.loads(call("account",token=device2))["sessionId"]
+        call("session_revoke","DELETE",rotated,id=device2id)
+        call("list",token=device2,expected=401)
+        device3="b3"*32
+        identity_request("device_login",dict(login_payload,token=device3))
+        admin_call(admin_action("suspend"))
+        call("list",token=device3,expected=401)
+        admin_call(admin_action("resume"))
+        call("list",token=device3,expected=401)
+        device4="b4"*32
+        identity_request("device_login",dict(login_payload,token=device4))
+        rotated_next="b5"*32
+        call("rotate","POST",rotated,json.dumps({"token":rotated_next}).encode())
+        rotated=rotated_next
+        call("list",token=device4,expected=401)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
         for _ in range(5):
             identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
         identity_request("identity_login",dict(login_payload,token="a3"*32),expected=429)

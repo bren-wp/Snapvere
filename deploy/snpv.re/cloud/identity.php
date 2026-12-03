@@ -99,7 +99,7 @@ function cloud_identity_verify(array $auth,array $access): never {
     cloud_write_access($auth['directory'],$access);
     cloud_reply(200,['verified'=>true]);
 }
-function cloud_identity_login(string $root): never {
+function cloud_identity_login(string $root,bool $device=false): never {
     $body=cloud_identity_body();
     $id=$body['account'] ?? '';
     $email=cloud_identity_email($body['email'] ?? null);
@@ -130,9 +130,10 @@ function cloud_identity_login(string $root): never {
     if (hash_equals($access['hash'],$next)
         || (isset($access['recoveryHash']) && hash_equals($access['recoveryHash'],$next))
         || file_exists($path) || is_link($path)) cloud_reply(409,['error'=>'Use a fresh independent access token']);
+    if ($device) cloud_session_issue($root,$dir,$id,$access,$next);
     cloud_write_json($path,['account'=>$id,'quota'=>$access['quota'],'kind'=>'managed']);
     $access['hash']=$next;
-    unset($access['identityLoginBudget'],$access['identityPending']);
+    unset($access['identityLoginBudget'],$access['identityPending'],$access['sessions']);
     if (password_needs_rehash($identity['passwordHash'],PASSWORD_DEFAULT))
         $access['identity']['passwordHash']=password_hash($password,PASSWORD_DEFAULT);
     cloud_write_access($dir,$access);
