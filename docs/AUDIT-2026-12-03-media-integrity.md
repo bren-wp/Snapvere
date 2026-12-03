@@ -50,3 +50,7 @@ Added a home-only read-only still-image comparison, independent of file size or 
 ## Durable smart collections
 
 Schema v7 moves the existing 12 smart-filter slots to SQLite (name, literal query and supported category), with one-time transactional migration of the previously validated WebView catalog. Legacy localStorage is retained and a persistent migration marker prevents deleted collections from reappearing after restart. Invalid or duplicate entries fail atomically. The home-only native IPC returns the committed catalog; the existing workspace control awaits persistence and exposes failure rather than clearing the name on failure. Existing export profiles stay unchanged. Native tests cover reopen, one-time migration, failed migration rollback and duplicate/invalid input. Manual media membership collections and native CI remain open.
+
+## Atomic batch metadata changes
+
+Added a common native batch metadata module used by both individual favorites and batch tag/favorite changes. Validates unique bounded selection (1–100 IDs), tag length/control characters and all registered, non-pending members before mutation; commits all tag changes together or rolls them all back. Group operations alter metadata only, never original files. New localized Home batch controls await actual native completion, retain selection, show errors and refresh the gallery. Tests cover idempotence, removal, missing/duplicate ID rejection and rollback. Native acceptance remains pending; group filesystem operations are not completed by this change.

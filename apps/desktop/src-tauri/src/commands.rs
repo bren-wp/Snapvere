@@ -2729,6 +2729,21 @@ pub fn set_media_favorite(
     lock(&state.db).set_favorite(&id, favorite).map_err(estr)
 }
 
+/// Change metadata for a bounded set of registered IDs in one transaction.
+#[tauri::command]
+pub fn change_batch_media_tag(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    ids: Vec<String>,
+    tag: String,
+    add: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    lock(&state.db)
+        .change_batch_tag(&ids, tag.trim(), add)
+        .map_err(estr)
+}
+
 /// Export selected registered gallery items to a folder chosen in the OS
 /// picker. Available in every build; the native picker and window boundary remain mandatory.
 #[tauri::command]

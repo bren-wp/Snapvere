@@ -158,6 +158,7 @@ export const ipc = {
     invoke<boolean>("restore_latest_quarantined_capture"),
   addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),
   setMediaFavorite: (id: string, favorite: boolean) => invoke<void>("set_media_favorite", { id, favorite }),
+  changeBatchMediaTag: (ids: string[], tag: string, add: boolean) => invoke<void>("change_batch_media_tag", { ids, tag, add }),
 
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */

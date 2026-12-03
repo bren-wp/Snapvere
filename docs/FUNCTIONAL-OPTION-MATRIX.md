@@ -15,7 +15,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Smart/user collections | schema v7 durable smart-filter catalog, transactional one-time legacy import; existing full-library SQL search | Partial; native CI pending | manual membership, collection migration/reopen, real UI acceptance |
 | Search | schema v5 FTS5 trigram indexes for names/tags, literal LIKE fallback | Changed; native CI pending | migration, rename/tag/delete, short and wildcard queries, full-library pagination |
 | Sort/filter | gallery_page_sorted | Present | stable cursor, 10k actual files |
-| Multiselect / batch | pro_selection, pro_export_batch | Present in part | multi-operation failure/cancellation |
+| Multiselect / batch | pro_selection, pro_export_batch, atomic batch tag/favorite changes for up to 100 registered IDs | Partial; native CI pending | group move/delete/duplicate, native failure/cancellation acceptance |
 | Rename/move/duplicate | commands.rs, media_journal.rs | Present; fingerprint check added | source tamper, collisions, interruption |
 | Copy/export/properties | gallery_helpers.rs, pro_batch.rs, MediaActionsDialog | Partial review | all operations and real metadata |
 | Filesystem import | native home-only picker, bounded validated PNG/JPEG/WebP/GIF and Windows MP4 up to 64 MiB, original-byte journal registration | Partial; native CI pending | Linux MP4, large video streaming, drag/drop, native picker acceptance |

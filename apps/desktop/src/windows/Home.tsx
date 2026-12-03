@@ -55,6 +55,7 @@ import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
+import BatchMetadataActions from "../components/home/BatchMetadataActions";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -363,6 +364,19 @@ export default function Home() {
       else setToast(proText.limit);
       return next;
     });
+  };
+
+  const changeBatchTag = async (tag: string, add: boolean) => {
+    if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size) throw new Error("Batch unavailable");
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      await ipc.changeBatchMediaTag([...proSelected], tag, add);
+      await load();
+    } finally {
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
   };
 
   const exportProSelection = async () => {
@@ -866,6 +880,8 @@ export default function Home() {
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
+          <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
+            onChange={changeBatchTag} />
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

@@ -124,6 +124,7 @@ protected_ipc = {
     "restore_latest_quarantined_capture": ["home"],
     "add_tag": ["home"],
     "set_media_favorite": ["home"],
+    "change_batch_media_tag": ["home"],
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],

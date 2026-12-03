@@ -107,3 +107,5 @@ Visual comparison is now available for bounded PNG/JPEG/WebP first-frame candida
 ### Persistent smart collections
 
 Schema v7 migrates existing smart-filter definitions to SQLite, preserving legacy storage and preventing replay after deletion. Native writes are restricted to Home and await committed results. User-defined manual membership collections, native visual verification and the remaining acceptance gates are still required.
+
+Batch metadata actions now support atomic add/remove tag and favorite changes for the existing 100-ID selection limit. Group filesystem operations, manual membership collections, native acceptance and other required phases remain open.

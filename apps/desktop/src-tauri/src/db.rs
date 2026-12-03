@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod batch_metadata;
 mod collections;
 mod duplicates;
 mod naming;
@@ -990,25 +991,7 @@ impl Db {
 
     /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
     pub(crate) fn set_favorite(&self, id: &str, favorite: bool) -> anyhow::Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        let available: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM screenshots s WHERE s.id = ?1
-                AND NOT EXISTS (SELECT 1 FROM pending_deletions p WHERE p.id = s.id))",
-            params![id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(available, "Gallery item is unavailable");
-        if favorite {
-            self.add_tag(id, "snapvere:favorite")?;
-        } else {
-            tx.execute(
-                "DELETE FROM screenshot_tags WHERE screenshot_id = ?1
-                    AND tag_id = (SELECT id FROM tags WHERE name = 'snapvere:favorite')",
-                params![id],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
+        self.change_batch_tag(&[id.to_owned()], "snapvere:favorite", favorite)
     }
 
     /// Load tags for one page using one SQL query (avoids N+1 tag lookups).
@@ -1127,6 +1110,31 @@ mod gallery_tests {
         assert_eq!(items.len(), 32);
         assert_eq!(items[0].id, "candidate-39");
         assert!(items.iter().all(|item| item.id != selected.id));
+        Ok(())
+    }
+
+    #[test]
+    fn batch_metadata_is_atomic_and_idempotent() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("a", 100))?;
+        db.insert(&shot("b", 200))?;
+        let ids = vec!["a".to_owned(), "b".to_owned()];
+        let invalid = vec!["a".to_owned(), "missing".to_owned()];
+        assert!(db.change_batch_tag(&invalid, "work", true).is_err());
+        assert!(db.get("a")?.unwrap().tags.is_empty());
+        db.change_batch_tag(&ids, "work", true)?;
+        db.change_batch_tag(&ids, "work", true)?;
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
+        assert!(db.change_batch_tag(&invalid, "work", false).is_err());
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        let duplicate = vec!["a".to_owned(), "a".to_owned()];
+        assert!(db.change_batch_tag(&duplicate, "work", false).is_err());
+        db.change_batch_tag(&ids, "work", false)?;
+        assert!(db.get("a")?.unwrap().tags.is_empty());
+        assert!(db.get("b")?.unwrap().tags.is_empty());
+        db.change_batch_tag(&ids, "snapvere:favorite", true)?;
+        assert_eq!(db.gallery_page("", "favorites", 10, 0)?.len(), 2);
         Ok(())
     }
 

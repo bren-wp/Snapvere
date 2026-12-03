@@ -184,6 +184,7 @@ pub fn run() {
             commands::restore_latest_quarantined_capture,
             commands::add_tag,
             commands::set_media_favorite,
+            commands::change_batch_media_tag,
             commands::open_media,
             commands::reveal_media,
             commands::copy_media_image,
