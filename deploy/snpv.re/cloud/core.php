@@ -103,7 +103,49 @@ function cloud_meta(string $directory, string $id): array {
     }
     return $meta;
 }
+// A delete marker represents explicit user consent from an earlier request.
+// If the original still exists, roll back visibility only after its full
+// digest is verified. Never destroy ambiguous or changed media on recovery.
+function cloud_reconcile_deletions(string $directory): int {
+    $pending = 0;
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if (!preg_match('/\A([0-9a-f]{32})\.deleted\z/D', $entry->getFilename(), $match)) continue;
+        $id = $match[1];
+        try {
+            $marker = $directory.'/'.$id.'.deleted';
+            $meta = $directory.'/'.$id.'.json';
+            $blob = $directory.'/'.$id.'.blob';
+            $manifest = $directory.'/'.$id.'.sync';
+            $record = cloud_json_file($marker);
+            if (($record['id'] ?? '')!==$id || !is_int($record['size'] ?? null) || $record['size']<1
+                || !is_string($record['name'] ?? null) || !is_string($record['sha256'] ?? null)
+                || !preg_match('/\A[0-9a-f]{64}\z/D',$record['sha256'])) throw new RuntimeException('Invalid deletion record');
+            foreach ([$meta,$directory.'/'.$id.'.part',$directory.'/'.$id.'.meta'] as $path) {
+                if (file_exists($path) || is_link($path)) throw new RuntimeException('Ambiguous deletion state');
+            }
+            if (is_link($blob) || is_link($manifest)) throw new RuntimeException('Redirected deletion state');
+            if (file_exists($manifest)) {
+                $saved = cloud_sync_manifest($directory,$id);
+                if ($saved['size']!==$record['size'] || !hash_equals($saved['sha256'],$record['sha256']))
+                    throw new RuntimeException('Deletion manifest conflict');
+            }
+            if (file_exists($blob)) {
+                if (!is_file($blob) || filesize($blob)!==$record['size']) throw new RuntimeException('Deletion source changed');
+                $digest=hash_file('sha256',$blob);
+                if (!is_string($digest) || !hash_equals($record['sha256'],$digest)) throw new RuntimeException('Deletion source changed');
+                if (!rename($marker,$meta)) throw new RuntimeException('Deletion rollback unavailable');
+            } else {
+                // The explicitly requested deletion already removed its blob.
+                // Finish only metadata cleanup; no original bytes are removed.
+                if (file_exists($manifest) && !unlink($manifest)) throw new RuntimeException('Manifest cleanup pending');
+                if (!unlink($marker)) throw new RuntimeException('Deletion cleanup pending');
+            }
+        } catch (Throwable $error) { $pending++; }
+    }
+    return $pending;
+}
 function cloud_list(string $directory, int $quota): never {
+    $pending = cloud_reconcile_deletions($directory);
     $files = [];
     foreach (new DirectoryIterator($directory) as $entry) {
         if (!preg_match('/\A([0-9a-f]{32})\.json\z/D', $entry->getFilename(), $m)) continue;
@@ -111,7 +153,7 @@ function cloud_list(string $directory, int $quota): never {
         $files[] = cloud_meta($directory, $m[1]);
     }
     usort($files, fn(array $a, array $b) => ($b['created'] ?? 0) <=> ($a['created'] ?? 0));
-    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files]);
+    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files, 'recoveryPending'=>$pending]);
 }
 function cloud_upload(string $directory, int $quota): never {
     $length = $_SERVER['CONTENT_LENGTH'] ?? '';

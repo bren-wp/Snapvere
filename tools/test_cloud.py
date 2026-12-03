@@ -126,8 +126,30 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("sync_finish", "POST", rotated, id=sid))["complete"]
         assert json.loads(call("sync_begin", "POST", rotated, manifest))["complete"]
         assert call("download", token=rotated, id=sid) == PNG
+        # Simulate interruption immediately after moving visible metadata.
+        sync_blob, = storage.glob("account-*/" + sid + ".blob")
+        sync_meta = sync_blob.with_suffix(".json")
+        marker = sync_blob.with_suffix(".deleted")
+        sync_meta.rename(marker)
+        call("sync_begin", "POST", rotated, manifest, expected=409)
+        recovered = json.loads(call("list", token=rotated))
+        assert recovered["recoveryPending"] == 0
+        assert sync_meta.exists() and not marker.exists()
+        assert call("download", token=rotated, id=sid) == PNG
+        # Same-size altered original remains protected for operator recovery.
+        sync_meta.rename(marker)
+        sync_blob.write_bytes(corrupt)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 1
+        assert marker.exists() and sync_blob.read_bytes() == corrupt
+        sync_blob.write_bytes(PNG)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 0
         call("sync_abort", "DELETE", rotated, id=sid, expected=409)
-        call("delete", "DELETE", rotated, id=sid)
+        # Interruption after the explicitly requested original was removed.
+        sync_meta.rename(marker)
+        sync_blob.unlink()
+        call("sync_begin", "POST", rotated, manifest, expected=409)
+        assert json.loads(call("list", token=rotated))["recoveryPending"] == 0
+        assert not marker.exists() and not sync_blob.with_suffix(".sync").exists()
         assert json.loads(call("sync_begin", "POST", rotated, manifest))["offset"] == 0
         call("sync_abort", "DELETE", rotated, id=sid)
         legacy_next = "e" * 64
@@ -137,4 +159,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.terminate()
         server.wait(timeout=5)
-print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation, entitlement and resumable sync PASS")
+print("Cloud lifecycle: authenticated upload/list/download/delete, quotas, same-size corruption rejection, account isolation, invitations, rotation, entitlement, resumable sync and interrupted deletion recovery PASS")

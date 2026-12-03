@@ -147,7 +147,12 @@ pub fn write(token: &str, offset: u64, encoded: &str) -> Result<(), String> {
     write_in(&ACTIVE, token, offset, encoded)
 }
 
-fn write_in(active: &Mutex<Option<Download>>, token: &str, offset: u64, encoded: &str) -> Result<(), String> {
+fn write_in(
+    active: &Mutex<Option<Download>>,
+    token: &str,
+    offset: u64,
+    encoded: &str,
+) -> Result<(), String> {
     let mut slot = active.lock().map_err(|_| "Download session unavailable")?;
     let session = slot.as_mut().ok_or("No update download")?;
     if session.token != token {

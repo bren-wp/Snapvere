@@ -42,6 +42,8 @@ function cloud_item_count(string $directory): int {
     return count($ids);
 }
 function cloud_sync_status(string $directory, string $id, array $record): array {
+    if (file_exists($directory.'/'.$id.'.deleted') || is_link($directory.'/'.$id.'.deleted'))
+        cloud_reply(409, ['error'=>'Deletion recovery required']);
     $meta = $directory.'/'.$id.'.json';
     if (file_exists($meta) || is_link($meta)) {
         $current = cloud_meta($directory, $id);

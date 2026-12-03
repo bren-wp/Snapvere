@@ -17,7 +17,8 @@ async function refresh(expected = generation) {
   const account = await (await request("account")).json();
   const result = await (await request("list")).json();
   if (expected !== generation) return;
-  el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota);
+  el("quota").textContent = bytes(result.used) + " / " + bytes(result.quota)
+    + (result.recoveryPending > 0 ? " · " + result.recoveryPending + " item(s) require storage recovery." : "");
   el("account-status").textContent = "Account " + account.account + " · " +
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
