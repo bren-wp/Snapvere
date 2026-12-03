@@ -429,3 +429,23 @@ pub(crate) fn batch_deletion_labels(language: &str) -> (&'static str, &'static s
         (title, delete_warning)
     }
 }
+
+/// Separate native consent for hosted storage, never the direct-share warning.
+pub(crate) fn cloud_sharing_labels(language: &str) -> [&'static str; 4] {
+    let direct = sharing_labels(language);
+    let (title, warning) = match language {
+        "hr" => ("Spremiti u Snapvere Cloud?", "Izvorna datoteka prenijet će se u privatnu pohranu računa na snpv.re. Lokalna datoteka ostaje nepromijenjena."),
+        "de" => ("In Snapvere Cloud speichern?", "Die Originaldatei wird in den privaten Kontospeicher auf snpv.re hochgeladen. Die lokale Datei bleibt unverändert."),
+        "es" => ("¿Guardar en Snapvere Cloud?", "El archivo original se subirá al almacenamiento privado de la cuenta en snpv.re. El archivo local no cambiará."),
+        "fr" => ("Enregistrer dans Snapvere Cloud ?", "Le fichier original sera envoyé vers le stockage privé du compte sur snpv.re. Le fichier local reste inchangé."),
+        "it" => ("Salvare in Snapvere Cloud?", "Il file originale verrà caricato nello spazio privato dell'account su snpv.re. Il file locale resta invariato."),
+        "pt" => ("Guardar no Snapvere Cloud?", "O ficheiro original será enviado para o armazenamento privado da conta em snpv.re. O ficheiro local permanece inalterado."),
+        "nl" => ("Opslaan in Snapvere Cloud?", "Het oorspronkelijke bestand wordt geüpload naar de privéopslag van het account op snpv.re. Het lokale bestand blijft ongewijzigd."),
+        "pl" => ("Zapisać w Snapvere Cloud?", "Oryginalny plik zostanie przesłany do prywatnej przestrzeni konta na snpv.re. Plik lokalny pozostanie bez zmian."),
+        "cs" => ("Uložit do Snapvere Cloud?", "Původní soubor bude nahrán do soukromého úložiště účtu na snpv.re. Místní soubor zůstane beze změny."),
+        "sk" => ("Uložiť do Snapvere Cloud?", "Pôvodný súbor sa nahrá do súkromného úložiska účtu na snpv.re. Lokálny súbor zostane nezmenený."),
+        "sl" => ("Shrani v Snapvere Cloud?", "Izvirna datoteka bo naložena v zasebno shrambo računa na snpv.re. Lokalna datoteka ostane nespremenjena."),
+        _ => ("Save to Snapvere Cloud?", "The original file will be uploaded to private account storage on snpv.re. Your local file remains unchanged."),
+    };
+    [title, warning, direct[2], direct[3]]
+}

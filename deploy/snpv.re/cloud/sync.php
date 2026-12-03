@@ -117,11 +117,12 @@ function cloud_sync_chunk(string $directory, int $quota, string $id): never {
     } finally { fclose($file); }
     cloud_reply(200, cloud_sync_status($directory, $id, $record));
 }
-function cloud_sync_finish(string $directory, string $id): never {
+function cloud_sync_finish(string $directory, int $quota, string $id): never {
     if (!cloud_id($id) || !is_file($directory.'/'.$id.'.sync')) cloud_reply(404, ['error'=>'Sync unavailable']);
     $record = cloud_sync_manifest($directory, $id);
     $status = cloud_sync_status($directory, $id, $record);
     if ($status['complete']) cloud_reply(200, $status);
+    if (cloud_reserved_usage($directory) > $quota) cloud_reply(507, ['error'=>'Storage limit']);
     if ($status['offset'] !== $record['size']) cloud_reply(409, ['error'=>'Sync incomplete','offset'=>$status['offset']]);
     $part = $directory.'/'.$id.'.part'; $blob = $directory.'/'.$id.'.blob';
     $source = file_exists($blob) ? $blob : $part;

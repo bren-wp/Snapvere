@@ -6,6 +6,20 @@ require __DIR__.'/accounts.php';
 require __DIR__.'/sync.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$desktop = in_array($origin, ['http://tauri.localhost','https://tauri.localhost','tauri://localhost'], true);
+if ($desktop) {
+    header('Access-Control-Allow-Origin: '.$origin);
+    header('Vary: Origin');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    if (!$desktop || !in_array($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '', ['GET','POST','PUT','DELETE'], true))
+        cloud_reply(403, ['error'=>'Origin unavailable']);
+    header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE');
+    header('Access-Control-Allow-Headers: Authorization, Content-Type, X-Sync-Offset');
+    http_response_code(204); exit;
+}
+if ($origin !== '' && $origin !== 'https://snpv.re' && !$desktop) cloud_reply(403, ['error'=>'Origin unavailable']);
 try { $root = cloud_root(); } catch (Throwable $error) { cloud_reply(503, ['error'=>'Cloud unavailable']); }
 try {
     $auth = cloud_lookup($root);
@@ -29,7 +43,7 @@ try {
     if (in_array($action, ['upload','sync_begin','sync_chunk','sync_finish'], true) && !cloud_upload_allowed($access)) cloud_reply(403, ['error'=>'Storage entitlement inactive']);
     if ($action === 'sync_begin' && $method === 'POST') cloud_sync_begin($directory, $quota);
     if ($action === 'sync_chunk' && $method === 'PUT') cloud_sync_chunk($directory, $quota, $id);
-    if ($action === 'sync_finish' && $method === 'POST') cloud_sync_finish($directory, $id);
+    if ($action === 'sync_finish' && $method === 'POST') cloud_sync_finish($directory, $quota, $id);
     if ($action === 'sync_abort' && $method === 'DELETE') cloud_sync_abort($directory, $id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);
     if ($action === 'upload' && $method === 'PUT') cloud_upload($directory, $quota);

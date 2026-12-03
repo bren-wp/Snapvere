@@ -188,7 +188,7 @@ export const ipc = {
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
-  beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
+  beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
   protectVaultPassphrase: (scope: "history" | "transfer", passphrase: string) =>

@@ -34,12 +34,14 @@ with tempfile.TemporaryDirectory() as directory:
         port = sock.getsockname()[1]
     server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", str(ROOT)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png", offset=None):
+        def call(action, method="GET", token=None, data=None, id=None, expected=200, name="capture.png", offset=None, origin=None):
             url = f"http://127.0.0.1:{port}/cloud/api.php?action={action}" + (f"&id={id}" if id else "")
             headers = {}
             if token: headers["Authorization"] = "Bearer " + token
             if data is not None: headers["X-File-Name"] = name
             if offset is not None: headers["X-Sync-Offset"] = str(offset)
+            if origin is not None: headers["Origin"] = origin
+            if method == "OPTIONS": headers["Access-Control-Request-Method"] = "PUT"
             try:
                 response = urlopen(Request(url, data=data, method=method, headers=headers), timeout=5)
             except HTTPError as error:
@@ -55,6 +57,9 @@ with tempfile.TemporaryDirectory() as directory:
                 time.sleep(0.1)
         else:
             raise RuntimeError("PHP server unavailable")
+        call("sync_chunk", "OPTIONS", expected=204, origin="http://tauri.localhost")
+        call("sync_chunk", "OPTIONS", expected=403, origin="https://unrelated.invalid")
+        call("list", token=first, expected=403, origin="https://unrelated.invalid")
         assert json.loads(call("list", token=first))["files"] == []
         item = json.loads(call("upload", "PUT", first, PNG, expected=201))
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()

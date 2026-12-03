@@ -2601,6 +2601,7 @@ pub async fn begin_share_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    cloud: Option<bool>,
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -2612,10 +2613,18 @@ pub async fn begin_share_media(
             .get(&id)
             .map_err(estr)?
             .ok_or("This capture is no longer in the gallery")?;
+        let cloud = cloud.unwrap_or(false);
+        if cloud && shot.size_bytes > 2 * 1024 * 1024 * 1024 {
+            return Err("Cloud media size limit".into());
+        }
         let path = PathBuf::from(&shot.file_path);
         let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
         let language = get_app_language(window.clone(), app.clone())?;
-        let labels = crate::tray_locale::sharing_labels(&language);
+        let labels = if cloud {
+            crate::tray_locale::cloud_sharing_labels(&language)
+        } else {
+            crate::tray_locale::sharing_labels(&language)
+        };
         let name: String = shot
             .name
             .chars()
@@ -2646,7 +2655,13 @@ pub async fn begin_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        gallery_helpers::begin_confirmed_share(path, source)
+        let info = gallery_helpers::begin_confirmed_share(path, source)?;
+        let integrity = lock(&state.db).check_media_digest(&id, &info.sha256);
+        if let Err(error) = integrity {
+            gallery_helpers::close_confirmed_share(&info.token);
+            return Err(estr(error));
+        }
+        Ok(info)
     })
     .await
     .map_err(estr)?
