@@ -29,6 +29,12 @@ export interface Region {
   height: number;
 }
 
+export interface RetainedMove {
+  token: string;
+  originalPath: string;
+  destination: string;
+}
+
 export interface MediaIndexCursor {
   afterId: string;
   revision: string;

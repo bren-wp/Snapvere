@@ -24,6 +24,36 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
 }
 
 impl Db {
+    pub(crate) fn retained_move_page(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<Vec<crate::models::RetainedMove>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT token, original_path, destination FROM retained_cross_volume_sources
+             WHERE token > ?1 ORDER BY token LIMIT 50",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok(crate::models::RetainedMove {
+                token: row.get(0)?,
+                original_path: row.get(1)?,
+                destination: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub(crate) fn retained_move_source(
+        &self,
+        token: &str,
+    ) -> anyhow::Result<(String, String, String, String)> {
+        Ok(self.conn.query_row(
+            "SELECT original_path, recovery_path, digest, identity
+             FROM retained_cross_volume_sources WHERE token = ?1",
+            params![token],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?)
+    }
+
     pub(crate) fn begin_cross_move(&self, job: &RenameIntent, token: &str) -> anyhow::Result<()> {
         // No filesystem mutation until both durable records exist. A crash
         // between these inserts is recovered as an ordinary untouched rename.

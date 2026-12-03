@@ -167,6 +167,8 @@ export const ipc = {
     invoke<Screenshot[]>("search_screenshots", { query, limit, offset, kind, cursor, order }),
   deleteScreenshot: (id: string) =>
     invoke<boolean>("delete_screenshot", { id }),
+  listMoveRecovery: (after: string) => invoke<import("./types").RetainedMove[]>("list_move_recovery", { after }),
+  exportMoveRecovery: (token: string) => invoke<boolean>("export_move_recovery", { token }),
   restoreLatestQuarantinedCapture: () =>
     invoke<boolean>("restore_latest_quarantined_capture"),
   addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),

@@ -37,6 +37,15 @@ pub struct ManualCollection {
     pub count: u64,
 }
 
+/// A retained source is not an assertion that the backup is currently readable.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetainedMove {
+    pub token: String,
+    pub original_path: String,
+    pub destination: String,
+}
+
 /// Keyset continuation for an explicit full-library indexing pass.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

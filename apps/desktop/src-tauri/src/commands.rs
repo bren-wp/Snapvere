@@ -15,6 +15,7 @@ mod media_drag;
 mod media_duplicates;
 mod media_import;
 mod media_index;
+mod media_recovery;
 mod pro_batch;
 mod record_windows;
 mod visual_similarity;
@@ -2770,6 +2771,35 @@ pub async fn delete_screenshot(
     })
     .await
     .map_err(estr)?
+}
+
+/// List retained cross-volume originals independently of current gallery rows.
+#[tauri::command]
+pub fn list_move_recovery(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    after: String,
+) -> Result<Vec<crate::models::RetainedMove>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !after.is_empty() && !media_recovery::valid_token(&after) {
+        return Err("Invalid recovery cursor".into());
+    }
+    let state = app.state::<AppState>();
+    let result = lock(&state.db).retained_move_page(&after).map_err(estr)?;
+    Ok(result)
+}
+
+/// Copy a verified retained source into a user-selected folder.
+#[tauri::command]
+pub async fn export_move_recovery(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    token: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || media_recovery::export(&app, &window, &token))
+        .await
+        .map_err(estr)?
 }
 
 /// Restore the latest removed capture only after native user confirmation.

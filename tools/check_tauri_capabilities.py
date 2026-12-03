@@ -132,6 +132,8 @@ protected_ipc = {
     "cancel_gallery_batch": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
+    "list_move_recovery": ["home"],
+    "export_move_recovery": ["home"],
     "add_tag": ["home"],
     "set_media_favorite": ["home"],
     "change_batch_media_tag": ["home"],

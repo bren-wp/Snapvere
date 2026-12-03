@@ -59,6 +59,7 @@ import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import BatchMetadataActions from "../components/home/BatchMetadataActions";
 import ManualCollections from "../components/home/ManualCollections";
 import LibraryIndexPanel from "../components/home/LibraryIndexPanel";
+import MoveRecoveryPanel from "../components/home/MoveRecoveryPanel";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -881,6 +882,7 @@ export default function Home() {
       </div>}
       {STUDIO_ENABLED && !proBatchMode && <div className="mx-5 mb-3">
         <LibraryIndexPanel language={language} disabled={loading || proExportBusy} />
+        <MoveRecoveryPanel language={language} disabled={loading || proExportBusy} />
       </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>

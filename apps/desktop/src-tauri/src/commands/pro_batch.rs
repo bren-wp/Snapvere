@@ -17,7 +17,7 @@ const MAX_IMAGE_PIXELS: u64 = 24_000_000;
 // replace between writing and publishing. Link the exact opened inode after
 // sync, without replacing any existing destination.
 #[cfg(target_os = "linux")]
-fn publish_exclusively(
+pub(super) fn publish_exclusively(
     destination: &Path,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -56,7 +56,7 @@ fn publish_exclusively(
 // Windows uses same-filesystem staging and no-clobber publication. The named
 // staging entry is still subject to same-user manipulation; audit separately.
 #[cfg(not(target_os = "linux"))]
-fn publish_exclusively(
+pub(super) fn publish_exclusively(
     destination: &Path,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<(), String> {
