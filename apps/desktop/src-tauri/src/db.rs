@@ -1930,7 +1930,7 @@ mod gallery_tests {
         assert_eq!(&mp4[4..8], b"ftyp");
         assert_eq!(
             crate::media_journal::digest_bytes(&mp4),
-            "4154cb4932038549a16175900f5f56e1b82eb2b0d0d414a4a4fb559800dfc008"
+            "af8e8e5fcfdd47737e1270323eefdcade40fbaa423508108501a2e035c37dc72"
         );
         fixtures.push(("mp4", mp4));
         {

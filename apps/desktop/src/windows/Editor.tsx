@@ -6,6 +6,8 @@ import {
   MousePointer2,
   ArrowUpRight,
   Square,
+  Circle,
+  ListOrdered,
   Minus,
   PenTool,
   Highlighter,
@@ -20,28 +22,50 @@ import {
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
-import type { Annotation, EditorTool, Point } from "../lib/types";
+import type { EditorTool, Point } from "../lib/types";
+import type { Language } from "../lib/i18n";
+import { commitLayers, emptyLayerHistory, hitLayer, moveLayers, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
-const TOOLS: { id: EditorTool; icon: typeof Square; label: string }[] = [
+type Tool = EditorTool | "redact";
+const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "select", icon: MousePointer2, label: "Select" },
   { id: "arrow", icon: ArrowUpRight, label: "Arrow" },
   { id: "rect", icon: Square, label: "Rectangle" },
+  { id: "ellipse", icon: Circle, label: "Ellipse" },
+  { id: "step", icon: ListOrdered, label: "Numbered step" },
   { id: "line", icon: Minus, label: "Line" },
   { id: "pen", icon: PenTool, label: "Pen" },
   { id: "marker", icon: Highlighter, label: "Marker" },
   { id: "blur", icon: EyeOff, label: "Blur / redact" },
+  { id: "redact", icon: Square, label: "Opaque redaction" },
   { id: "text", icon: Type, label: "Text" },
 ];
 
+// English first, with labels for every currently shipped locale.
+const LAYER_COPY: Record<Language, readonly [string, string, string, string, string, string]> = {
+  en: ["Layers", "Opaque redaction", "Visible", "Opacity", "Move up", "Move down"],
+  hr: ["Slojevi", "Neprozirna redakcija", "Vidljivo", "Neprozirnost", "Pomakni gore", "Pomakni dolje"],
+  de: ["Ebenen", "Deckende Schwärzung", "Sichtbar", "Deckkraft", "Nach oben", "Nach unten"],
+  es: ["Capas", "Censura opaca", "Visible", "Opacidad", "Subir", "Bajar"],
+  fr: ["Calques", "Masquage opaque", "Visible", "Opacité", "Monter", "Descendre"],
+  it: ["Livelli", "Oscuramento opaco", "Visibile", "Opacità", "Sposta su", "Sposta giù"],
+  pt: ["Camadas", "Ocultação opaca", "Visível", "Opacidade", "Subir", "Descer"],
+  nl: ["Lagen", "Dekkende redactie", "Zichtbaar", "Dekking", "Omhoog", "Omlaag"],
+  pl: ["Warstwy", "Nieprzezroczyste maskowanie", "Widoczna", "Krycie", "Przesuń w górę", "Przesuń w dół"],
+  cs: ["Vrstvy", "Neprůhledné zakrytí", "Viditelná", "Krytí", "Posunout nahoru", "Posunout dolů"],
+  sk: ["Vrstvy", "Nepriehľadné zakrytie", "Viditeľná", "Krytie", "Posunúť hore", "Posunúť dole"],
+  sl: ["Plasti", "Neprosojno zakrivanje", "Vidno", "Motnost", "Premakni gor", "Premakni dol"],
+};
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
 
 let counter = 0;
 const uid = () => `a${++counter}`;
 
 export default function Editor({ pathB64 }: { pathB64: string }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImg = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -49,7 +73,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const [operation, setOperation] = useState<"save" | "export" | "copy" | null>(null);
   const operationLock = useRef(false);
   const beginOperation = (action: "save" | "export" | "copy") => {
-    if (!ready || operationLock.current) return false;
+    if (!ready || operationLock.current || drawing.current || drag.current || pendingText) return false;
     operationLock.current = true;
     setOperation(action);
     setNotice(null);
@@ -60,93 +84,66 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     setOperation(null);
   };
 
-  const [tool, setTool] = useState<EditorTool>("arrow");
+  const [tool, setTool] = useState<Tool>("arrow");
   const [color, setColor] = useState("#ef4444");
   const [size, setSize] = useState(6);
 
-  const [annotations, setAnnotations] = useState<Annotation[]>([]);
-  const [redo, setRedo] = useState<Annotation[]>([]);
-  const draft = useRef<Annotation | null>(null);
+  const [history, setHistory] = useState(emptyLayerHistory);
+  const annotations = history.present;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const draft = useRef<EditorLayer | null>(null);
   const drawing = useRef(false);
-  const [pendingText, setPendingText] = useState<Annotation | null>(null);
+  const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
+  const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
+  const [zoom, setZoom] = useState(0);
+  const step = useRef(0);
+
+  const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
+    if (!operationLock.current) setHistory(previous => commitLayers(previous, change(previous.present)));
+  };
 
   // Učitaj sliku iz proslijeđene (base64) putanje.
   useEffect(() => {
+    let active = true;
+    setReady(false);
+    setHistory(emptyLayerHistory());
+    setSelected(new Set());
+    step.current = 0;
+    draft.current = null;
+    drawing.current = false;
+    drag.current = null;
     let path = "";
     try {
-      path = atob(pathB64);
+      path = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(pathB64), c => c.charCodeAt(0)));
     } catch {
       setNotice(t("Could not open the image. Invalid capture reference."));
       return;
     }
     const img = new Image();
     img.onload = () => {
+      if (!active || !canvasRef.current) return;
       baseImg.current = img;
-      const c = canvasRef.current!;
+      const c = canvasRef.current;
       c.width = img.naturalWidth;
       c.height = img.naturalHeight;
       setReady(true);
     };
-    img.onerror = () => setNotice(t("The image could not be loaded. Check the saved file."));
+    img.onerror = () => { if (active) setNotice(t("The image could not be loaded. Check the saved file.")); };
     img.src = convertFileSrc(path);
+    return () => { active = false; img.onload = null; img.onerror = null; };
   }, [pathB64]);
-
-  // ── crtanje ──
-  const drawOne = (ctx: CanvasRenderingContext2D, a: Annotation) => {
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = a.color;
-    ctx.fillStyle = a.color;
-    ctx.lineWidth = a.size;
-    const [p0, p1] = a.points;
-
-    switch (a.tool) {
-      case "rect":
-        if (p1) ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
-        break;
-      case "line":
-        if (p1) line(ctx, p0, p1);
-        break;
-      case "arrow":
-        if (p1) {
-          line(ctx, p0, p1);
-          arrowhead(ctx, p0, p1, a.size, a.color);
-        }
-        break;
-      case "pen":
-        polyline(ctx, a.points);
-        break;
-      case "marker":
-        ctx.save();
-        ctx.globalAlpha = 0.35;
-        ctx.lineWidth = a.size * 3;
-        polyline(ctx, a.points);
-        ctx.restore();
-        break;
-      case "blur":
-        if (p1 && baseImg.current) drawBlur(ctx, baseImg.current, p0, p1);
-        break;
-      case "text":
-        ctx.font = `${a.size * 4}px Inter, sans-serif`;
-        ctx.textBaseline = "top";
-        ctx.fillText(a.text ?? "", p0.x, p0.y);
-        break;
-    }
-  };
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
     const ctx = c?.getContext("2d");
-    if (!c || !ctx || !baseImg.current) return;
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.drawImage(baseImg.current, 0, 0);
-    for (const a of annotations) drawOne(ctx, a);
-    if (draft.current) drawOne(ctx, draft.current);
+    if (!ctx || !baseImg.current) return;
+    const layers = drag.current?.preview ?? annotations;
+    renderEditorLayers(ctx, baseImg.current, draft.current ? [...layers, draft.current] : layers);
   }, [annotations]);
 
   useEffect(() => {
     if (ready) redraw();
-  }, [ready, annotations, redraw]);
+  }, [ready, redraw]);
 
   // ── koordinate (CSS px → canvas px) ──
   const toCanvas = (e: React.MouseEvent): Point => {
@@ -159,21 +156,44 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const onDown = (e: React.MouseEvent) => {
-    if (tool === "select" || !ready || pendingText || operationLock.current) return;
+    if (e.button !== 0 || !ready || pendingText || operationLock.current) return;
     const p = toCanvas(e);
+    if (tool === "select") {
+      const id = hitLayer(annotations, p);
+      const ids = e.shiftKey ? new Set(selected) : id && selected.has(id) ? new Set(selected) : new Set<string>();
+      if (id) {
+        if (e.shiftKey && ids.has(id)) ids.delete(id);
+        else ids.add(id);
+      }
+      setSelected(ids);
+      if (id && ids.has(id) && !e.shiftKey) drag.current = { start: p, ids, preview: annotations };
+      return;
+    }
+    if (tool === "eyedropper") return;
     if (tool === "text") {
-      setPendingText({ id: uid(), tool: "text", color, size, points: [p] });
+      setPendingText({ id: uid(), tool: "text", color, size: size * 4, points: [p] });
+      return;
+    }
+    if (tool === "step") {
+      commit({ id: uid(), tool, color, size, points: [p], text: String(++step.current) });
       return;
     }
     drawing.current = true;
-    draft.current = { id: uid(), tool: tool as Annotation["tool"], color, size, points: [p, p] };
+    draft.current = { id: uid(), tool, color, size, points: [p, p] };
     redraw();
   };
 
   const onMove = (e: React.MouseEvent) => {
+    if (drag.current) {
+      const p = toCanvas(e);
+      drag.current.preview = moveLayers(annotations, drag.current.ids, p.x - drag.current.start.x, p.y - drag.current.start.y);
+      redraw();
+      return;
+    }
     if (!drawing.current || !draft.current) return;
     const p = toCanvas(e);
-    if (tool === "pen" || tool === "marker") {
+    if (draft.current.tool === "pen" || draft.current.tool === "marker") {
+      if (draft.current.points.length >= 10000) return;
       draft.current.points.push(p);
     } else {
       draft.current.points[1] = p;
@@ -182,6 +202,13 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const onUp = () => {
+    if (drag.current) {
+      const next = drag.current.preview;
+      drag.current = null;
+      updateLayers(() => next);
+      redraw();
+      return;
+    }
     if (!drawing.current || !draft.current) return;
     drawing.current = false;
     const d = draft.current;
@@ -189,38 +216,30 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     commit(d);
   };
 
-  const commit = (a: Annotation) => {
-    setAnnotations((prev) => [...prev, a]);
-    setRedo([]);
+  const commit = (a: EditorLayer) => {
+    updateLayers(prev => [...prev, a]);
+    setSelected(new Set([a.id]));
   };
 
-  const undo = () =>
-    setAnnotations((prev) => {
-      if (!prev.length) return prev;
-      const last = prev[prev.length - 1];
-      setRedo((r) => [...r, last]);
-      return prev.slice(0, -1);
-    });
-
-  const doRedo = () =>
-    setRedo((r) => {
-      if (!r.length) return r;
-      const item = r[r.length - 1];
-      setAnnotations((prev) => [...prev, item]);
-      return r.slice(0, -1);
-    });
+  const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoLayers); setSelected(new Set()); } };
+  const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoLayers); setSelected(new Set()); } };
 
   // ── export ──
   const exportBase64 = () => {
-    draft.current = null;
-    redraw();
-    return canvasRef.current!.toDataURL("image/png").split(",")[1];
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || !baseImg.current) throw new Error("Image unavailable");
+    renderEditorLayers(ctx, baseImg.current, annotations);
+    const png = canvas.toDataURL("image/png");
+    if (!png.startsWith("data:image/png;base64,")) throw new Error("PNG export failed");
+    return png.slice("data:image/png;base64,".length);
   };
   const onSave = async () => {
     if (!beginOperation("save")) return;
     try {
+      const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
-      await ipc.saveEditedImage(exportBase64(), format, quality);
+      await ipc.saveEditedImage(png, format, quality);
       setNotice(t("Saved to gallery"));
     } catch (e) {
       setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
@@ -232,9 +251,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const onSaveAs = async () => {
     if (!beginOperation("export")) return;
     try {
+      const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
       // The native backend owns the file picker; the webview never supplies a path.
-      const saved = await ipc.saveImageAs(exportBase64(), format, quality);
+      const saved = await ipc.saveImageAs(png, format, quality);
       if (saved) setNotice(t("Image exported successfully."));
     } catch (e) {
       setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
@@ -305,10 +325,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
           <span className="w-6 font-mono">{size}</span>
         </label>
         <div className="ml-auto flex items-center gap-1">
-          <IconBtn title={`${t("Undo")} (Ctrl+Z)`} onClick={undo} disabled={!annotations.length}>
+          <IconBtn title={`${t("Undo")} (Ctrl+Z)`} onClick={undo} disabled={!history.past.length || operation !== null}>
             <Undo2 size={18} />
           </IconBtn>
-          <IconBtn title={`${t("Redo")} (Ctrl+Y)`} onClick={doRedo} disabled={!redo.length}>
+          <IconBtn title={`${t("Redo")} (Ctrl+Y)`} onClick={doRedo} disabled={!history.future.length || operation !== null}>
             <Redo2 size={18} />
           </IconBtn>
           <div className="mx-1 h-5 w-px bg-border" />
@@ -332,8 +352,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               key={item.id}
               type="button"
               onClick={() => setTool(item.id)}
-              title={t(item.label)}
-              aria-label={t(item.label)}
+              disabled={operation !== null}
+              title={item.id === "redact" ? redactLabel : t(item.label)}
+              aria-label={item.id === "redact" ? redactLabel : t(item.label)}
               aria-pressed={tool === item.id}
               className={`snapvere-editor-tool flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                 tool === item.id ? "bg-accent text-white" : "text-muted hover:bg-elevated hover:text-text"
@@ -345,7 +366,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         </div>
 
         {/* canvas */}
-        <div className="snapvere-editor-stage flex min-h-0 flex-1 items-center justify-center overflow-auto bg-bg p-6">
+        <div className={`snapvere-editor-stage flex min-h-0 flex-1 overflow-auto bg-bg p-6 ${zoom ? "items-start justify-start" : "items-center justify-center"}`}>
           {!ready && <div className="text-muted">{t("Loading image…")}</div>}
           <canvas
             ref={canvasRef}
@@ -353,10 +374,54 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
             onMouseMove={onMove}
             onMouseUp={onUp}
             onMouseLeave={onUp}
-            className="max-h-full max-w-full rounded shadow-card"
-            style={{ cursor: tool === "select" ? "default" : "crosshair", display: ready ? "block" : "none" }}
+            className="rounded shadow-card"
+            style={{ cursor: tool === "select" ? "default" : "crosshair", display: ready ? "block" : "none",
+              maxWidth: zoom ? "none" : "100%", maxHeight: zoom ? "none" : "100%",
+              flexShrink: zoom ? 0 : 1, width: zoom && baseImg.current ? baseImg.current.naturalWidth * zoom / 100 : undefined,
+              height: zoom && baseImg.current ? baseImg.current.naturalHeight * zoom / 100 : undefined }}
           />
         </div>
+        <aside aria-label={layersLabel} className="flex w-52 shrink-0 flex-col gap-2 overflow-auto border-l border-border bg-surface p-3">
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-sm">{layersLabel}</strong>
+            <select aria-label={t("Zoom in")} value={zoom} onChange={event => setZoom(Number(event.target.value))}
+              className="rounded border border-border bg-bg p-1 text-xs">
+              <option value={0}>{t("Fit")}</option>
+              {[25,50,100,200,400,800].map(value => <option key={value} value={value}>{value}%</option>)}
+            </select>
+          </div>
+          {[...annotations].reverse().map(layer => {
+            const protectedMask = layer.tool === "redact";
+            const label = protectedMask ? redactLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
+            return <div key={layer.id} className={`rounded-lg border p-2 text-xs ${selected.has(layer.id) ? "border-accent" : "border-border"}`}>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={selected.has(layer.id)} onChange={event => {
+                  const checked = event.target.checked;
+                  setSelected(prev => { const next = new Set(prev); if (checked) next.add(layer.id); else next.delete(layer.id); return next; });
+                }} />
+                <span className="truncate">{label}</span>
+              </label>
+              {!protectedMask && <div className="mt-2 flex items-center gap-2">
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={!layer.hidden} disabled={operation !== null}
+                    onChange={() => updateLayers(prev => prev.map(item => item.id === layer.id ? { ...item, hidden: !item.hidden } : item))} />
+                  {visibleLabel}
+                </label>
+                <button type="button" title={upLabel} aria-label={upLabel} disabled={operation !== null}
+                  onClick={() => updateLayers(prev => reorderLayer(prev, layer.id, 1))}>↑</button>
+                <button type="button" title={downLabel} aria-label={downLabel} disabled={operation !== null}
+                  onClick={() => updateLayers(prev => reorderLayer(prev, layer.id, -1))}>↓</button>
+              </div>}
+              {!protectedMask && layer.tool !== "blur" && <label className="mt-2 flex items-center gap-1">
+                {opacityLabel}
+                <select value={layer.opacity ?? 1} disabled={operation !== null} className="min-w-0 rounded bg-bg"
+                  onChange={event => { const opacity = Number(event.target.value); updateLayers(prev => prev.map(item => item.id === layer.id ? { ...item, opacity } : item)); }}>
+                  {[0.25,0.5,0.75,1].map(value => <option key={value} value={value}>{value * 100}%</option>)}
+                </select>
+              </label>}
+            </div>;
+          })}
+        </aside>
       </div>
       </div>
       {pendingText && (
@@ -370,51 +435,6 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       )}
     </WindowFrame>
   );
-}
-
-// ── canvas helpers ──
-function line(ctx: CanvasRenderingContext2D, a: Point, b: Point) {
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.stroke();
-}
-function polyline(ctx: CanvasRenderingContext2D, pts: Point[]) {
-  if (pts.length < 2) return;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.stroke();
-}
-function arrowhead(ctx: CanvasRenderingContext2D, from: Point, to: Point, size: number, color: string) {
-  const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const len = Math.max(14, size * 3);
-  ctx.beginPath();
-  ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - len * Math.cos(angle - Math.PI / 7), to.y - len * Math.sin(angle - Math.PI / 7));
-  ctx.lineTo(to.x - len * Math.cos(angle + Math.PI / 7), to.y - len * Math.sin(angle + Math.PI / 7));
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-}
-/** DESTRUKTIVNI redact: pikselizira regiju iz BAZNE slike (original se ne vidi u izvozu). */
-function drawBlur(ctx: CanvasRenderingContext2D, img: HTMLImageElement, a: Point, b: Point) {
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  const w = Math.abs(b.x - a.x);
-  const h = Math.abs(b.y - a.y);
-  if (w < 2 || h < 2) return;
-  const scale = 0.08;
-  const tw = Math.max(1, Math.floor(w * scale));
-  const th = Math.max(1, Math.floor(h * scale));
-  const tmp = document.createElement("canvas");
-  tmp.width = tw;
-  tmp.height = th;
-  const tctx = tmp.getContext("2d")!;
-  tctx.drawImage(img, x, y, w, h, 0, 0, tw, th);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tmp, 0, 0, tw, th, x, y, w, h);
-  ctx.imageSmoothingEnabled = true;
 }
 
 function IconBtn({
