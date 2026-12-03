@@ -233,6 +233,8 @@ with tempfile.TemporaryDirectory() as directory:
             return call(action,"POST",token,json.dumps(body).encode(),expected=expected)
         identity_request("identity_enroll",identity_payload,invited_key,409)
         identity_request("identity_enroll",dict(identity_payload,recovery="b"*64),rotated,401)
+        identity_request("identity_enroll",dict(identity_payload,email='"a,b"@example.invalid'),rotated,400)
+        identity_request("identity_enroll",dict(identity_payload,email="one@example.invalid,two@example.invalid"),rotated,400)
         identity_request("identity_enroll",identity_payload,rotated)
         mail_file,=storage.glob("test-mail-*.json")
         mail=json.loads(mail_file.read_text())
@@ -244,6 +246,14 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("identity_login",login_payload,expected=401)
         identity_request("identity_enroll",identity_payload,rotated,429)
         identity_request("identity_verify",{"code":"b"*64},rotated,401)
+        # Simulate challenge expiration without waiting or touching production.
+        pending_state=json.loads(access_path.read_text())
+        previous_expiry=pending_state["identityPending"]["expires"]
+        pending_state["identityPending"]["expires"]=1
+        access_path.write_text(json.dumps(pending_state))
+        identity_request("identity_verify",{"code":mail["code"]},rotated,401)
+        pending_state["identityPending"]["expires"]=previous_expiry
+        access_path.write_text(json.dumps(pending_state))
         identity_request("identity_verify",{"code":mail["code"]},rotated)
         identity_request("identity_verify",{"code":mail["code"]},rotated,409)
         assert json.loads(call("account",token=rotated))["emailVerified"]

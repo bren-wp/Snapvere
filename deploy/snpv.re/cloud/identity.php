@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 // An account-scoped verified email/password identity is optional. No global
 // email index or changes to existing bearer-only accounts are required.
+function cloud_identity_mailbox(mixed $value): bool {
+    // Limit to ordinary single-mailbox addresses; reject quoted local parts,
+    // address lists, display names, comments and header delimiters.
+    return is_string($value) && strlen($value)<=254
+        && preg_match('/\A[A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\z/D',$value)===1
+        && filter_var($value,FILTER_VALIDATE_EMAIL)!==false;
+}
 function cloud_identity_email(mixed $value): string {
-    if (!is_string($value) || strlen($value)>254 || preg_match('/[\x00-\x20\x7f]/',$value)
-        || !filter_var($value,FILTER_VALIDATE_EMAIL)) cloud_reply(400,['error'=>'Invalid email address']);
+    if (!cloud_identity_mailbox($value)) cloud_reply(400,['error'=>'Invalid email address']);
     // Preserve local-part case; normalize the DNS domain only.
     $at=strrpos($value,'@');
     return substr($value,0,$at+1).strtolower(substr($value,$at+1));
@@ -27,8 +33,7 @@ function cloud_identity_body(): array {
 }
 function cloud_identity_mail_config(): ?string {
     $from=getenv('SNAPVERE_CLOUD_MAIL_FROM');
-    if (!is_string($from) || strlen($from)>254 || preg_match('/[\x00-\x20\x7f]/',$from)
-        || !filter_var($from,FILTER_VALIDATE_EMAIL)) return null;
+    if (!cloud_identity_mailbox($from)) return null;
     return $from;
 }
 function cloud_identity_deliver(string $root,string $account,string $email,string $code,string $from): bool {
