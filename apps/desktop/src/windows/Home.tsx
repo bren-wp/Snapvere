@@ -109,6 +109,7 @@ export default function Home() {
     if (!STUDIO_ENABLED) return;
     let active = true;
     void ipc.loadSmartCollections(readCollections()).then(entries => {
+      if (!Array.isArray(entries)) throw new Error("Invalid smart collection catalog");
       if (active) { setCollections(entries); setCollectionsReady(true); setCollectionsError(false); }
     }).catch(() => { if (active) setCollectionsError(true); });
     return () => { active = false; };

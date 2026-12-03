@@ -34,6 +34,11 @@ TAURI_PREVIEW = r"""
   let nextCallback = 1;
   const callbacks = new Map();
   const eventCallbacks = new Map();
+  // In-memory native contract fixtures. These exercise React event handling,
+  // not native database durability; Rust integration tests cover that separately.
+  let smartCollections = [];
+  let importedCollections = false;
+  let nameTemplate = "Snapvere_{seq}";
   async function previewRgbaPacket() {
     const img = new Image();
     img.src = window.__SNAPVERE_PREVIEW_FRAME_URL;
@@ -89,6 +94,34 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "load_smart_collections") {
+        if (!importedCollections) {
+          smartCollections = structuredClone(args.legacy);
+          importedCollections = true;
+        }
+        return structuredClone(smartCollections);
+      }
+      if (command === "save_smart_collection") {
+        if (smartCollections.some(item => item.name === args.collection.name)) {
+          throw new Error("Duplicate collection");
+        }
+        smartCollections.push(structuredClone(args.collection));
+        return structuredClone(smartCollections);
+      }
+      if (command === "remove_smart_collection") {
+        smartCollections = smartCollections.filter(item => item.name !== args.name);
+        return structuredClone(smartCollections);
+      }
+      if (command === "get_media_name_template") return nameTemplate;
+      if (command === "set_media_name_template") {
+        nameTemplate = args.template;
+        return null;
+      }
+      if (command === "change_batch_media_tag") {
+        const attempts = window.__SNAPVERE_TEST_METADATA_ATTEMPTS ||= [];
+        attempts.push(structuredClone(args));
+        return null;
+      }
       if (command === "get_frozen_rgba") return previewRgbaPacket();
       if (command === "get_frozen_frame") return window.__SNAPVERE_PREVIEW_FRAME_URL;
       if (command === "import_clipboard_image") {
@@ -218,6 +251,18 @@ with sync_playwright() as p:
     )
     page.wait_for_timeout(1200)
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
+    smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
+    smart.locator("summary").click()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Preview collection")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("button", name="Preview collection", exact=True).wait_for()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Preview collection")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("alert").wait_for()
+    assert smart.get_by_role("textbox", name="Name", exact=True).input_value() == "Preview collection"
+    smart.get_by_role("button", name="Remove: Preview collection", exact=True).click()
+    smart.get_by_role("button", name="Preview collection", exact=True).wait_for(state="hidden")
+    smart.locator("summary").click()
     clipboard_import = page.get_by_role("button", name="Import from clipboard", exact=True)
     clipboard_import.wait_for(timeout=10000)
     bounds = clipboard_import.bounding_box()
@@ -594,6 +639,15 @@ with sync_playwright() as p:
                 if edition == "unified":
                     gallery.get_by_role("button", name="Select captures", exact=True).click()
                     gallery.get_by_role("button", name="Select loaded", exact=True).click()
+                    metadata = gallery.locator("details").filter(has=gallery.get_by_text("Batch metadata", exact=True))
+                    metadata.locator("summary").click()
+                    metadata.get_by_role("textbox", name="Tag", exact=True).fill("preview-tag")
+                    metadata.get_by_role("button", name="Add tag", exact=True).click()
+                    metadata.get_by_text("Selection updated.", exact=True).wait_for()
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_METADATA_ATTEMPTS[0]") == {
+                        "ids": ["parity-image", "parity-recording"], "tag": "preview-tag", "add": True
+                    }
+                    metadata.locator("summary").click()
                     export_button = gallery.get_by_role("button", name="Export to folder", exact=True)
                     export_button.click()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_BATCH_ATTEMPTS?.length === 1")
