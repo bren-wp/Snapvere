@@ -257,3 +257,24 @@ test("Offline disconnect clears local authority first and preserves another save
  const broken={...store,getItem:()=>{throw new Error("storage");}};
  assert.deepEqual(await disconnectCloudSession(broken,old,async()=>{},()=>{}),{revoked:true,forgotten:false,storageFailed:true});
 });
+
+import {listCloudDevices,revokeCloudDevice} from "../src/lib/cloudDevices.ts";
+test("Device dashboard validates scope, bounds, identifiers and confirmed revocation",async()=>{
+ const token="c".repeat(64),signal=new AbortController().signal,id="a".repeat(32);
+ const item={id,created:1700000000,expires:1702592000,current:true};
+ const json=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(new URL(url).origin,"https://snpv.re");
+   assert.equal(options.headers.Authorization,"Bearer "+token);assert.equal(options.redirect,"error");
+   const action=new URL(url).searchParams.get("action");
+   if(action==="session_list"){assert.equal(options.method,"GET");return json({sessions:[item]});}
+   assert.equal(action,"session_revoke");assert.equal(options.method,"DELETE");assert.equal(new URL(url).searchParams.get("id"),id);return json({updated:true});
+ };
+ assert.deepEqual(await listCloudDevices(token,true,signal,transport),[item]);
+ await assert.rejects(listCloudDevices(token,false,signal,transport),/current device/);
+ await assert.rejects(listCloudDevices(token,true,signal,async()=>json({sessions:[item,item]})),/Invalid device record/);
+ await assert.rejects(listCloudDevices(token,true,signal,async()=>json({sessions:[{...item,expires:1}]})),/Invalid device record/);
+ await assert.rejects(revokeCloudDevice(token,"../bad",signal,transport),/Invalid device authorization/);
+ await assert.rejects(revokeCloudDevice(token,id,signal,async()=>json({updated:false})),/not confirmed/);
+ await revokeCloudDevice(token,id,signal,transport);
+});

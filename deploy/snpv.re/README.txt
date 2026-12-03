@@ -74,3 +74,5 @@ Billing summary: primary customers and authorized admin/billing operators can se
 Desktop primary-account billing panel: load quota and last verified provider invoice summary, explicitly refresh, then open the Stripe Checkout or Billing Portal in the default browser. Home opener is scoped to the two Stripe HTTPS hosts. Scoped device sessions cannot manage payments. No payment credentials or raw provider invoice URLs are persisted. Production Stripe acceptance remains required.
 
 Desktop disconnect invalidates in-memory authority even if remote revocation fails. It removes only the matching DPAPI blob associated with this connection and reports remote revocation or local storage failure. Other saved sign-ins remain intact. If remote revocation is unconfirmed, revoke the session using primary account authorization when online.
+
+Native Device sessions panel lists active session IDs, creation and expiration, with the current device marked. Primary authorization can revoke a chosen session using two explicit steps. No hardware fingerprint or device name is collected. Same-token account reload preserves the association with an explicitly remembered protected record.

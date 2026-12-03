@@ -52,11 +52,12 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
   const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
+    const previousBinding=token.current===secret?savedBinding.current:null;
     cloudActiveSession.clear();savedBinding.current=null;token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
     const status=await cloudAccountStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
     const media=await listCloudMedia(secret,signal);
-    signal.throwIfAborted();token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);setFiles(media);
+    signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);setFiles(media);
     if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
