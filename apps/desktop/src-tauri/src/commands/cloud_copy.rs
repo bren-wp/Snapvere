@@ -103,7 +103,11 @@ pub(super) fn start(
         return Ok(None);
     }
     let token = Uuid::new_v4().to_string();
-    let previous = lock(&SESSION).replace(Session {
+    let mut slot = lock(&SESSION);
+    if let Some(previous) = slot.take() {
+        revoke(previous);
+    }
+    *slot = Some(Session {
         token: token.clone(),
         expires: Instant::now() + TTL,
         allowed,
@@ -111,9 +115,6 @@ pub(super) fn start(
         download_token: None,
         directory,
     });
-    if let Some(previous) = previous {
-        revoke(previous);
-    }
     Ok(Some(token))
 }
 
@@ -223,9 +224,23 @@ pub(super) fn download(
     }
 }
 
-// Enforce expiry on each transfer IPC, including already-open child handles.
-pub(super) fn check_transfer(token: &str) -> Result<(), String> {
-    let slot = lock(&SESSION);
+// Serialize child operations with expiry checks, session replacement and
+// revocation. A stop cannot leave an unguarded gap before a child operation.
+// Once stop returns, no old child handle remains usable. An operation that
+// acquired this lock before stop may finish first.
+pub(super) fn with_transfer<T>(
+    token: &str,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_transfer_in(&SESSION, token, operation)
+}
+
+fn with_transfer_in<T>(
+    sessions: &Mutex<Option<Session>>,
+    token: &str,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let slot = lock(sessions);
     if let Some(value) = slot.as_ref() {
         let scoped = value.share_token.as_deref() == Some(token)
             || value.download_token.as_deref() == Some(token);
@@ -233,7 +248,9 @@ pub(super) fn check_transfer(token: &str) -> Result<(), String> {
             return Err("Cloud copy authorization expired".into());
         }
     }
-    Ok(())
+    let result = operation();
+    drop(slot);
+    result
 }
 
 fn revoke(value: Session) {
@@ -246,16 +263,11 @@ fn revoke(value: Session) {
 }
 
 pub(super) fn stop(token: &str) {
-    let previous = {
-        let mut slot = lock(&SESSION);
-        if slot.as_ref().is_some_and(|value| value.token == token) {
-            slot.take()
-        } else {
-            None
+    let mut slot = lock(&SESSION);
+    if slot.as_ref().is_some_and(|value| value.token == token) {
+        if let Some(previous) = slot.take() {
+            revoke(previous);
         }
-    };
-    if let Some(previous) = previous {
-        revoke(previous);
     }
 }
 
@@ -281,5 +293,38 @@ mod tests {
         assert!(approved(&session, "other").is_err());
         session.expires = Instant::now();
         assert!(approved(&session, "approved").is_err());
+    }
+
+    #[test]
+    fn child_operation_holds_session_lock_and_rejects_expired_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let directory =
+            crate::pinned_directory::PinnedDirectory::open(&root.path().canonicalize().unwrap())
+                .unwrap();
+        let sessions = Mutex::new(Some(Session {
+            token: "approved".into(),
+            expires: Instant::now() + TTL,
+            allowed: HashMap::new(),
+            share_token: Some("share".into()),
+            download_token: Some("download".into()),
+            directory,
+        }));
+        assert_eq!(
+            with_transfer_in(&sessions, "share", || {
+                assert!(sessions.try_lock().is_err());
+                Ok(7)
+            }),
+            Ok(7)
+        );
+        lock(&sessions).as_mut().unwrap().expires = Instant::now();
+        for token in ["share", "download"] {
+            assert!(with_transfer_in::<()>(&sessions, token, || {
+                panic!("expired child operation must not execute");
+            })
+            .is_err());
+        }
+        // Independent, manually approved transfer handles still rely on
+        // their own native token and expiry checks.
+        assert_eq!(with_transfer_in(&sessions, "manual", || Ok(9)), Ok(9));
     }
 }

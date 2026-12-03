@@ -2677,8 +2677,9 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
+        cloud_copy::with_transfer(&token, || {
+            gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
+        })
     })
     .await
     .map_err(estr)?
@@ -3085,8 +3086,9 @@ pub async fn write_cloud_download(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        crate::update_download::cloud_write(&token, offset, &block)
+        cloud_copy::with_transfer(&token, || {
+            crate::update_download::cloud_write(&token, offset, &block)
+        })
     })
     .await
     .map_err(estr)?
@@ -3099,8 +3101,7 @@ pub async fn finish_cloud_download(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::check_transfer(&token)?;
-        crate::update_download::cloud_finish(&token)
+        cloud_copy::with_transfer(&token, || crate::update_download::cloud_finish(&token))
     })
     .await
     .map_err(estr)?
