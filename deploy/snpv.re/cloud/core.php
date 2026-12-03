@@ -240,9 +240,18 @@ function cloud_download(string $directory, string $id, bool $preview=false, bool
     $before = fstat($file);
     $hash = hash_init('sha256');
     $verified = 0;
+    // Keep at most 1 MiB of a requested video range from the same bytes
+    // being hashed. Small seeks avoid a second disk read and cannot return
+    // bytes different from those checked. Full-file integrity remains required.
+    $snapshot = $video && $end-$start+1<=1048576 ? '' : null;
     while ($verified < $meta['size']) {
         $chunk = fread($file, min(65536, $meta['size'] - $verified));
         if ($chunk === false || $chunk === '') break;
+        if ($snapshot!==null) {
+            $from=max($start,$verified);
+            $to=min($end+1,$verified+strlen($chunk));
+            if ($to>$from) $snapshot.=substr($chunk,$from-$verified,$to-$from);
+        }
         $verified += strlen($chunk);
         hash_update($hash, $chunk);
     }
@@ -260,7 +269,7 @@ function cloud_download(string $directory, string $id, bool $preview=false, bool
         cloud_reply(415,['error'=>'Unsupported media']);
     }
     if ($video) {
-        if (!is_resource($accountLock) || fseek($file,$start)!==0) {
+        if (!is_resource($accountLock) || ($snapshot!==null ? strlen($snapshot)!==$end-$start+1 : fseek($file,$start)!==0)) {
             fclose($file);
             throw new RuntimeException('Video range unavailable');
         }
@@ -281,6 +290,11 @@ function cloud_download(string $directory, string $id, bool $preview=false, bool
     header('Content-Disposition: '.($preview ? 'inline' : 'attachment').'; filename="snapvere-media"; filename*=UTF-8\'\''.rawurlencode($meta['name']));
     $remaining = $end-$start+1;
     header('Content-Length: '.(string)$remaining);
+    if ($snapshot!==null) {
+        fclose($file);
+        echo $snapshot;
+        exit;
+    }
     while ($remaining > 0) {
         $chunk = fread($file, min(65536, $remaining));
         if ($chunk === false || $chunk === '') break;

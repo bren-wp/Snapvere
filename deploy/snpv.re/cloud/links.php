@@ -14,6 +14,9 @@ function cloud_link_record(string $directory,string $id): ?array {
         || !is_string($record['sha256'] ?? null) || !preg_match('/\A[0-9a-f]{64}\z/D',$record['sha256'])
         || !is_int($record['expires'] ?? null) || $record['expires']<1)
         throw new RuntimeException('Invalid link record');
+    if (isset($record['playerKey']) && (!is_string($record['playerKey'])
+        || !preg_match('/\A[0-9a-f]{64}\z/D',$record['playerKey'])))
+        throw new RuntimeException('Invalid playback signing key');
     return $record;
 }
 function cloud_link_create(string $root,array $auth,array $access,string $id): never {
@@ -28,7 +31,7 @@ function cloud_link_create(string $root,array $auth,array $access,string $id): n
     $lookup=$root.'/share-'.$hash.'.json';
     cloud_write_json($lookup,['account'=>$auth['account'],'id'=>$id]);
     $temp=$dir.'/share-stage-'.bin2hex(random_bytes(16)).'.tmp';
-    cloud_write_json($temp,['hash'=>$hash,'sha256'=>$media['sha256'],'expires'=>$expires]);
+    cloud_write_json($temp,['hash'=>$hash,'sha256'=>$media['sha256'],'expires'=>$expires,'playerKey'=>bin2hex(random_bytes(32))]);
     $path=$dir.'/share-'.$id.'.json';
     if (is_link($path) || !rename($temp,$path)) throw new RuntimeException('Link publication failed');
     // Older lookup cannot authorize after publication. Only remove the
@@ -77,7 +80,7 @@ function cloud_link_authorize(string $root,mixed $key): array {
         cloud_reply(404,['error'=>'Link unavailable']);
     $meta=cloud_meta($dir,$id);
     if (!hash_equals($record['sha256'],$meta['sha256'])) cloud_reply(404,['error'=>'Link unavailable']);
-    return ['directory'=>$dir,'id'=>$id,'meta'=>$meta,'expires'=>$record['expires'],'lock'=>$lock];
+    return ['directory'=>$dir,'id'=>$id,'meta'=>$meta,'expires'=>$record['expires'],'record'=>$record,'lock'=>$lock];
 }
 function cloud_link_open(string $root,mixed $key,bool $preview): never {
     $context=cloud_link_authorize($root,$key);
@@ -87,18 +90,37 @@ function cloud_link_open(string $root,mixed $key,bool $preview): never {
 function cloud_link_video_prepare(string $root,mixed $key): never {
     $context=cloud_link_authorize($root,$key);
     if (($context['meta']['mime'] ?? '')!=='video/mp4') cloud_reply(415,['error'=>'Not a video']);
-    // Per-player, first-party, HttpOnly cookie. The original capability
-    // stays out of URLs and is not stored in a new server-side ledger.
+    // Migrate old links in place under their account lock. A private,
+    // independent signing key binds playback authority to selector and expiry.
+    $record=$context['record'];
+    if (!isset($record['playerKey'])) {
+        $record['playerKey']=bin2hex(random_bytes(32));
+        $directory=$context['directory'];
+        $temp=$directory.'/share-stage-'.bin2hex(random_bytes(16)).'.tmp';
+        cloud_write_json($temp,$record);
+        $path=$directory.'/share-'.$context['id'].'.json';
+        if (is_link($path)||!rename($temp,$path)) throw new RuntimeException('Playback key publication failed');
+    }
     $player=bin2hex(random_bytes(16));
     $expires=min(time()+900,$context['expires']);
-    if (!setcookie('__Secure-snapvere-video-'.$player,$key,[
+    $payload=$key.'.'.$expires;
+    $signature=hash_hmac('sha256','snapvere-player-v1:'.$player.':'.$payload,$record['playerKey']);
+    if (!setcookie('__Secure-snapvere-video-'.$player,$payload.'.'.$signature,[
         'expires'=>$expires,'path'=>'/cloud/shared.php','secure'=>true,'httponly'=>true,'samesite'=>'Strict'
     ])) throw new RuntimeException('Video authorization unavailable');
     cloud_reply(200,['player'=>$player]);
 }
 function cloud_link_video_stream(string $root,mixed $player): never {
     if (!is_string($player)||!cloud_id($player)) cloud_reply(404,['error'=>'Link unavailable']);
-    $key=$_COOKIE['__Secure-snapvere-video-'.$player] ?? null;
-    $context=cloud_link_authorize($root,$key);
+    $cookie=$_COOKIE['__Secure-snapvere-video-'.$player] ?? null;
+    if (!is_string($cookie)||!preg_match('/\A([0-9a-f]{64})\.([0-9]{1,10})\.([0-9a-f]{64})\z/D',$cookie,$parts))
+        cloud_reply(404,['error'=>'Link unavailable']);
+    $expires=(int)$parts[2];
+    if ($expires<=time()||$expires>time()+900) cloud_reply(404,['error'=>'Link unavailable']);
+    $context=cloud_link_authorize($root,$parts[1]);
+    $record=$context['record'];
+    if (!isset($record['playerKey'])||$expires>$record['expires']
+        || !hash_equals(hash_hmac('sha256','snapvere-player-v1:'.$player.':'.$parts[1].'.'.$parts[2],$record['playerKey']),$parts[3]))
+        cloud_reply(404,['error'=>'Link unavailable']);
     cloud_download($context['directory'],$context['id'],true,true,$context['lock']);
 }

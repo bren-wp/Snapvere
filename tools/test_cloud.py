@@ -424,24 +424,38 @@ with tempfile.TemporaryDirectory() as directory:
             player=json.loads(response.read())["player"]
             cookie=SimpleCookie();cookie.load(response.headers["Set-Cookie"])
             cookie_name="__Secure-snapvere-video-"+player
-            assert cookie[cookie_name].value==video_key and cookie[cookie_name]["secure"]
+            playback_cookie=cookie[cookie_name].value
+            assert playback_cookie.startswith(video_key+".") and playback_cookie!=video_key
+            assert cookie[cookie_name]["secure"]
             assert cookie[cookie_name]["httponly"] and cookie[cookie_name]["samesite"]=="Strict"
             assert cookie[cookie_name]["path"]=="/cloud/shared.php"
-        def video_read(range_value=None,expected=206,authorized=True):
-            headers={"Cookie":cookie_name+"="+video_key} if authorized else {}
+        def video_read(range_value=None,expected=206,authorized=True,credential=None,selector=None):
+            selected=selector or player
+            headers={"Cookie":"__Secure-snapvere-video-"+selected+"="+(credential or playback_cookie)} if authorized else {}
             if range_value is not None: headers["Range"]=range_value
             try:
-                response=urlopen(Request(video_base+"?player="+player,headers=headers),timeout=5)
+                response=urlopen(Request(video_base+"?player="+selected,headers=headers),timeout=5)
             except HTTPError as error:
                 response=error
             with response:
                 assert response.code==expected,(response.code,expected)
                 return response.read(),response.headers
         video_read("bytes=0-7",404,False)
+        video_read("bytes=0-7",404,credential=video_key)
+        video_read("bytes=0-7",404,selector="e"*32)
+        import time, hmac
+        _,stamp,signature=playback_cookie.split(".")
+        video_read("bytes=0-7",404,credential=video_key+"."+str(int(stamp)+1)+"."+signature)
+        link_file=storage/("account-"+account_info["account"])/("share-"+video["id"]+".json")
+        record=json.loads(link_file.read_text())
+        expired_payload=video_key+"."+str(int(time.time())-1)
+        expired_sig=hmac.new(record["playerKey"].encode(),("snapvere-player-v1:"+player+":"+expired_payload).encode(),hashlib.sha256).hexdigest()
+        video_read("bytes=0-7",404,credential=expired_payload+"."+expired_sig)
         data,headers=video_read("bytes=0-7")
         assert data==mp4[:8] and headers["Content-Range"]==f"bytes 0-7/{len(mp4)}"
         assert headers["Content-Type"]=="video/mp4" and headers["Accept-Ranges"]=="bytes"
         assert video_read("bytes=-4")[0]==mp4[-4:]
+        assert video_read("bytes=5-19")[0]==mp4[5:20]
         assert video_read("bytes=8-")[0]==mp4[8:]
         assert video_read(None,200)[0]==mp4
         video_read("bytes=9999-",416)

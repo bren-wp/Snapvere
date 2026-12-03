@@ -175,3 +175,5 @@ Snapvere remains an offline-first screenshot, screen recording, editing and medi
 Session remediation: disconnect is local-first and reports remote revocation failure; saved sign-in removal is compare-and-remove bound to the exact resumed/remembered protected record. An unrelated saved sign-in is never erased. Remote revocation and storage failures are reported, not suppressed.
 
 Native device dashboard shows verified active session IDs, creation/expiry and current session. Primary account authorization can explicitly revoke a selected session; device-scoped access cannot revoke other sessions. Same-token refresh retains saved-session association. Full native and production acceptance pending.
+
+Hosted playback now enforces signed server-side expiry and player selector binding, including legacy link migration. Small requested ranges are retained from the full verified read (bounded 1 MiB); whole-file SHA-256 remains mandatory, with no insecure metadata-only cache. Full encrypted storage, production playback and native scheduler/installer remain open.
