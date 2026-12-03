@@ -31,7 +31,6 @@ const retryLabels:Record<Language,readonly [string,string,string]>={
  sk:["Skontrolovať alebo znova odoslať kód","Začať odznova","Použite predchádzajúci platný kód. Nový sa odošle až po vypršaní."],
  sl:["Preveri ali ponovno pošlji kodo","Začni znova","Uporabite prejšnjo veljavno kodo. Nova se pošlje šele po poteku."]
 };
-export const cloudRegistrationTitle = (language:Language) => labels[language][0];
 const confirmationLabels:Record<Language,readonly [string,string]>={
  en:["Confirm password","Passwords do not match."],hr:["Potvrdi lozinku","Lozinke se ne podudaraju."],de:["Passwort bestätigen","Die Passwörter stimmen nicht überein."],
  es:["Confirmar contraseña","Las contraseñas no coinciden."],fr:["Confirmer le mot de passe","Les mots de passe ne correspondent pas."],

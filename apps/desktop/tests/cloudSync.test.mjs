@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -287,4 +287,30 @@ test("Cloud account identity requires an explicit verified session type", async(
  for(const value of [{account},{account,deviceSession:"false"},{account,deviceSession:0}]){
    await assert.rejects(cloudAccountStatus(token,signal,response(value)),/Invalid account session type/);
  }
+});
+
+test("email login and server MFA challenge never require account ID or send the password twice",async()=>{
+ const email="test@example.invalid",password="correct test password",token="a".repeat(64),challenge="b".repeat(64);
+ const signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudEmailLogin(email,password,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_device_login"));
+   assert.deepEqual(JSON.parse(options.body),{email,password,token});
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
+   return response({mfaRequired:true,challenge});
+ }),{kind:"mfa",challenge});
+ assert.deepEqual(await cloudEmailLogin(email,password,token,signal,async()=>response({updated:true})),{kind:"signed-in"});
+ await cloudEmailMfa(email,challenge,token,"123456",signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_device_mfa"));assert.deepEqual(JSON.parse(options.body),{email,challenge,token,mfa:"123456"});
+   assert.equal(options.headers.Authorization,undefined);
+   return response({updated:true});
+ });
+ for(const value of [{updated:true,challenge},{mfaRequired:true,challenge:"bad"},{mfaRequired:true,challenge,account:"c".repeat(32)},null,[]]){
+   await assert.rejects(cloudEmailLogin(email,password,token,signal,async()=>response(value)));
+ }
+ await assert.rejects(cloudEmailMfa(email,challenge,token,"12345",signal,async()=>{throw new Error("Must not call transport");}),/Invalid authentication challenge/);
+ await assert.rejects(cloudEmailMfa(email,challenge,token,"123456",signal,async()=>response({mfaRequired:true,challenge})),/not confirmed/);
+ assert.equal(validMfaCode("a".repeat(32)),true);
+ assert.equal(validCloudPassword("é".repeat(37)),false);
+ assert.equal(validCloudPassword("correct test password"),true);
 });

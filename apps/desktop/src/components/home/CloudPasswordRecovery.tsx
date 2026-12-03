@@ -17,7 +17,6 @@ const labels:Record<Language,Copy>={
  sk:["Zabudnuté heslo?","ID účtu","Overený e-mail","Vyžiadať kód","Ak účet spĺňa podmienky, kód sa odošle na overený e-mail.","Kód obnovenia z e-mailu","Nové heslo (12–72 bajtov)","Vygenerovať nový token","Nový token bezpečne uložte. Obnovenie zruší staré relácie a predchádzajúci token.","Nový token som uložil.","Obnoviť heslo","Heslo obnovené."],
  sl:["Pozabljeno geslo?","ID računa","Preverjena e-pošta","Zahtevaj kodo","Če račun izpolnjuje pogoje, bo koda poslana na preverjeni e-poštni naslov.","Obnovitvena koda iz e-pošte","Novo geslo (12–72 bajtov)","Ustvari nov žeton","Nov žeton varno shranite. Ponastavitev prekliče stare seje in prejšnji žeton.","Novi žeton sem shranil.","Ponastavi geslo","Geslo ponastavljeno."]
 };
-export const cloudPasswordRecoveryTitle=(language:Language)=>labels[language][0];
 type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;report:(message:string)=>void};
 export default function CloudPasswordRecovery({language,disabled,execute,connect,report}:Props){

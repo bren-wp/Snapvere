@@ -309,7 +309,9 @@ with sync_playwright() as p:
     sign_in.click()
     cloud = page.get_by_role("dialog")
     cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
-    cloud.get_by_label("Account ID", exact=True).wait_for()  # lazy modal and legacy backend contract
+    cloud.get_by_label("Password", exact=True).wait_for()
+    assert cloud.get_by_label("Account ID", exact=True).count() == 0
+    assert cloud.get_by_label("Authenticator or one-time recovery code (if enabled)", exact=True).count() == 0
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
     assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
     cloud.get_by_role("button", name="Show password", exact=True).click()
@@ -331,6 +333,9 @@ with sync_playwright() as p:
     cloud.get_by_role("button", name="Account recovery", exact=True).click()
     cloud.get_by_role("region", name="Access token", exact=True).get_by_label("Access token", exact=True).wait_for()
     assert cloud.get_by_role("button", name="Request code", exact=True).count() == 0
+    cloud.get_by_role("button", name="Sign in with account ID", exact=True).click()
+    cloud.get_by_label("Account ID", exact=True).wait_for()
+    assert cloud.get_by_role("heading", name="Sign in with account ID", exact=True).is_visible()
     page.keyboard.press("Escape")
     cloud.wait_for(state="hidden")
     assert nav.locator("button[aria-current=page]").get_attribute("aria-label") == initial_workspace
@@ -341,6 +346,32 @@ with sync_playwright() as p:
     cloud.wait_for(state="hidden")
     assert not account_requests, "Opening guest authentication triggered a Cloud network request"
     page.unroute("https://snpv.re/cloud/**")
+    # Isolated transport fixture tests the real renderer challenge transitions,
+    # not production credentials or production MFA delivery.
+    sent_login = []
+    def challenge_response(route):
+        body = route.request.post_data_json
+        assert set(body) == {"email", "password", "token"}
+        sent_login.append(body)
+        route.fulfill(status=200, json={"mfaRequired": True, "challenge": "b"*64})
+    page.route("https://snpv.re/cloud/api.php?action=email_device_login", challenge_response)
+    sign_in.click()
+    cloud.get_by_label("Email", exact=True).fill("preview@example.invalid")
+    cloud.get_by_label("Password", exact=True).fill("isolated preview password")
+    cloud.get_by_role("button", name="Sign in", exact=True).click()
+    cloud.get_by_role("heading", name="Two-factor authentication", exact=True).wait_for()
+    cloud.get_by_label("Verification code", exact=True).wait_for()
+    assert cloud.get_by_label("Password", exact=True).count() == 0
+    assert cloud.get_by_label("Account ID", exact=True).count() == 0
+    assert len(sent_login) == 1
+    page.keyboard.press("Escape")
+    cloud.wait_for(state="hidden")
+    sign_in.click()
+    cloud.get_by_label("Password", exact=True).wait_for()
+    assert cloud.get_by_label("Verification code", exact=True).count() == 0
+    cloud.get_by_role("button", name="Close", exact=True).click()
+    cloud.wait_for(state="hidden")
+    page.unroute("https://snpv.re/cloud/api.php?action=email_device_login")
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3

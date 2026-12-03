@@ -11,10 +11,16 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   const publicLogin=action==="identity_login"||action==="device_login"||action==="password_reset_request"||action==="password_reset_finish"||action==="registration_start"||action==="registration_finish";
   if(!["activate","identity_login","device_login","session_logout","password_reset_request","password_reset_finish","registration_start","registration_finish","identity_enroll","identity_verify","recovery_setup"].includes(action)
      ||(publicLogin?token!=="":!validCloudSecret(token)))throw new Error("Invalid account authorization");
+  const result=await cloudAccountRequest(action,token,payload,signal,transport);
+  const expected=action==="identity_enroll"||action==="password_reset_request"||action==="registration_start"?"sent":action==="identity_verify"?"verified":"updated";
+  if(result[expected]!==true)throw new Error("Account change not confirmed");
+}
+
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
-  if(!publicLogin)headers.Authorization="Bearer "+token;
+  if(token)headers.Authorization="Bearer "+token;
   signal.throwIfAborted();
   const response=await transport(ENDPOINT+"?action="+action,{method:"POST",headers,body,signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
   if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
@@ -28,8 +34,30 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
       buffer.set(part.value,length);length+=part.value.length;}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   const result=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
-  const expected=action==="identity_enroll"||action==="password_reset_request"||action==="registration_start"?"sent":action==="identity_verify"?"verified":"updated";
-  if(!result||result[expected]!==true)throw new Error("Account change not confirmed");
+  signal.throwIfAborted();
+  if(!result||typeof result!=="object"||Array.isArray(result))throw new Error("Invalid account response");
+  return result as Record<string,unknown>;
+}
+
+export type CloudEmailLoginResult={kind:"signed-in"}|{kind:"mfa";challenge:string};
+export const validMfaCode=(value:string)=>/^(?:[0-9]{6}|[a-f0-9]{32})$/.test(value);
+export const validCloudPassword=(value:string)=>{
+  const length=new TextEncoder().encode(value).length;
+  return length>=12&&length<=72&&!value.includes("\0");
+};
+export async function cloudEmailLogin(email:string,password:string,token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudEmailLoginResult>{
+  if(!email||email.length>254||!validCloudPassword(password)||!validCloudSecret(token))throw new Error("Invalid sign-in request");
+  const result=await cloudAccountRequest("email_device_login","",{email,password,token},signal,transport);
+  if(result.updated===true&&Object.keys(result).length===1)return {kind:"signed-in"};
+  if(result.mfaRequired===true&&typeof result.challenge==="string"&&validCloudSecret(result.challenge)&&Object.keys(result).length===2)
+    return {kind:"mfa",challenge:result.challenge};
+  throw new Error("Invalid sign-in response");
+}
+export async function cloudEmailMfa(email:string,challenge:string,token:string,mfa:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!email||email.length>254||!validCloudSecret(challenge)||!validCloudSecret(token)||!validMfaCode(mfa))
+    throw new Error("Invalid authentication challenge");
+  const result=await cloudAccountRequest("email_device_mfa","",{email,challenge,token,mfa},signal,transport);
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Authentication not confirmed");
 }
 
 export async function cloudLinkChange(token:string,id:string,create:boolean,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string|null>{

@@ -5,13 +5,12 @@ import {listCloudMedia,downloadCloudMedia,type CloudMedia} from "../../lib/cloud
 import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
-import CloudAccountPanel, {cloudAccountTitles,cloudAccountRecoveryTitle} from "./CloudAccountPanel";
-import {cloudRegistrationTitle} from "./CloudRegistration";
-import {cloudPasswordRecoveryTitle} from "./CloudPasswordRecovery";
+import CloudAccountPanel from "./CloudAccountPanel";
+import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudRememberFailure,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
 import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
-import {disconnectCloudSession} from "../../lib/cloudSessionMemory";
+import {CLOUD_SESSION_KEY,disconnectCloudSession,rememberCloudSession} from "../../lib/cloudSessionMemory";
 import {cloudActiveSession} from "../../lib/cloudActiveSession";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
@@ -43,14 +42,30 @@ const logoutLabels:Record<Language,readonly [string,string]>={
 };
 export const cloudLibraryTitle = (language: Language) => labels[language][0];
 
-export type CloudWorkspaceMode = "cloud" | "login" | "register" | "account" | "recovery" | "legacy";
-export default function CloudLibraryPanel({language,disabled,items,mode="login",onModeChange,onConnectedChange,onOperationChange}:{language:Language;disabled:boolean;items:Screenshot[];mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void;onOperationChange?:(running:boolean)=>void}){
+export default function CloudLibraryPanel({language,disabled,items,open,mode="login",onModeChange,onConnectedChange,onOperationChange}:{language:Language;disabled:boolean;items:Screenshot[];open:boolean;mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void;onOperationChange?:(running:boolean)=>void}){
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
   const token=useRef(""),active=useRef<AbortController|null>(null),savedBinding=useRef<string|null>(null);
   const [logoutWarning,storageWarning]=logoutLabels[language];
   const connected = accountId !== "";
+  const [rememberSupported,setRememberSupported]=useState(false),[hasSaved,setHasSaved]=useState(true);
+  useEffect(()=>{
+    if(!open)return;
+    let mounted=true;
+    const refresh=()=>{try{if(mounted)setHasSaved(localStorage.getItem(CLOUD_SESSION_KEY)!==null);}catch{if(mounted)setHasSaved(true);}};
+    void ipc.getPlatformCapabilities().then(cap=>{if(mounted){setRememberSupported(cap.os==="windows");refresh();}}).catch(()=>{});
+    window.addEventListener("storage",refresh);
+    return()=>{mounted=false;window.removeEventListener("storage",refresh);};
+  },[open,connected,mode]);
+  useEffect(()=>{
+    if(!open&&!connected){
+      active.current?.abort();
+      setInput("");
+      setMessage("");
+      if(mode==="mfa")onModeChange("login");
+    }
+  },[open,connected,mode,onModeChange]);
   useEffect(() => { onConnectedChange?.(connected); }, [connected, onConnectedChange]);
   useEffect(() => { onOperationChange?.(busy||syncRunning); }, [busy,syncRunning,onOperationChange]);
   useEffect(()=>()=>{active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
@@ -59,7 +74,7 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
     const controller=new AbortController();active.current=controller;setBusy(true);setMessage("");setProgress(0);setTotal(0);
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
-  const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
+  const connect=async(secret:string,signal:AbortSignal,requireDevice=false,remember=false)=>{
     const previousBinding=token.current===secret?savedBinding.current:null;
     const status=await cloudAccountStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
@@ -68,6 +83,13 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
     // A verified account is independent of the media catalog.
     signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);
     if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
+    if(remember&&status.deviceSession){
+      try{
+        if(!rememberSupported||localStorage.getItem(CLOUD_SESSION_KEY)!==null)throw new Error("Saved sign-in unavailable");
+        savedBinding.current=await rememberCloudSession(localStorage,secret,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal);
+        setHasSaved(true);
+      }catch{setMessage(cloudRememberFailure(language));}
+    }
     // Do not fetch media during authentication. The authenticated library
     // loads only on explicit request from the account center.
   };
@@ -78,15 +100,21 @@ export default function CloudLibraryPanel({language,disabled,items,mode="login",
   const navigate=(next:CloudWorkspaceMode)=>{if(!blocked){setMessage("");setInput("");onModeChange(next);}};
   const destinations:readonly [CloudWorkspaceMode,string][]=connected
     ? [["account",accountTitle],["cloud",title]]
-    : [["login",signInTitle],["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)],["legacy",cloudAccountRecoveryTitle(language)]];
+    : view==="login" ? [["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)]]
+    : view==="register" ? [["login",signInTitle],["recovery",cloudPasswordRecoveryTitle(language)]]
+    : view==="recovery" ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
+    : view==="legacy" ? [["login",signInTitle],["legacy-login",cloudLegacyLoginTitle(language)]]
+    : view==="legacy-login" ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
+    : [["login",signInTitle]];
   return <section className="snapvere-account-dialog-body" aria-busy={busy||syncRunning}>
     <nav className="snapvere-account-tabs" aria-label={accountTitle}>
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {view!=="cloud"&&<CloudAccountPanel key={connected?accountId:view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
-      execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>}
-    {(view==="login"||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;}}/>}
+    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+      execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
+      onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved}/>}
+    {((view==="login"&&open)||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">

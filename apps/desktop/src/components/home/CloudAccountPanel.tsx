@@ -1,11 +1,12 @@
 // Snapvere by Brendigo
-import {useState} from "react";
+import {useEffect,useState} from "react";
+import {cloudRememberTitle,cloudMfaTitle,cloudLegacyLoginTitle,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
 import CloudPasswordRecovery from "./CloudPasswordRecovery";
 import CloudRegistration from "./CloudRegistration";
 import CloudBillingPanel from "./CloudBillingPanel";
 import CloudDevicesPanel from "./CloudDevicesPanel";
 import type {Language} from "../../lib/i18n";
-import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount} from "../../lib/cloudAccount";
+import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
  en:["Account","Sign in","Activate invitation","Account ID","Email","Password","Invitation code","Generate access token","Save this token securely before continuing.","I have saved the token.","Set up recovery","Recovery code","Previous recovery code (if configured)","Add email identity","Send verification code","Verification code","Verify email","Sign-in replaces the previous access token on all devices."],
@@ -35,7 +36,6 @@ const sessionCopy:Record<Language,string>={
  sk:"Prihlásenie na tomto zariadení platí až 30 dní. Ostatné zariadenia zostanú pripojené.",
  sl:"Prijava na tej napravi velja največ 30 dni. Druge naprave ostanejo povezane."
 };
-export const cloudAccountTitles = (language:Language) => [labels[language][0],labels[language][1]] as const;
 const passwordVisibility:Record<Language,readonly [string,string]>={
  en:["Show password","Hide password"],hr:["Prikaži lozinku","Sakrij lozinku"],de:["Passwort anzeigen","Passwort ausblenden"],
  es:["Mostrar contraseña","Ocultar contraseña"],fr:["Afficher le mot de passe","Masquer le mot de passe"],
@@ -43,36 +43,54 @@ const passwordVisibility:Record<Language,readonly [string,string]>={
  nl:["Wachtwoord tonen","Wachtwoord verbergen"],pl:["Pokaż hasło","Ukryj hasło"],cs:["Zobrazit heslo","Skrýt heslo"],
  sk:["Zobraziť heslo","Skryť heslo"],sl:["Prikaži geslo","Skrij geslo"]
 };
-const recoveryTitles:Record<Language,string>={en:"Account recovery",hr:"Oporavak računa",de:"Kontowiederherstellung",es:"Recuperación de cuenta",fr:"Récupération du compte",it:"Recupero account",pt:"Recuperação da conta",nl:"Accountherstel",pl:"Odzyskiwanie konta",cs:"Obnovení účtu",sk:"Obnovenie účtu",sl:"Obnovitev računa"};
-export const cloudAccountRecoveryTitle=(language:Language)=>recoveryTitles[language];
-type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:"cloud"|"login"|"register"|"account"|"recovery"|"legacy";
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;rememberAvailable:boolean;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
- connect:(token:string,signal:AbortSignal)=>Promise<void>;
+ connect:(token:string,signal:AbortSignal,requireDevice?:boolean,remember?:boolean)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud"}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud",onModeChange,rememberAvailable}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
  const [mfa,setMfa]=useState("");
- const [showPassword,setShowPassword]=useState(false);
+ const [showPassword,setShowPassword]=useState(false),[remember,setRemember]=useState(false);
+ const [pending,setPending]=useState<{email:string;token:string;challenge:string;remember:boolean}|null>(null);
+ useEffect(()=>{if(mode!=="mfa"){setPending(null);setMfa("");}},[mode]);
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const submitLogin=()=>void execute(async signal=>{
+   const fresh=newCloudSecret(),secret=password,mail=email.trim(),keep=remember&&rememberAvailable;setPassword("");setShowPassword(false);
+   const result=await cloudEmailLogin(mail,secret,fresh,signal);
+   if(result.kind==="mfa"){setPending({email:mail,token:fresh,challenge:result.challenge,remember:keep});onModeChange("mfa");}
+   else await connect(fresh,signal,true,keep);
+ });
+ const submitMfa=()=>void execute(async signal=>{
+   if(!pending)return;
+   const proof=mfa.trim();setMfa("");
+   await cloudEmailMfa(pending.email,pending.challenge,pending.token,proof,signal);
+   await connect(pending.token,signal,true,pending.remember);
+   setPending(null);
+ });
+ const submitLegacyLogin=()=>void execute(async signal=>{
    const fresh=newCloudSecret(),secret=password,factor=mfa.trim();setPassword("");setMfa("");setShowPassword(false);
    await cloudAccountChange("device_login","",{account:account.trim(),email:email.trim(),password:secret,token:fresh,mfa:factor},signal);
-   await connect(fresh,signal);
+   await connect(fresh,signal,true);
  });
  return <section aria-label={title} className="space-y-3">
   <fieldset disabled={disabled} className="min-w-0">
    {!connected?<div className="space-y-2">
-    {mode==="login"&&<form onSubmit={event=>{event.preventDefault();submitLogin();}}>
-     <label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>
+    {(mode==="login"||mode==="legacy-login")&&<form onSubmit={event=>{event.preventDefault();if(mode==="legacy-login")submitLegacyLogin();else submitLogin();}}>
+     {mode==="legacy-login"&&<label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>}
      <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
      <label className="block">{passwordLabel}<input className={field} type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
      <button type="button" aria-pressed={showPassword} className={button} onClick={()=>setShowPassword(value=>!value)}>{passwordVisibility[language][showPassword?1:0]}</button>
-     <label className="block">{mfaPrompt[language]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} maxLength={32} autoComplete="one-time-code"/></label>
-     <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p>
-     <button className={button} disabled={!validCloudAccount(account.trim())||!email||password.length<12}>{signIn}</button>
+     {mode==="legacy-login"&&<><label className="block">{mfaPrompt[language]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} maxLength={32} autoComplete="one-time-code"/></label>
+     <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p></>}
+     {mode==="login"&&rememberAvailable&&<label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{cloudRememberTitle(language)}</label>}
+     <button className={button} disabled={(mode==="legacy-login"&&!validCloudAccount(account.trim()))||!email||!validCloudPassword(password)}>{mode==="legacy-login"?cloudLegacyLoginTitle(language):signIn}</button>
+    </form>}
+    {mode==="mfa"&&pending&&<form aria-label={cloudMfaTitle(language)} onSubmit={event=>{event.preventDefault();submitMfa();}}>
+     <label className="block">{codeLabel}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} required maxLength={32} autoComplete="one-time-code"/></label>
+     <button className={button} disabled={!validMfaCode(mfa.trim())}>{signIn}</button>
     </form>}
     {mode==="register"&&<CloudRegistration language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
     {mode==="recovery"&&<CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
