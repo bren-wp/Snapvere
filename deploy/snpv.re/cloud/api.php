@@ -12,6 +12,7 @@ require __DIR__.'/sessions.php';
 require __DIR__.'/password_reset.php';
 require __DIR__.'/registration.php';
 require __DIR__.'/trash.php';
+require __DIR__.'/mfa.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -95,9 +96,14 @@ try {
         'hasSubscription'=>isset($access['billing']['subscription']),
         'managed'=>isset($access['hash']), 'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
         'deviceSession'=>$current!==null, 'sessionId'=>$current['id'] ?? null, 'sessionExpires'=>$current['expires'] ?? null,
+        'mfaEnabled'=>cloud_mfa_record($access)!==null,
+        'mfaAvailable'=>$current===null && cloud_mfa_key()!==null && isset($access['identity']) && cloud_recovery_hash($access)!==null,
         'emailVerified'=>isset($access['identity']), 'emailAvailable'=>cloud_identity_mail_config()!==null,
         'emailPending'=>isset($access['identityPending']) && $access['identityPending']['expires']>=time()
     ]);
+    if ($action === 'mfa_begin' && $method === 'POST') cloud_mfa_begin($auth,$access);
+    if ($action === 'mfa_confirm' && $method === 'POST') cloud_mfa_confirm($auth,$access);
+    if ($action === 'mfa_disable' && $method === 'POST') cloud_mfa_disable($auth,$access);
     if ($action === 'rotate' && $method === 'POST') cloud_rotate($root, $auth, $access);
     if ($action === 'recovery_setup' && $method === 'POST') cloud_recovery_setup($root,$auth,$access);
     if ($action === 'identity_enroll' && $method === 'POST') cloud_identity_enroll($root,$auth,$access);

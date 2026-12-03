@@ -41,6 +41,11 @@ async function refresh(expected = generation) {
   el("recovery-previous").hidden = !account.recoveryEnabled;
   el("recovery-previous-label").hidden = !account.recoveryEnabled;
   el("recovery-previous").required = account.recoveryEnabled;
+  el("mfa-settings").hidden = !!account.deviceSession || !(account.mfaAvailable || account.mfaEnabled);
+  el("mfa-state").textContent=account.mfaEnabled?"Authenticator required for new password sign-ins and recovery.":"Authenticator not enabled.";
+  el("mfa-begin").hidden=account.mfaEnabled || !account.mfaAvailable;
+  el("mfa-disable").hidden=!account.mfaEnabled;
+  if(account.mfaEnabled)clearMfaSetup();
   el("identity-settings").hidden = !account.managed;
   el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
   el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
@@ -129,7 +134,7 @@ el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
-  clearRecoveryForms(); clearIdentityForms(); status("Disconnected.");
+  clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
 });
 el("account-export").addEventListener("click",()=>void run(async()=>{
   const data=await (await request("account_export")).json();
@@ -229,7 +234,7 @@ el("recover").addEventListener("submit",event=>{
       throw new Error("Enter your saved recovery information and securely save both new credentials.");
     generation++;token="";el("library").hidden=true;el("files").replaceChildren();
     const response=await fetch("api.php?action=recover",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({account,code,token:next,nextCode}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+      body:JSON.stringify({account,code,token:next,nextCode,mfa:el("recover-mfa").value.trim()}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     if(!response.ok)throw new Error("Recovery failed ("+response.status+"). If the request was interrupted, try connecting with your saved new token before generating another.");
     token=next;clearRecoveryForms();await refresh();status("Account recovered. The previous access token and recovery code are no longer valid.");
   });
@@ -263,10 +268,43 @@ el("email-login").addEventListener("submit",event=>{
       password=el("email-login-password").value,next=el("email-login-token").value;
     if(!/^[0-9a-f]{32}$/.test(account)||!validSecret(next)||!el("saved-email-token").checked)
       throw new Error("Enter your account ID and save the new token before signing in.");
-    el("email-login-password").value="";
+    const mfa=el("email-login-mfa").value.trim();
+    el("email-login-password").value=""; el("email-login-mfa").value="";
     generation++;token="";el("library").hidden=true;el("files").replaceChildren();
-    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next,mfa}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     if(!response.ok)throw new Error("Sign-in failed ("+response.status+"). If interrupted, try connecting with your saved new token.");
     token=next;clearIdentityForms();clearRecoveryForms();await refresh();status("Signed in. Previous access tokens no longer work.");
+  });
+});
+
+function clearMfaSetup(){
+  el("mfa-secret").textContent="";el("mfa-codes").textContent="";
+  el("mfa-confirm").reset();el("mfa-confirm").hidden=true;
+}
+function mfaRequest(action,body){return request(action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});}
+el("mfa-begin").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    clearMfaSetup();
+    const password=el("mfa-password").value,recovery=el("mfa-recovery").value.trim();
+    el("mfa-begin").reset();
+    const result=await (await mfaRequest("mfa_begin",{password,recovery})).json();
+    if(!/^[A-Z2-7]{32}$/.test(result.secret)||!Array.isArray(result.codes)||result.codes.length!==8||!result.codes.every(code=>/^[a-f0-9]{32}$/.test(code)))throw new Error("Invalid authenticator setup.");
+    el("mfa-secret").textContent=result.secret;el("mfa-codes").textContent=result.codes.join("\n");
+    el("mfa-confirm").hidden=false;status("Enter the setup key and save your recovery codes.");
+  });
+});
+el("mfa-confirm").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const code=el("mfa-code").value.trim(),saved=el("mfa-saved").checked;
+    el("mfa-code").value="";
+    await mfaRequest("mfa_confirm",{code,saved});clearMfaSetup();await refresh();status("Two-factor authentication enabled. Previous device sessions revoked.");
+  });
+});
+el("mfa-disable").addEventListener("submit",event=>{
+  event.preventDefault();if(!confirm("Disable two-factor authentication?"))return;
+  void run(async()=>{
+    const password=el("mfa-disable-password").value,mfa=el("mfa-disable-code").value.trim();
+    el("mfa-disable").reset();
+    await mfaRequest("mfa_disable",{password,mfa});await refresh();status("Two-factor authentication disabled. Previous device sessions revoked.");
   });
 });

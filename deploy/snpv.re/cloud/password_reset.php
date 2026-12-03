@@ -64,6 +64,13 @@ function cloud_password_reset_finish(string $root): never {
     if (hash_equals($state['hash'],$next) || hash_equals($code,$next)
         || (isset($state['recoveryHash']) && hash_equals($state['recoveryHash'],$next))
         || file_exists($path) || is_link($path)) cloud_reply(409,['error'=>'Use a fresh independent access token']);
+    $verified=cloud_mfa_factor($context['id'],$state,$body['mfa'] ?? null,time());
+    if ($verified===null) {
+        $state['passwordReset']['attempts']++;
+        cloud_write_access($context['dir'],$state);
+        cloud_reply(401,['error'=>'Recovery failed']);
+    }
+    $state=$verified;
     $hash=password_hash($password,PASSWORD_DEFAULT);
     if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
     cloud_write_json($path,['account'=>$context['id'],'quota'=>$state['quota'],'kind'=>'managed']);
