@@ -10,6 +10,7 @@ import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/c
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
 import {forgetCloudSession} from "../../lib/cloudSessionMemory";
+import {cloudActiveSession} from "../../lib/cloudActiveSession";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
   hr:["Cloud biblioteka","Pristupni token","Učitaj biblioteku","Preuzmi kopiju","Zaustavi","Odspoji","Provjerena kopija spremljena","Cloud operacija nije uspjela","Nema Cloud datoteka"],
@@ -29,18 +30,19 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
   const token=useRef(""),active=useRef<AbortController|null>(null);
-  useEffect(()=>()=>{active.current?.abort();token.current="";},[]);
+  useEffect(()=>()=>{active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
   const run=async(action:(signal:AbortSignal)=>Promise<void>)=>{
     if(active.current||disabled||syncRunning)return;
     const controller=new AbortController();active.current=controller;setBusy(true);setMessage("");setProgress(0);setTotal(0);
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
   const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
-    token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
+    cloudActiveSession.clear();token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
     const status=await cloudAccountStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
     const media=await listCloudMedia(secret,signal);
     signal.throwIfAborted();token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);setFiles(media);
+    if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
@@ -54,7 +56,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
         const secret=input||token.current;
         await connect(secret,signal);
       })}>{load}</button>
-      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession)await cloudAccountChange("session_logout",token.current,{},signal);token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");if(deviceSession)forgetCloudSession(localStorage);})}>{disconnect}</button>}
+      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession){cloudActiveSession.clear();await cloudAccountChange("session_logout",token.current,{},signal);}token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");if(deviceSession)forgetCloudSession(localStorage);})}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
     {files&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}

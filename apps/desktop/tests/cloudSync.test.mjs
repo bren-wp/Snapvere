@@ -157,3 +157,24 @@ test("Hosted share waits for verified upload and reports stored media even when 
  assert.equal(stored,true);
  await assert.rejects(publishCloudShare(async()=>id,async()=>"https://other.invalid/",signal,()=>{}),/not confirmed/);
 });
+
+import {createCloudActiveSession} from "../src/lib/cloudActiveSession.ts";
+test("Active device session is scoped, memory-only and invalidates outstanding leases",()=>{
+ const session=createCloudActiveSession(),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
+ const observed=[];const unsubscribe=session.subscribe(()=>observed.push(session.snapshot()));
+ assert.equal(session.snapshot(),"");
+ assert.throws(()=>session.publish(a,token,false),/Verified device/);
+ assert.throws(()=>session.lease(a),/unavailable/);
+ session.publish(a,token,true);
+ assert.equal(session.snapshot(),a);
+ const old=session.lease(a);
+ assert.equal(old.token,token);
+ assert.throws(()=>session.lease(b),/unavailable/);
+ session.publish(b,"d".repeat(64),true);
+ assert.equal(old.signal.aborted,true);
+ assert.throws(()=>session.lease(a),/unavailable/);
+ const current=session.lease(b);
+ session.clear();assert.equal(current.signal.aborted,true);
+ assert.deepEqual(observed,[a,b,""]);
+ unsubscribe();
+});

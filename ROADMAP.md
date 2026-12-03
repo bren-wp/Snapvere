@@ -157,3 +157,5 @@ Public registration API is opt-in and creates a managed unpaid account only afte
 Registration lifecycle now supports retry after lost response and expiry, with localized restart controls. Cloud copy selections can be saved per account and restored after restart; only media IDs persist. Each transfer session still requires explicit native consent and fresh destination selection. Persistent unattended scheduling, Linux secure sessions, production mail and sharing acceptance remain open.
 
 Gallery share dialog now supports explicit upload and hosted link creation for approved image/video originals, with same-account link retry/revocation after upload, separate partial-success reporting, and copy. Free direct P2P remains unchanged. Live deployment, large-video preview and native acceptance remain required.
+
+Verified device sessions now provide a same-home-renderer memory-only lease to the gallery share dialog. Device sign-out/replacement aborts active lease operations; primary and legacy credentials are not distributed. Persistent background sync and Linux secure credential storage remain open.
