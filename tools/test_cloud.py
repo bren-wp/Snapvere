@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as directory:
     storage.mkdir(mode=0o700)
     env = dict(os.environ, SNAPVERE_CLOUD_STORAGE=str(storage), SNAPVERE_CLOUD_TEST_HTTP="1")
     env.pop("DOCUMENT_ROOT", None)
+    env["SNAPVERE_CLOUD_MAIL_FROM"]="no-reply@example.invalid"
+    env["SNAPVERE_CLOUD_TEST_MAIL"]="1"
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
@@ -223,6 +225,47 @@ with tempfile.TemporaryDirectory() as directory:
         rotated=recovered_token
         assert call("download",token=rotated,id=activated_item["id"])==PNG
         assert json.loads(call("account",token=rotated))["quota"]==8192
+        # Verified email identity requires recovery proof and mailbox challenge.
+        email="customer@example.invalid"
+        password="a long test-only password"
+        identity_payload={"email":email,"password":password,"recovery":next_code}
+        def identity_request(action,body,token=None,expected=200):
+            return call(action,"POST",token,json.dumps(body).encode(),expected=expected)
+        identity_request("identity_enroll",identity_payload,invited_key,409)
+        identity_request("identity_enroll",dict(identity_payload,recovery="b"*64),rotated,401)
+        identity_request("identity_enroll",identity_payload,rotated)
+        mail_file,=storage.glob("test-mail-*.json")
+        mail=json.loads(mail_file.read_text())
+        mail_file.unlink()
+        assert mail["email"]==email and mail["account"]==account_info["account"]
+        assert password not in access_path.read_text() and mail["code"] not in access_path.read_text()
+        assert not json.loads(call("account",token=rotated))["emailVerified"]
+        login_payload={"account":account_info["account"],"email":email,"password":password,"token":"a1"*32}
+        identity_request("identity_login",login_payload,expected=401)
+        identity_request("identity_enroll",identity_payload,rotated,429)
+        identity_request("identity_verify",{"code":"b"*64},rotated,401)
+        identity_request("identity_verify",{"code":mail["code"]},rotated)
+        identity_request("identity_verify",{"code":mail["code"]},rotated,409)
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        assert email.encode() not in admin_call()
+        identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
+        identity_request("identity_login",dict(login_payload,email="other@example.invalid"),expected=401)
+        admin_call(admin_action("suspend"))
+        identity_request("identity_login",login_payload,expected=401)
+        admin_call(admin_action("resume"))
+        identity_request("identity_login",login_payload)
+        call("list",token=rotated,expected=401)
+        rotated=login_payload["token"]
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        new_token="a2"*32
+        call("rotate","POST",rotated,json.dumps({"token":new_token}).encode())
+        rotated=new_token
+        assert json.loads(call("account",token=rotated))["emailVerified"]
+        for _ in range(5):
+            identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
+        identity_request("identity_login",dict(login_payload,token="a3"*32),expected=429)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
         # Resumable storage protocol, independent of the legacy raw uploader.
         manifest = json.dumps({"name":"sync.png","size":len(PNG),"sha256":hashlib.sha256(PNG).hexdigest()}).encode()
         sync = json.loads(call("sync_begin", "POST", rotated, manifest))

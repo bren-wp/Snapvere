@@ -139,3 +139,5 @@ Opt-in /cloud/admin.php operator panel provides authenticated inventory, paging,
 Named operators now separate viewer, support, billing and administrator privileges. Web-issued invitation accounts start with inactive upload entitlement until paid or explicitly authorized. CLI/web entitlement changes share one policy and record the most recent 20 events in the atomic access state. MFA, full identity lifecycle, immutable audit and production deployment remain open.
 
 Opt-in customer recovery uses an independently saved random recovery code and account ID. Recovery replaces the active bearer and recovery code together, preserves existing entitlements, operator history and media, and cannot bypass suspension. Email/password registration, email recovery and per-device sessions remain required.
+
+Managed customers can optionally enroll an account-scoped email/password identity with existing bearer and recovery proof, mailbox verification, rate-limited sign-in and atomic bearer replacement. Existing access remains compatible. Production email delivery, public registration, password reset and individual device sessions remain open.

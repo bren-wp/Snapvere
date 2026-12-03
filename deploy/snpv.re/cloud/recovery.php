@@ -38,6 +38,7 @@ function cloud_recovery_setup(string $root,array $auth,array $access): never {
         cloud_reply(409,['error'=>'Use a new independent recovery code']);
     unset($access['kind']);
     $access['recoveryHash']=$next;
+    unset($access['identityPending']);
     cloud_write_access($auth['directory'],$access);
     cloud_reply(200,['updated'=>true]);
 }
@@ -67,6 +68,7 @@ function cloud_recover(string $root): never {
     cloud_write_json($root.'/token-'.$token.'.json',['account'=>$id,'quota'=>$state['quota'],'kind'=>'managed']);
     $state['hash']=$token;
     $state['recoveryHash']=$replacement;
+    unset($state['identityPending']);
     cloud_write_access($directory,$state);
     // Previous bearer and recovery code no longer authorize any request.
     // The client already saved both new secrets, including if response is lost.

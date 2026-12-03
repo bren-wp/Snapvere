@@ -9,6 +9,13 @@ cloud_headers();
 <title>Snapvere Cloud</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="cloud.css"><script src="cloud.js" defer></script></head>
 <body><main><a href="/">SNAPVERE</a><h1>Your media, wherever you go.</h1><p>Optional private cloud storage. Your local Snapvere library remains independent.</p>
 <section><h2>Cloud account</h2><form id="login"><label for="token">Account access token</label><input id="token" type="password" autocomplete="off" required maxlength="64"><button type="submit">Connect</button></form>
+<details><summary>Sign in with verified email</summary>
+<p>Signing in issues a new access token and disconnects other devices using the previous token. Save the new token before signing in.</p>
+<form id="email-login"><label for="email-account">Account ID</label><input id="email-account" maxlength="32" required autocomplete="off">
+<label for="email-login-address">Verified email</label><input id="email-login-address" type="email" required maxlength="254" autocomplete="email">
+<label for="email-login-password">Password</label><input id="email-login-password" type="password" required autocomplete="current-password" maxlength="72">
+<label for="email-login-token">New access token</label><input id="email-login-token" readonly required>
+<button type="button" id="generate-email-token">Generate token</button><label><input type="checkbox" id="saved-email-token" required> I have saved the new access token and understand it replaces the previous one.</label><button>Sign in</button></form></details>
 <details><summary>Activate an invitation</summary>
 <form id="activate"><label for="invite">Invitation token</label><input id="invite" type="password" autocomplete="off" required maxlength="64">
 <label for="activate-key">New access token — save this securely before activation</label><input id="activate-key" type="text" readonly required>
@@ -32,5 +39,10 @@ cloud_headers();
 <button id="generate-recovery-code" type="button">Generate recovery code</button>
 <label><input id="saved-recovery-code" type="checkbox" required> I have securely saved my account ID and new recovery code.</label>
 <button>Save recovery code</button></form></details>
+<details id="identity-settings" hidden><summary>Email identity</summary><p id="identity-state"></p>
+<form id="identity-enroll" hidden><label for="identity-email">Email address</label><input id="identity-email" type="email" maxlength="254" autocomplete="email" required>
+<label for="identity-password">Password (12–72 bytes)</label><input id="identity-password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required>
+<label for="identity-recovery">Saved recovery code</label><input id="identity-recovery" type="password" maxlength="64" autocomplete="off" required><button>Send verification code</button></form>
+<form id="identity-verify" hidden><label for="identity-code">Code from your email</label><input id="identity-code" type="password" maxlength="64" autocomplete="one-time-code" required><button>Verify email</button></form></details>
 <form id="upload"><label for="media">Add media</label><input type="file" id="media" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" required><button>Upload</button></form><div id="files"></div></section>
 </main></body></html>

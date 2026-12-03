@@ -27,6 +27,10 @@ async function refresh(expected = generation) {
   el("recovery-previous").hidden = !account.recoveryEnabled;
   el("recovery-previous-label").hidden = !account.recoveryEnabled;
   el("recovery-previous").required = account.recoveryEnabled;
+  el("identity-settings").hidden = !account.managed;
+  el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
+  el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
+  el("identity-verify").hidden = account.emailVerified || !account.emailPending;
   el("billing").hidden = !account.billingAvailable;
   el("checkout").hidden = account.hasSubscription;
   el("portal").hidden = !account.hasSubscription;
@@ -83,7 +87,7 @@ el("disconnect").addEventListener("click", () => {
   if (busy) { status("Complete the active operation before disconnecting."); return; }
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
-  clearRecoveryForms(); status("Disconnected.");
+  clearRecoveryForms(); clearIdentityForms(); status("Disconnected.");
 });
 el("upload").addEventListener("submit", event => {
   event.preventDefault();
@@ -178,5 +182,41 @@ el("recover").addEventListener("submit",event=>{
       body:JSON.stringify({account,code,token:next,nextCode}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
     if(!response.ok)throw new Error("Recovery failed ("+response.status+"). If the request was interrupted, try connecting with your saved new token before generating another.");
     token=next;clearRecoveryForms();await refresh();status("Account recovered. The previous access token and recovery code are no longer valid.");
+  });
+});
+
+function clearIdentityForms(){
+  for(const name of ["email-login","identity-enroll","identity-verify"])el(name).reset();
+  el("email-login-token").value="";
+}
+el("generate-email-token").addEventListener("click",()=>generateKey("email-login-token","saved-email-token"));
+el("identity-enroll").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const email=el("identity-email").value,password=el("identity-password").value,recovery=el("identity-recovery").value.trim();
+    if(!token||!validSecret(recovery))throw new Error("Enter your saved recovery code.");
+    el("identity-password").value="";el("identity-recovery").value="";
+    await request("identity_enroll",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password,recovery})});
+    await refresh();status("Verification requested. Check your email and enter the code within 15 minutes.");
+  });
+});
+el("identity-verify").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const code=el("identity-code").value.trim();el("identity-code").value="";
+    if(!validSecret(code))throw new Error("Enter the verification code.");
+    await request("identity_verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+    clearIdentityForms();await refresh();status("Email verified. Password sign-in is enabled.");
+  });
+});
+el("email-login").addEventListener("submit",event=>{
+  event.preventDefault();void run(async()=>{
+    const account=el("email-account").value.trim(),email=el("email-login-address").value,
+      password=el("email-login-password").value,next=el("email-login-token").value;
+    if(!/^[0-9a-f]{32}$/.test(account)||!validSecret(next)||!el("saved-email-token").checked)
+      throw new Error("Enter your account ID and save the new token before signing in.");
+    el("email-login-password").value="";
+    generation++;token="";el("library").hidden=true;el("files").replaceChildren();
+    const response=await fetch("api.php?action=identity_login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,email,password,token:next}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!response.ok)throw new Error("Sign-in failed ("+response.status+"). If interrupted, try connecting with your saved new token.");
+    token=next;clearIdentityForms();clearRecoveryForms();await refresh();status("Signed in. Previous access tokens no longer work.");
   });
 });

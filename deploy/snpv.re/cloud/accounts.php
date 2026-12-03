@@ -86,6 +86,10 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     if (isset($access['billing'])) $next['billing']=$access['billing'];
     if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
     if (isset($access['recoveryHash'])) $next['recoveryHash']=$access['recoveryHash'];
+    // Keep verified identity and rate limits; invalidate unfinished enrollment.
+    foreach (['identity','identityMailBudget','identityLoginBudget'] as $key) {
+        if (isset($access[$key])) $next[$key]=$access[$key];
+    }
     cloud_write_access($auth['directory'], $next);
     // Do not remove historical lookup files: current state rejects old keys.
     // The caller already possesses the new token even if the response is lost.
