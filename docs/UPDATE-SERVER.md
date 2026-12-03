@@ -64,3 +64,5 @@ An installed edition can download a compatible package directly in Settings afte
 
 ## Independent native catalog admission reference
 The locked native authentication crate now verifies the exact signed catalog envelope using the existing patched Ed25519 backend and independently trusted DER SHA-256 pin. It validates stable product identity, monotonically newer numeric version, expected OS/edition package name, exact installed base, bounded package size, digest and duplicate package rejection. Its tests cover tampering, unsigned catalog, wrong pin, wrong edition, older base, downgrade and duplicates. This is a standalone native library API, not yet linked to the desktop save IPC or native installer. The production pin must be provisioned independently and cannot be accepted from the renderer. No activation or new signing key is supplied.
+
+The native package download sink now holds a pinned destination directory through staging, verification and no-clobber publication, and synchronizes directory entries on Linux. It does not activate or execute the update. Native trust-anchor integration, installer rollback and Windows durability remain open.

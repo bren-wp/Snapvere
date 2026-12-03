@@ -3054,7 +3054,7 @@ pub async fn begin_cloud_download(
     sha256: String,
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["home"])?;
-    let name = crate::update_download::cloud_name(&id, &format, size, &sha256)?;
+    crate::update_download::cloud_name(&id, &format, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -3069,7 +3069,7 @@ pub async fn begin_cloud_download(
         };
         let folder = selected.into_path().map_err(estr)?;
         let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
-        crate::update_download::cloud_begin(&pinned.path.join(name), &id, &format, size, &sha256)
+        crate::update_download::cloud_begin(pinned, &id, &format, size, &sha256)
             .map(Some)
     })
     .await

@@ -97,7 +97,7 @@ pub(super) fn start(
         labels[1],
         names.join("\n"),
         total as f64 / 1048576.0,
-        directory.path.display()
+        folder.display()
     );
     if !crate::native_consent::confirm(app, window, labels[0], &message, labels[2], labels[3])? {
         return Ok(None);
@@ -198,21 +198,24 @@ pub(super) fn download(
         .as_mut()
         .ok_or("Cloud copy authorization unavailable")?;
     approved(value, session)?;
-    let current = crate::pinned_directory::PinnedDirectory::open(&value.directory.path)?;
-    if current.identity()? != value.directory.identity()? {
-        return Err("Approved destination changed".into());
-    }
-    let path = current.path.join(name);
+    let current = value.directory.duplicate()?;
+    let path = current.path.join(&name);
     match path.symlink_metadata() {
         Ok(_) => {
-            let (_, digest) = crate::media_journal::digest_file(&path, size)?;
+            let (file, actual) = crate::pinned_directory::open_pinned_child(
+                &current,
+                std::ffi::OsStr::new(&name),
+                size,
+                false,
+            )?;
+            let (_, digest) = crate::media_journal::digest_opened_file(file, actual, size)?;
             if digest != sha256 {
                 return Err("Cloud copy conflicts with existing file".into());
             }
             Ok(None)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let token = crate::update_download::cloud_begin(&path, id, format, size, sha256)?;
+            let token = crate::update_download::cloud_begin(current, id, format, size, sha256)?;
             value.download_token = Some(token.clone());
             Ok(Some(token))
         }

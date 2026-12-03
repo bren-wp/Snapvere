@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 //! Native, bounded download sink. Never installs or executes a package.
+use crate::pinned_directory::PinnedDirectory;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -44,6 +45,8 @@ struct Download {
     digest: String,
     written: u64,
     updated: Instant,
+    // Keep the approved directory alive until the temporary file is dropped.
+    directory: PinnedDirectory,
 }
 
 impl Download {
@@ -57,13 +60,25 @@ impl Download {
             return Err("Keep the official package filename".into());
         }
         let parent = target.parent().ok_or("Invalid destination")?;
-        let parent = parent.canonicalize().map_err(|e| e.to_string())?;
-        let target = parent.join(name);
+        let directory = PinnedDirectory::open(parent)?;
+        Self::new_pinned(directory, name, size, digest)
+    }
+
+    fn new_pinned(
+        directory: PinnedDirectory,
+        name: &str,
+        size: u64,
+        digest: &str,
+    ) -> Result<Self, String> {
+        if Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name) {
+            return Err("Invalid download filename".into());
+        }
+        let target = directory.path.join(name);
         match target.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             _ => return Err("Update destination already exists".into()),
         }
-        let file = NamedTempFile::new_in(&parent).map_err(|e| e.to_string())?;
+        let file = NamedTempFile::new_in(&directory.path).map_err(|e| e.to_string())?;
         Ok(Self {
             token: Uuid::new_v4().to_string(),
             target,
@@ -72,6 +87,7 @@ impl Download {
             digest: digest.to_owned(),
             written: 0,
             updated: Instant::now(),
+            directory,
         })
     }
 
@@ -120,6 +136,7 @@ impl Download {
         self.file
             .persist_noclobber(&self.target)
             .map_err(|e| e.to_string())?;
+        self.directory.sync_entries()?;
         Ok(())
     }
 }
@@ -223,7 +240,7 @@ pub(crate) fn cloud_name(
 }
 
 pub(crate) fn cloud_begin(
-    target: &Path,
+    directory: PinnedDirectory,
     id: &str,
     format: &str,
     size: u64,
@@ -231,7 +248,7 @@ pub(crate) fn cloud_begin(
 ) -> Result<String, String> {
     let name = cloud_name(id, format, size, digest)?;
     begin_in(&CLOUD, || {
-        Download::new_validated(target, &name, size, digest)
+        Download::new_pinned(directory, &name, size, digest)
     })
 }
 
@@ -271,6 +288,36 @@ mod tests {
         invalid.write(0, "YWJj")?;
         assert!(invalid.finish().is_err());
         assert!(!target.exists());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pinned_download_never_follows_replacement_destination() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let folder = root.path().join("approved");
+        let moved = root.path().join("moved");
+        std::fs::create_dir(&folder).map_err(|e| e.to_string())?;
+        let directory = PinnedDirectory::open(&folder)?;
+        let bytes = b"verified media";
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let copy = directory.duplicate()?;
+        assert_eq!(copy.identity()?, directory.identity()?);
+        let mut download = Download::new_pinned(copy, "copy.png", bytes.len() as u64, &digest)?;
+        std::fs::rename(&folder, &moved).map_err(|e| e.to_string())?;
+        std::fs::create_dir(&folder).map_err(|e| e.to_string())?;
+        download.write(0, &STANDARD.encode(bytes))?;
+        download.finish()?;
+        assert!(!folder.join("copy.png").exists());
+        assert_eq!(std::fs::read(moved.join("copy.png")).map_err(|e| e.to_string())?, bytes);
+        let (file, size) = crate::pinned_directory::open_pinned_child(
+            &directory,
+            std::ffi::OsStr::new("copy.png"),
+            bytes.len() as u64,
+            false,
+        )?;
+        let (_, actual) = crate::media_journal::digest_opened_file(file, size, bytes.len() as u64)?;
+        assert_eq!(actual, digest);
         Ok(())
     }
 

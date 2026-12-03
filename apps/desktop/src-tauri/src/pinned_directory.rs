@@ -96,6 +96,34 @@ impl PinnedDirectory {
         Err("Filesystem identity unsupported".into())
     }
 
+    /// Duplicate the approved live directory, not its pathname.
+    pub(crate) fn duplicate(&self) -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            let directory = self._directory.try_clone().map_err(|error| error.to_string())?;
+            Ok(Self {
+                path: PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())),
+                _directory: directory,
+            })
+        }
+        #[cfg(windows)]
+        {
+            let ancestors = self
+                ._ancestors
+                .iter()
+                .map(File::try_clone)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())?;
+            Ok(Self {
+                path: self.path.clone(),
+                _ancestors: ancestors,
+            })
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        Err("Filesystem identity unsupported".into())
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         if !path.is_absolute() {
             return Err("An absolute directory is required".into());
@@ -179,6 +207,20 @@ pub(crate) fn open_bounded_staging(source: &Path, max: u64) -> Result<(File, u64
 fn open_bounded_file(source: &Path, max: u64, writable: bool) -> Result<(File, u64), String> {
     let parent = PinnedDirectory::open(source.parent().ok_or("Missing source directory")?)?;
     let name = source.file_name().ok_or("Missing source filename")?;
+    open_pinned_child(&parent, name, max, writable)
+}
+
+/// A file already located within an approved directory handle.
+pub(crate) fn open_pinned_child(
+    parent: &PinnedDirectory,
+    name: &std::ffi::OsStr,
+    max: u64,
+    writable: bool,
+) -> Result<(File, u64), String> {
+    let path = Path::new(name);
+    if path.file_name() != Some(name) {
+        return Err("Invalid pinned filename".into());
+    }
     let source = parent.path.join(name);
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(writable);

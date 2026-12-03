@@ -18,7 +18,15 @@ pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn digest_file(path: &Path, expected: u64) -> Result<(File, String), String> {
-    let (mut file, size) = crate::pinned_directory::open_bounded_source(path, expected)?;
+    let (file, size) = crate::pinned_directory::open_bounded_source(path, expected)?;
+    digest_opened_file(file, size, expected)
+}
+
+pub(crate) fn digest_opened_file(
+    mut file: File,
+    size: u64,
+    expected: u64,
+) -> Result<(File, String), String> {
     if size != expected {
         return Err("Media size differs from journal".into());
     }
