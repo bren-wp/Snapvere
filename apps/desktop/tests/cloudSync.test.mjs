@@ -83,3 +83,17 @@ test("Account identifier is read from authenticated account status",async()=>{
  assert.equal(await cloudAccountId(token,signal,transport),id);
  await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
 });
+
+import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession} from "../src/lib/cloudSessionMemory.ts";
+test("Cloud device memory persists only a protected blob and refuses primary credentials",async()=>{
+ const map=new Map(),store={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};
+ const secret="a".repeat(64),blob="B".repeat(128),signal=new AbortController().signal;
+ await assert.rejects(rememberCloudSession(store,secret,false,async()=>blob,signal),/Device session/);
+ await assert.rejects(rememberCloudSession(store,secret,true,async()=>secret,signal),/invalid/);
+ assert.equal(map.size,0);
+ await rememberCloudSession(store,secret,true,async value=>{assert.equal(value,secret);return blob;},signal);
+ assert.equal(map.get(CLOUD_SESSION_KEY),blob);
+ assert.equal(await unlockCloudSession(store,async value=>{assert.equal(value,blob);return secret;},signal),secret);
+ await assert.rejects(unlockCloudSession(store,async()=>{forgetCloudSession(store);return secret;},signal),/changed/);
+ assert.equal(map.size,0);
+});

@@ -8,6 +8,8 @@ import CloudCopySession from "./CloudCopySession";
 import CloudAccountPanel from "./CloudAccountPanel";
 import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
+import CloudSessionMemory from "./CloudSessionMemory";
+import {forgetCloudSession} from "../../lib/cloudSessionMemory";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
   hr:["Cloud biblioteka","Pristupni token","Učitaj biblioteku","Preuzmi kopiju","Zaustavi","Odspoji","Provjerena kopija spremljena","Cloud operacija nije uspjela","Nema Cloud datoteka"],
@@ -33,23 +35,26 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
     const controller=new AbortController();active.current=controller;setBusy(true);setMessage("");setProgress(0);setTotal(0);
     try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
   };
-  const connect=async(secret:string,signal:AbortSignal)=>{
-    token.current=secret;setInput("");setFiles(null);setAccountId("");
-    const status=await cloudAccountStatus(secret,signal);const media=await listCloudMedia(secret,signal);
-    signal.throwIfAborted();setAccountId(status.account);setDeviceSession(status.deviceSession);setFiles(media);
+  const connect=async(secret:string,signal:AbortSignal,requireDevice=false)=>{
+    token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
+    const status=await cloudAccountStatus(secret,signal);
+    if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
+    const media=await listCloudMedia(secret,signal);
+    signal.throwIfAborted();token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);setFiles(media);
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">{title}</summary>
     <CloudAccountPanel key={files===null?"signed-out":"signed-in"} language={language} disabled={busy||disabled||syncRunning} connected={files!==null} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>
+    <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={files!==null} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage}/>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className={button} disabled={busy||disabled||syncRunning||(!/^[0-9a-f]{64}$/.test(input)&&!token.current)} onClick={()=>void run(async signal=>{
         const secret=input||token.current;
         await connect(secret,signal);
       })}>{load}</button>
-      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession)await cloudAccountChange("session_logout",token.current,{},signal);token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");})}>{disconnect}</button>}
+      {files&&<button type="button" className={button} disabled={busy||syncRunning} onClick={()=>void run(async signal=>{if(deviceSession)await cloudAccountChange("session_logout",token.current,{},signal);token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setMessage("");if(deviceSession)forgetCloudSession(localStorage);})}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
     {files&&<CloudCopySession language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
