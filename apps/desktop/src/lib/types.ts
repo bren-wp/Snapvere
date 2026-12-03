@@ -144,6 +144,8 @@ export interface RecordStatus {
   phase: RecordPhase;
   elapsedMs: number;
   frames: number;
+  /** Scheduled capture opportunities missed (not hardware encoder drop telemetry). */
+  missedFrameSlots?: number;
   format: RecordFormat;
   width: number;
   height: number;

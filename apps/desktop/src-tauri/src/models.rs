@@ -323,6 +323,9 @@ pub struct RecordStatus {
     /// Trajanje snimljenog materijala u milisekundama (pauza se ne broji).
     pub elapsed_ms: u64,
     pub frames: u64,
+    /// Scheduled capture opportunities missed, not encoder-reported drops.
+    #[serde(default)]
+    pub missed_frame_slots: u64,
     pub format: RecordFormat,
     pub width: u32,
     pub height: u32,
@@ -342,6 +345,7 @@ impl RecordStatus {
             phase: RecordPhase::Idle,
             elapsed_ms: 0,
             frames: 0,
+            missed_frame_slots: 0,
             format: RecordFormat::default(),
             width: 0,
             height: 0,

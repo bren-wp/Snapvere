@@ -1928,6 +1928,10 @@ mod gallery_tests {
             fixtures.push((extension, bytes));
         }
         assert_eq!(&mp4[4..8], b"ftyp");
+        assert_eq!(
+            crate::media_journal::digest_bytes(&mp4),
+            "0a5442ad7eb174c00e0335cf51432b2027ab4d39d079dac29b689d09a4551821"
+        );
         fixtures.push(("mp4", mp4));
         {
             let db = Db::open(&path)?;

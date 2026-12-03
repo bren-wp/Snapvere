@@ -89,8 +89,8 @@ export const ipc = {
   cancelCapture: () => invoke<void>("cancel_capture"),
   /** Overlay se prikazuje cloakan (DWM) — otkrij ga kad je novi frame iscrtan. */
   revealOverlay: () => invoke<void>("reveal_overlay"),
-  captureFullscreen: (format: ImageFormat, quality: number) =>
-    invoke<Screenshot>("capture_fullscreen", { format, quality }),
+  captureFullscreen: (format: ImageFormat, quality: number, monitorId?: number) =>
+    invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId }),
 
   // ── snimanje ekrana ──
   startRecording: (

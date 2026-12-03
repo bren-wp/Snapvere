@@ -47,7 +47,7 @@ import type { GalleryFilter, GallerySelection } from "../lib/galleryPaging";
 import { galleryStatusCopy } from "../lib/galleryStatusCopy";
 import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
-import type { BatchExportReport, RecordDone, Screenshot } from "../lib/types";
+import type { BatchExportReport, MonitorInfo, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
@@ -141,6 +141,7 @@ export default function Home() {
   const [toast, setToast] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
+  const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
@@ -557,27 +558,41 @@ export default function Home() {
       setCaptureBusy(false);
     }
   };
-  const captureFull = async () => {
+  const captureFull = async (monitorId?: number) => {
     if (captureLock.current) return;
     captureLock.current = true;
     setCaptureBusy(true);
     const win = getCurrentWindow();
+    let hidden = false;
     try {
+      if (monitorId === undefined) {
+        const monitors = await ipc.listMonitors();
+        if (!Array.isArray(monitors) || monitors.length === 0) throw new Error("No displays available");
+        if (monitors.length > 1) {
+          setCaptureMonitors(monitors);
+          return;
+        }
+        monitorId = monitors[0].id;
+      }
+      setCaptureMonitors([]);
       // Hide our own gallery before the OS takes its framebuffer snapshot.
       // A short compositor delay prevents the disappearing WebView from being
       // captured on slower Windows / WebView2 devices.
       await win.hide();
+      hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      noteSaved(await ipc.captureFullscreen(format, quality));
+      noteSaved(await ipc.captureFullscreen(format, quality, monitorId));
       await load();
       setToast(t("Full-screen screenshot saved."));
     } catch (e) {
       console.error("Local full-screen capture error", e);
       setToast(t("Screen capture failed. Open Diagnostics for details."));
     } finally {
-      await win.show().catch(console.error);
-      await win.setFocus().catch(console.error);
+      if (hidden) {
+        await win.show().catch(console.error);
+        await win.setFocus().catch(console.error);
+      }
       captureLock.current = false;
       setCaptureBusy(false);
     }
@@ -796,7 +811,7 @@ export default function Home() {
             type="button"
             aria-label={t("Full screen")}
             disabled={captureBusy}
-            onClick={captureFull}
+            onClick={() => void captureFull()}
             className="snapvere-action-card"
           >
             <span className="snapvere-action-icon"><Monitor size={21} aria-hidden="true" /></span>
@@ -807,6 +822,20 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
+        {captureMonitors.length > 0 && (
+          <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
+            {captureMonitors.map(monitor => (
+              <button key={monitor.id} type="button" disabled={captureBusy}
+                onClick={() => void captureFull(monitor.id)}
+                className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+                {monitor.name} · {monitor.width}×{monitor.height}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCaptureMonitors([])} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">
+              {t("Cancel")}
+            </button>
+          </div>
+        )}
       </header>
 
       {STUDIO_ENABLED && (
