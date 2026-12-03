@@ -233,3 +233,8 @@ test("Desktop billing uses primary account projection and strict hosted payment 
    await assert.rejects(cloudBillingLink(token,true,signal,async()=>json({url})),/Invalid hosted payment URL/);
  }
 });
+
+test("Hosted Checkout preserves provider URL fragments without changing the allowed origin",async()=>{
+ const url="https://checkout.stripe.com/c/pay/cs_test_fixture#fixture";
+ assert.equal(await cloudBillingLink("c".repeat(64),false,new AbortController().signal,async()=>new Response(JSON.stringify({url}),{headers:{"Content-Type":"application/json"}})),url);
+});

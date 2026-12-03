@@ -52,6 +52,6 @@ export async function cloudBillingLink(token:string,portal:boolean,signal:AbortS
  const origin=portal?"https://billing.stripe.com":"https://checkout.stripe.com";
  if(typeof raw!=="string"||raw.length>4096||!raw.startsWith(origin+"/")||/[\x00-\x20\x7f\\]/.test(raw))throw new Error("Invalid hosted payment URL");
  const url=new URL(raw);
- if(url.origin!==origin||url.username||url.password||url.port||url.hash)throw new Error("Invalid hosted payment URL");
+ if(url.origin!==origin||url.username||url.password||url.port)throw new Error("Invalid hosted payment URL");
  return url.href;
 }
