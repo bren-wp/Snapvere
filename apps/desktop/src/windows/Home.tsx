@@ -884,6 +884,8 @@ export default function Home() {
       {STUDIO_ENABLED && !proBatchMode && <div className="mx-5 mb-3">
         <LibraryIndexPanel language={language} disabled={loading || proExportBusy} />
         <MoveRecoveryPanel language={language} disabled={loading || proExportBusy} />
+      </div>}
+      {STUDIO_ENABLED && <div className="mx-5 mb-3">
         <CloudLibraryPanel language={language} disabled={loading || proExportBusy} items={items} />
       </div>}
       {STUDIO_ENABLED && proInsights && !proBatchMode && (

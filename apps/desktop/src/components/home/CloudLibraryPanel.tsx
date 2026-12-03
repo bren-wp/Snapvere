@@ -46,7 +46,7 @@ export default function CloudLibraryPanel({language,disabled,items}:{language:La
   };
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">{title}</summary>
+    <summary className="cursor-pointer font-medium">{title}{syncRunning&&<span aria-hidden="true" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent"/>}</summary>
     <CloudAccountPanel key={files===null?"signed-out":"signed-in"} language={language} disabled={busy||disabled||syncRunning} connected={files!==null} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}/>
     <CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={files!==null} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage}/>

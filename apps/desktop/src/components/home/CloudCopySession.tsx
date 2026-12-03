@@ -2,7 +2,8 @@
 import {useEffect,useRef,useState} from "react";
 import {readCloudCopyPlan,saveCloudCopyPlan,forgetCloudCopyPlan} from "../../lib/cloudCopyPlan";
 import {ipc} from "../../lib/ipc";
-import {CLOUD_MAX,listCloudMedia,downloadCloudMedia,syncCloudCapture} from "../../lib/cloudSync";
+import {CLOUD_MAX,listCloudMedia,downloadCloudMedia,resumeCloudCapture} from "../../lib/cloudSync";
+import {cloudActiveSession} from "../../lib/cloudActiveSession";
 import type {Screenshot} from "../../lib/types";
 import type {Language} from "../../lib/i18n";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string,string]>={
@@ -56,54 +57,59 @@ export default function CloudCopySession({language,disabled,items,accessToken,ac
     let session:string|null=null;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     try{
+      const lease=cloudActiveSession.snapshot()===accountId?cloudActiveSession.lease(accountId):null;
+      if(lease&&lease.token!==accessToken)throw new Error("Cloud session changed");
+      const signal=lease?AbortSignal.any([abort.signal,lease.signal]):abort.signal;
+      signal.throwIfAborted();
       session=await ipc.beginCloudCopySession(chosen.map(item=>item.id));
       if(!session)return;
+      signal.throwIfAborted();
       const key=session, deadline=Date.now()+3600000, sent=new Set<string>(),received=new Set<string>();
       expiry=setTimeout(()=>abort.abort(),3600000);
-      while(!abort.signal.aborted&&Date.now()<deadline){
+      while(!signal.aborted&&Date.now()<deadline){
         let failures=0;
         for(const item of chosen){
-          if(sent.has(item.id)||abort.signal.aborted||Date.now()>=deadline)continue;
+          if(sent.has(item.id)||signal.aborted||Date.now()>=deadline)continue;
           let share:string|null=null;
           try{
             const info=await ipc.beginCloudCopyUpload(key,item.id);share=info.token;
             const name=item.filePath.split(/[\\/]/).pop()||item.name+"."+item.format;
-            await syncCloudCapture(accessToken,{name,size:info.size,sha256:info.sha256,read:offset=>ipc.readShareChunk(info.token,offset)},abort.signal,offset=>setStatus(uploading+": "+item.name+" · "+Math.floor(100*offset/info.size)+"%"));
+            await resumeCloudCapture(accessToken,{name,size:info.size,sha256:info.sha256,read:offset=>ipc.readShareChunk(info.token,offset)},signal,offset=>setStatus(uploading+": "+item.name+" · "+Math.floor(100*offset/info.size)+"%"));
             sent.add(item.id);
           }catch{failures++;}finally{if(share)await ipc.closeShareMedia(share).catch(()=>{});}
         }
-        if(abort.signal.aborted||Date.now()>=deadline)break;
+        if(signal.aborted||Date.now()>=deadline)break;
         try{
-          const remote=await listCloudMedia(accessToken,AbortSignal.any([abort.signal,AbortSignal.timeout(60000)]));
+          const remote=await listCloudMedia(accessToken,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
           const remaining=remote.filter(file=>!received.has(file.id+":"+file.sha256));
           const pivot=remaining.length?remoteCursor.current%remaining.length:0;
           const batch=[...remaining.slice(pivot),...remaining.slice(0,pivot)].slice(0,20);
           remoteCursor.current=pivot+batch.length;
           for(const file of batch){
-            if(abort.signal.aborted||Date.now()>=deadline)break;
+            if(signal.aborted||Date.now()>=deadline)break;
             let download:string|null=null;
             try{
               download=await ipc.beginCloudCopyDownload(key,file.id,file.format,file.size,file.sha256);
               if(download){
                 const sink=download;
-                await downloadCloudMedia(accessToken,file,AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),async(offset,bytes)=>{
+                await downloadCloudMedia(accessToken,file,AbortSignal.any([signal,AbortSignal.timeout(300000)]),async(offset,bytes)=>{
                   let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);
                   await ipc.writeCloudDownload(sink,offset,btoa(binary));
                 },offset=>setStatus(downloading+": "+file.name+" · "+Math.floor(100*offset/file.size)+"%"));
-                abort.signal.throwIfAborted();await ipc.finishCloudDownload(sink);download=null;
+                signal.throwIfAborted();await ipc.finishCloudDownload(sink);download=null;
               }
               received.add(file.id+":"+file.sha256);
             }catch{failures++;}finally{if(download)await ipc.abortCloudDownload(download).catch(()=>{});}
           }
         }catch{failures++;}
         setStatus(completed+": "+sent.size+" ↑ / "+received.size+" ↓ · "+(failures?failed:waiting));
-        await wait(Math.min(300000,Math.max(0,deadline-Date.now())),abort.signal);
+        await wait(Math.min(300000,Math.max(0,deadline-Date.now())),signal);
       }
     }catch{setStatus(failed);}
     finally{if(expiry!==undefined)clearTimeout(expiry);if(session)await ipc.stopCloudCopySession(session).catch(()=>{});active.current=null;setRunning(false);onRunning(false);setStatus(previous=>previous?previous+" · "+stopped:stopped);}
   };
   return <details className="mt-2 rounded-lg border border-border p-2">
-    <summary className="cursor-pointer font-medium">{title}</summary>
+    <summary className="cursor-pointer font-medium">{title}{running&&<span className="ml-2 text-xs text-accent"> · {status||startText}</span>}</summary>
     <p className="mt-2 text-xs text-muted">{description}</p>
     <div className="mt-2 max-h-40 overflow-auto">
       {items.filter(item=>item.sizeBytes>0&&item.sizeBytes<=CLOUD_MAX).map(item=><label key={item.id} className="flex items-center gap-2 text-xs">

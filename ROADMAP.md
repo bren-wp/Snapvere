@@ -161,3 +161,5 @@ Gallery share dialog now supports explicit upload and hosted link creation for a
 Verified device sessions now provide a same-home-renderer memory-only lease to the gallery share dialog. Device sign-out/replacement aborts active lease operations; primary and legacy credentials are not distributed. Persistent background sync and Linux secure credential storage remain open.
 
 Hosted MP4 playback now has a range transport candidate without full video buffering in browser memory. Preview explicitly creates a temporary first-party playback cookie; no raw capability in URL. Each request reauthorizes and verifies original digest. Production load/rate limits, real codec/seek acceptance, and persistent native background sync remain open.
+
+Cloud copy session survives gallery batch-mode navigation, preserves visible active controls, links cancellation to the current scoped device lease, and uses bounded transient retry with authoritative server offsets. Explicit native approval and one-hour limit remain. Unattended restart scheduling, physical acceptance and production Cloud remain open.

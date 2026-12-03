@@ -178,3 +178,37 @@ test("Active device session is scoped, memory-only and invalidates outstanding l
  assert.deepEqual(observed,[a,b,""]);
  unsubscribe();
 });
+
+import {resumeCloudCapture} from "../src/lib/cloudSync.ts";
+import {retryCloudOperation} from "../src/lib/cloudRetry.ts";
+test("Interrupted upload resumes at the authoritative committed offset without replaying the block",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const bytes=new Uint8Array(262147);
+ const signal=new AbortController().signal;
+ let offset=0,complete=false,interrupted=false;
+ const calls=[],waits=[];
+ const transport=async(url,options)=>{
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="sync_chunk"){
+   assert.equal(Number(options.headers["X-Sync-Offset"]),offset);
+   offset+=options.body.byteLength;
+   if(!interrupted){interrupted=true;throw new TypeError("response lost");}
+  }
+  if(action==="sync_finish")complete=true;
+  return new Response(JSON.stringify({id,offset,complete,sha256}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await resumeCloudCapture(token,{name:"capture.png",size:bytes.length,sha256,read:async start=>bytes.slice(start,start+262144).buffer},signal,()=>{},transport,async ms=>{waits.push(ms);}),id);
+ assert.deepEqual(calls,["sync_begin","sync_chunk","sync_begin","sync_chunk","sync_finish"]);
+ assert.deepEqual(waits,[1000]);
+});
+test("Cloud retries are bounded, abortable, and do not retry permanent integrity errors",async()=>{
+ const controller=new AbortController();let calls=0;const delays=[];
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("transient");},()=>true,controller.signal,async ms=>{delays.push(ms);}),/transient/);
+ assert.equal(calls,4);assert.deepEqual(delays,[1000,3000,9000]);
+ calls=0;
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("integrity");},()=>false,controller.signal),/integrity/);
+ assert.equal(calls,1);
+ calls=0;
+ await assert.rejects(retryCloudOperation(async()=>{calls++;throw new Error("temporary");},()=>true,controller.signal,async()=>{controller.abort();}),{name:"AbortError"});
+ assert.equal(calls,1);
+});
