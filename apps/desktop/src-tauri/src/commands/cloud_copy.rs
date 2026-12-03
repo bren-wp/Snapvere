@@ -117,11 +117,20 @@ pub(super) fn start(
     Ok(Some(token))
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudCopyUpload {
+    pub token: String,
+    pub size: u64,
+    pub sha256: String,
+    pub name: String,
+}
+
 pub(super) fn upload(
     app: &AppHandle,
     session: &str,
     id: &str,
-) -> Result<gallery_helpers::ShareSessionInfo, String> {
+) -> Result<CloudCopyUpload, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
     let expected = {
         let slot = lock(&SESSION);
@@ -141,6 +150,17 @@ pub(super) fn upload(
         .map_err(estr)?
         .ok_or("Media unavailable")?;
     let (path, _) = gallery_helpers::media_path(app, id)?;
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 240
+                && !value.contains(['/', '\\'])
+                && !value.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
+        .ok_or("Unsupported Cloud media filename")?;
     let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
     let info = gallery_helpers::begin_confirmed_share(path, source)?;
     let valid =
@@ -157,7 +177,12 @@ pub(super) fn upload(
     if let Some(value) = slot.as_mut() {
         value.share_token = Some(info.token.clone());
     }
-    Ok(info)
+    Ok(CloudCopyUpload {
+        token: info.token,
+        size: info.size,
+        sha256: info.sha256,
+        name,
+    })
 }
 
 pub(super) fn download(

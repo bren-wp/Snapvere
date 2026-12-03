@@ -163,3 +163,5 @@ Verified device sessions now provide a same-home-renderer memory-only lease to t
 Hosted MP4 playback now has a range transport candidate without full video buffering in browser memory. Preview explicitly creates a temporary first-party playback cookie; no raw capability in URL. Each request reauthorizes and verifies original digest. Production load/rate limits, real codec/seek acceptance, and persistent native background sync remain open.
 
 Cloud copy session survives gallery batch-mode navigation, preserves visible active controls, links cancellation to the current scoped device lease, and uses bounded transient retry with authoritative server offsets. Explicit native approval and one-hour limit remain. Unattended restart scheduling, physical acceptance and production Cloud remain open.
+
+Cloud saved selections are independent of the loaded gallery page: all saved IDs resolve through native consent and integrity validation; the native upload source supplies its verified basename. Off-page selections are visible and removable. Persistent unattended scheduling still requires a separate authorized native lifecycle.

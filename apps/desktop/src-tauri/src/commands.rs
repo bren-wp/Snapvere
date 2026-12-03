@@ -3009,7 +3009,7 @@ pub async fn begin_cloud_copy_upload(
     app: AppHandle,
     session: String,
     id: String,
-) -> Result<gallery_helpers::ShareSessionInfo, String> {
+) -> Result<cloud_copy::CloudCopyUpload, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
         .await

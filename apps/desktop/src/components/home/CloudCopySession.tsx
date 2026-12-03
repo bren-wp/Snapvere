@@ -34,6 +34,14 @@ const planLabels:Record<Language,readonly [string,string,string,string]>={
  sk:["Uložiť výber","Vymazať uložený výber","Výber uložený. Spustenie stále vyžaduje súhlas a cieľ.","Uložený výber je nedostupný alebo neplatný."],
  sl:["Shrani izbor","Počisti shranjeni izbor","Izbor shranjen. Začetek še vedno zahteva odobritev in cilj.","Shranjeni izbor ni na voljo ali ni veljaven."]
 };
+const offPageLabels:Record<Language,readonly [string,string]>={
+ en:["Selected outside current page","Remove from selection"],hr:["Odabrano izvan trenutne stranice","Ukloni iz odabira"],
+ de:["Außerhalb der aktuellen Seite ausgewählt","Aus Auswahl entfernen"],es:["Seleccionados fuera de esta página","Quitar de la selección"],
+ fr:["Sélection hors de la page actuelle","Retirer de la sélection"],it:["Selezionati fuori dalla pagina corrente","Rimuovi dalla selezione"],
+ pt:["Selecionados fora da página atual","Retirar da seleção"],nl:["Geselecteerd buiten huidige pagina","Uit selectie verwijderen"],
+ pl:["Wybrane poza bieżącą stroną","Usuń z wyboru"],cs:["Vybráno mimo aktuální stránku","Odebrat z výběru"],
+ sk:["Vybrané mimo aktuálnej stránky","Odstrániť z výberu"],sl:["Izbrano zunaj trenutne strani","Odstrani iz izbora"]
+};
 function wait(ms:number,signal:AbortSignal){
   return new Promise<void>(resolve=>{
     if(signal.aborted){resolve();return;}
@@ -45,14 +53,18 @@ export default function CloudCopySession({language,disabled,items,accessToken,ac
   const [title,description,startText,stopText,uploading,downloading,waiting,stopped,failed,completed]=labels[language];
   const [selected,setSelected]=useState<Set<string>>(new Set()),[running,setRunning]=useState(false),[status,setStatus]=useState("");
   const [savePlan,clearPlan,planSaved,planFailed]=planLabels[language];
+  const outsidePage=[...selected].filter(id=>!items.some(item=>item.id===id));
+  const [outsideLabel,removeLabel]=offPageLabels[language];
   useEffect(()=>{try{setSelected(new Set(readCloudCopyPlan(localStorage,accountId)));}catch{setSelected(new Set());setStatus(planFailed);}},[accountId,planFailed]);
   const active=useRef<AbortController|null>(null);
   const remoteCursor=useRef(0);
   useEffect(()=>()=>{active.current?.abort();},[]);
   const start=async()=>{
     if(active.current||disabled)return;
-    const chosen=items.filter(item=>selected.has(item.id));
-    if(chosen.length!==selected.size||chosen.length>20||chosen.reduce((n,item)=>n+item.sizeBytes,0)>CLOUD_MAX){setStatus(failed);return;}
+    // Native approval resolves every ID against the database, including
+    // saved originals outside the current gallery filter/page.
+    const chosen=[...selected];
+    if(chosen.length>20){setStatus(failed);return;}
     const abort=new AbortController();active.current=abort;remoteCursor.current=0;setRunning(true);onRunning(true);setStatus("");
     let session:string|null=null;
     let expiry:ReturnType<typeof setTimeout>|undefined;
@@ -61,21 +73,20 @@ export default function CloudCopySession({language,disabled,items,accessToken,ac
       if(lease&&lease.token!==accessToken)throw new Error("Cloud session changed");
       const signal=lease?AbortSignal.any([abort.signal,lease.signal]):abort.signal;
       signal.throwIfAborted();
-      session=await ipc.beginCloudCopySession(chosen.map(item=>item.id));
+      session=await ipc.beginCloudCopySession(chosen);
       if(!session)return;
       signal.throwIfAborted();
       const key=session, deadline=Date.now()+3600000, sent=new Set<string>(),received=new Set<string>();
       expiry=setTimeout(()=>abort.abort(),3600000);
       while(!signal.aborted&&Date.now()<deadline){
         let failures=0;
-        for(const item of chosen){
-          if(sent.has(item.id)||signal.aborted||Date.now()>=deadline)continue;
+        for(const id of chosen){
+          if(sent.has(id)||signal.aborted||Date.now()>=deadline)continue;
           let share:string|null=null;
           try{
-            const info=await ipc.beginCloudCopyUpload(key,item.id);share=info.token;
-            const name=item.filePath.split(/[\\/]/).pop()||item.name+"."+item.format;
-            await resumeCloudCapture(accessToken,{name,size:info.size,sha256:info.sha256,read:offset=>ipc.readShareChunk(info.token,offset)},signal,offset=>setStatus(uploading+": "+item.name+" · "+Math.floor(100*offset/info.size)+"%"));
-            sent.add(item.id);
+            const info=await ipc.beginCloudCopyUpload(key,id);share=info.token;
+            await resumeCloudCapture(accessToken,{name:info.name,size:info.size,sha256:info.sha256,read:offset=>ipc.readShareChunk(info.token,offset)},signal,offset=>setStatus(uploading+": "+info.name+" · "+Math.floor(100*offset/info.size)+"%"));
+            sent.add(id);
           }catch{failures++;}finally{if(share)await ipc.closeShareMedia(share).catch(()=>{});}
         }
         if(signal.aborted||Date.now()>=deadline)break;
@@ -116,6 +127,10 @@ export default function CloudCopySession({language,disabled,items,accessToken,ac
         <input type="checkbox" checked={selected.has(item.id)} disabled={running||disabled||(!selected.has(item.id)&&selected.size>=20)} onChange={event=>setSelected(current=>{const next=new Set(current);if(event.target.checked)next.add(item.id);else next.delete(item.id);return next;})}/><span className="break-all">{item.name}</span>
       </label>)}
     </div>
+    {outsidePage.length>0&&<div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <span>{outsideLabel}: {outsidePage.length}</span>
+      <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2" disabled={disabled||running} onClick={()=>setSelected(current=>new Set([...current].filter(id=>!outsidePage.includes(id))))}>{removeLabel}</button>
+    </div>}
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs" disabled={disabled||running} onClick={()=>{try{saveCloudCopyPlan(localStorage,accountId,[...selected]);setStatus(planSaved);}catch{setStatus(planFailed);}}}>{savePlan}</button>
       <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs" disabled={disabled||running} onClick={()=>{try{forgetCloudCopyPlan(localStorage,accountId);setSelected(new Set());setStatus("");}catch{setStatus(planFailed);}}}>{clearPlan}</button>
