@@ -4,7 +4,7 @@
 use super::*;
 
 pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, String> {
-    use std::io::{Read, Seek, SeekFrom};
+    use std::io::{Seek, SeekFrom};
     let state = app.state::<AppState>();
     let original = {
         let db = lock(&state.db);
@@ -58,11 +58,8 @@ pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, Str
         .create_new(true)
         .open(&staged)
         .map_err(estr)?;
-    let copied =
-        std::io::copy(&mut (&mut reader).take(copy.size_bytes), &mut writer).map_err(estr)?;
-    if copied != copy.size_bytes || reader.read(&mut [0_u8; 1]).map_err(estr)? != 0 {
-        return Err("Media changed during duplication".into());
-    }
+    crate::streaming::copy_exact(&mut reader, &mut writer, copy.size_bytes, &digest)
+        .map_err(estr)?;
     writer.sync_all().map_err(estr)?;
     drop(writer);
     drop(reader);

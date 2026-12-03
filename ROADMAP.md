@@ -123,3 +123,5 @@ Batch removal now requires native consent for the exact selection and uses the e
 Schema v10 introduces an explicit full-library indexing pass with separate observed SHA-256 data and verified visual-cache population. Bounded pages expose failures and stop at page boundaries; indexing does not attest legacy content. Native mixed-media acceptance, indexed candidate optimization and large-file work remain open.
 
 Native drag-in now reuses the bounded media import journal; native drag-out offers copy-only registered gallery files through Windows Shell and GTK. Physical desktop drag acceptance, Linux Wayland behavior, large media and cross-volume recovery remain open.
+
+Schema v11 introduces journaled cross-volume relocation with retained source recovery copies and a shared 64 KiB digest-verifying copy primitive. Retention management, interruption recovery tests, native acceptance and disk-space reclamation remain open.

@@ -12,6 +12,7 @@ use crate::models::Screenshot;
 
 mod batch_metadata;
 mod collections;
+mod cross_moves;
 mod duplicates;
 mod manual_collections;
 mod media_index;
@@ -76,7 +77,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=10).contains(&version),
+            (0..=11).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -241,7 +242,8 @@ impl Db {
         manual_collections::ensure(&tx)?;
         visual_index::ensure(&tx)?;
         media_index::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 10)?;
+        cross_moves::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 11)?;
         tx.commit()?;
         Ok(())
     }
@@ -1089,6 +1091,49 @@ mod gallery_tests {
             tags: Vec::new(),
         }
     }
+    #[test]
+    fn cross_volume_copy_commits_original_identity_and_retains_recovery_source() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        #[cfg(target_os = "linux")]
+        let target = tempfile::tempdir_in("/dev/shm").or_else(|_| tempfile::tempdir())?;
+        #[cfg(windows)]
+        let target = tempfile::tempdir()?;
+        let source_root = root.path().canonicalize()?;
+        let target_root = target.path().canonicalize()?;
+        let path = source_root.join("original.png");
+        let bytes = vec![7_u8; 300_000];
+        std::fs::write(&path, &bytes)?;
+        let db_path = source_root.join("gallery.sqlite");
+        let db = Db::open(&db_path)?;
+        let mut item = shot("cross", 123);
+        item.file_path = path.to_str().unwrap().to_owned();
+        item.size_bytes = bytes.len() as u64;
+        db.insert(&item)?;
+        let (file, digest) = crate::media_journal::digest_file(&path, item.size_bytes)
+            .map_err(anyhow::Error::msg)?;
+        let identity = crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+        drop(file);
+        let destination = target_root.join("original.png");
+        let job = crate::media_journal::RenameIntent {
+            id: item.id.clone(), source: item.file_path.clone(),
+            destination: destination.to_str().unwrap().to_owned(),
+            name: item.name.clone(), digest, identity,
+        };
+        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes)?;
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&destination)?, bytes);
+        assert_eq!(db.get("cross")?.unwrap().file_path, job.destination);
+        assert!(!db.has_pending_rename("cross")?);
+        let backup: String = db.conn.query_row(
+            "SELECT recovery_path FROM retained_cross_volume_sources WHERE media_id='cross'",
+            [], |row| row.get(0),
+        )?;
+        assert_eq!(std::fs::read(backup)?, bytes);
+        drop(db);
+        assert_eq!(Db::open(&db_path)?.get("cross")?.unwrap().file_path, job.destination);
+        Ok(())
+    }
+
     #[test]
     fn naming_template_survives_reopen_without_resetting_sequence() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
@@ -2002,7 +2047,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 10);
+                assert_eq!(version, 11);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

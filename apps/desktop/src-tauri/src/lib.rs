@@ -18,6 +18,7 @@ mod record;
 mod shortcuts;
 mod shutdown;
 mod startup;
+mod streaming;
 mod state;
 mod tray;
 mod tray_locale;
