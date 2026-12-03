@@ -42,3 +42,7 @@ Local Python SQLite 3.46.1 prototype executed successfully: generated 10,000 phy
 ## CI compilation fix
 
 Run [47016205131](https://github.com/bren-wp/Snapvere/actions/runs/47016205131) passed both rustfmt gates, frontend/brand, RustSec, PipeWire and Wayland. Linux reported 128 passing JS tests. Native compilation failed on both OSes with E0277: rusqlite 0.43 does not implement FromSql for u64. Read SQLite COUNT(*) as i64 and use checked conversion to u64 at the domain boundary. No test or warning policy was changed. Native compilation and tests must be rerun.
+
+## Bounded visual similarity
+
+Added a home-only read-only still-image comparison, independent of file size or extension equality. Reads verified original bytes (32 MiB per item, 256 MiB total candidate budget, 32 newest supported candidates), checks registered SHA-256 when available and decodes the first frame with the existing allocation limits. Compares 16×16 RGBA thumbnails composited onto white, requiring aspect ratios within 5% and mean absolute RGB difference at most 12/255. Reports possible matches, checked/unavailable counts and incomplete coverage; never deletes originals. Native regression tests cover color distinction, resized same-content images and aspect ratio mismatch; threshold accuracy and native UI acceptance remain open. No new dependencies or paid local gates introduced.

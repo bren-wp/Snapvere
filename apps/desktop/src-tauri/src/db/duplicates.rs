@@ -27,4 +27,24 @@ impl Db {
         let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok((u64::try_from(count)?, items))
     }
+
+    pub(crate) fn visual_candidates(&self, id: &str) -> anyhow::Result<(u64, Vec<Screenshot>)> {
+        let count: i64 = self.conn.query_row(
+            "SELECT count(*) FROM screenshots
+             WHERE id <> ?1 AND source <> 'recording'
+               AND format IN ('png', 'jpg', 'jpeg', 'webp')",
+            params![id],
+            |row| row.get(0),
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, file_path, thumb_path, name, format, width, height,
+                    size_bytes, source, created_at, is_uploaded
+             FROM screenshots WHERE id <> ?1 AND source <> 'recording'
+               AND format IN ('png', 'jpg', 'jpeg', 'webp')
+             ORDER BY created_at DESC, id DESC LIMIT 32",
+        )?;
+        let rows = stmt.query_map(params![id], Self::map_row)?;
+        let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((u64::try_from(count)?, items))
+    }
 }

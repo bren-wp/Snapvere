@@ -13,6 +13,7 @@ mod media_duplicates;
 mod media_import;
 mod pro_batch;
 mod record_windows;
+mod visual_similarity;
 
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
@@ -2259,6 +2260,22 @@ pub async fn find_exact_media_duplicates(
         return Err("Invalid gallery media id".into());
     }
     tauri::async_runtime::spawn_blocking(move || media_duplicates::find(&app, &id))
+        .await
+        .map_err(estr)?
+}
+
+/// Compare decoded still-image content using a bounded local similarity scan.
+#[tauri::command]
+pub async fn find_similar_media(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<crate::models::DuplicateReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || visual_similarity::find(&app, &id))
         .await
         .map_err(estr)?
 }

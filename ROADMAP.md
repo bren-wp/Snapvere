@@ -101,3 +101,5 @@ The properties dialog can request an explicit native read-only SHA-256 scan. Sam
 Schema v6 persists a validated filename template with a required monotonic `{seq}` and optional UTC `{date}`; the default remains `Snapvere_{seq}`. Existing names remain untouched. Windows MP4 import uses real Media Foundation frame decoding and preserves original bytes up to the existing 64 MiB decoder limit. Linux MP4, streaming large-file import, full native acceptance and other unfinished phases are not waived.
 
 The third persisted Details layout displays real metadata and existing media actions. Independent local SQL acceptance over 10,000 physical PNG files completed in 3.114 seconds; see the audit for scope and limits. Mixed-media and native UI acceptance are still required.
+
+Visual comparison is now available for bounded PNG/JPEG/WebP first-frame candidates with explicit approximate-result and incomplete-scan notices. Full-library visual indexing, threshold evaluation, video similarity and all native acceptance gates remain open.

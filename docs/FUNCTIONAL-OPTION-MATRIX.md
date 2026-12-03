@@ -19,7 +19,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Rename/move/duplicate | commands.rs, media_journal.rs | Present; fingerprint check added | source tamper, collisions, interruption |
 | Copy/export/properties | gallery_helpers.rs, pro_batch.rs, MediaActionsDialog | Partial review | all operations and real metadata |
 | Filesystem import | native home-only picker, bounded validated PNG/JPEG/WebP/GIF and Windows MP4 up to 64 MiB, original-byte journal registration | Partial; native CI pending | Linux MP4, large video streaming, drag/drop, native picker acceptance |
-| Exact/visual duplicates | home-only actual SHA-256 comparison of bounded same-size candidates, explicit partial/unavailable counts in properties | Partial; native CI pending | full-library batch scan, visual similarity, physical tamper tests |
+| Exact/visual duplicates | home-only SHA-256 comparison and decoded first-frame RGB similarity for PNG/JPEG/WebP, bounded candidates and explicit incomplete counts | Partial; native CI pending | full-library indexing, threshold calibration, physical tamper tests |
 | Quarantine and restore | db.rs, gallery_delete; Linux restore; Windows parity not established | Partial | OS parity, restore collision, old snapshots |
 | Context menus / drag-out | Home.tsx, CaptureCard.tsx | Open review | keyboard, native drag, arbitrary paths denied |
 | Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |
