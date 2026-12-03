@@ -36,8 +36,10 @@ pub(super) fn pick_image(
 }
 
 fn read_media(path: &Path) -> Result<Vec<u8>, String> {
-    let (file, size) =
-        crate::pinned_directory::open_bounded_source(path, gallery_helpers::MAX_CLIPBOARD_FILE_BYTES)?;
+    let (file, size) = crate::pinned_directory::open_bounded_source(
+        path,
+        gallery_helpers::MAX_CLIPBOARD_FILE_BYTES,
+    )?;
     if size == 0 {
         return Err("Empty image".into());
     }

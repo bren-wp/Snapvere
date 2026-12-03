@@ -117,11 +117,13 @@ fn platform_drag(
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
-    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, IDropSource, DROPEFFECT_COPY};
+    use windows::Win32::System::Ole::{
+        IDropSource, OleInitialize, OleUninitialize, DROPEFFECT_COPY,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        ILCreateFromPathW, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, BHID_DataObject,
+        BHID_DataObject, ILCreateFromPathW, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -175,7 +177,10 @@ fn platform_drag(
 
     let native = window.gtk_window().map_err(estr)?;
     let surface = native.window().ok_or("Native window unavailable")?;
-    let seat = surface.display().default_seat().ok_or("Pointer unavailable")?;
+    let seat = surface
+        .display()
+        .default_seat()
+        .ok_or("Pointer unavailable")?;
     let pointer = seat.pointer().ok_or("Pointer unavailable")?;
     let (_, x, y, mask) = surface.device_position(&pointer);
     if !native.is_active() || !mask.contains(gtk::gdk::ModifierType::BUTTON1_MASK) {
