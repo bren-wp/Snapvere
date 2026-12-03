@@ -324,7 +324,6 @@ export default function Home() {
       listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
       listen<boolean>("snapvere:drop-busy", event => setDropBusy(event.payload)),
       listen<{ imported: number; rejected: number }>("snapvere:drop-result", event => {
-        setDropBusy(false);
         setToast(dragCopy(language).result + ": " + event.payload.imported + " · " + dragCopy(language).rejected + ": " + event.payload.rejected);
         void load();
       }),
@@ -334,7 +333,7 @@ export default function Home() {
     return () => {
       subs.forEach((x) => void x.then((un) => un()).catch(() => undefined));
     };
-  }, [load, t, noteSaved]);
+  }, [load, t, language, noteSaved]);
 
   useEffect(() => {
     if (!toast) return;

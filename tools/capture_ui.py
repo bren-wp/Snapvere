@@ -67,6 +67,11 @@ TAURI_PREVIEW = r"""
     transformCallback(cb) { const id = nextCallback++; callbacks.set(id, cb); return id; },
     unregisterCallback(id) { callbacks.delete(id); },
     previewListenerReady() { return eventCallbacks.has("snapvere:capture"); },
+    previewEmitNative(event, payload) {
+      const callback = callbacks.get(eventCallbacks.get(event));
+      if (!callback) throw new Error("Missing native event listener: " + event);
+      callback({ event, id: 1, payload });
+    },
     previewEmitCapture(payload) {
       const callback = callbacks.get(eventCallbacks.get("snapvere:capture"));
       if (!callback) throw new Error("Native screenshot event listener not registered");
@@ -140,6 +145,10 @@ TAURI_PREVIEW = r"""
       if (command === "get_media_name_template") return nameTemplate;
       if (command === "set_media_name_template") {
         nameTemplate = args.template;
+        return null;
+      }
+      if (command === "drag_gallery_media") {
+        (window.__SNAPVERE_TEST_NATIVE_DRAGS ||= []).push([...args.ids]);
         return null;
       }
       if (command === "index_media_library") {
@@ -669,6 +678,24 @@ with sync_playwright() as p:
                 card_path = OUTPUT / f"parity-card-{edition}-{platform}-{theme}.png"
                 image_card.screenshot(path=str(card_path), animations="disabled")
                 card_paths.append(card_path)
+                # Browser fixtures assert real pointer gestures and IPC IDs,
+                # not the native Shell/GTK destination transfer.
+                if edition == "unified":
+                    grip = image_card.get_by_role("button", name="Drag files out (copy): Parity capture", exact=True)
+                    grip.wait_for()
+                    grip.scroll_into_view_if_needed()
+                    rect = grip.bounding_box()
+                    assert rect is not None
+                    gallery.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
+                    gallery.mouse.down()
+                    gallery.mouse.move(rect["x"] + rect["width"] / 2 + 12, rect["y"] + rect["height"] / 2, steps=4)
+                    gallery.mouse.up()
+                    gallery.wait_for_function("() => window.__SNAPVERE_TEST_NATIVE_DRAGS?.length === 1")
+                    assert gallery.evaluate("() => window.__SNAPVERE_TEST_NATIVE_DRAGS[0]") == ["parity-image"]
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', true)")
+                    gallery.get_by_text("Importing dropped files…", exact=True).wait_for()
+                    gallery.evaluate("() => { window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', false); window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-result', {imported:1,rejected:1}); }")
+                    gallery.get_by_text("Imported: 1 · Rejected: 1", exact=True).wait_for()
                 # Exercise actual keyboard dispatch, not just a source-code pattern.
                 open_capture = image_card.get_by_role("button", name="View screenshot: Parity capture", exact=True)
                 open_capture.focus()

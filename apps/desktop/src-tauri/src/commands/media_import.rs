@@ -35,14 +35,18 @@ pub(super) fn pick_image(
     import_path(app, &path).map(Some)
 }
 
-pub(super) fn import_path(app: &AppHandle, path: &Path) -> Result<Screenshot, String> {
+fn read_media(path: &Path) -> Result<Vec<u8>, String> {
     let (file, size) =
         crate::pinned_directory::open_bounded_source(path, gallery_helpers::MAX_CLIPBOARD_FILE_BYTES)?;
     if size == 0 {
         return Err("Empty image".into());
     }
-    let bytes = gallery_helpers::read_image_source(file, size)?;
-    let (ext, preview) = decode_media(&bytes, size)?;
+    gallery_helpers::read_image_source(file, size)
+}
+
+pub(super) fn import_path(app: &AppHandle, path: &Path) -> Result<Screenshot, String> {
+    let bytes = read_media(path)?;
+    let (ext, preview) = decode_media(&bytes, bytes.len() as u64)?;
     let state = app.state::<AppState>();
     save_encoded_to_gallery(app, &state, &preview, CaptureSource::Import, ext, &bytes)
 }
@@ -62,6 +66,25 @@ fn decode_media(bytes: &[u8], size: u64) -> Result<(&'static str, image::RgbaIma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_import_reads_physical_media_and_rejects_nonfiles() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("renamed.jpg");
+        let image = image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = capture::encode(&image, ImageFormat::Png, 100).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let original = read_media(&path).unwrap();
+        assert_eq!(original, bytes);
+        let (ext, decoded) = decode_media(&original, original.len() as u64).unwrap();
+        assert_eq!(ext, "png");
+        assert_eq!(decoded, image);
+        assert!(read_media(folder.path()).is_err());
+        assert!(read_media(&folder.path().join("missing.png")).is_err());
+        let empty = folder.path().join("empty.png");
+        fs::write(&empty, []).unwrap();
+        assert!(read_media(&empty).is_err());
+    }
 
     #[test]
     fn import_format_comes_from_content_not_filename() {

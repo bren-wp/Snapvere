@@ -31,32 +31,44 @@ impl Drop for DragGuard {
 }
 
 fn report(app: &AppHandle, imported: usize, rejected: usize) {
-    let _ = app.emit_to("home", "snapvere:drop-result", DropReport { imported, rejected });
+    let _ = app.emit_to(
+        "home",
+        "snapvere:drop-result",
+        DropReport { imported, rejected },
+    );
+}
+
+fn drop_candidates(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    if paths.len() > MAX_DROP {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| path.is_absolute() && seen.insert(path.clone()))
+        .collect()
 }
 
 pub(super) fn import_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     if paths.is_empty() || DRAG_ACTIVE.load(Ordering::Acquire) {
         return;
     }
-    if paths.len() > MAX_DROP {
-        report(app, 0, paths.len());
+    let total = paths.len();
+    let paths = drop_candidates(paths);
+    if paths.is_empty() {
+        report(app, 0, total);
         return;
     }
     let Ok(guard) = image_export::SaveAsGuard::acquire() else {
-        report(app, 0, paths.len());
+        report(app, 0, total);
         return;
     };
     let app = app.clone();
     let _ = app.emit_to("home", "snapvere:drop-busy", true);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let mut seen = HashSet::new();
         let mut imported = 0;
-        let total = paths.len();
         for path in paths {
-            if !path.is_absolute() || !seen.insert(path.clone()) {
-                continue;
-            }
             if media_import::import_path(&app, &path).is_ok() {
                 imported += 1;
             }
@@ -105,7 +117,7 @@ fn platform_drag(
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
-    use windows::Win32::System::Ole::{IDropSource, OleInitialize, OleUninitialize, DROPEFFECT_COPY};
+    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, IDropSource, DROPEFFECT_COPY};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
@@ -156,6 +168,7 @@ fn platform_drag(
     guard: DragGuard,
     operation: image_export::SaveAsGuard,
 ) -> Result<(), String> {
+    use gtk::gio::prelude::FileExt;
     use gtk::prelude::*;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -203,4 +216,26 @@ fn platform_drag(
         return Err("Native drag could not start".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_drop_deduplicates_absolute_paths_and_limits_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let one = directory.path().join("one.png");
+        let two = directory.path().join("two.jpg");
+        assert_eq!(
+            drop_candidates(vec![
+                one.clone(),
+                PathBuf::from("relative.png"),
+                one.clone(),
+                two.clone(),
+            ]),
+            vec![one.clone(), two]
+        );
+        assert!(drop_candidates(vec![one; MAX_DROP + 1]).is_empty());
+    }
 }
