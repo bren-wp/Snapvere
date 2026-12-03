@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import {retryCloudOperation} from "./cloudRetry";
+import {retryCloudOperation} from "./cloudRetry.ts";
 const ENDPOINT = "https://snpv.re/cloud/api.php";
 export const CLOUD_MAX = 2 * 1024 ** 3;
 const BLOCK = 262144;
