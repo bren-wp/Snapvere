@@ -290,7 +290,22 @@ with sync_playwright() as p:
     app.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     page = app.new_page()
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
-    page.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    # The account header is a real route into the existing Cloud forms.
+    # Guest access never claims a paid entitlement or requires registration.
+    header_account = page.locator(".snapvere-home-account")
+    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    assert page.get_by_role("button", name="Settings", exact=True).count() == 1
+    assert page.get_by_text("Professional capture studio", exact=True).count() == 0
+    header_account.get_by_role("button", name="Sign in", exact=True).click()
+    cloud = page.locator(".snapvere-home-panel:visible")
+    cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
+    assert cloud.get_by_role("textbox", name="Account ID", exact=True).is_visible()
+    header_account.get_by_role("button", name="Create account", exact=True).click()
+    cloud.get_by_role("button", name="Send verification code", exact=True).wait_for()
+    assert cloud.get_by_role("heading", name="Sign in", exact=True).count() == 0
+    assert header_account.get_by_text("Free plan", exact=True).is_visible()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3
     assert [capture_actions.nth(i).get_attribute("aria-label") for i in range(3)] == [
@@ -648,7 +663,7 @@ with sync_playwright() as p:
     compact.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     compact_page = compact.new_page()
     compact_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
-    compact_page.get_by_role("banner").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    compact_page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     english_screenshot(compact_page, path=str(OUTPUT / "home-compact.png"))
     compact.close()
     # Compare the unified app with the same platform-specific IPC contract at the

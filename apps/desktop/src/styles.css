@@ -1060,3 +1060,27 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-content .snapvere-workspace-actions { grid-template-columns: 1fr; }
   .snapvere-home-content .snapvere-manager-content { padding-inline: 10px; }
 }
+
+
+/* Compact capture entry and account actions; no duplicated Settings shortcut. */
+.snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar {
+  min-height: 60px; padding-block: 9px; gap: 12px; flex-wrap: wrap;
+}
+.snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar-end { min-width: 0; margin-inline-start: auto; }
+.snapvere-home-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.snapvere-home-plan { color: var(--brand-muted); font-weight: 650; font-size: 12px; padding: 6px 10px; border: 1px solid var(--brand-border); border-radius: 9px; overflow-wrap: anywhere; }
+.snapvere-account-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
+.snapvere-account-action:focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 2px; }
+.snapvere-home-content .snapvere-workspace-header { padding-block: 12px; }
+.snapvere-home-content .snapvere-workspace-heading { justify-content: flex-end; margin-bottom: 6px; }
+.snapvere-home-panel > details { margin: 0; padding: clamp(12px,2vw,22px); border-radius: var(--brand-card-radius); background: var(--brand-surface); }
+.snapvere-home-panel > details > summary { font-size: 20px; font-weight: 700; padding-block: 4px 12px; }
+.snapvere-home-panel > details[open] > summary { border-bottom: 1px solid var(--brand-border); }
+.snapvere-home-panel form { max-width: 560px; }
+.snapvere-home-panel fieldset { min-width: 0; }
+@media (max-width: 760px) {
+  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar { padding: 7px 10px; gap: 6px; }
+  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-tagline { display: none; }
+  .snapvere-home-account { gap: 5px; }
+  .snapvere-account-action, .snapvere-home-plan { padding-inline: 8px; }
+}

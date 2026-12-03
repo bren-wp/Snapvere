@@ -31,16 +31,17 @@ const retryLabels:Record<Language,readonly [string,string,string]>={
  sk:["Skontrolovať alebo znova odoslať kód","Začať odznova","Použite predchádzajúci platný kód. Nový sa odošle až po vypršaní."],
  sl:["Preveri ali ponovno pošlji kodo","Začni znova","Uporabite prejšnjo veljavno kodo. Nova se pošlje šele po poteku."]
 };
-type Props={language:Language;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
+export const cloudRegistrationTitle = (language:Language) => labels[language][0];
+type Props={language:Language;disabled:boolean;expanded?:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal)=>Promise<void>;report:(message:string)=>void};
-export default function CloudRegistration({language,disabled,execute,connect,report}:Props){
+export default function CloudRegistration({language,disabled,execute,connect,report,expanded}:Props){
  const [title,emailLabel,send,sent,accountLabel,codeLabel,passwordLabel,tokenLabel,warning,confirm,finish,done]=labels[language];
  const [email,setEmail]=useState(""),[account,setAccount]=useState(""),[token,setToken]=useState(""),[code,setCode]=useState(""),[password,setPassword]=useState(""),[saved,setSaved]=useState(false);
  const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
  const button="snapvere-btn-secondary mt-2 rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const bytes=new TextEncoder().encode(password).length;
  const [retry,restart,retryHint]=retryLabels[language];
- return <details className="space-y-2"><summary className="cursor-pointer">{title}</summary>
+ return <details open={expanded} className="space-y-2"><summary className="cursor-pointer">{title}</summary>
   <fieldset disabled={disabled} className="min-w-0">
    <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
     const id=account||newCloudSecret().slice(0,32),fresh=token||newCloudSecret();

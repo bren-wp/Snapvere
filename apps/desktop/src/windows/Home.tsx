@@ -24,6 +24,7 @@ import {
   Cloud,
   PanelLeftClose,
   PanelLeftOpen,
+  UserRound,
 } from "lucide-react";
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -64,7 +65,9 @@ import BatchMetadataActions from "../components/home/BatchMetadataActions";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
-import CloudLibraryPanel, { cloudLibraryTitle } from "../components/home/CloudLibraryPanel";
+import CloudLibraryPanel, { cloudLibraryTitle, type CloudWorkspaceMode } from "../components/home/CloudLibraryPanel";
+import { cloudAccountTitles } from "../components/home/CloudAccountPanel";
+import { cloudRegistrationTitle } from "../components/home/CloudRegistration";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -72,6 +75,11 @@ import { quarantineCopy } from "../lib/quarantineCopy";
 
 type Filter = GalleryFilter;
 type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "cloud";
+const freePlanCopy = {
+  en: "Free plan", hr: "Besplatni plan", de: "Kostenloser Tarif", es: "Plan gratuito",
+  fr: "Offre gratuite", it: "Piano gratuito", pt: "Plano gratuito", nl: "Gratis abonnement",
+  pl: "Plan bezpłatny", cs: "Bezplatný tarif", sk: "Bezplatný plán", sl: "Brezplačni paket",
+} as const;
 const sidebarCopy = {
   en: ["Collapse navigation", "Expand navigation"],
   hr: ["Sažmi navigaciju", "Proširi navigaciju"],
@@ -94,6 +102,12 @@ export default function Home() {
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
+  const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("cloud");
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const openCloud = (mode: CloudWorkspaceMode) => {
+    setCloudMode(mode);
+    setWorkspace("cloud");
+  };
   const [compactNavigation, setCompactNavigation] = useState(false);
   const workspaceContent = useRef<HTMLDivElement>(null);
   const pendingSearchFocus = useRef(false);
@@ -175,7 +189,7 @@ export default function Home() {
       searchInput.current?.focus();
       searchInput.current?.select();
     }
-  }, [workspace]);
+  }, [workspace, cloudMode]);
 
   // A new query, refresh, or deletion must supersede any older page request.
   // Tokens also keep an obsolete promise's finally block from clearing the
@@ -671,8 +685,26 @@ export default function Home() {
     ] : []),
   ];
   const collapseLabel = sidebarCopy[language][compactNavigation ? 1 : 0];
+  const [accountTitle, signInTitle] = cloudAccountTitles(language);
+  const registerTitle = cloudRegistrationTitle(language);
+  const accountHeader = STUDIO_ENABLED ? (
+    <div className="snapvere-home-account">
+      {!cloudConnected && <span className="snapvere-home-plan">{freePlanCopy[language]}</span>}
+      {cloudConnected ? (
+        <button type="button" className="snapvere-btn-secondary snapvere-account-action"
+          onClick={() => openCloud("account")} aria-label={accountTitle}>
+          <UserRound size={17} aria-hidden="true" />{accountTitle}
+        </button>
+      ) : <>
+        <button type="button" className="snapvere-btn-secondary snapvere-account-action"
+          onClick={() => openCloud("login")}>{signInTitle}</button>
+        <button type="button" className="snapvere-btn-primary snapvere-account-action"
+          onClick={() => openCloud("register")}>{registerTitle}</button>
+      </>}
+    </div>
+  ) : undefined;
   return (
-    <WindowFrame title={APP_NAME}>
+    <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <div className="snapvere-home-layout" data-compact={compactNavigation}>
@@ -680,7 +712,7 @@ export default function Home() {
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
               aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => setWorkspace(id)}>
+              onClick={() => id === "cloud" ? openCloud("cloud") : setWorkspace(id)}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
@@ -704,14 +736,8 @@ export default function Home() {
         </nav>
         <main className="snapvere-home-content" ref={workspaceContent}>
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
-        <div className="snapvere-workspace-heading">
-          <div className="min-w-0">
-            <p className="snapvere-section-eyebrow">SNAPVERE</p>
-            <h1 className="snapvere-workspace-title">{STUDIO_ENABLED ? proText.studioTitle : t("Capture what matters.")}</h1>
-            <p className="snapvere-workspace-subtitle">
-              {STUDIO_ENABLED ? proText.studioSubtitle : t("Capture, record, and annotate your screen.")}
-            </p>
-          </div>
+        <div className="snapvere-workspace-heading" hidden={!linuxQuarantine}>
+          <h1 className="sr-only">{t("Capture")}</h1>
           <div className="flex shrink-0 items-center gap-2">
             {linuxQuarantine && (
               <button type="button" className="snapvere-btn-secondary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-accent"
@@ -815,7 +841,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
       {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "cloud"}>
-        <CloudLibraryPanel expanded={workspace === "cloud"} language={language} disabled={loading || proExportBusy} items={items} />
+        <CloudLibraryPanel expanded={workspace === "cloud"} mode={cloudMode} onConnectedChange={setCloudConnected} language={language} disabled={loading || proExportBusy} items={items} />
       </div>}
 
       <div className="snapvere-home-gallery" hidden={workspace !== "studio" && workspace !== "library"}>
