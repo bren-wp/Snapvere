@@ -9,6 +9,7 @@ require __DIR__.'/recovery.php';
 require __DIR__.'/identity.php';
 require __DIR__.'/links.php';
 require __DIR__.'/sessions.php';
+require __DIR__.'/password_reset.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -38,6 +39,11 @@ try {
     if (in_array($action,['identity_login','device_login'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_identity_login($root,$action==='device_login');
+    }
+    if (in_array($action,['password_reset_request','password_reset_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='password_reset_request') cloud_password_reset_request($root);
+        cloud_password_reset_finish($root);
     }
     $auth = cloud_lookup($root);
     $directory = $auth['directory'];

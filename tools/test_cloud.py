@@ -313,6 +313,38 @@ with tempfile.TemporaryDirectory() as directory:
             identity_request("identity_login",dict(login_payload,password="wrong test password"),expected=401)
         identity_request("identity_login",dict(login_payload,token="a3"*32),expected=429)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # Verified-mail password reset preserves originals and revokes previous credentials.
+        reset_request={"account":account_info["account"],"email":email}
+        assert json.loads(identity_request("password_reset_request",dict(reset_request,email="unknown@example.invalid")))["sent"]
+        assert not list(storage.glob("test-mail-*.json"))
+        identity_request("password_reset_request",reset_request)
+        reset_mail,=storage.glob("test-mail-*.json")
+        reset_code=json.loads(reset_mail.read_text())["code"]
+        reset_mail.unlink()
+        assert reset_code not in access_path.read_text()
+        identity_request("password_reset_request",reset_request)
+        assert not list(storage.glob("test-mail-*.json"))
+        reset_payload=dict(reset_request,code=reset_code,password="replacement test password",token="c1"*32)
+        identity_request("password_reset_finish",dict(reset_payload,code="b"*64),expected=401)
+        identity_request("password_reset_finish",dict(reset_payload,token=rotated),expected=409)
+        before_reset=json.loads(access_path.read_text())
+        expired_reset=json.loads(access_path.read_text())
+        expired_reset["passwordReset"]["expires"]=1
+        access_path.write_text(json.dumps(expired_reset))
+        identity_request("password_reset_finish",reset_payload,expected=401)
+        access_path.write_text(json.dumps(before_reset))
+        identity_request("password_reset_finish",reset_payload)
+        identity_request("password_reset_finish",reset_payload,expected=401)
+        call("list",token=rotated,expected=401)
+        rotated=reset_payload["token"]
+        after_reset=json.loads(access_path.read_text())
+        assert all(after_reset[k]==before_reset[k] for k in ("quota","expires","recoveryHash","operatorHistory"))
+        assert "passwordReset" not in after_reset and "identityLoginBudget" not in after_reset
+        assert reset_payload["password"] not in access_path.read_text()
+        identity_request("device_login",dict(login_payload,token="c2"*32),expected=401)
+        identity_request("device_login",dict(login_payload,password=reset_payload["password"],token="c3"*32))
+        call("session_logout","POST","c3"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
         # Hosted links are revocable private capabilities for existing media.
         link_id=activated_item["id"]
         call("link_create","POST",invited_key,id=link_id,expected=403)

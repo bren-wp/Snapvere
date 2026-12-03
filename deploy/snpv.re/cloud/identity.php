@@ -36,7 +36,7 @@ function cloud_identity_mail_config(): ?string {
     if (!cloud_identity_mailbox($from)) return null;
     return $from;
 }
-function cloud_identity_deliver(string $root,string $account,string $email,string $code,string $from): bool {
+function cloud_identity_deliver(string $root,string $account,string $email,string $code,string $from,string $purpose='email verification'): bool {
     // The test transport can run only in an explicitly enabled loopback
     // PHP development server. Production never writes plaintext challenges.
     if (PHP_SAPI==='cli-server' && getenv('SNAPVERE_CLOUD_TEST_HTTP')==='1'
@@ -45,8 +45,8 @@ function cloud_identity_deliver(string $root,string $account,string $email,strin
             'account'=>$account,'email'=>$email,'code'=>$code]);
         return true;
     }
-    return mail($email,'Snapvere Cloud email verification',
-        "Your Snapvere Cloud verification code:\n\n".$code."\n\nIt expires in 15 minutes. Enter it in your connected Cloud account. If you did not request this, ignore this message.",
+    return mail($email,'Snapvere Cloud '.$purpose,
+        "Your Snapvere Cloud ".$purpose." code:\n\n".$code."\n\nIt expires in 15 minutes. Enter it in Snapvere. If you did not request this, ignore this message.",
         ['From'=>$from,'Content-Type'=>'text/plain; charset=UTF-8']);
 }
 function cloud_identity_enroll(string $root,array $auth,array $access): never {
@@ -133,7 +133,7 @@ function cloud_identity_login(string $root,bool $device=false): never {
     if ($device) cloud_session_issue($root,$dir,$id,$access,$next);
     cloud_write_json($path,['account'=>$id,'quota'=>$access['quota'],'kind'=>'managed']);
     $access['hash']=$next;
-    unset($access['identityLoginBudget'],$access['identityPending'],$access['sessions']);
+    unset($access['identityLoginBudget'],$access['identityPending'],$access['sessions'],$access['passwordReset']);
     if (password_needs_rehash($identity['passwordHash'],PASSWORD_DEFAULT))
         $access['identity']['passwordHash']=password_hash($password,PASSWORD_DEFAULT);
     cloud_write_access($dir,$access);
