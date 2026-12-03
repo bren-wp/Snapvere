@@ -346,6 +346,9 @@ pub(super) fn recover_preview(app: &AppHandle, id: &str) -> Result<String, Strin
     let digest = crate::media_journal::digest_bytes(&source);
     let path = path.to_str().ok_or("Invalid gallery path")?;
     let state = app.state::<AppState>();
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
     let cached = lock(&state.db)
         .cached_preview(id, path, size, &digest)
         .map_err(estr)?;

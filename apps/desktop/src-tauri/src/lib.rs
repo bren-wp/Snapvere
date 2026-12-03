@@ -172,6 +172,7 @@ pub fn run() {
             commands::rename_gallery_media,
             commands::move_gallery_media,
             commands::verify_gallery_media,
+            commands::find_exact_media_duplicates,
             commands::duplicate_gallery_media,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,

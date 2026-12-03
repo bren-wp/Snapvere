@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod duplicates;
 mod search;
 
 pub struct Db {
@@ -1076,6 +1077,30 @@ mod gallery_tests {
             tags: Vec::new(),
         }
     }
+    #[test]
+    fn exact_duplicate_candidates_are_bounded_and_include_legacy() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let selected = shot("selected", 100);
+        db.insert(&selected)?;
+        for i in 0..40 {
+            db.insert(&shot(&format!("candidate-{i:02}"), i))?;
+        }
+        let mut different = shot("different", 1);
+        different.size_bytes = 99;
+        db.insert(&different)?;
+        let digest = "a".repeat(64);
+        db.conn.execute(
+            "INSERT INTO media_integrity(screenshot_id, digest) VALUES ('candidate-39', ?1)",
+            params![digest],
+        )?;
+        let (count, items) = db.duplicate_candidates(&selected.id, selected.size_bytes, &digest)?;
+        assert_eq!(count, 40);
+        assert_eq!(items.len(), 32);
+        assert_eq!(items[0].id, "candidate-39");
+        assert!(items.iter().all(|item| item.id != selected.id));
+        Ok(())
+    }
+
     #[test]
     fn gallery_revision_tracks_commits_and_ignores_rollbacks() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;

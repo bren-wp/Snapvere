@@ -29,6 +29,13 @@ export interface Region {
   height: number;
 }
 
+export interface DuplicateReport {
+  candidates: number;
+  checked: number;
+  unavailable: number;
+  matches: { id: string; name: string }[];
+}
+
 export interface Screenshot {
   id: string;
   filePath: string;

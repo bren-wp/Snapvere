@@ -139,6 +139,7 @@ export const ipc = {
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
+  findExactMediaDuplicates: (id: string) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
   listScreenshots: (limit?: number, offset?: number, kind?: "all" | "images" | "videos" | "favorites", cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),

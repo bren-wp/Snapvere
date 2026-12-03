@@ -19,6 +19,23 @@ pub struct BatchExportReport {
     pub items: Vec<BatchExportItem>,
 }
 
+/// Bounded, read-only exact-duplicate scan. Counts expose incomplete results.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateReport {
+    pub candidates: u64,
+    pub checked: u64,
+    pub unavailable: u64,
+    pub matches: Vec<DuplicateMatch>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateMatch {
+    pub id: String,
+    pub name: String,
+}
+
 /// Izlazni format slike.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

@@ -91,3 +91,7 @@ See [functional matrix](docs/FUNCTIONAL-OPTION-MATRIX.md) and [current audit](do
 ### Indexed search and large-library acceptance
 
 Schema v5 adds FTS5 name/tag search with preserved literal fallback. The native 10,000-PNG fixture tests database pagination and file metadata; mixed-media, UI responsiveness and physical-device acceptance remain separate mandatory gates. v1.0.5 manifests and root lockfile entries are synchronized; do not merge until the remaining required gates pass.
+
+### Exact duplicate detection
+
+The properties dialog can request an explicit native read-only SHA-256 scan. Same-size candidates are bounded, indexed and prioritized by registered fingerprint; results report incomplete scans rather than claiming absence of duplicates. Whole-library duplicate management, perceptual matching, MP4 import and native acceptance remain required.

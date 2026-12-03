@@ -8,7 +8,7 @@ import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
 import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
 import { userMediaTags } from "../../lib/galleryPaging";
 import { shareCopy } from "../../lib/shareCapture";
-import { isVideo, type Screenshot } from "../../lib/types";
+import { isVideo, type DuplicateReport, type Screenshot } from "../../lib/types";
 
 export default function MediaActionsDialog({ shot, nativeFileOperations, onClose, onOpen, onReveal, onCopyPath, onShare, onDelete, onChanged }: {
   shot: Screenshot; nativeFileOperations: boolean; onClose: () => void;
@@ -25,6 +25,7 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [digest, setDigest] = useState<string | null>(null);
+  const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
   const filename = shot.filePath.split(/[\\\\/]/).pop() || shot.name;
   useEffect(() => {
     const element = dialog.current;
@@ -36,14 +37,18 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  const run = async (operation: "rename" | "move" | "duplicate" | "verify") => {
+  const run = async (operation: "rename" | "move" | "duplicate" | "verify" | "findDuplicates") => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setFailed(false);
     try {
       if (operation === "verify") {
+        setDigest(null);
         setDigest(await ipc.verifyGalleryMedia(shot.id));
+      } else if (operation === "findDuplicates") {
+        setDuplicates(null);
+        setDuplicates(await ipc.findExactMediaDuplicates(shot.id));
       } else {
         const updated = operation === "rename" ? await ipc.renameGalleryMedia(shot.id, name)
           : operation === "move" ? await ipc.moveGalleryMedia(shot.id)
@@ -96,7 +101,16 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
           {rows.map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd>{value}</dd></div>)}
           {digest && <><dt>{copy.checksum}</dt><dd className="font-mono">{digest}</dd></>}
         </dl>
+        {duplicates && <section className="mt-3 space-y-2 text-sm" aria-live="polite">
+          <p>{copy.identical}: <strong>{duplicates.matches.length}</strong></p>
+          <p className="text-muted">{copy.checked}: {duplicates.checked}/{duplicates.candidates} · {copy.unavailable}: {duplicates.unavailable}</p>
+          {duplicates.checked < duplicates.candidates && <p className="text-muted">{copy.incomplete}</p>}
+          {duplicates.matches.length > 0 && <ul className="max-h-36 overflow-y-auto rounded-lg border border-border p-2">
+            {duplicates.matches.map(match => <li key={match.id} className="truncate" title={match.name}>{match.name}</li>)}
+          </ul>}
+        </section>}
         <div className="snapvere-dialog-footer">
+          <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => void run("findDuplicates")}>{copy.findDuplicates}</button>
           <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => void run("verify")}>{copy.verify}</button>
           <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => changePanel("actions")}>{copy.actions}</button>
         </div>

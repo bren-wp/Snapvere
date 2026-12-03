@@ -10,6 +10,7 @@
 mod gallery_helpers;
 mod image_export;
 mod media_import;
+mod media_duplicates;
 mod pro_batch;
 mod record_windows;
 
@@ -476,8 +477,7 @@ fn save_encoded_to_gallery(
     fs::create_dir_all(&dir).map_err(estr)?;
 
     let id = Uuid::new_v4().to_string();
-    let (name, path) =
-        crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
+    let (name, path) = crate::media_journal::reserve_media_path(&lock(&state.db), &dir, extension)?;
     let mut shot = Screenshot {
         id,
         file_path: path.to_string_lossy().into_owned(),
@@ -2219,6 +2219,22 @@ pub async fn verify_gallery_media(
     })
     .await
     .map_err(estr)?
+}
+
+/// Compare actual file bytes against same-size gallery candidates off the UI thread.
+#[tauri::command]
+pub async fn find_exact_media_duplicates(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<crate::models::DuplicateReport, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid gallery media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || media_duplicates::find(&app, &id))
+        .await
+        .map_err(estr)?
 }
 
 /// Stvori novu verificiranu kopiju s vlastitim rednim brojem i dnevnikom.
