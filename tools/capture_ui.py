@@ -299,13 +299,17 @@ with sync_playwright() as p:
     assert nav.get_by_role("button", name="Cloud library", exact=True).count() == 0
     assert page.get_by_role("button", name="Settings", exact=True).count() == 1
     assert page.get_by_text("Professional capture studio", exact=True).count() == 0
-    page.route("https://snpv.re/cloud/**", lambda route: route.abort())
+    account_requests = []
+    def block_account_request(route):
+        account_requests.append(route.request.url)
+        route.abort()
+    page.route("https://snpv.re/cloud/**", block_account_request)
     initial_workspace = nav.locator("button[aria-current=page]").get_attribute("aria-label")
     sign_in = header_account.get_by_role("button", name="Sign in", exact=True)
     sign_in.click()
     cloud = page.get_by_role("dialog")
     cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
-    assert cloud.get_by_label("Account ID", exact=True).is_visible()  # legacy backend contract
+    cloud.get_by_label("Account ID", exact=True).wait_for()  # lazy modal and legacy backend contract
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
     assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
     cloud.get_by_role("button", name="Show password", exact=True).click()
@@ -335,6 +339,7 @@ with sync_playwright() as p:
     cloud.get_by_role("heading", name="Create account", exact=True).wait_for()
     cloud.get_by_role("button", name="Close", exact=True).click()
     cloud.wait_for(state="hidden")
+    assert not account_requests, "Opening guest authentication triggered a Cloud network request"
     page.unroute("https://snpv.re/cloud/**")
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")

@@ -738,7 +738,19 @@ export default function Home() {
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
         className="snapvere-account-dialog" aria-labelledby="snapvere-account-title"
-        onCancel={event => { event.preventDefault(); setCloudOpen(false); }}>
+        onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
+        onKeyDown={event => {
+          if (event.key !== "Tab") return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button, input, select, textarea, a[href], summary, [tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault(); last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault(); first.focus();
+          }
+        }}>
         <header className="snapvere-account-dialog-header">
           <BrandMark className="snapvere-app-logo" />
           <h2 id="snapvere-account-title">{dialogTitle}</h2>

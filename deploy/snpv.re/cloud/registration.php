@@ -76,6 +76,18 @@ function cloud_registration_start(string $root): never {
     }
     cloud_reply(200,['sent'=>true]);
 }
+// A completion receipt can acknowledge only the exact original request.
+// It never issues another token, consumes another challenge or changes access.
+function cloud_registration_receipt_matches(array $access,string $email,string $password,string $code,string $token): bool {
+    $receipt=$access['registrationReceipt'] ?? null;
+    $identity=$access['identity'] ?? null;
+    return !$access['suspended'] && hash_equals($access['hash'],$token)
+        && is_array($receipt) && is_int($receipt['expires'] ?? null) && $receipt['expires']>=time()
+        && is_string($receipt['codeHash'] ?? null) && hash_equals($receipt['codeHash'],$code)
+        && is_array($identity) && is_string($identity['email'] ?? null) && hash_equals($identity['email'],$email)
+        && is_int($identity['verifiedAt'] ?? null) && is_string($identity['passwordHash'] ?? null)
+        && password_verify($password,$identity['passwordHash']);
+}
 function cloud_registration_finish(string $root): never {
     $quota=cloud_registration_quota();
     if ($quota===null) cloud_reply(503,['error'=>'Registration unavailable']);
@@ -88,6 +100,23 @@ function cloud_registration_finish(string $root): never {
     if (!is_string($id)||!cloud_id($id)) cloud_reply(400,['error'=>'Invalid registration']);
     $lock=cloud_registration_lock($root);
     $state=cloud_registration_state($root);
+    $directory=$root.'/account-'.$id;
+    $lookup=$root.'/token-'.$token.'.json';
+    if (file_exists($directory)||is_link($directory)) {
+        // Lost successful response: prove the same current token, password and
+        // original short-lived challenge. Revocation/rotation cannot be undone.
+        if (is_link($directory)||!is_dir($directory)||(fileperms($directory)&0077)!==0)
+            cloud_reply(401,['error'=>'Verification failed']);
+        $accountLock=cloud_lock($directory);
+        $completed=cloud_read_access($directory);
+        if ($completed===null || !cloud_registration_receipt_matches($completed,$email,$password,$code,$token))
+            cloud_reply(401,['error'=>'Verification failed']);
+        if (isset($state['pending'][$id])) {
+            unset($state['pending'][$id]);
+            cloud_registration_save($root,$state);
+        }
+        cloud_reply(200,['updated'=>true]);
+    }
     $pending=$state['pending'][$id] ?? null;
     if ($pending===null || $pending['attempts']>=5 || !hash_equals($pending['email'],$email))
         cloud_reply(401,['error'=>'Verification failed']);
@@ -96,22 +125,39 @@ function cloud_registration_finish(string $root): never {
         cloud_registration_save($root,$state);
         cloud_reply(401,['error'=>'Verification failed']);
     }
-    $directory=$root.'/account-'.$id;
-    $lookup=$root.'/token-'.$token.'.json';
-    if (hash_equals($code,$token)||file_exists($directory)||is_link($directory)||file_exists($lookup)||is_link($lookup))
+    if (hash_equals($code,$token)) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+    // Registration lock serializes the deterministic private staging directory.
+    // The pending proof remains until atomic publication of the account.
+    $stage=$root.'/registration-stage-'.$id;
+    if (is_link($stage)||is_link($lookup)) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+    if (!file_exists($stage)) {
+        if (file_exists($lookup)) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+        if (!mkdir($stage,0700)) throw new RuntimeException('Registration staging failed');
+    }
+    if (!is_dir($stage)||(fileperms($stage)&0077)!==0) throw new RuntimeException('Invalid registration staging');
+    $staged=cloud_read_access($stage);
+    if ($staged===null) {
+        if (file_exists($lookup)) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+        $hash=password_hash($password,PASSWORD_DEFAULT);
+        if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
+        $staged=['hash'=>$token,'quota'=>$quota,'expires'=>1,'suspended'=>false,
+            'identity'=>['email'=>$email,'passwordHash'=>$hash,'verifiedAt'=>time()],
+            'registrationReceipt'=>['codeHash'=>$code,'expires'=>$pending['expires']]];
+        cloud_write_access($stage,$staged);
+    } elseif ($staged['quota']!==$quota || !cloud_registration_receipt_matches($staged,$email,$password,$code,$token)) {
         cloud_reply(409,['error'=>'Use fresh independent credentials']);
-    $hash=password_hash($password,PASSWORD_DEFAULT);
-    if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
-    // Consume proof before creating anything. An interrupted creation may
-    // require a new signup; it cannot grant duplicate accounts on replay.
-    unset($state['pending'][$id]);
-    cloud_registration_save($root,$state);
-    $stage=$root.'/registration-stage-'.bin2hex(random_bytes(16));
-    if (!mkdir($stage,0700)) throw new RuntimeException('Registration staging failed');
-    cloud_write_access($stage,['hash'=>$token,'quota'=>$quota,'expires'=>1,'suspended'=>false,
-        'identity'=>['email'=>$email,'passwordHash'=>$hash,'verifiedAt'=>time()]]);
-    cloud_write_json($lookup,['account'=>$id,'quota'=>$quota,'kind'=>'managed']);
+    }
+    $expectedLookup=['account'=>$id,'quota'=>$quota,'kind'=>'managed'];
+    if (file_exists($lookup)) {
+        // Only a lookup already reserved by this exact staged registration
+        // can be resumed. Never overwrite another credential.
+        if (cloud_json_file($lookup)!==$expectedLookup) cloud_reply(409,['error'=>'Use fresh independent credentials']);
+    } else {
+        cloud_write_json($lookup,$expectedLookup);
+    }
     if (file_exists($directory)||is_link($directory)||!rename($stage,$directory))
         throw new RuntimeException('Registration publication failed');
+    unset($state['pending'][$id]);
+    cloud_registration_save($root,$state);
     cloud_reply(201,['updated'=>true]);
 }

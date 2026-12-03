@@ -409,7 +409,49 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("registration_finish",dict(signup_finish,email="other@example.invalid"),expected=401)
         assert not (storage/("account-"+signup["account"])).exists()
         identity_request("registration_finish",signup_finish,expected=201)
-        identity_request("registration_finish",signup_finish,expected=401)
+        published=storage/("account-"+signup["account"])/"access.json"
+        original=published.read_bytes()
+        assert json.loads(identity_request("registration_finish",signup_finish,expected=200))["updated"]
+        identity_request("registration_finish",dict(signup_finish,code=old_signup_code),expected=401)
+        identity_request("registration_finish",dict(signup_finish,password="wrong test password"),expected=401)
+        identity_request("registration_finish",dict(signup_finish,token="d1"*32),expected=401)
+        assert published.read_bytes()==original
+        receipt=json.loads(original)["registrationReceipt"]
+        assert receipt["codeHash"]==hashlib.sha256(signup_code.encode()).hexdigest()
+        assert signup_code.encode() not in original
+        # Simulate the durable boundary after staging and reserving the token,
+        # before account-directory publication. Retry resumes the same state.
+        interrupted={"account":"f5"*16,"email":"interrupted@example.invalid"}
+        identity_request("registration_start",interrupted)
+        interrupted_mail,=storage.glob("test-mail-*.json")
+        interrupted_code=json.loads(interrupted_mail.read_text())["code"]
+        interrupted_mail.unlink()
+        interrupted_finish=dict(interrupted,code=interrupted_code,password="interrupted test password",token="f6"*32)
+        interrupted_hash=hashlib.sha256(interrupted_finish["token"].encode()).hexdigest()
+        staged=storage/("registration-stage-"+interrupted["account"])
+        staged.mkdir(mode=0o700)
+        password_hash=subprocess.check_output(["php","-r","echo password_hash($argv[1],PASSWORD_DEFAULT);",interrupted_finish["password"]],text=True)
+        proof=json.loads(signup_path.read_text())["pending"][interrupted["account"]]
+        access={"hash":interrupted_hash,"quota":8192,"expires":1,"suspended":False,
+            "identity":{"email":interrupted["email"],"passwordHash":password_hash,"verifiedAt":int(time.time())},
+            "registrationReceipt":{"codeHash":proof["hash"],"expires":proof["expires"]}}
+        staged_access=staged/"access.json"
+        staged_access.write_text(json.dumps(access))
+        staged_access.chmod(0o600)
+        reserved=storage/("token-"+interrupted_hash+".json")
+        reserved.write_text(json.dumps({"account":interrupted["account"],"quota":8192,"kind":"managed"}))
+        reserved.chmod(0o600)
+        identity_request("registration_finish",dict(interrupted_finish,token="f7"*32),expected=409)
+        identity_request("registration_finish",interrupted_finish,expected=201)
+        assert not staged.exists()
+        assert json.loads(call("account",token=interrupted_finish["token"]))["account"]==interrupted["account"]
+        identity_request("registration_finish",interrupted_finish,expected=200)
+        # Once the receipt expires, even exact retries cannot acknowledge it.
+        completed=storage/("account-"+interrupted["account"])/"access.json"
+        expired_receipt=json.loads(completed.read_text())
+        expired_receipt["registrationReceipt"]["expires"]=1
+        completed.write_text(json.dumps(expired_receipt))
+        identity_request("registration_finish",interrupted_finish,expected=401)
         registered=signup_finish["token"]
         registered_state=json.loads(call("account",token=registered))
         assert registered_state["emailVerified"] and not registered_state["uploadAllowed"]
