@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import {syncCloudCapture} from "../src/lib/cloudSync.ts";
+import {syncCloudCapture,listCloudMedia,downloadCloudMedia} from "../src/lib/cloudSync.ts";
 test("Cloud client resumes partial native block and checks server completion", async()=>{
  const bytes=new Uint8Array(262147), hash="a".repeat(64), id="b".repeat(32);
  let offset=16,complete=false,calls=[];
@@ -22,4 +22,15 @@ test("Cloud client resumes partial native block and checks server completion", a
 test("Cloud client rejects dishonest completed response",async()=>{
  const source={name:"capture.png",size:10,sha256:"a".repeat(64),read:async()=>new ArrayBuffer(10)};
  await assert.rejects(syncCloudCapture("c".repeat(64),source,new AbortController().signal,()=>{},async()=>new Response(JSON.stringify({id:"b".repeat(32),offset:1,complete:true,sha256:source.sha256}),{headers:{"Content-Type":"application/json"}})),/Invalid Cloud status/);
+});
+
+test("Cloud download streams bounded native blocks and rejects incomplete content",async()=>{
+ const bytes=new Uint8Array(150000),file={id:"a".repeat(32),name:"capture.png",size:bytes.length,sha256:"b".repeat(64),format:"png"};
+ const token="c".repeat(64),signal=new AbortController().signal;
+ const catalog=await listCloudMedia(token,signal,async()=>new Response(JSON.stringify({files:[{...file,mime:"image/png"}]}),{headers:{"Content-Type":"application/json"}}));
+ assert.deepEqual(catalog,[file]);
+ const offsets=[];
+ await downloadCloudMedia(token,file,signal,async(offset,block)=>{assert.ok(block.length<=65536);offsets.push(offset);},()=>{},async()=>new Response(bytes,{headers:{"Content-Length":String(bytes.length)}}));
+ assert.deepEqual(offsets,[0,65536,131072]);
+ await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });

@@ -13,6 +13,7 @@ const MAX_SIZE: u64 = 512 * 1024 * 1024;
 const BLOCK: usize = 65536;
 const IDLE: Duration = Duration::from_secs(120);
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
+static CLOUD: Mutex<Option<Download>> = Mutex::new(None);
 
 fn expected_name() -> Option<&'static str> {
     match std::env::consts::OS {
@@ -48,6 +49,10 @@ struct Download {
 impl Download {
     fn new(target: &Path, name: &str, size: u64, digest: &str) -> Result<Self, String> {
         validate(name, size, digest)?;
+        Self::new_validated(target, name, size, digest)
+    }
+
+    fn new_validated(target: &Path, name: &str, size: u64, digest: &str) -> Result<Self, String> {
         if target.file_name().and_then(|v| v.to_str()) != Some(name) {
             return Err("Keep the official package filename".into());
         }
@@ -120,19 +125,30 @@ impl Download {
 }
 
 pub fn begin(target: &Path, name: &str, size: u64, digest: &str) -> Result<String, String> {
-    let mut slot = ACTIVE.lock().map_err(|_| "Update session unavailable")?;
+    begin_in(&ACTIVE, || Download::new(target, name, size, digest))
+}
+
+fn begin_in(
+    active: &Mutex<Option<Download>>,
+    create: impl FnOnce() -> Result<Download, String>,
+) -> Result<String, String> {
+    let mut slot = active.lock().map_err(|_| "Download session unavailable")?;
     if slot.as_ref().is_some_and(|s| s.updated.elapsed() <= IDLE) {
-        return Err("Another update download is active".into());
+        return Err("Another download is active".into());
     }
     *slot = None;
-    let download = Download::new(target, name, size, digest)?;
+    let download = create()?;
     let token = download.token.clone();
     *slot = Some(download);
     Ok(token)
 }
 
 pub fn write(token: &str, offset: u64, encoded: &str) -> Result<(), String> {
-    let mut slot = ACTIVE.lock().map_err(|_| "Update session unavailable")?;
+    write_in(&ACTIVE, token, offset, encoded)
+}
+
+fn write_in(active: &Mutex<Option<Download>>, token: &str, offset: u64, encoded: &str) -> Result<(), String> {
+    let mut slot = active.lock().map_err(|_| "Download session unavailable")?;
     let session = slot.as_mut().ok_or("No update download")?;
     if session.token != token {
         return Err("Invalid update session".into());
@@ -149,7 +165,11 @@ pub fn write(token: &str, offset: u64, encoded: &str) -> Result<(), String> {
 }
 
 pub fn finish(token: &str) -> Result<(), String> {
-    let mut slot = ACTIVE.lock().map_err(|_| "Update session unavailable")?;
+    finish_in(&ACTIVE, token)
+}
+
+fn finish_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String> {
+    let mut slot = active.lock().map_err(|_| "Download session unavailable")?;
     let session = slot.as_ref().ok_or("No update download")?;
     if session.token != token {
         return Err("Invalid update session".into());
@@ -162,16 +182,85 @@ pub fn finish(token: &str) -> Result<(), String> {
 }
 
 pub fn abort(token: &str) -> Result<(), String> {
-    let mut slot = ACTIVE.lock().map_err(|_| "Update session unavailable")?;
+    abort_in(&ACTIVE, token)
+}
+
+fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String> {
+    let mut slot = active.lock().map_err(|_| "Download session unavailable")?;
     if slot.as_ref().is_some_and(|s| s.token == token) {
         *slot = None;
     }
     Ok(())
 }
 
+/// Cloud exports use a separate slot and only media extensions. The name
+/// is generated from a validated account-local ID, not an untrusted path.
+pub(crate) fn cloud_name(id: &str, format: &str, size: u64, digest: &str) -> Result<String, String> {
+    let hex = |value: &str, len: usize| {
+        value.len() == len
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    if !hex(id, 32)
+        || !hex(digest, 64)
+        || !(1..=2 * 1024 * 1024 * 1024).contains(&size)
+        || !matches!(format, "png" | "jpg" | "webp" | "gif" | "mp4")
+    {
+        return Err("Invalid Cloud media".into());
+    }
+    Ok(format!("Snapvere-{id}.{format}"))
+}
+
+pub(crate) fn cloud_begin(
+    target: &Path,
+    id: &str,
+    format: &str,
+    size: u64,
+    digest: &str,
+) -> Result<String, String> {
+    let name = cloud_name(id, format, size, digest)?;
+    begin_in(&CLOUD, || Download::new_validated(target, &name, size, digest))
+}
+
+pub(crate) fn cloud_write(token: &str, offset: u64, block: &str) -> Result<(), String> {
+    write_in(&CLOUD, token, offset, block)
+}
+
+pub(crate) fn cloud_finish(token: &str) -> Result<(), String> {
+    finish_in(&CLOUD, token)
+}
+
+pub(crate) fn cloud_abort(token: &str) -> Result<(), String> {
+    abort_in(&CLOUD, token)
+}
+
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_sink_accepts_only_media_and_verifies_before_publication() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let id = "a".repeat(32);
+        let bytes = b"media fixture";
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let name = cloud_name(&id, "png", bytes.len() as u64, &digest)?;
+        assert!(cloud_name("../file", "png", 1, &digest).is_err());
+        assert!(cloud_name(&id, "exe", 1, &digest).is_err());
+        let target = dir.path().join(&name);
+        let mut download = Download::new_validated(&target, &name, bytes.len() as u64, &digest)?;
+        download.write(0, &STANDARD.encode(bytes))?;
+        download.finish()?;
+        assert_eq!(std::fs::read(&target).map_err(|e| e.to_string())?, bytes);
+        assert!(Download::new_validated(&target, &name, bytes.len() as u64, &digest).is_err());
+        let target = dir.path().join("bad.png");
+        let mut invalid = Download::new_validated(&target, "bad.png", 3, &digest)?;
+        invalid.write(0, "YWJj")?;
+        assert!(invalid.finish().is_err());
+        assert!(!target.exists());
+        Ok(())
+    }
 
     #[test]
     fn exact_verified_package_is_published_without_overwrite() -> Result<(), String> {

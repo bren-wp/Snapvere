@@ -2988,6 +2988,71 @@ pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Resu
     show_capture_folder(&app)
 }
 
+/// Export a selected Cloud original through a native folder picker.
+#[tauri::command]
+pub async fn begin_cloud_download(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    format: String,
+    size: u64,
+    sha256: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    let name = crate::update_download::cloud_name(&id, &format, size, &sha256)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere Cloud")
+            .blocking_pick_folder();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let folder = selected.into_path().map_err(estr)?;
+        let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
+        crate::update_download::cloud_begin(&pinned.path.join(name), &id, &format, size, &sha256)
+            .map(Some)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn write_cloud_download(
+    window: tauri::WebviewWindow,
+    token: String,
+    offset: u64,
+    block: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::update_download::cloud_write(&token, offset, &block)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn finish_cloud_download(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || crate::update_download::cloud_finish(&token))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    crate::update_download::cloud_abort(&token)
+}
+
 /// Save an explicitly selected update package without executing it.
 #[tauri::command]
 pub async fn begin_update_download(

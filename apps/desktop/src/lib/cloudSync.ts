@@ -61,3 +61,53 @@ export async function syncCloudCapture(token:string,source:Source,signal:AbortSi
   if(!state.complete||state.id!==id||state.offset!==source.size)throw new Error("Cloud completion not confirmed");
   return state.id;
 }
+
+export type CloudMedia = {id:string;name:string;size:number;sha256:string;format:string};
+const mediaFormats:Record<string,string> = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif","video/mp4":"mp4"};
+function cloudRequest(token:string,action:string,signal:AbortSignal,id?:string,transport:Transport=fetch) {
+  if(!/^[0-9a-f]{64}$/.test(token)|| (id!==undefined&&!/^[0-9a-f]{32}$/.test(id)))throw new Error("Invalid Cloud access");
+  return transport(ENDPOINT+"?action="+action+(id?"&id="+id:""),{
+    method:"GET",headers:{Authorization:"Bearer "+token},credentials:"omit",redirect:"error",cache:"no-store",
+    referrerPolicy:"no-referrer",signal
+  });
+}
+export async function listCloudMedia(token:string,signal:AbortSignal,transport:Transport=fetch):Promise<CloudMedia[]> {
+  const response=await cloudRequest(token,"list",signal,undefined,transport);
+  if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
+    await response.body?.cancel();throw new Error("Cloud catalog unavailable");
+  }
+  const reader=response.body.getReader(),buffer=new Uint8Array(2*1024*1024);
+  let length=0;
+  try{
+    for(;;){const part=await reader.read();if(part.done)break;if(part.value.byteLength>buffer.length-length)throw new Error("Cloud catalog too large");buffer.set(part.value,length);length+=part.value.byteLength;}
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
+  if(!Array.isArray(data.files)||data.files.length>1000)throw new Error("Invalid Cloud catalog");
+  const ids=new Set<string>();
+  return data.files.map((file:Record<string,unknown>)=>{
+    const {id,name,size,sha256,mime}=file;
+    if(typeof id!=="string"||!/^[0-9a-f]{32}$/.test(id)||ids.has(id)||typeof name!=="string"||name.length<1||name.length>240
+      ||typeof size!=="number"||!Number.isSafeInteger(size)||size<1||size>CLOUD_MAX||typeof sha256!=="string"||!/^[0-9a-f]{64}$/.test(sha256)
+      ||typeof mime!=="string"||!Object.hasOwn(mediaFormats,mime))throw new Error("Invalid Cloud media");
+    ids.add(id);return {id,name,size,sha256,format:mediaFormats[mime]};
+  });
+}
+export async function downloadCloudMedia(token:string,file:CloudMedia,signal:AbortSignal,write:(offset:number,block:Uint8Array)=>Promise<void>,onProgress:(offset:number)=>void,transport:Transport=fetch) {
+  const response=await cloudRequest(token,"download",signal,file.id,transport);
+  if(!response.ok||!response.body||response.headers.get("content-length")!==String(file.size)){
+    await response.body?.cancel();throw new Error("Invalid Cloud download");
+  }
+  const reader=response.body.getReader();
+  let offset=0;
+  try{
+    for(;;){
+      signal.throwIfAborted();const part=await reader.read();if(part.done)break;
+      if(part.value.byteLength>file.size-offset)throw new Error("Oversized Cloud download");
+      for(let start=0;start<part.value.byteLength;start+=65536){
+        signal.throwIfAborted();const block=part.value.subarray(start,start+65536);
+        await write(offset,block);offset+=block.byteLength;onProgress(offset);
+      }
+    }
+    if(offset!==file.size)throw new Error("Incomplete Cloud download");
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
