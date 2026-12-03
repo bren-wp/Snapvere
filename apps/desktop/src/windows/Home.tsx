@@ -13,6 +13,7 @@ import {
   Monitor,
   LayoutGrid,
   List,
+  FileText,
   RefreshCw,
   Undo2,
   Settings as SettingsIcon,
@@ -732,6 +733,10 @@ export default function Home() {
                 aria-label={galleryText.list} title={galleryText.list} aria-pressed={layout === "list"} onClick={() => changeLayout("list")}>
                 <List size={16} aria-hidden="true" />
               </button>
+              <button type="button" className={`snapvere-gallery-filter ${layout === "details" ? "is-active" : ""}`}
+                aria-label={galleryText.details} title={galleryText.details} aria-pressed={layout === "details"} onClick={() => changeLayout("details")}>
+                <FileText size={16} aria-hidden="true" />
+              </button>
             </div>
             {STUDIO_ENABLED && (
               <button type="button"
@@ -958,7 +963,7 @@ export default function Home() {
         ) : visible.length === 0 ? (
           <EmptyGallery onCapture={captureRegion} hasQuery={!!query.trim() || filter !== "all"} />
         ) : (
-          <div className={layout === "list" ? "snapvere-manager-list" : "snapvere-manager-grid"}>
+          <div className={layout === "grid" ? "snapvere-manager-grid" : "snapvere-manager-list"}>
             {visible.map((s) => (
               <CaptureCard
                 key={s.id}

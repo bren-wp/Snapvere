@@ -10,7 +10,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Configurable naming templates | schema v6, Settings-only persistent validated template with required sequence and optional UTC date | Changed; native CI pending | restart, collision, migration, native Settings acceptance |
 | Registered SHA-256 | schema v4 media_integrity, finish_media_intent, check_media_digest | Changed, CI pending | migration, same-size modification, reopen, duplicate/move/rename |
 | Grid/list | galleryPaging.ts, Home.tsx | Present | Native view and persistence |
-| Details view | Not established by reviewed source | Open review | Functional details layout |
+| Details view | persistent third layout with actual format, exact byte size, registered path and existing metadata/actions | Changed; frontend/native visual CI pending | layout persistence, small and large displays, visual acceptance |
 | Favorites / tags | db.rs set_favorite, add_tag, gallery_page_sorted | Present | Cross-page, restart |
 | Smart/user collections | proSavedWorkspaces.ts, proSelection.ts | Partial review | durable full-library collections |
 | Search | schema v5 FTS5 trigram indexes for names/tags, literal LIKE fallback | Changed; native CI pending | migration, rename/tag/delete, short and wildcard queries, full-library pagination |
@@ -30,4 +30,4 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
 | Release | v1.0.4 published; v1.0.5 candidate not published | Pending | exact-commit acceptance and verified downloads |
 
-A local SQLite 3.46.1 SQL prototype ran against 10,000 generated physical PNGs and passed search/rename/tag update/delete/VACUUM checks. The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it has not yet run. This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.
+An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it has not yet run. This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.

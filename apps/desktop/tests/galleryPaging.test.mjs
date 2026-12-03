@@ -175,6 +175,8 @@ test("manager remembers a valid layout and tolerates unavailable storage", () =>
   assert.equal(readGalleryLayout(storage), "grid");
   writeGalleryLayout("list", storage);
   assert.equal(readGalleryLayout(storage), "list");
+  writeGalleryLayout("details", storage);
+  assert.equal(readGalleryLayout(storage), "details");
   writeGalleryLayout("grid", storage);
   assert.equal(readGalleryLayout(storage), "grid");
   assert.equal(readGalleryLayout({ getItem: () => "invalid" }), "grid");

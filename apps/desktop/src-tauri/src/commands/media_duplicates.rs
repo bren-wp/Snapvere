@@ -10,7 +10,8 @@ pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String>
     let state = app.state::<AppState>();
     let original = {
         let db = lock(&state.db);
-        if db.has_pending_rename(id).map_err(estr)? || db.pending_delete(id).map_err(estr)?.is_some()
+        if db.has_pending_rename(id).map_err(estr)?
+            || db.pending_delete(id).map_err(estr)?.is_some()
         {
             return Err("Media operation pending".into());
         }
@@ -54,7 +55,10 @@ pub(super) fn find(app: &AppHandle, id: &str) -> Result<DuplicateReport, String>
             report.unavailable += 1;
             continue;
         };
-        if lock(&state.db).check_media_digest(&item.id, &actual).is_err() {
+        if lock(&state.db)
+            .check_media_digest(&item.id, &actual)
+            .is_err()
+        {
             report.unavailable += 1;
             continue;
         }
