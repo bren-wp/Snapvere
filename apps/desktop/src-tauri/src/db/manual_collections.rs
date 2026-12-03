@@ -94,7 +94,10 @@ impl Db {
         add: bool,
     ) -> anyhow::Result<()> {
         validate_id(id)?;
-        anyhow::ensure!(!ids.is_empty() && ids.len() <= 100, "Invalid selection size");
+        anyhow::ensure!(
+            !ids.is_empty() && ids.len() <= 100,
+            "Invalid selection size"
+        );
         let tx = self.conn.unchecked_transaction()?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM manual_collections WHERE id = ?1)",

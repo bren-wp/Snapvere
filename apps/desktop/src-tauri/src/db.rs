@@ -651,7 +651,14 @@ impl Db {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = match cursor {
             Some((sort_value, id)) => stmt.query_map(
-                params![pattern, limit.min(500), 0, collection_id, sort_value, id],
+                params![
+                    pattern,
+                    limit.min(500),
+                    0,
+                    collection_id,
+                    sort_value,
+                    id
+                ],
                 Self::map_row,
             )?,
             None => stmt.query_map(
@@ -1147,7 +1154,8 @@ mod gallery_tests {
                 .is_err());
             let category = format!("collection:{id}");
             assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 2);
-            db.conn.execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
+            db.conn
+                .execute("DELETE FROM screenshots WHERE id = 'a'", [])?;
             assert_eq!(db.gallery_page("", &category, 10, 0)?.len(), 1);
         }
         let db = Db::open(&path)?;

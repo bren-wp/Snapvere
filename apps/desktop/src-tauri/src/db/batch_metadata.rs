@@ -12,7 +12,10 @@ impl Db {
         add: bool,
     ) -> anyhow::Result<()> {
         let tag = tag.trim();
-        anyhow::ensure!(!ids.is_empty() && ids.len() <= 100, "Invalid selection size");
+        anyhow::ensure!(
+            !ids.is_empty() && ids.len() <= 100,
+            "Invalid selection size"
+        );
         anyhow::ensure!(
             !tag.is_empty() && tag.chars().count() <= 64 && !tag.chars().any(char::is_control),
             "Invalid tag"

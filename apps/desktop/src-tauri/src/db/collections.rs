@@ -40,16 +40,18 @@ fn validate(item: &SmartCollection) -> anyhow::Result<()> {
         "Invalid collection query"
     );
     anyhow::ensure!(
-        matches!(item.filter.as_str(), "all" | "images" | "videos" | "favorites"),
+        matches!(
+            item.filter.as_str(),
+            "all" | "images" | "videos" | "favorites"
+        ),
         "Invalid collection filter"
     );
     Ok(())
 }
 
 fn list(conn: &Connection) -> anyhow::Result<Vec<SmartCollection>> {
-    let mut stmt = conn.prepare(
-        "SELECT name, query, filter FROM smart_collections ORDER BY rowid LIMIT 12",
-    )?;
+    let mut stmt =
+        conn.prepare("SELECT name, query, filter FROM smart_collections ORDER BY rowid LIMIT 12")?;
     let rows = stmt.query_map([], |row| {
         Ok(SmartCollection {
             name: row.get(0)?,
@@ -110,7 +112,10 @@ impl Db {
         Ok(items)
     }
 
-    pub(crate) fn remove_smart_collection(&self, name: &str) -> anyhow::Result<Vec<SmartCollection>> {
+    pub(crate) fn remove_smart_collection(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<Vec<SmartCollection>> {
         validate_name(name)?;
         let tx = self.conn.unchecked_transaction()?;
         let removed = tx.execute(
@@ -137,8 +142,8 @@ mod tests {
     }
 
     #[test]
-    fn migrates_once_preserves_definitions_and_does_not_restore_removed_entries() -> anyhow::Result<()>
-    {
+    fn migrates_once_preserves_definitions_and_does_not_restore_removed_entries(
+    ) -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("gallery.sqlite");
         let legacy = vec![item("Existing")];
