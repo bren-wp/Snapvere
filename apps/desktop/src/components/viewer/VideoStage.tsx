@@ -7,6 +7,7 @@ import type { Screenshot } from "../../lib/types";
 import { PLAYBACK_SPEEDS, readVolume } from "../../lib/playerPreferences";
 import StageError from "./StageError";
 import { STUDIO_ENABLED } from "../../lib/edition";
+import { ipc } from "../../lib/ipc";
 import { MIN_REVIEW_SECONDS, reviewLoopTarget, setReviewBoundary, validReviewRange, type ReviewRange } from "../../lib/proTimeline";
 import { proTimelineCopy } from "../../lib/proTimelineCopy";
 
@@ -27,6 +28,7 @@ export default function VideoStage({
 }) {
   const { t, language } = useLanguage();
   const ref = useRef<HTMLVideoElement>(null);
+  const [streamToken, setStreamToken] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
   const [time, setTime] = useState(0);
@@ -38,6 +40,21 @@ export default function VideoStage({
   const reviewCopy = proTimelineCopy(language);
   const reviewReady = STUDIO_ENABLED && validReviewRange(review, duration);
   const [{ volume, muted }, setSound] = useState(readVolume);
+
+  useEffect(() => {
+    let active = true;
+    let token: string | null = null;
+    void ipc.openVideoStream(shot.id).then(value => {
+      if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error("Invalid stream session");
+      if (!active) { void ipc.closeVideoStream(value).catch(() => undefined); return; }
+      token = value;
+      setStreamToken(value);
+    }).catch(() => { if (active) setFailed(""); });
+    return () => {
+      active = false;
+      if (token) void ipc.closeVideoStream(token).catch(() => undefined);
+    };
+  }, [shot.id]);
 
   useEffect(() => onPlayingChange(playing), [playing, onPlayingChange]);
   useEffect(() => () => onPlayingChange(false), [onPlayingChange]);
@@ -52,11 +69,11 @@ export default function VideoStage({
     } catch {
       /* bez pohrane — samo se ne zapamti */
     }
-  }, [volume, muted]);
+  }, [volume, muted, streamToken]);
 
   useEffect(() => {
     if (ref.current) ref.current.playbackRate = speed;
-  }, [speed]);
+  }, [speed, streamToken]);
 
   const syncTime = useCallback((v: HTMLVideoElement) => {
     const target = STUDIO_ENABLED && !v.paused && !v.seeking
@@ -117,6 +134,7 @@ export default function VideoStage({
   }, [toggle, seekTo]);
 
   if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} />;
+  if (!streamToken) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;
 
   const silent = muted || volume === 0;
 
@@ -124,11 +142,11 @@ export default function VideoStage({
     <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${STUDIO_ENABLED ? "pb-40" : "pb-24"}`}>
       <video
         ref={ref}
-        src={convertFileSrc(shot.filePath)}
+        src={convertFileSrc(streamToken, "snapvere-media")}
         poster={shot.thumbPath ? convertFileSrc(shot.thumbPath) : undefined}
         autoPlay
         playsInline
-        preload="auto"
+        preload="metadata"
         className="max-h-full min-h-0 max-w-full rounded-lg bg-black shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
         onClick={toggle}
         onDoubleClick={onToggleFullscreen}

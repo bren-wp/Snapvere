@@ -3,6 +3,8 @@
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 
+pub(crate) mod video;
+
 pub(crate) fn copy_exact(
     reader: &mut impl Read,
     writer: &mut impl Write,

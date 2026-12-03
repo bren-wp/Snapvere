@@ -51,6 +51,12 @@ pub fn run() {
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webview_args);
 
     let app = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("snapvere-media", |ctx, request, responder| {
+            let home = ctx.webview_label() == "home";
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(streaming::video::respond(home, &request));
+            });
+        })
         // Keep login startup silent even if an instance is already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !startup::is_background_start(args) {
@@ -200,6 +206,8 @@ pub fn run() {
             commands::reveal_media,
             commands::copy_media_image,
             commands::copy_media_path,
+            commands::open_video_stream,
+            commands::close_video_stream,
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,

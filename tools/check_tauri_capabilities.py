@@ -138,6 +138,8 @@ protected_ipc = {
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],
+    "open_video_stream": ["home"],
+    "close_video_stream": ["home"],
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],
@@ -222,3 +224,6 @@ assert "WebviewEvent::DragDrop" in registry and "commands::native_media_drop(" i
 assert 'webview.label() != "home"' in registry
 assert "media_import::import_path(" in drag_source and "gallery_helpers::media_path(" in drag_source
 assert "DROPEFFECT_COPY" in drag_source and "DragAction::COPY" in drag_source
+
+assert 'ctx.webview_label() == "home"' in registry
+assert 'register_asynchronous_uri_scheme_protocol("snapvere-media"' in registry

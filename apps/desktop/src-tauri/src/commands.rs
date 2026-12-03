@@ -2560,6 +2560,40 @@ pub async fn copy_media_image(
     .map_err(|e| format!("copy task: {e}"))?
 }
 
+/// Issue a short-lived native stream capability for a registered MP4.
+#[tauri::command]
+pub async fn open_video_stream(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let shot = lock(&state.db)
+            .get(&id)
+            .map_err(estr)?
+            .ok_or("Media unavailable")?;
+        if shot.format != "mp4" {
+            return Err("Only MP4 can be streamed".into());
+        }
+        let (_, file) = media_path(&app, &id)?;
+        crate::streaming::video::open(file, shot.size_bytes)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn close_video_stream(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    crate::streaming::video::close(&token);
+    Ok(())
+}
+
 /// Read only a registered gallery item, never a caller-provided filesystem path.
 #[tauri::command]
 pub async fn begin_share_media(

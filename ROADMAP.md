@@ -125,3 +125,5 @@ Schema v10 introduces an explicit full-library indexing pass with separate obser
 Native drag-in now reuses the bounded media import journal; native drag-out offers copy-only registered gallery files through Windows Shell and GTK. Physical desktop drag acceptance, Linux Wayland behavior, large media and cross-volume recovery remain open.
 
 Schema v11 introduces journaled cross-volume relocation with retained source recovery copies and a shared 64 KiB digest-verifying copy primitive. Retention management, interruption recovery tests, native acceptance and disk-space reclamation remain open.
+
+Large-media MP4 playback now uses an expiring registered-ID native range capability and bounded 2 MiB responses; verify actual multi-GiB seeking and native playback before release.

@@ -23,7 +23,7 @@ Baseline: `589662de714352a8dcb9f5d18c668e42cbb66e8f`. Status denotes source pres
 | Quarantine and restore | db.rs, gallery_delete; Linux restore; Windows parity not established | Partial | OS parity, restore collision, old snapshots |
 | Native drag-in / drag-out | native home WebView Enter/Leave/Drop events and visual hover, bounded file import; registered-ID copy-only Windows Shell / GTK URI drag, multi-selection | Changed; current CI pending | real Explorer, GTK X11/Wayland drop targets, cancellation, external source safety |
 | Thumbnail cache / MP4 | recovered_previews, recover_preview, platform capabilities | Partial | >64 MiB video, corruption, Linux parity |
-| Image viewer and video controls | Viewer.tsx, VideoStage.tsx, viewerKeyboard.ts | Present, not verified | 800% zoom, keyboard, actual video |
+| Image viewer and video controls | Viewer.tsx, VideoStage.tsx, viewerKeyboard.ts; native token-bound MP4 range protocol (2 MiB response cap) | Changed; native CI pending | 800% zoom, real multi-GiB playback/seeking and WebKit/WebView2 compatibility |
 | Storage recovery | media_journal, pending_deletions, pending_renames | Present in part | power loss, disk full, large files |
 | Free local / Cloud | edition.ts always enables local studio; optional hosted architecture remains design only | Partial | no new local restrictions; auth, billing, opt-in and data lifecycle |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
