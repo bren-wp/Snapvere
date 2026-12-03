@@ -10,6 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod search;
+
 pub struct Db {
     conn: Connection,
 }
@@ -67,7 +69,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=4).contains(&version),
+            (0..=5).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -132,9 +134,10 @@ impl Db {
     // Idempotent index maintenance also runs for already migrated galleries.
     // Never replay the ALTER TABLE statements for a schema-v2 database.
     fn ensure_gallery_indexes(&self) -> anyhow::Result<()> {
-        self.conn.execute_batch(
-            "BEGIN IMMEDIATE;
-             CREATE INDEX IF NOT EXISTS idx_screenshots_order
+        let tx = self.conn.unchecked_transaction()?;
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_screenshots_order
                  ON screenshots(created_at DESC, id DESC);
              DROP INDEX IF EXISTS idx_screenshots_created;
              CREATE INDEX IF NOT EXISTS idx_screenshots_name ON screenshots(name);
@@ -224,9 +227,11 @@ impl Db {
                      AND digest NOT GLOB '*[^0-9a-f]*')
              );
              CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);
-             PRAGMA user_version = 4;
-             COMMIT;",
+             ",
         )?;
+        search::ensure(&tx, version)?;
+        tx.pragma_update(None, "user_version", 5)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -609,17 +614,13 @@ impl Db {
         } else {
             String::new()
         };
+        let search_sql = search::clause(query.trim());
         let sql = format!(
             r#"SELECT s.id, s.file_path, s.thumb_path, s.name, s.format, s.width,
                       s.height, s.size_bytes, s.source, s.created_at, s.is_uploaded
                FROM screenshots s
                WHERE {category_sql}
-                 AND (?1 = '' OR s.name LIKE ?1 ESCAPE '\'
-                      OR EXISTS (
-                          SELECT 1 FROM screenshot_tags st
-                          JOIN tags t ON t.id = st.tag_id
-                          WHERE st.screenshot_id = s.id AND t.name LIKE ?1 ESCAPE '\'
-                      ))
+                 AND ({search_sql})
                  {cursor_sql}
                ORDER BY {column} {direction}, s.id {direction}
                LIMIT ?2 OFFSET ?3"#
@@ -1551,6 +1552,92 @@ mod gallery_tests {
     }
 
     #[test]
+    fn fts_search_survives_migration_and_mutations() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("alpha", 100))?;
+        db.add_tag("alpha", "Project Delta")?;
+        db.conn.execute_batch(
+            "DROP TRIGGER gallery_name_fts_insert;
+             DROP TRIGGER gallery_name_fts_update;
+             DROP TRIGGER gallery_name_fts_delete;
+             DROP TRIGGER gallery_tag_fts_insert;
+             DROP TRIGGER gallery_tag_fts_update;
+             DROP TRIGGER gallery_tag_fts_delete;
+             DROP TABLE gallery_name_fts;
+             DROP TABLE gallery_tag_fts;
+             PRAGMA user_version = 4;",
+        )?;
+        db.migrate()?;
+        assert_eq!(db.gallery_page("ALPHA", "all", 10, 0)?.len(), 1);
+        assert_eq!(db.gallery_page("Delta", "all", 10, 0)?.len(), 1);
+        db.conn.execute_batch(
+            "UPDATE screenshots SET name = 'Renamed' WHERE id = 'alpha';
+             UPDATE tags SET name = 'Project Gamma' WHERE name = 'Project Delta';",
+        )?;
+        assert!(db.gallery_page("Delta", "all", 10, 0)?.is_empty());
+        assert!(db.gallery_page("alpha", "all", 10, 0)?.is_empty());
+        assert_eq!(db.gallery_page("Gamma", "all", 10, 0)?.len(), 1);
+        assert_eq!(db.gallery_page("Renamed", "all", 10, 0)?.len(), 1);
+        db.conn.execute_batch("VACUUM;")?;
+        assert_eq!(db.gallery_page("Renamed", "all", 10, 0)?.len(), 1);
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id = 'alpha'", [])?;
+        assert!(db.gallery_page("Renamed", "all", 10, 0)?.is_empty());
+        assert!(db.gallery_page("Gamma", "all", 10, 0)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn gallery_pages_ten_thousand_real_png_files() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        {
+            let db = Db::open(&path)?;
+            let tx = db.conn.unchecked_transaction()?;
+            for i in 0..10_000_u32 {
+                let mut item = shot(&format!("asset-{i:05}"), i64::from(i));
+                let file = folder.path().join(format!("{}.png", item.id));
+                let color = image::Rgba([i as u8, (i >> 8) as u8, 0, 255]);
+                image::RgbaImage::from_pixel(4, 4, color).save(&file)?;
+                item.file_path = file.to_string_lossy().into_owned();
+                item.size_bytes = std::fs::metadata(&file)?.len();
+                db.insert(&item)?;
+                if i % 10 == 0 {
+                    db.add_tag(&item.id, "project-alpha")?;
+                }
+            }
+            tx.commit()?;
+        }
+        let db = Db::open(&path)?;
+        let mut cursor = None;
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let page = db.gallery_page_after(
+                "asset",
+                "images",
+                120,
+                0,
+                cursor
+                    .as_ref()
+                    .map(|(time, id): &(i64, String)| (*time, id.as_str())),
+            )?;
+            if page.is_empty() {
+                break;
+            }
+            for item in &page {
+                assert!(seen.insert(item.id.clone()));
+                assert_eq!(std::fs::metadata(&item.file_path)?.len(), item.size_bytes);
+            }
+            cursor = page.last().map(|item| (item.created_at, item.id.clone()));
+        }
+        assert_eq!(seen.len(), 10_000);
+        assert_eq!(db.gallery_page("project-alpha", "all", 500, 0)?.len(), 500);
+        assert_eq!(db.gallery_page("project-alpha", "all", 500, 500)?.len(), 500);
+        assert!(db.gallery_page("project-alpha", "all", 1, 1000)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn gallery_order_index_replaces_legacy_timestamp_index() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let index: String = db.conn.query_row(
@@ -1710,7 +1797,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 4);
+                assert_eq!(version, 5);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);
@@ -1736,17 +1823,14 @@ mod gallery_tests {
         let db = Db::open_in_memory()?;
         db.insert(&shot("legacy-media", 100))?;
         db.add_tag("legacy-media", "preserved")?;
-        db.conn.execute_batch(
-            "DROP TABLE media_integrity; PRAGMA user_version = 3;",
-        )?;
+        db.conn
+            .execute_batch("DROP TABLE media_integrity; PRAGMA user_version = 3;")?;
         db.migrate()?;
         let legacy = db.get("legacy-media")?.expect("legacy media");
         assert_eq!(legacy.tags, vec!["preserved"]);
-        let count: i64 = db.conn.query_row(
-            "SELECT count(*) FROM media_integrity",
-            [],
-            |row| row.get(0),
-        )?;
+        let count: i64 = db
+            .conn
+            .query_row("SELECT count(*) FROM media_integrity", [], |row| row.get(0))?;
         assert_eq!(count, 0);
         db.check_media_digest(&legacy.id, &"b".repeat(64))?;
         db.migrate()?;

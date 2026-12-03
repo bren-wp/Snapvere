@@ -87,3 +87,7 @@ Require successful exact-revision quality, screenshot, native update authenticat
 ## Media integrity and functional audit
 
 See [functional matrix](docs/FUNCTIONAL-OPTION-MATRIX.md) and [current audit](docs/AUDIT-2026-12-03-media-integrity.md). Persistent SHA-256 registration is implemented in schema v4; native acceptance is pending. Legacy rows remain unattested; do not silently rebaseline them. FTS5, filesystem import, full collection and duplicate workflows, 10,000 real media fixtures and hosted Cloud implementation remain open.
+
+### Indexed search and large-library acceptance
+
+Schema v5 adds FTS5 name/tag search with preserved literal fallback. The native 10,000-PNG fixture tests database pagination and file metadata; mixed-media, UI responsiveness and physical-device acceptance remain separate mandatory gates. v1.0.5 manifests and root lockfile entries are synchronized; do not merge until the remaining required gates pass.

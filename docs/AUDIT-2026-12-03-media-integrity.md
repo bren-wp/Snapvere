@@ -16,3 +16,7 @@ The pending-media digest was previously retired with the journal. Schema v4 stor
 - Existing file size and preview limits remain; no arbitrary cap was removed without an audited streaming alternative.
 - Full functional matrix, 10,000 actual files, complete 24-language review, full security/dead code/semantic clone audit, genuine English screenshots and hosted Cloud remain incomplete.
 - Keep one active PR. Do not merge or publish until acceptance. Do not claim that existing baseline workflow results validate schema v4.
+
+## Follow-up CI remediation and search
+
+PR #76 run [47012673625](https://github.com/bren-wp/Snapvere/actions/runs/47012673625) reported frontend release-version gate failure and Windows/Linux rustfmt failures; native PipeWire and Wayland jobs passed. The two rustfmt differences from the Windows log were applied. All six application version declarations are synchronized to 1.0.5 (no dependency checksum edits). Schema v5 introduces transactional FTS5 trigram name and tag indexes, with literal LIKE fallback for short, wildcard and non-ASCII input. Indexes track insert, rename and deletion; stable media IDs survive VACUUM. The new Rust test creates 10,000 genuine generated PNG files and exercises paginated DB queries. Local SQL prototype (SQLite 3.46.1) generated 10,000 actual PNG files and passed name/tag searches, rename, tag update, delete and VACUUM in 2.10 seconds. This is independent SQL prototype evidence, not Rust or UI acceptance. Native CI for the new revision remains pending.

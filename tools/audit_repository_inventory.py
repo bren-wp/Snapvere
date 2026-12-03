@@ -11,7 +11,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = {".rs", ".c", ".h", ".ts", ".tsx", ".js", ".mjs", ".mts",
           ".py", ".php", ".sh", ".ps1", ".css", ".html", ".yml", ".yaml",
-          ".toml", ".json", ".lock", ".xml", ".wxs"}
+          ".toml", ".json", ".lock", ".xml", ".wxs", ".sql"}
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
