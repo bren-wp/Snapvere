@@ -127,8 +127,10 @@ pub(super) fn resume(
         // A crash can occur after writing every byte but before persisting
         // the destination identity. Adopt only a complete, verified stage.
         // Partial or changed stages are retained, never silently removed.
-        let (file, digest) = digest_file(&stage, size).map_err(anyhow::Error::msg)?;
-        anyhow::ensure!(digest == job.digest, "Incomplete cross-volume copy retained");
+        let (mut file, actual_size) = crate::pinned_directory::open_bounded_staging(&stage, size)
+            .map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(actual_size == size, "Incomplete cross-volume copy retained");
+        crate::streaming::copy_exact(&mut file, &mut std::io::sink(), size, &job.digest)?;
         let identity = file_identity(&file).map_err(anyhow::Error::msg)?;
         file.sync_all()?;
         drop(file);
