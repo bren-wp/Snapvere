@@ -224,8 +224,20 @@ pub fn run() {
             if webview.label() != "home" {
                 return;
             }
-            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                commands::native_media_drop(webview.app_handle(), paths.clone());
+            if let tauri::WebviewEvent::DragDrop(event) = event {
+                match event {
+                    tauri::DragDropEvent::Enter { .. } => {
+                        commands::native_media_hover(webview.app_handle(), true);
+                    }
+                    tauri::DragDropEvent::Leave => {
+                        commands::native_media_hover(webview.app_handle(), false);
+                    }
+                    tauri::DragDropEvent::Drop { paths, .. } => {
+                        commands::native_media_hover(webview.app_handle(), false);
+                        commands::native_media_drop(webview.app_handle(), paths.clone());
+                    }
+                    _ => {}
+                }
             }
         })
         .on_window_event(|window, event| {

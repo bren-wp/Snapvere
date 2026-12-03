@@ -107,6 +107,7 @@ export default function Home() {
   const importText = localImportCopy(language, nativeMp4Preview);
   const dragText = dragCopy(language);
   const [dropBusy, setDropBusy] = useState(false);
+  const [dropHover, setDropHover] = useState(false);
   const [nativeFileOperations, setNativeFileOperations] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const restoreLock = useRef(false);
@@ -323,6 +324,7 @@ export default function Home() {
       }),
       listen<Screenshot>("snapvere:shot-saved", (event) => { noteSaved(event.payload); void load(); }),
       listen<boolean>("snapvere:drop-busy", event => setDropBusy(event.payload)),
+      listen<boolean>("snapvere:drop-hover", event => setDropHover(event.payload)),
       listen<{ imported: number; rejected: number }>("snapvere:drop-result", event => {
         setToast(dragCopy(language).result + ": " + event.payload.imported + " · " + dragCopy(language).rejected + ": " + event.payload.rejected);
         void load();
@@ -1120,6 +1122,13 @@ export default function Home() {
         />
       )}
 
+      {dropHover && <div role="status" aria-label={dragText.drop}
+        className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-black/55">
+        <div className="rounded-xl border border-accent bg-elevated px-6 py-5 text-center shadow-card">
+          <FolderOpen size={28} aria-hidden="true" className="mx-auto mb-2 text-accent" />
+          <p className="text-base font-semibold">{dragText.drop}</p>
+        </div>
+      </div>}
       {toast && <BrandToast message={toast} />}
     </WindowFrame>
   );

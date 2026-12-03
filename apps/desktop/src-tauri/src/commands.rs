@@ -1551,6 +1551,10 @@ pub async fn import_local_image(
 }
 
 /// Trusted OS-originated drop; no renderer command accepts arbitrary import paths.
+pub(crate) fn native_media_hover(app: &AppHandle, entering: bool) {
+    media_drag::hover(app, entering);
+}
+
 pub(crate) fn native_media_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     media_drag::import_drop(app, paths);
 }

@@ -692,6 +692,11 @@ with sync_playwright() as p:
                     gallery.mouse.up()
                     gallery.wait_for_function("() => window.__SNAPVERE_TEST_NATIVE_DRAGS?.length === 1")
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_NATIVE_DRAGS[0]") == ["parity-image"]
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-hover', true)")
+                    hover = gallery.get_by_role("status", name="Drop files here to import", exact=True)
+                    hover.wait_for()
+                    gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-hover', false)")
+                    hover.wait_for(state="hidden")
                     gallery.evaluate("() => window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', true)")
                     gallery.get_by_text("Importing dropped files…", exact=True).wait_for()
                     gallery.evaluate("() => { window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-busy', false); window.__TAURI_INTERNALS__.previewEmitNative('snapvere:drop-result', {imported:1,rejected:1}); }")

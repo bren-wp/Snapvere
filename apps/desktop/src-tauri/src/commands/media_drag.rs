@@ -49,6 +49,11 @@ fn drop_candidates(paths: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
+pub(super) fn hover(app: &AppHandle, entering: bool) {
+    let visible = entering && !DRAG_ACTIVE.load(Ordering::Acquire);
+    let _ = app.emit_to("home", "snapvere:drop-hover", visible);
+}
+
 pub(super) fn import_drop(app: &AppHandle, paths: Vec<PathBuf>) {
     if paths.is_empty() || DRAG_ACTIVE.load(Ordering::Acquire) {
         return;
