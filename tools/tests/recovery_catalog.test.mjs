@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createGeneration, createGenerationFromPaths, listGenerations, previewGeneration, requireRecoveryCapacity, restoreGeneration, verifyRestoreReceipt } from "../recovery_catalog.mjs";
+import { createGeneration, createGenerationFromPaths, createIncrementalGeneration, listGenerations, previewGeneration, requireRecoveryCapacity, restoreGeneration, verifyRestoreReceipt } from "../recovery_catalog.mjs";
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),"snapvere-catalog-"));
@@ -148,4 +148,48 @@ test("restored staging is reverified before any later activation",posix,async t=
  await writeFile(marker,receipt);
  await writeFile(join(destination,"extra"),"untrusted");
  await assert.rejects(verifyRestoreReceipt(args),/Unexpected restored directory content/);
+});
+
+test("incremental snapshots reuse only verified original ciphertext across generations",posix,async t=>{
+ const f=await fixture(t),media=join(f.root,"source.mp4"),settings=join(f.root,"source.json");
+ const data=randomBytes(2*1024*1024+13);
+ await writeFile(media,data,{mode:0o600});await writeFile(settings,"first",{mode:0o600});
+ const files=[{name:"capture.mp4",path:media},{name:"settings.json",path:settings}];
+ const full=await createGenerationFromPaths({...f,files});
+ await writeFile(settings,"other");
+ const second=await createIncrementalGeneration({...f,files});
+ assert.deepEqual((await readdir(join(f.store,second.id))).sort(),["001.enc","manifest.enc"]);
+ const third=await createIncrementalGeneration({...f,files:[files[0]]});
+ assert.deepEqual(await readdir(join(f.store,third.id)),["manifest.enc"]);
+ assert.deepEqual(await listGenerations(f),[full,second,third]);
+ const output=join(f.root,"incremental-output");
+ await restoreGeneration({...f,id:second.id,destination:output});
+ assert.deepEqual(await readFile(join(output,"capture.mp4")),data);
+ assert.equal(await readFile(join(output,"settings.json"),"utf8"),"other");
+ await verifyRestoreReceipt({...f,id:second.id,destination:output});
+ const last=join(f.root,"flattened-output");
+ await restoreGeneration({...f,id:third.id,destination:last});
+ assert.deepEqual(await readFile(join(last,"capture.mp4")),data);
+ assert.deepEqual((await readdir(last)).sort(),[".restore-complete","capture.mp4"]);
+ const blob=join(f.store,full.id,"000.enc"),bytes=await readFile(blob);
+ bytes[bytes.length-1]^=1;await writeFile(blob,bytes);
+ await assert.rejects(previewGeneration({...f,id:third.id}));
+ await assert.rejects(createIncrementalGeneration({...f,files:[files[0]]}));
+ assert.deepEqual(await listGenerations(f),[full,second,third]);
+ assert.deepEqual(await readFile(join(last,"capture.mp4")),data);
+});
+test("incremental catalog keeps old v1 generations and rejects missing origin",posix,async t=>{
+ const f=await fixture(t),source=join(f.root,"data"),data=Buffer.from("legacy bytes");
+ await writeFile(source,data,{mode:0o600});
+ const old=await createGeneration({...f,files:[{name:"data",data}]});
+ const full=await createIncrementalGeneration({...f,files:[{name:"data",path:source}]});
+ assert.deepEqual((await readdir(join(f.store,full.id))).sort(),["000.enc","manifest.enc"]);
+ const next=await createIncrementalGeneration({...f,files:[{name:"data",path:source}]});
+ assert.deepEqual(await readdir(join(f.store,next.id)),["manifest.enc"]);
+ const output=join(f.root,"legacy");
+ await restoreGeneration({...f,id:old.id,destination:output});
+ assert.deepEqual(await readFile(join(output,"data")),data);
+ await rename(join(f.store,full.id),join(f.root,"preserved-origin"));
+ await assert.rejects(restoreGeneration({...f,id:next.id,destination:join(f.root,"blocked")}),/disagree/);
+ assert.ok(!(await readdir(f.root)).includes("blocked"));
 });

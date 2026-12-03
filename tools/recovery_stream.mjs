@@ -46,6 +46,23 @@ function check(key,context,size){
 async function readFile(path){
  return open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
 }
+// Hash an immutable caller-provided snapshot with the same source checks
+// as the encrypted writer. Never load a full media file into memory.
+export async function hashStreamSource({source,size}){
+ if(process.platform==="win32"||!Number.isSafeInteger(size)||size<0||size>STREAM_MAX_FILE)throw Error("Invalid streaming recovery source");
+ const input=await readFile(source);
+ try{
+  const before=await inspect(input,STREAM_MAX_FILE,false);
+  if(before.size!==BigInt(size))throw Error("Source size changed");
+  const digest=createHash("sha256");
+  for(let pos=0;pos<size;){
+   const length=Math.min(STREAM_BLOCK,size-pos);
+   digest.update(await exact(input,length,pos));pos+=length;
+  }
+  if(!unchanged(before,await inspect(input,STREAM_MAX_FILE,false)))throw Error("Source changed during streaming backup");
+  return digest.digest("hex");
+ }finally{await input.close();}
+}
 export async function encryptStream({source,destination,key,context,size}){
  check(key,context,size);
  const input=await readFile(source);

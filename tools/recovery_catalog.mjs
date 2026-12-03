@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rmdir, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { STREAM_BLOCK, STREAM_MAX_FILE, encryptStream, decryptStream } from "./recovery_stream.mjs";
+import { STREAM_BLOCK, STREAM_MAX_FILE, encryptStream, decryptStream, hashStreamSource } from "./recovery_stream.mjs";
 
 const MAX_FILE=16*1024*1024, MAX_TOTAL=64*1024*1024, MAX_FILES=64, MAX_GENERATIONS=1024;
 const MANIFEST_LIMIT=128*1024;
@@ -172,28 +172,51 @@ async function streamingManifest(store,key,anchor){
  const raw=await readBounded(join(folder,"manifest.enc"),MANIFEST_LIMIT);
  if(!equal(sha(raw),anchor.manifest))throw Error("Recovery manifest hash mismatch");
  const manifest=JSON.parse(decrypt(key,anchor.id+":manifest",raw));
- if(manifest?.schema!=="snapvere-recovery-manifest-v2")return null;
+ if(manifest?.schema==="snapvere-recovery-manifest-v1")return null;
+ const incremental=manifest?.schema==="snapvere-recovery-manifest-v3";
+ if(!incremental&&manifest?.schema!=="snapvere-recovery-manifest-v2")throw Error("Unknown streaming recovery format");
  if(manifest.id!==anchor.id||manifest.sequence!==anchor.sequence||!Array.isArray(manifest.files)||manifest.files.length<1||manifest.files.length>MAX_FILES)throw Error("Invalid streaming manifest");
  let total=0;const names=new Set(),expected=["manifest.enc"];
  for(let i=0;i<manifest.files.length;i++){
   const entry=manifest.files[i],blob=String(i).padStart(3,"0")+".enc";
   if(!entry||!validStreamName(entry.name)||names.has(entry.name.toLowerCase())||entry.blob!==blob||!Number.isSafeInteger(entry.size)||entry.size<0||entry.size>STREAM_MAX_FILE||!hex64.test(entry.sha256)||!hex64.test(entry.cipherSha256))throw Error("Invalid streaming manifest entry");
-  names.add(entry.name.toLowerCase());total+=entry.size;expected.push(blob);
+  names.add(entry.name.toLowerCase());total+=entry.size;
+  if(entry.source!==undefined){
+   const source=entry.source;
+   if(!incremental||!source||typeof source!=="object"||Object.keys(source).length!==2
+    ||typeof source.id!=="string"||!idRE.test(source.id)||source.id===anchor.id
+    ||typeof source.blob!=="string"||!/^\d{3}\.enc$/.test(source.blob))throw Error("Invalid incremental recovery reference");
+  }else expected.push(blob);
   if(total>STREAM_MAX_TOTAL)throw Error("Streaming generation too large");
  }
  const actual=(await readdir(folder)).sort();expected.sort();
  if(actual.length!==expected.length||actual.some((value,i)=>value!==expected[i]))throw Error("Unexpected recovery generation content");
  return {folder,manifest};
 }
-async function verifyStreamEntries(record,key,anchor,destination,selection){
+async function verifyStreamEntries(record,key,anchor,destination,selection,store,anchors=[]){
+ const cache=new Map();
  for(const entry of record.manifest.files){
   if(selection&&!selection.has(entry.name))continue;
-  await decryptStream({source:join(record.folder,entry.blob),destination:destination===undefined?undefined:join(destination,entry.name),key,context:anchor.id+":"+entry.blob,size:entry.size,sha256:entry.sha256,cipherSha256:entry.cipherSha256});
+  let folder=record.folder,owner=anchor.id,blob=entry.blob;
+  if(entry.source!==undefined){
+   const origin=anchors.find(item=>item.id===entry.source.id&&item.sequence<anchor.sequence);
+   if(!origin||store===undefined)throw Error("Missing independent incremental anchor");
+   if(!cache.has(origin.id))cache.set(origin.id,await streamingManifest(store,key,origin));
+   const source=cache.get(origin.id);
+   const original=source?.manifest.files.find(item=>item.blob===entry.source.blob);
+   // References are flat: never recurse through intermediate generations,
+   // nor accept unanchored ciphertext or a mismatched plaintext identity.
+   if(!original||original.source!==undefined||original.name!==entry.name||original.size!==entry.size
+    ||original.sha256!==entry.sha256||original.cipherSha256!==entry.cipherSha256)throw Error("Incremental recovery identity mismatch");
+   folder=source.folder;owner=origin.id;blob=original.blob;
+  }
+  await decryptStream({source:join(folder,blob),destination:destination===undefined?undefined:join(destination,entry.name),key,context:owner+":"+blob,size:entry.size,sha256:entry.sha256,cipherSha256:entry.cipherSha256});
  }
 }
 // Caller must supply already-consistent immutable snapshots in canonical
 // owner-private directories. No active SQLite file is acquired here.
-export async function createGenerationFromPaths({store,authority,key,files}){
+export async function createGenerationFromPaths({store,authority,key,files,incremental=false}){
+ if(typeof incremental!=="boolean")throw Error("Invalid recovery generation mode");
  const [a,b]=await roots(store,authority,key);
  if(!Array.isArray(files)||files.length<1||files.length>MAX_FILES)throw Error("Invalid recovery file count");
  let total=0;const names=new Set(),snapshot=[];
@@ -211,35 +234,60 @@ export async function createGenerationFromPaths({store,authority,key,files}){
  try{
   const {entries,previous}=await catalog(a,b,key),sequence=entries.length+1;
   if(sequence>MAX_GENERATIONS)throw Error("Recovery generation limit exceeded");
-  const required=snapshot.reduce((sum,file)=>sum+BigInt(file.size)+8n+16n*BigInt(Math.max(1,Math.ceil(file.size/STREAM_BLOCK))),BigInt(MANIFEST_LIMIT+4096));
+  const prior=incremental?entries.at(-1):undefined;
+  const previousRecord=prior?await streamingManifest(a,key,prior):null;
+  if(previousRecord)await verifyStreamEntries(previousRecord,key,prior,undefined,undefined,a,entries);
+  else if(prior)await loadGeneration(a,key,prior);
+  // Only unchanged, same-named files in the latest verified generation
+  // are reused. The prior manifest still owns every referenced encrypted blob.
+  const plan=[];
+  for(const file of snapshot){
+   const old=previousRecord?.manifest.files.find(item=>item.name===file.name&&item.size===file.size);
+   const digest=old?await hashStreamSource({source:file.path,size:file.size}):undefined;
+   const reuse=old&&digest===old.sha256?old:undefined;
+   plan.push({...file,digest,reuse});
+  }
+  const required=plan.reduce((sum,file)=>file.reuse?sum:sum+BigInt(file.size)+8n+16n*BigInt(Math.max(1,Math.ceil(file.size/STREAM_BLOCK))),BigInt(MANIFEST_LIMIT+4096));
   await checkCapacity(a,required);
   await checkCapacity(b,4096n);
   const id=randomBytes(16).toString("hex"),folder=join(a,id);
   await mkdir(folder,{mode:0o700});await syncDir(a);
-  const manifest={schema:"snapvere-recovery-manifest-v2",id,sequence,files:[]};
-  for(let i=0;i<snapshot.length;i++){
-   const {name,path,size}=snapshot[i],blob=String(i).padStart(3,"0")+".enc";
-   const digests=await encryptStream({source:path,destination:join(folder,blob),key,context:id+":"+blob,size});
-   manifest.files.push({name,blob,size,...digests});
+  const manifest={schema:incremental?"snapvere-recovery-manifest-v3":"snapvere-recovery-manifest-v2",id,sequence,files:[]};
+  for(let i=0;i<plan.length;i++){
+   const {name,path,size,digest,reuse}=plan[i],blob=String(i).padStart(3,"0")+".enc";
+   if(reuse){
+    const source=reuse.source??{id:prior.id,blob:reuse.blob};
+    manifest.files.push({name,blob,size,sha256:reuse.sha256,cipherSha256:reuse.cipherSha256,source});
+   }else{
+    const digests=await encryptStream({source:path,destination:join(folder,blob),key,context:id+":"+blob,size});
+    if(digest!==undefined&&digests.sha256!==digest)throw Error("Snapshot changed after incremental planning");
+    manifest.files.push({name,blob,size,...digests});
+   }
   }
   const encrypted=encrypt(key,id+":manifest",json(manifest));
   await writeNew(join(folder,"manifest.enc"),encrypted);await syncDir(folder);await syncDir(a);
   const body={schema:"snapvere-recovery-anchor-v1",sequence,id,manifest:sha(encrypted),previous};
   const verified=await streamingManifest(a,key,body);
-  await verifyStreamEntries(verified,key,body,undefined);
+  await verifyStreamEntries(verified,key,body,undefined,undefined,a,entries);
+  for(const file of plan){
+   if(file.reuse&&await hashStreamSource({source:file.path,size:file.size})!==file.digest)throw Error("Reused snapshot changed before publication");
+  }
   await writeNew(join(b,anchorName(sequence)),json({body,mac:mac(key,body)}));await syncDir(b);
   return {id,sequence};
  }finally{await rmdir(lock);await syncDir(b);}
+}
+export async function createIncrementalGeneration(options){
+ return createGenerationFromPaths({...options,incremental:true});
 }
 async function verifiedGeneration(store,authority,key,id){
  const {entries}=await catalog(store,authority,key),anchor=entries.find(entry=>entry.id===id);
  if(!anchor)throw Error("Unknown recovery generation");
  const streamed=await streamingManifest(store,key,anchor);
  const files=streamed?null:await loadGeneration(store,key,anchor);
- if(streamed)await verifyStreamEntries(streamed,key,anchor,undefined);
+ if(streamed)await verifyStreamEntries(streamed,key,anchor,undefined,undefined,store,entries);
  const metadata=streamed?streamed.manifest.files.map(({name,size,sha256})=>({name,size,sha256}))
   :files.map(({name,data})=>({name,size:data.length,sha256:sha(data)}));
- return {anchor,streamed,files,metadata};
+ return {anchor,streamed,files,metadata,entries};
 }
 export async function previewGeneration({store,authority,key,id}){
  const [a,b]=await roots(store,authority,key);
@@ -289,14 +337,14 @@ export async function verifyRestoreReceipt({store,authority,key,id,destination,n
 export async function restoreGeneration({store,authority,key,id,destination,names}){
  const [a,b]=await roots(store,authority,key);
  // Authenticate all members, including those not selected, before plaintext.
- const {anchor,streamed,files,metadata}=await verifiedGeneration(a,b,key,id);
+ const {anchor,streamed,files,metadata,entries}=await verifiedGeneration(a,b,key,id);
  const selected=selectEntries(metadata,names),selection=new Set(selected.map(file=>file.name));
  const output=resolve(destination),parent=await privateDir(resolve(output,".."));
  if(output===a||output.startsWith(a+sep)||a.startsWith(output+sep)||output===b||output.startsWith(b+sep)||b.startsWith(output+sep))throw Error("Restore destination overlaps protected storage");
  await checkCapacity(parent,BigInt(selected.reduce((sum,file)=>sum+file.size,4096)));
  await mkdir(output,{mode:0o700});await syncDir(parent);
  if(streamed){
-  await verifyStreamEntries(streamed,key,anchor,output,selection);
+  await verifyStreamEntries(streamed,key,anchor,output,selection,a,entries);
   // Reopen selected output in bounded blocks before publication.
   for(const entry of selected)await verifyRestoredFile(output,entry);
  }else{
