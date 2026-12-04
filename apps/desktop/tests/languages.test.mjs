@@ -304,3 +304,16 @@ test("account navigation, auth titles and base native tray candidate groups matc
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("MFA and recovery candidate copy matches the account security catalog",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-security-candidates.json",import.meta.url),"utf8"));
+  const source=readFileSync(new URL("../src/lib/cloudSecurityCopy.ts",import.meta.url),"utf8");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.keys,JSON.parse(source.match(/\n en:(\[[^\n]*\]),/)[1]));
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,draft.keys.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
