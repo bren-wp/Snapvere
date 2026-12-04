@@ -89,6 +89,8 @@ TAURI_PREVIEW = r"""
         window.__SNAPVERE_TEST_RESTORE_ATTEMPTS = (window.__SNAPVERE_TEST_RESTORE_ATTEMPTS || 0) + 1;
         return true;
       }
+      if (command === "cloud_session_vault_available") return !new URL(window.location.href).searchParams.has("previewLinux");
+      if (command === "revoke_cloud_copy_authority") return null;
       if (command === "get_platform_capabilities") {
         const linux = new URL(window.location.href).searchParams.has("previewLinux");
         return {

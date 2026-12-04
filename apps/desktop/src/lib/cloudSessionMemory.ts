@@ -84,6 +84,8 @@ export async function disconnectCloudSession(
 ):Promise<{revoked:boolean;forgotten:boolean;storageFailed:boolean}>{
  // Invalidate all renderer authority synchronously before network I/O.
  clear();
+ // Start remote revocation independently of a possibly locked OS vault.
+ const remote=revoke?Promise.resolve().then(revoke).then(()=>true,()=>false):Promise.resolve(true);
  let forgotten=false,storageFailed=false;
  try{
    if(expected!==null&&isCloudKeyringRecord(expected)&&store.getItem(CLOUD_SESSION_KEY)===expected){
@@ -95,7 +97,6 @@ export async function disconnectCloudSession(
      if(store.getItem(CLOUD_SESSION_RETIRED_KEY)===expected)store.removeItem(CLOUD_SESSION_RETIRED_KEY);
    }else forgotten=forgetMatchingCloudSession(store,expected);
  }catch{storageFailed=true;}
- let revoked=revoke===null;
- if(revoke){try{await revoke();revoked=true;}catch{/* Local disconnect must not depend on network availability. */}}
+ const revoked=await remote;
  return {revoked,forgotten,storageFailed};
 }

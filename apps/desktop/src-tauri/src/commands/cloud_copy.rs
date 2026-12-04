@@ -2,6 +2,7 @@
 //! Explicit, short-lived, non-destructive Cloud copy authorization.
 use super::*;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri_plugin_dialog::DialogExt;
@@ -10,6 +11,7 @@ const TTL: Duration = Duration::from_secs(3600);
 const MAX_ITEMS: usize = 20;
 const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+static AUTHORITY_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 struct Session {
     token: String,
@@ -32,6 +34,7 @@ pub(super) fn start(
     window: &tauri::WebviewWindow,
     ids: Vec<String>,
 ) -> Result<Option<String>, String> {
+    let epoch = AUTHORITY_EPOCH.load(Ordering::Acquire);
     if ids.len() > MAX_ITEMS {
         return Err("Cloud selection exceeds limit".into());
     }
@@ -104,6 +107,9 @@ pub(super) fn start(
     }
     let token = Uuid::new_v4().to_string();
     let mut slot = lock(&SESSION);
+    if AUTHORITY_EPOCH.load(Ordering::Acquire) != epoch {
+        return Err("Cloud authorization ended during confirmation".into());
+    }
     if let Some(previous) = slot.take() {
         revoke(previous);
     }
@@ -255,6 +261,16 @@ fn revoke(value: Session) {
     }
     if let Some(token) = value.download_token {
         let _ = crate::update_download::cloud_abort(&token);
+    }
+}
+
+// Invalidate pending native consent and all child handles together. This
+// only removes authority; it never creates or broadens a Cloud permission.
+pub(super) fn revoke_all() {
+    let mut slot = lock(&SESSION);
+    AUTHORITY_EPOCH.fetch_add(1, Ordering::AcqRel);
+    if let Some(previous) = slot.take() {
+        revoke(previous);
     }
 }
 

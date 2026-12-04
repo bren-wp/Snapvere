@@ -412,7 +412,7 @@ jobs:
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
-            sway dbus-daemon \
+            sway dbus-daemon gnome-keyring libsecret-1-0 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
       - name: Verify required GBM development linker library
         run: |
@@ -444,6 +444,10 @@ jobs:
           cargo test --locked
           cargo test --locked --example delta_stage
           cargo test --locked --example gallery_snapshot
+      - name: Exercise actual Linux Secret Service in an isolated session
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: bash ../../../tools/native/test_cloud_keyring.sh
       - name: Verify native Rust delta staging against Python release codec
         run: python tools/test_native_delta.py
       - name: Verify signed native delta end-to-end before any activation

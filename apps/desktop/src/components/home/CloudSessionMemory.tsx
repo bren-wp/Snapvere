@@ -17,21 +17,21 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
  sk:["Zapamätať zariadenie","Obnoviť uložené prihlásenie","Zabudnúť uložené prihlásenie","Chránené systémovým úložiskom prihlasovacích údajov. Zabudnutie odstráni iba miestnu kópiu; odpojením zrušíte prístup.","Prihlásenie uložené","Uložené prihlásenie odstránené"],
  sl:["Zapomni si napravo","Nadaljuj shranjeno prijavo","Pozabi shranjeno prijavo","Zaščiteno s sistemsko shrambo poverilnic. Pozabljanje odstrani le lokalno kopijo; prekinite povezavo za preklic dostopa.","Prijava shranjena","Shranjena prijava odstranjena"]
 };
-type Props={language:Language;disabled:boolean;connected:boolean;deviceSession:boolean;token:string;
+type Props={supported:boolean;language:Language;disabled:boolean;connected:boolean;deviceSession:boolean;token:string;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal,requireDevice?:boolean)=>Promise<void>;
  report:(message:string)=>void;
  bindSaved:(wrapped:string|null)=>void};
-export default function CloudSessionMemory({language,disabled,connected,deviceSession,token,execute,connect,report,bindSaved}:Props){
+export default function CloudSessionMemory({supported,language,disabled,connected,deviceSession,token,execute,connect,report,bindSaved}:Props){
  const [remember,resume,forget,explanation,savedText,removedText]=labels[language];
- const [supported,setSupported]=useState(false),[saved,setSaved]=useState(false),[resumable,setResumable]=useState(false);
+ const [saved,setSaved]=useState(false),[resumable,setResumable]=useState(false);
  useEffect(()=>{
   let active=true;
   const refresh=()=>{try{if(active){setSaved(hasSavedCloudSession(localStorage));setResumable(readCloudWrapped(localStorage)!==null);}}catch{if(active){setSaved(true);setResumable(false);}}};
-  void ipc.cloudSessionVaultAvailable().then(available=>{if(active){setSupported(available===true);refresh();}}).catch(()=>{refresh();});
+  refresh();
   window.addEventListener("storage",refresh);
   return()=>{active=false;window.removeEventListener("storage",refresh);};
- },[connected]);
+ },[connected,supported]);
  if(!supported&&!saved)return null;
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  return <div className="mt-2 space-y-2">
@@ -46,7 +46,8 @@ export default function CloudSessionMemory({language,disabled,connected,deviceSe
     await connect(record.token,signal,true);bindSaved(record.wrapped);
    })}>{resume}</button>}
    {saved&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async()=>{
-    await forgetSavedCloudSession(localStorage,record=>ipc.forgetCloudVaultRecord(record));bindSaved(null);setSaved(hasSavedCloudSession(localStorage));setResumable(readCloudWrapped(localStorage)!==null);report(removedText);
+    try{await forgetSavedCloudSession(localStorage,record=>ipc.forgetCloudVaultRecord(record));report(removedText);}
+    finally{bindSaved(null);setSaved(hasSavedCloudSession(localStorage));setResumable(readCloudWrapped(localStorage)!==null);}
    })}>{forget}</button>}
   </div>
  </div>;

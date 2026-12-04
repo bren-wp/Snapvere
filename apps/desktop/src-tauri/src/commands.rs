@@ -3063,6 +3063,13 @@ pub async fn begin_cloud_copy_download(
 }
 
 #[tauri::command]
+pub fn revoke_cloud_copy_authority(window: tauri::WebviewWindow) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    cloud_copy::revoke_all();
+    Ok(())
+}
+
+#[tauri::command]
 pub fn stop_cloud_copy_session(
     window: tauri::WebviewWindow,
     session: String,

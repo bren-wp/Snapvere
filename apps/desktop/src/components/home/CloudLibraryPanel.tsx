@@ -79,6 +79,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     const epoch=++generation.current;
     const outcome=await disconnectCloudSession(localStorage,expected,revoke&&deviceSession?()=>cloudAccountChange("session_logout",secret,{},AbortSignal.timeout(10000)):null,()=>{
       active.current?.abort();active.current=null;cloudActiveSession.clear();savedBinding.current=null;token.current="";
+      void ipc.revokeCloudCopyAuthority().catch(()=>{});
       setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setExpiresAt(null);setBusy(false);setSyncRunning(false);setProgress(0);setTotal(0);setMessage("");
     },record=>ipc.forgetCloudVaultRecord(record));
     if(generation.current===epoch){
@@ -155,7 +156,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     {(!connected||view==="security"||view==="subscription"||view==="devices")&&open&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved} onSessionInvalidated={()=>void signOut(false)}/>}
-    {open&&(view==="login"||view==="security")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
+    {open&&(view==="login"||view==="security")&&<CloudSessionMemory supported={rememberSupported} language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;try{setHasSaved(hasSavedCloudSession(localStorage));}catch{setHasSaved(true);}}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">

@@ -425,3 +425,14 @@ test("Linux keyring marker is never a bearer and failed OS cleanup cannot resume
  await assert.rejects(rememberCloudSession(store,token,true,async()=>{abort.abort();return marker;},abort.signal,async value=>{assert.equal(value,marker);cleaned=true;}),{name:"AbortError"});
  assert.equal(cleaned,true);assert.equal(data.size,0);
 });
+
+test("Remote revocation starts even while the system vault is locked",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const marker="secret-service-v1:"+"b".repeat(32);
+ store.setItem(CLOUD_SESSION_KEY,marker);
+ let clear=false,remote=false,release;
+ const pending=disconnectCloudSession(store,marker,async()=>{assert.equal(clear,true);remote=true;},()=>{clear=true;},()=>new Promise(resolve=>{release=resolve;}));
+ await Promise.resolve();
+ assert.equal(clear,true);assert.equal(remote,true);assert.equal(readCloudWrapped(store),null);
+ release();assert.deepEqual(await pending,{revoked:true,forgotten:true,storageFailed:false});
+});
