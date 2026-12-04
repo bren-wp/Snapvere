@@ -47,7 +47,8 @@ for clause in ("Commercial license agreement", "Permitted use",
                "Existing MIT and third-party licenses", "Warranties and liability"):
     assert clause.lower() in page.lower(), f"Missing published license clause: {clause}"
 assert "/license/" in (SITE / "sitemap.xml").read_text(encoding="utf-8")
-for name in ("index.html", "download/index.html", "privacy/index.html"):
+for name in ("index.html", "download/index.html", "download/tauri/index.html",
+             "download/legacy/index.html", "privacy/index.html"):
     assert 'href="/license/"' in (SITE / name).read_text(encoding="utf-8"), name
 settings_source = (APP / "src/windows/Settings.tsx").read_text(encoding="utf-8")
 assert "https://snapvere.com/license/" in settings_source

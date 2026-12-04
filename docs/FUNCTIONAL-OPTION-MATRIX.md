@@ -294,3 +294,9 @@ No duplicate deletion, schema migration or new dependency. Cursor is scope-bound
 | Save As | commands::save_image_as, pro_batch::publish_exclusively | existing staged_inode_has_no_name_and_collision_never_replaces_user_data / source_overwrite_is_rejected_and_only_whitelisted_media_exports | No overwrite, including original path; native CI pending |
 
 Project snapshots store bounded editable layer JSON only (one explicitly saved snapshot per source in local webview storage). No image bytes, thumbnails, or server sync. This is not a portable native project database or a backup; a moved/modified source, webview data reset, quota or incompatible pixel decode can prevent reopening. No encryption or cross-window transaction claim. Full native video editing, image transforms, handles/grouping, native project store and actual exported-media acceptance remain open. No new dependencies or data migration.
+
+## 2026-12-04 — PR #81 public distribution remediation
+
+- Exact prior failure: [frontend job 145212329960](https://github.com/bren-wp/Snapvere/actions/runs/47382000291/job/145212329960), `check_public_distribution.py` rejected the absolute license href in download/index.html.
+- Canonical root-relative license navigation restored in all three download templates; existing assertion retained and extended to the Tauri and legacy routes. Sitemap includes canonical download and legacy routes (the Tauri alias has the current download canonical).
+- Existing CSP headers and hashes unchanged; no inline script changed. Earlier MIT grants and third-party rights preserved. Release candidate 1.0.9 requires successful exact-HEAD and post-merge CI; latest published release remains 1.0.8 at inspection. No physical QA or package publication claimed.
