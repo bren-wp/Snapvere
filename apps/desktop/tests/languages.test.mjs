@@ -274,10 +274,10 @@ test("help candidates contain every key for all twelve additional languages", ()
   }
 });
 
-test("feedback candidates cover the staged first nineteen messages for all additional languages", () => {
+test("feedback candidates cover every message for all additional languages", () => {
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-feedback-candidates.json",import.meta.url),"utf8"));
   assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(draft.keys,[...FEEDBACK_KEYS.slice(0,19)]);
+  assert.deepEqual(draft.keys,[...FEEDBACK_KEYS]);
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
   for(const [code,values] of Object.entries(draft.locales)){
     assert.equal(normalizeLanguage(code),"en");
