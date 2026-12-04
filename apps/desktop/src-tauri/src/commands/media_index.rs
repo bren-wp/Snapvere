@@ -40,7 +40,9 @@ fn begin_page(
     {
         return Err("Invalid or outdated index continuation; restart indexing".into());
     }
-    expected.take().ok_or("Index continuation unavailable".into())
+    expected
+        .take()
+        .ok_or("Index continuation unavailable".into())
 }
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024 * 1024;

@@ -95,11 +95,7 @@ struct PreparedStill {
     extension: &'static str,
 }
 
-fn prepare_still(
-    mut source: fs::File,
-    size: u64,
-    dir: &Path,
-) -> Result<PreparedStill, String> {
+fn prepare_still(mut source: fs::File, size: u64, dir: &Path) -> Result<PreparedStill, String> {
     let format = probe_format(&mut source, size)?.ok_or("Unsupported image format")?;
     let (ext, limit) = match format {
         image::ImageFormat::Png => ("png", MAX_PNG_IMPORT_BYTES),
@@ -140,7 +136,10 @@ fn prepare_still(
     })
 }
 
-fn decode_still(file: &mut fs::File, format: image::ImageFormat) -> Result<image::RgbaImage, String> {
+fn decode_still(
+    file: &mut fs::File,
+    format: image::ImageFormat,
+) -> Result<image::RgbaImage, String> {
     let limits = || {
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(256 * 1024 * 1024);
@@ -177,8 +176,7 @@ fn register_still(
         extension: ext,
     } = prepared;
     let state = app.state::<AppState>();
-    let (name, destination) =
-        crate::media_journal::reserve_media_path(&lock(&state.db), dir, ext)?;
+    let (name, destination) = crate::media_journal::reserve_media_path(&lock(&state.db), dir, ext)?;
     let mut shot = Screenshot {
         id: Uuid::new_v4().to_string(),
         file_path: destination.to_str().ok_or("Invalid media path")?.to_owned(),
@@ -260,13 +258,12 @@ mod tests {
         });
         for (format, expected_extension) in [(ImageFormat::Png, "png"), (ImageFormat::Jpg, "jpg")] {
             let bytes = capture::encode(&image, format, 92).unwrap();
-            let path = folder.path().join(format!("original-{expected_extension}.bin"));
+            let path = folder
+                .path()
+                .join(format!("original-{expected_extension}.bin"));
             fs::write(&path, &bytes).unwrap();
-            let (file, size) = crate::pinned_directory::open_bounded_source(
-                &path,
-                MAX_PNG_IMPORT_BYTES,
-            )
-            .unwrap();
+            let (file, size) =
+                crate::pinned_directory::open_bounded_source(&path, MAX_PNG_IMPORT_BYTES).unwrap();
             let mut prepared = prepare_still(file, size, folder.path()).unwrap();
             assert_eq!(prepared.extension, expected_extension);
             assert_eq!(prepared.preview.dimensions(), image.dimensions());
