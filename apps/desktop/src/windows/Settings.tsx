@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import BrandNotice from "../components/BrandNotice";
-import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info } from "lucide-react";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -64,6 +64,8 @@ export default function Settings() {
   const [autostartBusy, setAutostartBusy] = useState(true);
   const [captureHotkeyActive, setCaptureHotkeyActive] = useState<string | null>(null);
   const [hotkeyRegistrationChecked, setHotkeyRegistrationChecked] = useState(false);
+  const hotkeyOperation = useRef(false);
+  const [hotkeyBusy, setHotkeyBusy] = useState(false);
   const printHelp = printScreenCopy(language);
   const [notice, setNotice] = useState<string | null>(null);
   const [platform, setPlatform] = useState<PlatformCapabilities | null>(null);
@@ -95,7 +97,6 @@ export default function Settings() {
   useEffect(() => {
     (async () => {
       const st = await load("settings.json", { autoSave: true, defaults: {} });
-      setStore(st);
       // Parallel, bounded reads: a bad/old settings.json must not break the UI.
       const values = await Promise.all(
         (Object.keys(DEFAULTS) as (keyof AppSettings)[]).map(async (key) => [key, await st.get(key)] as const),
@@ -111,7 +112,9 @@ export default function Settings() {
       } catch {
         /* noop */
       }
+      // Publish the store only with the loaded settings, never with defaults.
       setS(loaded);
+      setStore(st);
       try {
         setAutostart(await isEnabled());
       } catch (error) {
@@ -170,6 +173,9 @@ export default function Settings() {
   // Save a hotkey only after the operating system has accepted it. On failure,
   // the native service attempts to restore the previous binding.
   const applyHotkey = async (key: "hotkey" | "recordHotkey", accelerator: string) => {
+    if (!store || hotkeyOperation.current) return;
+    hotkeyOperation.current = true;
+    setHotkeyBusy(true);
     setStatus(null);
     try {
       if (key === "hotkey") await ipc.updateHotkey(accelerator);
@@ -190,6 +196,9 @@ export default function Settings() {
         if (previous) setS((state) => ({ ...state, [key]: prettyAccel(previous) }));
       }
       setNotice(`${t("Shortcut was not changed:")} ${String(error)}`);
+    } finally {
+      hotkeyOperation.current = false;
+      setHotkeyBusy(false);
     }
   };
 
@@ -371,6 +380,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Screenshot shortcut")}
                 value={s.hotkey}
+                disabled={!store || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("hotkey", accel)}
               />
             </Row>
@@ -385,7 +395,7 @@ export default function Settings() {
                 </p>
                 <button
                   type="button"
-                  disabled={!hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
+                  disabled={!store || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
                   onClick={() => void applyHotkey("hotkey", "PrintScreen")}
                   className="rounded-lg border border-border px-3 py-2 font-medium text-text hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -401,6 +411,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Recording shortcut")}
                 value={s.recordHotkey}
+                disabled={!store || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("recordHotkey", accel)}
               />
             </Row>

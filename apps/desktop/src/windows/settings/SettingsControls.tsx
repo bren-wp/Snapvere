@@ -66,7 +66,7 @@ export function Segmented({ value, options, onChange, disabledValues = [] }: { v
  * interno (klasično za `Fn`), ovdje NE stigne nijedan event — i to korisniku
  * eksplicitno kažemo umjesto da polje šuti.
  */
-export function HotkeyInput({ label, value, onChange }: { label: string; value: string; onChange: (accel: string) => void }) {
+export function HotkeyInput({ label, value, onChange, disabled = false }: { label: string; value: string; onChange: (accel: string) => void; disabled?: boolean }) {
   const { t } = useLanguage();
   const [capturing, setCapturing] = useState(false);
   const [silent, setSilent] = useState(false);
@@ -85,11 +85,21 @@ export function HotkeyInput({ label, value, onChange }: { label: string; value: 
     <div className="flex flex-col items-end gap-1">
       <input
         readOnly
+        disabled={disabled}
         aria-label={label}
         value={capturing ? t("Press a combination…") : value}
         onFocus={() => setCapturing(true)}
         onBlur={() => setCapturing(false)}
         onKeyDown={(e) => {
+          // Plain Tab and Shift+Tab remain keyboard navigation; modified
+          // shortcuts such as Ctrl+Tab remain available for registration.
+          if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+          if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault();
+            setCapturing(false);
+            e.currentTarget.blur();
+            return;
+          }
           e.preventDefault();
           setSilent(false);
           const accel = buildAccelerator(e);

@@ -65,3 +65,15 @@ test("recording duration selector has one manual-stop option and settings sectio
   assert.match(source,/<PrivacySettings /);
   assert.match(source,/<AboutSettings /);
 });
+
+test("settings expose the store only after loading saved values and serialize hotkey changes", async () => {
+  const {readFileSync}=await import("node:fs");
+  const source=readFileSync(new URL("../src/windows/Settings.tsx",import.meta.url),"utf8");
+  const controls=readFileSync(new URL("../src/windows/settings/SettingsControls.tsx",import.meta.url),"utf8");
+  assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
+  assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
+  assert.match(source,/if \(!store \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
+  assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
+  assert.match(controls,/if \(e.key === "Escape"/);
+});
