@@ -16,6 +16,7 @@ import {
   missingCoreTranslations,
   normalizeLanguage,
   translate,
+  translationEntry,
 } from "../src/lib/i18n.ts";
 
 test("English is the stable default and exactly 12 unique locales are offered", () => {
@@ -65,7 +66,8 @@ test("catalog has unique keys and complete translations for every selected langu
   assert.deepEqual(missingCoreTranslations(), []);
   for (const { code } of LANGUAGES) {
     for (const source of ALL_TRANSLATION_KEYS) {
-      assert.ok(translate(code, source).trim(), `Empty translation: ${code}: ${source}`);
+      assert.ok(translationEntry(code, source)?.trim(), `Missing raw translation: ${code}: ${source}`);
+      assert.equal(translate(code, source), translationEntry(code, source));
       if (code !== "en") assert.ok(hasTranslationKey(source));
     }
   }
@@ -215,4 +217,14 @@ test("recording startup and no-frame failures have actionable localized text", (
       if (code !== "en") assert.notEqual(translate(code, key), key);
     }
   }
+});
+
+test("raw translation entries never report fallback as completed localization", () => {
+  for (const {code} of LANGUAGES) {
+    assert.equal(translationEntry(code, "Uncatalogued message"), undefined);
+    assert.equal(translate(code, "Uncatalogued message"), "Uncatalogued message");
+    assert.equal(translationEntry(code, "__proto__"), undefined);
+  }
+  for (const code of ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"])
+    assert.equal(normalizeLanguage(code), "en", "Unfinished locale must not enter production picker");
 });

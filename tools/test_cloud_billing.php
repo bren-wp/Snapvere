@@ -147,3 +147,30 @@ try {
     rmdir($directory);
 }
 echo "Scheduled billing recovery, retry safety and binding/mode isolation PASS\n";
+
+// Writer and reader must enforce the same byte and nesting constraints.
+// A rejected oversized update must never replace a previously valid state.
+$directory=sys_get_temp_dir().'/snapvere-record-bound-'.bin2hex(random_bytes(16));
+check(mkdir($directory,0700));
+try {
+    $path=$directory.'/valid.json';
+    $payload=['value'=>str_repeat('a',CLOUD_MAX_RECORD_BYTES-strlen('{"value":""}'))];
+    cloud_write_json($path,$payload);
+    check(filesize($path)===CLOUD_MAX_RECORD_BYTES&&cloud_json_file($path)===$payload);
+    $oversized=$directory.'/oversized.json';
+    try { cloud_write_json($oversized,['value'=>$payload['value'].'a']); throw new LogicException('Oversized record accepted'); }
+    catch (RuntimeException $error) { check($error->getMessage()==='Cloud record capacity exceeded'); }
+    check(!file_exists($oversized)&&cloud_json_file($path)===$payload);
+    file_put_contents($oversized,json_encode(['value'=>$payload['value'].'a'],JSON_THROW_ON_ERROR));
+    try { cloud_json_file($oversized); throw new LogicException('Oversized read accepted'); }
+    catch (RuntimeException $error) {}
+    $nested=[];for($i=0;$i<13;$i++) $nested=['nested'=>$nested];
+    $deep=$directory.'/deep.json';
+    try { cloud_write_json($deep,$nested); throw new LogicException('Excess nesting accepted'); }
+    catch (JsonException $error) {}
+    check(!file_exists($deep));
+} finally {
+    foreach (glob($directory.'/*') as $path) unlink($path);
+    rmdir($directory);
+}
+echo "Cloud bounded record read/write consistency PASS\n";

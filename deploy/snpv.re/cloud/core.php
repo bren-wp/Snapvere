@@ -4,6 +4,7 @@ declare(strict_types=1);
 const CLOUD_MAX_FILE = 2147483648;
 const CLOUD_MAX_FILES = 1000;
 const CLOUD_HEADROOM = 67108864;
+const CLOUD_MAX_RECORD_BYTES = 16384;
 
 function cloud_root(): string {
     $configured = getenv('SNAPVERE_CLOUD_STORAGE');
@@ -28,11 +29,14 @@ function cloud_id(string $id): bool {
     return preg_match('/\A[0-9a-f]{32}\z/D', $id) === 1;
 }
 function cloud_json_file(string $path): array {
-    if (is_link($path) || !is_file($path) || filesize($path) > 16384) {
+    // Enforce the limit on the read itself, not just a cached stat.
+    clearstatcache(true,$path);
+    if (is_link($path) || !is_file($path) || filesize($path) > CLOUD_MAX_RECORD_BYTES) {
         throw new RuntimeException('Invalid cloud record');
     }
-    $raw = file_get_contents($path);
-    if (!is_string($raw)) throw new RuntimeException('Cannot read cloud record');
+    $raw = file_get_contents($path,false,null,0,CLOUD_MAX_RECORD_BYTES+1);
+    if (!is_string($raw)||strlen($raw)>CLOUD_MAX_RECORD_BYTES)
+        throw new RuntimeException('Cannot read cloud record');
     $data = json_decode($raw, true, 12, JSON_THROW_ON_ERROR);
     if (!is_array($data)) throw new RuntimeException('Invalid cloud record');
     return $data;
@@ -47,11 +51,16 @@ function cloud_write_all($file, string $bytes): void {
     }
 }
 function cloud_write_json(string $path, array $data): void {
+    // Never publish a state that the corresponding reader cannot reopen.
+    // Validate before creating a temporary file or reserving a record name.
+    $encoded=json_encode($data,JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,12);
+    if (strlen($encoded)>CLOUD_MAX_RECORD_BYTES)
+        throw new RuntimeException('Cloud record capacity exceeded');
     $file = fopen($path, 'xb');
     if (!$file) throw new RuntimeException('Cloud record collision');
     try {
         if (!chmod($path, 0600)) throw new RuntimeException('Cloud permissions failed');
-        cloud_write_all($file, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        cloud_write_all($file, $encoded);
         if (!fflush($file) || !fsync($file)) throw new RuntimeException('Cloud sync failed');
     } finally { fclose($file); }
 }
