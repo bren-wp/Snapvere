@@ -109,10 +109,9 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      </form>
     </section>}
    </div>:<div className="space-y-2">
-    <label className="block">{accountLabel}<input className={field} readOnly value={accountId} onFocus={event=>event.currentTarget.select()}/></label>
-    <CloudDevicesPanel language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>
-    <CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} deviceSession={deviceSession} execute={execute}/>
-    {!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
+    {mode==="devices"&&<CloudDevicesPanel language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>}
+    {mode==="subscription"&&<CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} deviceSession={deviceSession} execute={execute}/>}
+    {mode==="security"&&!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");
        await cloudAccountChange("recovery_setup",token,{code:fresh,previous:old},signal);setRecovery("");setRecoverySaved(false);report(recoverySetup+" ✓");

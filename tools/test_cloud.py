@@ -765,7 +765,13 @@ with tempfile.TemporaryDirectory() as directory:
         assert modern["password"] not in json.dumps(modern_record) and modern_code not in json.dumps(modern_record)
         identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"8f"*32})
         assert json.loads(call("account",token="8f"*32))["deviceSession"]
+        profile=json.loads(call("account_profile",token="8f"*32))
+        assert profile["account"]==draft and profile["email"]==modern["email"] and profile["deviceSession"]
+        assert profile["quota"]==8192 and profile["used"]==0 and profile["consent"]=={"version":consent["version"],"acceptedAt":consent["acceptedAt"]}
+        assert set(profile)=={"account","deviceSession","sessionExpires","email","emailVerifiedAt","quota","used","uploadAllowed","hasSubscription","mfaEnabled","recoveryEnabled","consent"}
+        call("account_profile",token="00"*32,expected=401)
         call("session_logout","POST","8f"*32)
+        call("account_profile",token="8f"*32,expected=401)
         # Email-only reset never exposes account identifiers. The verified
         # mailbox and code authorize the change, with MFA if configured.
         unknown_reset=identity_request("email_password_reset_request",{"email":"missing-reset@example.invalid"})

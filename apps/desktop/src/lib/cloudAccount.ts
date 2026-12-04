@@ -130,10 +130,10 @@ export async function cloudLinkChange(token:string,id:string,create:boolean,sign
 }
 
 export class CloudSessionUnauthorized extends Error {}
-async function readAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch){
+async function readAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch,action:"account"|"account_profile"="account"){
   if(!validCloudSecret(token))throw new Error("Invalid account authorization");
   signal.throwIfAborted();
-  const response=await transport(ENDPOINT+"?action=account",{method:"GET",headers:{Authorization:"Bearer "+token},
+  const response=await transport(ENDPOINT+"?action="+action,{method:"GET",headers:{Authorization:"Bearer "+token},
     signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
   if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
     await response.body?.cancel().catch(()=>{});
@@ -148,7 +148,7 @@ async function readAccountStatus(token:string,signal:AbortSignal,transport:typeo
   if(typeof result?.account!=="string"||!validCloudAccount(result.account))throw new Error("Invalid account identity");
   if(typeof result.deviceSession!=="boolean")throw new Error("Invalid account session type");
   signal.throwIfAborted();
-  return result as {account:string;deviceSession:boolean;sessionExpires?:unknown};
+  return result as {account:string;deviceSession:boolean;sessionExpires?:unknown}&Record<string,unknown>;
 }
 export async function cloudAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch=fetch){
   const {account,deviceSession}=await readAccountStatus(token,signal,transport);
@@ -160,6 +160,25 @@ export async function cloudSessionStatus(token:string,signal:AbortSignal,transpo
     throw new Error("Invalid device session expiry");
   if(deviceSession&&Number(sessionExpires)*1000<=Date.now())throw new CloudSessionUnauthorized("Cloud session expired");
   return {account,deviceSession,expiresAt:deviceSession?Number(sessionExpires)*1000:null};
+}
+export type CloudAccountProfile={email:string|null;emailVerifiedAt:number|null;quota:number;used:number;uploadAllowed:boolean;hasSubscription:boolean;mfaEnabled:boolean;recoveryEnabled:boolean;consent:{version:string;acceptedAt:number}|null};
+export async function cloudAccountProfile(token:string,account:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudAccountProfile>{
+  const result=await readAccountStatus(token,signal,transport,"account_profile");
+  const {email,emailVerifiedAt,quota,used,uploadAllowed,hasSubscription,mfaEnabled,recoveryEnabled,consent}=result;
+  const natural=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+  const date=(v:unknown):v is number=>natural(v)&&v>0&&v<=253402300799;
+  if(result.account!==account||!natural(quota)||quota<1||!natural(used)
+    ||typeof uploadAllowed!=="boolean"||typeof hasSubscription!=="boolean"||typeof mfaEnabled!=="boolean"||typeof recoveryEnabled!=="boolean"
+    ||!(email===null&&emailVerifiedAt===null||typeof email==="string"&&email.length<=254&&email.includes("@")&&date(emailVerifiedAt)))
+    throw new Error("Invalid account profile");
+  let receipt:CloudAccountProfile["consent"]=null;
+  if(consent!==null){
+    if(!consent||typeof consent!=="object"||Array.isArray(consent))throw new Error("Invalid consent record");
+    const value=consent as Record<string,unknown>;
+    if(typeof value.version!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(value.version)||!date(value.acceptedAt))throw new Error("Invalid consent record");
+    receipt={version:value.version,acceptedAt:value.acceptedAt};
+  }
+  return {email:email as string|null,emailVerifiedAt:emailVerifiedAt as number|null,quota,used,uploadAllowed,hasSubscription,mfaEnabled,recoveryEnabled,consent:receipt};
 }
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;

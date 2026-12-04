@@ -1,6 +1,26 @@
 // Snapvere by Brendigo
 import type {Language} from "./i18n";
-export type CloudWorkspaceMode="cloud"|"login"|"register"|"account"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify"|"reset"|"reset-mfa"|"legacy-reset";
+export type CloudAccountSection="account"|"profile"|"cloud"|"storage"|"subscription"|"security"|"devices"|"backup"|"privacy";
+export type CloudWorkspaceMode=CloudAccountSection|"login"|"register"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify"|"reset"|"reset-mfa"|"legacy-reset";
+const accountSections:readonly CloudAccountSection[]=["account","profile","cloud","storage","subscription","security","devices","backup","privacy"];
+export const isCloudAccountSection=(mode:CloudWorkspaceMode):mode is CloudAccountSection=>accountSections.includes(mode as CloudAccountSection);
+const centerCopy:Record<Language,readonly [string,string,string,string,string,string,string,string,string,string,string]>={
+ en:["My account","Overview","Profile","Cloud library","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy","Sign out"],
+ hr:["Moj račun","Pregled","Profil","Cloud biblioteka","Pohrana","Pretplata","Sigurnost","Povezani uređaji","Sigurnosno kopiranje i sinkronizacija","Privatnost","Odjava"],
+ de:["Mein Konto","Übersicht","Profil","Cloud-Bibliothek","Speicher","Abonnement","Sicherheit","Verbundene Geräte","Sicherung und Synchronisierung","Datenschutz","Abmelden"],
+ es:["Mi cuenta","Resumen","Perfil","Biblioteca Cloud","Almacenamiento","Suscripción","Seguridad","Dispositivos conectados","Copia y sincronización","Privacidad","Cerrar sesión"],
+ fr:["Mon compte","Vue d’ensemble","Profil","Bibliothèque Cloud","Stockage","Abonnement","Sécurité","Appareils connectés","Sauvegarde et synchronisation","Confidentialité","Se déconnecter"],
+ it:["Il mio account","Panoramica","Profilo","Libreria Cloud","Archiviazione","Abbonamento","Sicurezza","Dispositivi connessi","Backup e sincronizzazione","Privacy","Esci"],
+ pt:["A minha conta","Visão geral","Perfil","Biblioteca Cloud","Armazenamento","Subscrição","Segurança","Dispositivos ligados","Cópia e sincronização","Privacidade","Terminar sessão"],
+ nl:["Mijn account","Overzicht","Profiel","Cloudbibliotheek","Opslag","Abonnement","Beveiliging","Verbonden apparaten","Back-up en synchronisatie","Privacy","Afmelden"],
+ pl:["Moje konto","Przegląd","Profil","Biblioteka Cloud","Pamięć","Subskrypcja","Bezpieczeństwo","Połączone urządzenia","Kopia i synchronizacja","Prywatność","Wyloguj się"],
+ cs:["Můj účet","Přehled","Profil","Knihovna Cloud","Úložiště","Předplatné","Zabezpečení","Připojená zařízení","Záloha a synchronizace","Soukromí","Odhlásit se"],
+ sk:["Môj účet","Prehľad","Profil","Knižnica Cloud","Úložisko","Predplatné","Zabezpečenie","Pripojené zariadenia","Záloha a synchronizácia","Súkromie","Odhlásiť sa"],
+ sl:["Moj račun","Pregled","Profil","Knjižnica Cloud","Shramba","Naročnina","Varnost","Povezane naprave","Varnostno kopiranje in sinhronizacija","Zasebnost","Odjava"]
+};
+export const cloudCenterTitle=(language:Language)=>centerCopy[language][0];
+export const cloudCenterSignOut=(language:Language)=>centerCopy[language][10];
+export const cloudCenterSections=(language:Language)=>accountSections.map((mode,index)=>[mode,centerCopy[language][index+1]] as const);
 const copy:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
  en:["Account","Sign in","Create account","Forgot password?","Account recovery","Two-factor authentication","Sign in with account ID","Remember me","Signed in, but this device could not be remembered."],
  hr:["Račun","Prijava","Izradi račun","Zaboravljena lozinka?","Oporavak računa","Dvofaktorska autentifikacija","Prijava pomoću ID-a računa","Zapamti me","Prijava je uspjela, ali uređaj nije moguće zapamtiti."],

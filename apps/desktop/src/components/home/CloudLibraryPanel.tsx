@@ -6,7 +6,8 @@ import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
 import CloudAccountPanel from "./CloudAccountPanel";
-import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudLegacyResetTitle,cloudRememberFailure,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
+import CloudAccountOverview from "./CloudAccountOverview";
+import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudLegacyResetTitle,cloudRememberFailure,cloudCenterSections,cloudCenterSignOut,isCloudAccountSection,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
 import {cloudSessionStatus,CloudSessionUnauthorized,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
@@ -43,7 +44,7 @@ const logoutLabels:Record<Language,readonly [string,string]>={
 export const cloudLibraryTitle = (language: Language) => labels[language][0];
 
 export default function CloudLibraryPanel({language,disabled,items,open,mode="login",onModeChange,onConnectedChange,onOperationChange}:{language:Language;disabled:boolean;items:Screenshot[];open:boolean;mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;onConnectedChange?:(connected:boolean)=>void;onOperationChange?:(running:boolean)=>void}){
-  const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
+  const [title,access,load,download,stop,,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
   const token=useRef(""),active=useRef<AbortController|null>(null),savedBinding=useRef<string|null>(null),generation=useRef(0);
@@ -135,10 +136,10 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   const [accountTitle,signInTitle]=cloudAccountTitles(language);
   const blocked=busy||disabled||syncRunning;
-  const view=connected?(mode==="cloud"?"cloud":"account"):(mode==="cloud"||mode==="account"?"login":mode);
+  const view=connected?(isCloudAccountSection(mode)?mode:"account"):(isCloudAccountSection(mode)?"login":mode);
   const navigate=(next:CloudWorkspaceMode)=>{if(!blocked){setMessage("");setInput("");onModeChange(next);}};
   const destinations:readonly [CloudWorkspaceMode,string][]=connected
-    ? [["account",accountTitle],["cloud",title]]
+    ? cloudCenterSections(language)
     : view==="login" ? [["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)]]
     : view==="register" ? [["login",signInTitle],["recovery",cloudPasswordRecoveryTitle(language)]]
     : view==="recovery" ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
@@ -150,10 +151,11 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+    {connected&&open&&(view==="account"||view==="profile"||view==="storage"||view==="subscription"||view==="security"||view==="privacy")&&<CloudAccountOverview key={accountId+":"+view} language={language} mode={view} token={token.current} accountId={accountId} disabled={blocked} execute={run}/>}
+    {(!connected||view==="security"||view==="subscription"||view==="devices")&&(open||connected)&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved}/>}
-    {((view==="login"&&open)||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
+    {((view==="login"&&open)||view==="security")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">
@@ -168,11 +170,11 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
         const media=await listCloudMedia(token.current,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
         signal.throwIfAborted();setFiles(media);
       })}>{load}</button>}
-      {connected&&<button type="button" className={button} onClick={()=>void signOut()}>{disconnect}</button>}
+      {connected&&<button type="button" className={button} onClick={()=>void signOut()}>{cloudCenterSignOut(language)}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
+    {connected&&view==="backup"&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} deviceSession={deviceSession} onRunning={setSyncRunning}/>}
     {connected&&view==="cloud"&&<section aria-label={title}>
-    {connected&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} deviceSession={deviceSession} onRunning={setSyncRunning}/>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>

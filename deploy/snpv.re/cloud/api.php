@@ -85,7 +85,7 @@ try {
     if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
     $current=cloud_session_current($access,$auth);
-    if ($current!==null && !in_array($action,['account','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
+    if ($current!==null && !in_array($action,['account','account_profile','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
         cloud_reply(403,['error'=>'Primary account access required']);
     if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);
     if ($action==='session_logout' && $method==='POST') {
@@ -107,6 +107,29 @@ try {
         cloud_reply(200,['updated'=>true]);
     }
     $quota = $access['quota'];
+    if ($action === 'account_profile' && $method === 'GET') {
+        // Explicit read-only projection of the caller's own account. Never
+        // return password hashes, bearer hashes, MFA secrets or recovery codes.
+        $identity=$access['identity'] ?? null;
+        $consent=$access['registrationConsent'] ?? null;
+        if ($identity!==null && (!is_array($identity)||!cloud_identity_mailbox($identity['email'] ?? null)
+            ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1))
+            throw new RuntimeException('Invalid verified identity');
+        if ($consent!==null && (!is_array($consent)||!is_string($consent['version'] ?? null)
+            ||!preg_match('/\A[A-Za-z0-9._-]{1,64}\z/D',$consent['version'])
+            ||!is_string($consent['digest'] ?? null)||!preg_match('/\A[0-9a-f]{64}\z/D',$consent['digest'])
+            ||!is_int($consent['acceptedAt'] ?? null)||$consent['acceptedAt']<1))
+            throw new RuntimeException('Invalid consent record');
+        cloud_reply(200,[
+            'account'=>$auth['account'],
+            'deviceSession'=>$current!==null,'sessionExpires'=>$current['expires'] ?? null,
+            'email'=>$identity['email'] ?? null,'emailVerifiedAt'=>$identity['verifiedAt'] ?? null,
+            'quota'=>$quota,'used'=>cloud_usage($directory),'uploadAllowed'=>cloud_upload_allowed($access),
+            'hasSubscription'=>isset($access['billing']['subscription']),
+            'mfaEnabled'=>cloud_mfa_record($access)!==null,'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
+            'consent'=>$consent===null ? null : ['version'=>$consent['version'],'acceptedAt'=>$consent['acceptedAt']]
+        ]);
+    }
     if ($action === 'account' && $method === 'GET') cloud_reply(200, [
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
         'uploadAllowed'=>cloud_upload_allowed($access),

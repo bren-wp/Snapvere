@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -380,4 +380,16 @@ test("Verified device expiry is required and server revocation is distinguishabl
  await assert.rejects(cloudSessionStatus(token,signal,response({account,deviceSession:true,sessionExpires:1})),CloudSessionUnauthorized);
  await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:401})),CloudSessionUnauthorized);
  await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:503})),/Account unavailable/);
+});
+
+ test("Read-only account projection is account-bound, validated, and omits credential material",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const data={account,deviceSession:true,sessionExpires:Math.floor(Date.now()/1000)+3600,email:"account@example.invalid",emailVerifiedAt:1700000000,quota:8192,used:512,uploadAllowed:true,hasSubscription:false,mfaEnabled:true,recoveryEnabled:false,consent:{version:"v1",acceptedAt:1700000000}};
+ const transport=async(url,options)=>{assert.match(url,/action=account_profile$/);assert.equal(options.headers.Authorization,"Bearer "+token);return new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});};
+ const result=await cloudAccountProfile(token,account,signal,transport);
+ assert.equal(result.email,data.email);assert.equal(result.used,512);assert.deepEqual(result.consent,data.consent);assert.equal("account" in result,false);
+ await assert.rejects(cloudAccountProfile(token,"b".repeat(32),signal,transport),/Invalid account profile/);
+ for(const invalid of [{used:-1},{emailVerifiedAt:null},{consent:{version:"v1",acceptedAt:-1}}]){
+   await assert.rejects(cloudAccountProfile(token,account,signal,async()=>new Response(JSON.stringify({...data,...invalid}),{headers:{"Content-Type":"application/json"}})),/Invalid/);
+ }
 });
