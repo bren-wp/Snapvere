@@ -89,6 +89,32 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_device_security($root,$auth,$access,$current,$action);
     }
+    // A device bearer alone cannot access invoices or create a payment session.
+    // Proof is checked and any one-time MFA factor consumed under the account
+    // lock before contacting Stripe; no elevation token is issued.
+    if (in_array($action,['device_billing_status','device_billing_refresh','device_billing_checkout','device_billing_portal'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        $body=cloud_identity_body();
+        $access=cloud_mfa_budget($directory,$access);
+        if (!cloud_mfa_password($access,$body['password'] ?? null)
+            ||($next=cloud_mfa_factor($auth['account'],$access,$body['mfa'] ?? null,time()))===null)
+            cloud_reply(401,['error'=>'Security authorization failed']);
+        unset($next['mfaBudget'],$next['kind']);
+        cloud_write_access($directory,$next);
+        $billing=cloud_billing_config();
+        if ($action!=='device_billing_status') {
+            if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
+            if ($action==='device_billing_checkout') cloud_billing_checkout($billing,$auth);
+            if ($action==='device_billing_portal') cloud_billing_portal($billing,$auth);
+            $next=cloud_billing_reconcile($billing,$directory,$auth['account'],$next);
+        }
+        cloud_reply(200,[
+            'account'=>$auth['account'],'deviceSession'=>true,'quota'=>$next['quota'],'expires'=>$next['expires'],
+            'uploadAllowed'=>cloud_upload_allowed($next),'billingAvailable'=>$billing!==null,
+            'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next)
+        ]);
+    }
     if ($current!==null && !in_array($action,['account','account_profile','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
         cloud_reply(403,['error'=>'Primary account access required']);
     if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);

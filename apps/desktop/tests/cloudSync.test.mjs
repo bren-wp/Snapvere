@@ -215,7 +215,7 @@ test("Cloud retries are bounded, abortable, and do not retry permanent integrity
  assert.equal(calls,1);
 });
 
-import {readCloudBilling,refreshCloudBilling,cloudBillingLink} from "../src/lib/cloudBilling.ts";
+import {readCloudBilling,refreshCloudBilling,cloudBillingLink,readDeviceBilling,deviceBillingLink} from "../src/lib/cloudBilling.ts";
 test("Desktop billing uses primary account projection and strict hosted payment origin",async()=>{
  const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
  const data={account,deviceSession:false,quota:8192,expires:1,uploadAllowed:false,billingAvailable:true,hasSubscription:true,billingSummary:{checkedAt:1700000000,status:"active",cancelAtPeriodEnd:false,invoice:{status:"paid",currency:"eur",amountPaid:1200,amountDue:1200,created:1700000000}}};
@@ -435,4 +435,19 @@ test("Remote revocation starts even while the system vault is locked",async()=>{
  await Promise.resolve();
  assert.equal(clear,true);assert.equal(remote,true);assert.equal(readCloudWrapped(store),null);
  release();assert.deepEqual(await pending,{revoked:true,forgotten:true,storageFailed:false});
+});
+
+test("Device billing is explicitly scoped and requires proof, not primary credentials",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal,proof={password:"valid test password",mfa:"123456"};
+ const data={account,deviceSession:true,quota:8192,expires:0,uploadAllowed:true,billingAvailable:true,hasSubscription:false,billingSummary:null};
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(options.headers.Authorization,"Bearer "+token);assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),proof);
+   return response(url.endsWith("device_billing_checkout")?{url:"https://checkout.stripe.com/c/pay/fixture"}:data);
+ };
+ assert.equal((await readDeviceBilling(token,account,proof,false,signal,transport)).account,account);
+ assert.equal(await deviceBillingLink(token,false,proof,signal,transport),"https://checkout.stripe.com/c/pay/fixture");
+ await assert.rejects(readDeviceBilling(token,account,{password:"short",mfa:""},false,signal,transport),/Invalid billing proof/);
+ await assert.rejects(readDeviceBilling(token,"b".repeat(32),proof,false,signal,transport),/Invalid billing account/);
+ await assert.rejects(deviceBillingLink(token,true,proof,signal,async()=>response({url:"https://example.invalid/"})),/Invalid hosted payment URL/);
 });

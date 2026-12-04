@@ -835,6 +835,11 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_b})
         recovery_code=os.urandom(32).hex()
         identity_request("device_recovery_setup",{"password":password,"code":recovery_code},modern_reset["token"],403)
+        identity_request("device_billing_status",{"password":password,"mfa":""},modern_reset["token"],403)
+        identity_request("device_billing_status",{"password":"incorrect test password","mfa":""},token_a,401)
+        billing_status=json.loads(identity_request("device_billing_status",{"password":password,"mfa":""},token_a))
+        assert billing_status["account"]==draft and billing_status["deviceSession"] and not billing_status["billingAvailable"]
+        identity_request("device_billing_checkout",{"password":password,"mfa":""},token_a,503)
         identity_request("device_recovery_setup",{"password":"incorrect test password","code":recovery_code},token_a,401)
         identity_request("device_recovery_setup",{"password":password,"code":recovery_code},token_a)
         identity_request("device_recovery_setup",{"password":password,"code":os.urandom(32).hex()},token_b,409)
@@ -859,6 +864,8 @@ with tempfile.TemporaryDirectory() as directory:
         token_d=os.urandom(32).hex()
         challenge=json.loads(identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_d}))
         identity_request("email_device_mfa",{"email":modern["email"],"challenge":challenge["challenge"],"token":token_d,"mfa":mfa_setup["codes"][0]})
+        identity_request("device_billing_status",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
+        identity_request("device_billing_status",{"password":password,"mfa":""},token_d,401)
         identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
         new_codes=json.loads(identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][1]},token_d))["codes"]
         assert len(new_codes)==8 and not set(new_codes)&set(mfa_setup["codes"])

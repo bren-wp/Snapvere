@@ -1,8 +1,9 @@
 // Snapvere by Brendigo
 import {useEffect,useState} from "react";
-import {validCloudSecret} from "../../lib/cloudAccount";
+import {validCloudSecret,validCloudPassword,validMfaCode} from "../../lib/cloudAccount";
+import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 import {openUrl} from "@tauri-apps/plugin-opener";
-import {readCloudBilling,refreshCloudBilling,cloudBillingLink,type BillingStatus} from "../../lib/cloudBilling";
+import {readCloudBilling,refreshCloudBilling,cloudBillingLink,readDeviceBilling,deviceBillingLink,type BillingStatus} from "../../lib/cloudBilling";
 import type {Language} from "../../lib/i18n";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
@@ -37,20 +38,30 @@ type Props={language:Language;disabled:boolean;token:string;accountId:string;dev
 export default function CloudBillingPanel({language,disabled,token,accountId,deviceSession=false,execute}:Props){
  const [title,load,refresh,subscribe,manage,quota,active,readonly,verified,invoice,amount,browser]=labels[language];
  const [status,setStatus]=useState<BillingStatus|null>(null);
- const [primary,setPrimary]=useState("");
- const credential=deviceSession?primary.trim():token;
- const [accessLabel,accessHint,unavailable]=accessCopy[language];
- useEffect(()=>{setStatus(null);setPrimary("");},[accountId,token,deviceSession]);
+ const [password,setPassword]=useState(""),[factor,setFactor]=useState("");
+ const [, ,unavailable]=accessCopy[language];
+ const [, ,passwordLabel,,factorLabel]=cloudSecurityCopy[language];
+ const authorized=validCloudSecret(token)&&(!deviceSession||validCloudPassword(password)&&(factor.trim()===""||validMfaCode(factor.trim())));
+ const takeProof=()=>{const proof={password,mfa:factor.trim()};setPassword("");setFactor("");return proof;};
+ useEffect(()=>{setStatus(null);setPassword("");setFactor("");},[accountId,token,deviceSession]);
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  return <details className="mt-2 rounded-lg border border-border p-2">
   <summary className="cursor-pointer font-medium">{title}</summary>
-  {deviceSession&&<><p className="mt-2 text-xs text-muted">{accessHint}</p>
-   <label className="mt-2 block">{accessLabel}<input type="password" autoComplete="off" maxLength={64}
-     disabled={disabled} value={primary} onChange={event=>{setPrimary(event.target.value);setStatus(null);}}
-     className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label></>}
+  {deviceSession&&<div className="space-y-2">
+   <label className="mt-2 block">{passwordLabel}<input type="password" autoComplete="current-password" maxLength={72}
+     disabled={disabled} value={password} onChange={event=>setPassword(event.target.value)}
+     className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
+   <label className="block">{factorLabel}<input type="password" autoComplete="one-time-code" maxLength={32}
+     disabled={disabled} value={factor} onChange={event=>setFactor(event.target.value)}
+     className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
+  </div>}
   <div className="mt-2 flex flex-wrap gap-2">
-   <button type="button" className={button} disabled={disabled||!validCloudSecret(credential)} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await readCloudBilling(credential,accountId,signal));})}>{load}</button>
-   {status?.billingAvailable&&<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{setStatus(null);setStatus(await refreshCloudBilling(credential,accountId,signal));})}>{refresh}</button>}
+   <button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
+      setStatus(null);setStatus(deviceSession?await readDeviceBilling(token,accountId,takeProof(),false,signal):await readCloudBilling(token,accountId,signal));
+   })}>{load}</button>
+   {status?.billingAvailable&&<button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
+      setStatus(null);setStatus(deviceSession?await readDeviceBilling(token,accountId,takeProof(),true,signal):await refreshCloudBilling(token,accountId,signal));
+   })}>{refresh}</button>}
   </div>
   {status&&<div className="mt-2 space-y-1 text-xs">
    <p>{quota}: {(status.quota/1073741824).toLocaleString(language,{maximumFractionDigits:2})} GiB · {status.uploadAllowed?active:readonly}</p>
@@ -58,12 +69,14 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
      {status.summary.invoice&&<p>{invoice}: {status.summary.invoice.status} · {amount}: {status.summary.invoice.amountPaid.toLocaleString(language)} / {status.summary.invoice.amountDue.toLocaleString(language)} {status.summary.invoice.currency.toUpperCase()}</p>}
    </>}
    {!status.billingAvailable&&<p role="status">{unavailable}</p>}
-   {status.billingAvailable&&<><p>{browser}</p><button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
-      setStatus(null);
-      const verified=await readCloudBilling(credential,accountId,signal);
-      if(!verified.billingAvailable)throw new Error("Billing unavailable");
-      const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);
-      setStatus(verified);
+   {status.billingAvailable&&<><p>{browser}</p><button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
+      if(deviceSession){
+        const url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);signal.throwIfAborted();await openUrl(url);
+      }else{
+        const verified=await readCloudBilling(token,accountId,signal);
+        if(!verified.billingAvailable)throw new Error("Billing unavailable");
+        const url=await cloudBillingLink(token,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);setStatus(verified);
+      }
    })}>{status.hasSubscription?manage:subscribe}</button></>}
   </div>}
  </details>;
