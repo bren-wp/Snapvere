@@ -185,6 +185,7 @@ protected_ipc = {
     "write_update_download": ["settings"],
     "finish_update_download": ["settings"],
     "abort_update_download": ["settings"],
+    "install_update": ["settings"],
 }
 assert registered == set(protected_ipc), (
     f"IPC authorization matrix drift: missing={registered - set(protected_ipc)}, "

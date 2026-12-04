@@ -123,7 +123,12 @@ for path in CODE:
         )
         local_keyring = path == KEYRING and line.strip() in KEYRING_LOADER_LINES
         local_ocr = path == OCR and line.strip() in OCR_LOADER_LINES
-        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr):
+        # Only the native, signature-admitted and hash-locked installer handoff.
+        verified_installer = (
+            path == NATIVE / "src/update_download.rs"
+            and line.strip() in {"let status = std::process::Command::new(&path)", "std::process::Command::new(&path)"}
+        )
+        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )

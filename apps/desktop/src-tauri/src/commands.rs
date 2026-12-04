@@ -3427,8 +3427,14 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
+    let installer = crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
+        if installer {
+            #[cfg(windows)]
+            return crate::update_download::begin_installer(&app.path().app_data_dir().map_err(estr)?, &version, size, &sha256).map(Some);
+            #[cfg(not(windows))]
+            return Err("Windows installer update unavailable".into());
+        }
         use tauri_plugin_dialog::DialogExt;
 
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -3479,6 +3485,57 @@ pub async fn finish_update_download(
 pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
     require_window_label(window.label(), &["settings"])?;
     crate::update_download::abort(&token)
+}
+
+/// Launch only a previously authenticated and hash-verified native installer.
+/// The renderer supplies an opaque session token, never a path or arguments.
+#[tauri::command]
+pub async fn install_update(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    token: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["settings"])?;
+    #[cfg(not(windows))]
+    {
+        let _ = (app, token);
+        Err("Windows installer update unavailable".into())
+    }
+    #[cfg(windows)]
+    {
+        if !installed_update_eligible(&app) {
+            return Err("Installed update package unavailable".into());
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let _batch = batch_control::begin(&uuid::Uuid::new_v4().to_string())?;
+            let idle = || {
+                !record::is_active(&app) && !record::is_starting() &&
+                    !CAPTURE_BUSY.load(Ordering::Acquire) &&
+                    !lock(&app.state::<AppState>().frozen).recording_start_in_progress() &&
+                    !["overlay", "editor"].iter().any(|label|
+                        app.get_webview_window(label).is_some_and(|win| win.is_visible().unwrap_or(true)))
+            };
+            if !idle() {
+                return Err("Finish recording, capture and editing before updating".into());
+            }
+            let version = crate::update_download::installer_version(&token)?;
+            let language = get_app_language(window.clone(), app.clone())?;
+            let labels = crate::tray_locale::update_install_labels(&language);
+            let title = format!("{} {}", labels[0], version);
+            if !crate::native_consent::confirm(&app, &window, &title, labels[1], labels[2], labels[3])? {
+                return Ok(false);
+            }
+            if !idle() {
+                return Err("Finish recording, capture and editing before updating".into());
+            }
+            crate::update_download::launch_installer(&token)?;
+            // The updater waits for the existing process to exit and never kills it.
+            // Tauri's existing shutdown guard remains authoritative for recordings.
+            app.exit(0);
+            Ok(true)
+        }).await.map_err(estr)?
+    }
 }
 
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */

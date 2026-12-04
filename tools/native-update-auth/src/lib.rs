@@ -229,7 +229,9 @@ pub fn authenticate_catalog(
     };
     let next = version(&catalog.version).ok_or_else(|| invalid("Invalid catalog version"))?;
     let current = version(installed).ok_or_else(|| invalid("Invalid installed version"))?;
-    if catalog.product != "snapvere-installed-delta-v1"
+    let installer = catalog.product == "snapvere-installed-upgrade-v1";
+    if (!installer && catalog.product != "snapvere-installed-delta-v1")
+        || (installer && (target != "windows-free" || catalog.packages.len() != 1))
         || catalog.channel != "stable"
         || next <= current
         || catalog.packages.len() > PACKAGE_NAMES.len()
@@ -253,7 +255,8 @@ pub fn authenticate_catalog(
             .ok_or_else(|| invalid("Unexpected update package"))?;
         let from = version(&package.from).ok_or_else(|| invalid("Invalid package base version"))?;
         if seen[index]
-            || package.kind != "delta"
+            || package.kind != if installer { "installer" } else { "delta" }
+            || (installer && package.name != PACKAGE_NAMES[0])
             || !(1..=MAX_BYTES).contains(&package.size)
             || !digest_valid(&package.sha256)
             || from >= next
@@ -261,7 +264,7 @@ pub fn authenticate_catalog(
             return Err(invalid("Invalid or duplicate update package"));
         }
         seen[index] = true;
-        if package.name == expected && package.from == installed {
+        if package.name == expected && (if installer { from <= current } else { from == current }) {
             selected = Some(package);
         }
     }
@@ -343,6 +346,23 @@ mod tests {
         assert!(check(&signed(&catalog), &fingerprint, "windows-pro", "1.0.0").is_err());
         catalog["packages"] = serde_json::json!([]);
         assert!(check(&signed(&catalog), &fingerprint, "windows-pro", "1.0.0").is_err());
+        catalog["product"] = "snapvere-installed-upgrade-v1".into();
+        catalog["version"] = "1.0.10".into();
+        catalog["packages"] = serde_json::json!([{
+            "name": "Snapvere-Update.exe", "kind": "installer",
+            "from": "1.0.2", "size": 32768, "sha256": "a".repeat(64)
+        }]);
+        let raw = signed(&catalog);
+        for installed in ["1.0.2", "1.0.9"] {
+            let item = check(&raw, &fingerprint, "windows-free", installed).unwrap();
+            assert_eq!(item.package.kind, "installer");
+        }
+        for installed in ["1.0.1", "1.0.10", "1.0.11"] {
+            assert!(check(&raw, &fingerprint, "windows-free", installed).is_err());
+        }
+        assert!(check(&raw, &fingerprint, "linux-free", "1.0.9").is_err());
+        catalog["product"] = "snapvere-installed-delta-v1".into();
+        assert!(check(&signed(&catalog), &fingerprint, "windows-free", "1.0.9").is_err());
     }
 
     #[test]

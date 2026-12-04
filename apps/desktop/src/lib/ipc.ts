@@ -202,6 +202,7 @@ export const ipc = {
   writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
   finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),
   abortUpdateDownload: (token:string) => invoke<void>("abort_update_download", {token}),
+  installUpdate: (token:string) => invoke<boolean>("install_update", {token}),
   /** Pokaži datoteku u Exploreru. */
   revealMedia: (id: string) => invoke<void>("reveal_media", { id }),
   copyMediaImage: (id: string) => invoke<void>("copy_media_image", { id }),

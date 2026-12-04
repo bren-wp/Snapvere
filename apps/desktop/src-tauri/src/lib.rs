@@ -244,6 +244,7 @@ pub fn run() {
             commands::write_update_download,
             commands::finish_update_download,
             commands::abort_update_download,
+            commands::install_update,
             shortcuts::update_hotkey,
             shortcuts::update_record_hotkey,
             shortcuts::active_hotkeys,

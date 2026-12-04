@@ -469,3 +469,21 @@ pub(crate) fn cloud_copy_labels(language: &str) -> [&'static str; 4] {
     };
     [title, warning, direct[2], direct[3]]
 }
+
+#[cfg(windows)]
+pub fn update_install_labels(language: &str) -> [&'static str; 4] {
+    match language {
+        "hr" => ["Ažuriraj Snapvere na", "Spremite rad prije nastavka. Snapvere će se zatvoriti radi nadogradnje.", "Ažuriraj", "Odustani"],
+        "de" => ["Snapvere aktualisieren auf", "Speichern Sie Ihre Arbeit. Snapvere wird für das Update geschlossen.", "Aktualisieren", "Abbrechen"],
+        "es" => ["Actualizar Snapvere a", "Guarde su trabajo. Snapvere se cerrará para actualizarse.", "Actualizar", "Cancelar"],
+        "fr" => ["Mettre Snapvere à jour vers", "Enregistrez votre travail. Snapvere se fermera pour la mise à jour.", "Mettre à jour", "Annuler"],
+        "it" => ["Aggiorna Snapvere a", "Salva il lavoro. Snapvere si chiuderà per aggiornarsi.", "Aggiorna", "Annulla"],
+        "pt" => ["Atualizar Snapvere para", "Guarde o trabalho. O Snapvere será fechado para atualizar.", "Atualizar", "Cancelar"],
+        "nl" => ["Snapvere bijwerken naar", "Sla uw werk op. Snapvere wordt gesloten voor de update.", "Bijwerken", "Annuleren"],
+        "pl" => ["Zaktualizuj Snapvere do", "Zapisz pracę. Snapvere zostanie zamknięty na czas aktualizacji.", "Aktualizuj", "Anuluj"],
+        "cs" => ["Aktualizovat Snapvere na", "Uložte práci. Snapvere se kvůli aktualizaci zavře.", "Aktualizovat", "Zrušit"],
+        "sk" => ["Aktualizovať Snapvere na", "Uložte prácu. Snapvere sa pri aktualizácii zavrie.", "Aktualizovať", "Zrušiť"],
+        "sl" => ["Posodobi Snapvere na", "Shranite delo. Snapvere se bo zaprl zaradi posodobitve.", "Posodobi", "Prekliči"],
+        _ => ["Update Snapvere to", "Save your work before continuing. Snapvere will close for the update.", "Update", "Cancel"],
+    }
+}
