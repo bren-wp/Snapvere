@@ -1,7 +1,13 @@
 // Snapvere by Brendigo
 //! Explicit native file selection and original-byte-preserving media import.
 use super::*;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use tauri_plugin_dialog::DialogExt;
+
+// Encoded-file budget is separate from the decoded pixel/allocation budget.
+// JPEG remains at its existing ceiling until the codec's peak memory is verified.
+const MAX_PNG_IMPORT_BYTES: u64 = 1024 * 1024 * 1024;
+const IMPORT_DISK_RESERVE: u64 = 64 * 1024 * 1024;
 
 fn extension(bytes: &[u8]) -> Result<&'static str, String> {
     match image::guess_format(bytes).map_err(estr)? {
@@ -35,6 +41,7 @@ pub(super) fn pick_image(
     import_path(app, &path).map(Some)
 }
 
+#[cfg(test)]
 fn read_media(path: &Path) -> Result<Vec<u8>, String> {
     let (file, size) = crate::pinned_directory::open_bounded_source(
         path,
@@ -47,10 +54,167 @@ fn read_media(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn import_path(app: &AppHandle, path: &Path) -> Result<Screenshot, String> {
-    let bytes = read_media(path)?;
-    let (ext, preview) = decode_media(&bytes, bytes.len() as u64)?;
+    let (mut file, size) =
+        crate::pinned_directory::open_bounded_source(path, MAX_PNG_IMPORT_BYTES)?;
+    if size == 0 {
+        return Err("Empty media".into());
+    }
+    let format = probe_format(&mut file, size)?;
+    if matches!(
+        format,
+        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)
+    ) {
+        let dir = gallery_dir(app)?;
+        fs::create_dir_all(&dir).map_err(estr)?;
+        let prepared = prepare_still(file, size, &dir)?;
+        return register_still(app, &dir, prepared, size);
+    }
+    // Preserve the existing GIF/WebP/MP4 decoder contracts and their
+    // encoded-byte limits until separate native acceptance is available.
+    if size > gallery_helpers::MAX_CLIPBOARD_FILE_BYTES {
+        return Err("Media exceeds this format's import limit".into());
+    }
+    let bytes = gallery_helpers::read_image_source(file, size)?;
+    let (ext, preview) = decode_media(&bytes, size)?;
     let state = app.state::<AppState>();
     save_encoded_to_gallery(app, &state, &preview, CaptureSource::Import, ext, &bytes)
+}
+
+fn probe_format(file: &mut fs::File, size: u64) -> Result<Option<image::ImageFormat>, String> {
+    let mut prefix = [0_u8; 16];
+    let count = size.min(prefix.len() as u64) as usize;
+    file.read_exact(&mut prefix[..count]).map_err(estr)?;
+    file.seek(SeekFrom::Start(0)).map_err(estr)?;
+    Ok(image::guess_format(&prefix[..count]).ok())
+}
+
+struct PreparedStill {
+    snapshot: fs::File,
+    digest: String,
+    preview: image::RgbaImage,
+    extension: &'static str,
+}
+
+fn prepare_still(
+    mut source: fs::File,
+    size: u64,
+    dir: &Path,
+) -> Result<PreparedStill, String> {
+    let format = probe_format(&mut source, size)?.ok_or("Unsupported image format")?;
+    let (ext, limit) = match format {
+        image::ImageFormat::Png => ("png", MAX_PNG_IMPORT_BYTES),
+        image::ImageFormat::Jpeg => ("jpg", gallery_helpers::MAX_CLIPBOARD_FILE_BYTES),
+        _ => return Err("Unsupported seekable image format".into()),
+    };
+    if size == 0 || size > limit {
+        return Err("Image exceeds import limit".into());
+    }
+    let directory = crate::pinned_directory::PinnedDirectory::open(dir)?;
+    let required = size
+        .checked_mul(2)
+        .and_then(|bytes| bytes.checked_add(IMPORT_DISK_RESERVE))
+        .ok_or("Import size overflow")?;
+    if directory.available_bytes()? < required {
+        return Err("Not enough disk space for verified image import".into());
+    }
+    let stamp = crate::media_source::SourceStamp::capture(&source, size).map_err(estr)?;
+    let (mut source, digest) = crate::media_journal::digest_opened_file(source, size, size)?;
+    source.seek(SeekFrom::Start(0)).map_err(estr)?;
+    // An anonymous private file is the only decoder input. The original
+    // may change, but cannot change the bytes subsequently registered.
+    let mut snapshot = tempfile::tempfile_in(dir).map_err(estr)?;
+    crate::streaming::copy_exact(&mut source, &mut snapshot, size, &digest).map_err(estr)?;
+    stamp.verify(&source).map_err(estr)?;
+    drop(source);
+    snapshot.seek(SeekFrom::Start(0)).map_err(estr)?;
+    if probe_format(&mut snapshot, size)? != Some(format) {
+        return Err("Image format changed during import".into());
+    }
+    let preview = decode_still(&mut snapshot, format)?;
+    snapshot.seek(SeekFrom::Start(0)).map_err(estr)?;
+    Ok(PreparedStill {
+        snapshot,
+        digest,
+        preview,
+        extension: ext,
+    })
+}
+
+fn decode_still(file: &mut fs::File, format: image::ImageFormat) -> Result<image::RgbaImage, String> {
+    let limits = || {
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        limits.max_image_width = Some(32768);
+        limits.max_image_height = Some(32768);
+        limits
+    };
+    let mut header = image::ImageReader::with_format(BufReader::new(&mut *file), format);
+    header.limits(limits());
+    let (width, height) = header.into_dimensions().map_err(estr)?;
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_EDITOR_PIXELS {
+        return Err("Image exceeds decoded pixel limit".into());
+    }
+    file.seek(SeekFrom::Start(0)).map_err(estr)?;
+    let mut reader = image::ImageReader::with_format(BufReader::new(file), format);
+    reader.limits(limits());
+    let decoded = reader.decode().map_err(estr)?.into_rgba8();
+    if decoded.dimensions() != (width, height) {
+        return Err("Decoded image dimensions differ from header".into());
+    }
+    Ok(decoded)
+}
+
+fn register_still(
+    app: &AppHandle,
+    dir: &Path,
+    prepared: PreparedStill,
+    size: u64,
+) -> Result<Screenshot, String> {
+    let PreparedStill {
+        mut snapshot,
+        digest,
+        preview,
+        extension: ext,
+    } = prepared;
+    let state = app.state::<AppState>();
+    let (name, destination) =
+        crate::media_journal::reserve_media_path(&lock(&state.db), dir, ext)?;
+    let mut shot = Screenshot {
+        id: Uuid::new_v4().to_string(),
+        file_path: destination.to_str().ok_or("Invalid media path")?.to_owned(),
+        thumb_path: None,
+        name,
+        format: ext.to_owned(),
+        width: preview.width(),
+        height: preview.height(),
+        size_bytes: size,
+        source: CaptureSource::Import.as_str().to_owned(),
+        created_at: Utc::now().timestamp_millis(),
+        is_uploaded: false,
+        tags: Vec::new(),
+    };
+    let staged = crate::media_journal::capture_write_path(&shot)?;
+    lock(&state.db)
+        .begin_media_intent(&shot, &digest)
+        .map_err(estr)?;
+    // Never truncate or overwrite an existing staged or destination file.
+    let mut writer = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .map_err(estr)?;
+    crate::streaming::copy_exact(&mut snapshot, &mut writer, size, &digest).map_err(estr)?;
+    writer.sync_all().map_err(estr)?;
+    drop(writer);
+    drop(snapshot);
+    crate::media_journal::publish_capture(&shot, &digest)?;
+    shot.thumb_path = write_thumbnail(app, &shot.id, &preview);
+    commit_gallery_registration(
+        &shot,
+        || lock(&state.db).finish_media_intent(&shot),
+        || notify_gallery_registration(app, &shot),
+    )?;
+    Ok(shot)
 }
 
 fn decode_media(bytes: &[u8], size: u64) -> Result<(&'static str, image::RgbaImage), String> {
@@ -86,6 +250,42 @@ mod tests {
         let empty = folder.path().join("empty.png");
         fs::write(&empty, []).unwrap();
         assert!(read_media(&empty).is_err());
+    }
+
+    #[test]
+    fn seekable_import_preserves_png_and_jpeg_original_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = image::RgbaImage::from_fn(160, 90, |x, y| {
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, 72, 255])
+        });
+        for (format, expected_extension) in [(ImageFormat::Png, "png"), (ImageFormat::Jpg, "jpg")] {
+            let bytes = capture::encode(&image, format, 92).unwrap();
+            let path = folder.path().join(format!("original-{expected_extension}.bin"));
+            fs::write(&path, &bytes).unwrap();
+            let (file, size) = crate::pinned_directory::open_bounded_source(
+                &path,
+                MAX_PNG_IMPORT_BYTES,
+            )
+            .unwrap();
+            let mut prepared = prepare_still(file, size, folder.path()).unwrap();
+            assert_eq!(prepared.extension, expected_extension);
+            assert_eq!(prepared.preview.dimensions(), image.dimensions());
+            assert_eq!(prepared.digest, crate::media_journal::digest_bytes(&bytes));
+            let mut actual = Vec::new();
+            prepared.snapshot.read_to_end(&mut actual).unwrap();
+            assert_eq!(actual, bytes);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn seekable_import_rejects_truncated_png() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("broken.png");
+        fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let (file, size) =
+            crate::pinned_directory::open_bounded_source(&path, MAX_PNG_IMPORT_BYTES).unwrap();
+        assert!(prepare_still(file, size, folder.path()).is_err());
     }
 
     #[test]
