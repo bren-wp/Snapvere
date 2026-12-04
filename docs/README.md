@@ -1,28 +1,45 @@
 # Snapvere documentation
 
-Current development candidate: v1.0.1 (PR #68); v1.0.0 is the latest verified published version as of 2026-11-30. Verify the Releases page for published versions. Use the current documents below for product status; older version/date-specific reports are historical evidence, not current availability claims.
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+The published release and development candidate are different. See [official Releases](https://github.com/bren-wp/Snapvere/releases) and [Changelog](../CHANGELOG.md). Historical audit results are evidence for their own revisions, not current certification.
+
+## Product, deployment and acceptance
 
 | Document | Purpose |
 |---|---|
-| [Product specification](SPECIFICATION.md) | Current interfaces, architecture and platform boundaries |
-| [Roadmap](../ROADMAP.md) | Seven ordered phases and exit criteria |
-| [Source provenance](../SOURCE-PROVENANCE.md) | Owner's authorship statement and licensing boundaries |
-| [Current audit register](AUDIT-2026-11-30-v1.0.1.md) | Current security, dead-code and release findings, evidence and open gaps |
-| [Previous audit register](AUDIT-2026-11-26.md) | Historical findings; unresolved items remain open |
+| [Product specification](SPECIFICATION.md) | Architecture and platform boundaries |
+| [Roadmap](../ROADMAP.md) | 30 mandatory development phases and acceptance gates |
+| [Functional option matrix](FUNCTIONAL-OPTION-MATRIX.md) | Implementation and verification evidence |
 | [Verification matrix](TASK-BREAKDOWN.md) | CI and physical acceptance |
-| [Release acceptance](RELEASE-QA-2026-11-23-FREE-PRO.md) | Free/Pro packages and gates, updated checklist |
-| [Distribution and privacy](DISTRIBUTION-PRIVACY-AND-TRANSFERS.md) | Architectures, local storage, future transfer restrictions |
-| [Localization](LOCALIZATION.md) | 12 languages |
+| [Release QA](RELEASE-QA-2026-11-23-FREE-PRO.md) | Distribution acceptance and historical checklist |
+| [Distribution and privacy](DISTRIBUTION-PRIVACY-AND-TRANSFERS.md) | Native packages and data boundaries |
+| [Localization](LOCALIZATION.md) | Language inventory and QA |
 | [Startup and tray](STARTUP-AND-TRAY.md) | Windows behavior |
-| [Clipboard import](BROWSER-CLIPBOARD-HANDOFF.md) | Local clipboard only; no extensions |
-| [Update notifications](UPDATE-SERVER.md) | Informational HTTPS feed, no installer execution |
-| [Linux acceptance](LINUX-PREVIEW-QA-2026-11-22.md) | Platform checklist; Linux MP4/audio remain experimental |
-| [Wayland QA](QA-WAYLAND-COMPOSITORS.md) | Compositor acceptance |
-| [Competitive requirements](COMPETITIVE-PARITY-LIGHTSHOT-PRO.md) | Historical comparison and planned feature gates |
-| [Changelog](../CHANGELOG.md) | Version history |
-| [License](../LICENSE) and [EULA](../legal/SNAPVERE-COMMERCIAL-EULA.txt) | Source and distribution terms |
+| [Clipboard import](BROWSER-CLIPBOARD-HANDOFF.md) | Local clipboard handoff |
+| [Update server](UPDATE-SERVER.md) | Installed-update channel and trust boundaries |
+| [Recovery catalog](RECOVERY-CATALOG.md) | Backup and recovery implementation evidence |
+| [Wayland QA](QA-WAYLAND-COMPOSITORS.md) | Compositor and portal acceptance |
+| [PHP sharing and Cloud deployment](../deploy/snpv.re/README.txt) | Shared-hosting operator instructions |
+| [Node sharing service](../snpv.re/README.md) | Alternative service and historical protocol evidence |
+| [Update deployment](../deploy/update.snapvere.com/README.txt) | PHP update service instructions |
 
-Historical AUDIT, SECURITY, VISUAL, CROP and RECORDING reports preserve the version-specific observations at the time of writing. Do not overwrite those findings to imply later testing. Current audit register supersedes their status summaries; physical testing and signing remain outstanding. Screenshots in screenshots/ are real frontend component renders with a test IPC bridge, not installed native screenshots.
+## Licensing
+
+- [Proprietary source license](../LICENSE) — prospective first-party terms, all rights reserved.
+- [Commercial EULA](../legal/SNAPVERE-COMMERCIAL-EULA.txt) — official application use.
+- [Source provenance](../SOURCE-PROVENANCE.md) and [historical MIT notice](../legal/HISTORICAL-MIT.txt) — preserved earlier grants and independent third-party obligations.
+
+## Recent audit evidence
+
+- [Account architecture](AUDIT-2026-12-04-account-architecture.md)
+- [Native media phase 2](AUDIT-2026-12-04-native-media-phase2.md)
+- [Media manager phase 3](AUDIT-2026-12-04-media-manager-phase3.md)
+- [Editor phase 4](AUDIT-2026-12-04-editor-phase4.md)
+- [Media integrity](AUDIT-2026-12-03-media-integrity.md)
+- [v1.0.8 candidate audit](AUDIT-2026-12-03-v1.0.8-candidate.md)
+
+Older dated AUDIT, SECURITY, VISUAL, CROP, RECORDING and platform QA reports remain historical evidence. Do not treat unresolved findings as closed merely because a newer release exists. The screenshots directory contains English frontend component previews with a test IPC bridge, not installed native screenshots.
 
 ## Historical archive
 

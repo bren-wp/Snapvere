@@ -1,6 +1,14 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.8 — Media integrity (candidate)
+## v1.0.9 — Development candidate (unreleased at documentation baseline)
+
+- Correct stale public-site CSP hash in PR #81.
+- Adopt prospective proprietary source terms, align commercial installer and website notices, and preserve earlier MIT and third-party rights.
+- Align current version references and consolidate documentation navigation. No new release or test completion is implied by these edits.
+
+## v1.0.8 — Media integrity (published 2026-12-03)
+
+Published release: eight assets, 23:13 UTC. The implementation and acceptance notes below record historical evidence; publication alone does not certify physical QA.
 
 - Explicit monitor selection for full-screen captures, physical geometry checks, and recorder missed-slot diagnostics; native acceptance pending.
 

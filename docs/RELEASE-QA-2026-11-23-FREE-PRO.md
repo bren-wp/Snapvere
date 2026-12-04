@@ -1,6 +1,8 @@
-# SNAPVERE Free + Pro — release and security acceptance
+# SNAPVERE — release and security acceptance
 
-**Updated acceptance baseline:** v0.2.36 is published as unsigned preview; v0.2.37 is a candidate. The original v0.2.28 checklist is retained below with current scope. Exact-commit CI is mandatory before merge.
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+Historical Free/Pro checklist below is retained for traceability; current local desktop distribution is unified and optional Cloud is separate. Exact-commit CI is mandatory before merge.
 
 ## Changes implemented in source
 

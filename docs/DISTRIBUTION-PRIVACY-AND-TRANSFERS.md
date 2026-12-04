@@ -1,5 +1,9 @@
 # Snapvere distribution, offline safety and optional transfer specification
 
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+Published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt and Snapvere-update-stable.json. The historical table below describes prior verification boundaries, not a new acceptance result.
+
 ## Native releases and architectures
 
 | Target | Release artifact | Actual status |

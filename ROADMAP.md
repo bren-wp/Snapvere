@@ -1,6 +1,8 @@
 # Snapvere — product roadmap and release acceptance
 
-Baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets. PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`; seven post-merge workflows reported success. The next development cycle targets v1.0.6 only after acceptance. Physical device and package installation coverage remains separately tracked.
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 
 ## Product contract
 

@@ -1,4 +1,8 @@
-# Snapvere — functional option matrix (initial source review)
+# Snapvere — functional option matrix
+
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 
 Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-03 04:28 UTC. All seven post-merge workflows passed; PR #76 native suites passed 224 Windows and 211 Linux tests, with 2 and 1 ignored respectively. Status denotes source presence, not native acceptance. Existing post-merge workflow success is not proof of every option. This is a partial matrix, not the complete application audit.
 
@@ -35,7 +39,7 @@ Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-
 | Hosted media links | Opt-in 24-hour revocable capability for existing managed Cloud original; desktop link create/copy/revoke; account entitlement, exact digest and suspension checks; public download and bounded image/video preview | New HTTP and client transport tests pending | live deployment, large video preview, cross-device physical acceptance, retention cleanup |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
-| Release | v1.0.5 published with eight assets; v1.0.6 candidate | Pending | exact-commit acceptance and verified downloads |
+| Release | v1.0.8 published with eight assets; v1.0.9 candidate | Exact-revision acceptance pending | exact-commit acceptance and verified downloads |
 
 An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it passed on Windows and Linux in run 47016832982 (revision f5b8691). This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.
 
