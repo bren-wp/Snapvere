@@ -28,3 +28,31 @@ export function applyResize(dir: ResizeDirection, s: Rect, dx: number, dy: numbe
   if (h < minH) { if (dir.includes("n")) y = s.y + s.h - minH; h = minH; }
   return clampRect({ x, y, w, h }, viewport);
 }
+
+/** Map CSS selection edges to an integer, half-open physical pixel rectangle.
+ * Round edges independently, never round the extent separately or resample.
+ */
+export function physicalSelection(rect: Rect, viewport: Viewport, frame: Viewport) {
+  if (![viewport.width, viewport.height, frame.width, frame.height].every(v => Number.isFinite(v) && v > 0) ||
+      !Number.isSafeInteger(frame.width) || !Number.isSafeInteger(frame.height) ||
+      ![rect.x, rect.y, rect.w, rect.h, rect.x + rect.w, rect.y + rect.h].every(Number.isFinite) ||
+      rect.w <= 0 || rect.h <= 0) return null;
+  const scaleX = frame.width / viewport.width, scaleY = frame.height / viewport.height;
+  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return null;
+  const edge = (v: number, limit: number, scale: number) => Math.round(Math.max(0, Math.min(limit, v * scale)));
+  const x = edge(rect.x, frame.width, scaleX), y = edge(rect.y, frame.height, scaleY);
+  const right = edge(rect.x + rect.w, frame.width, scaleX), bottom = edge(rect.y + rect.h, frame.height, scaleY);
+  if (right <= x || bottom <= y) return null;
+  return { x, y, width: right - x, height: bottom - y, scaleX, scaleY };
+}
+
+export function physicalPixel(x: number, y: number, viewport: Viewport, frame: Viewport) {
+  if (![x, y, viewport.width, viewport.height, frame.width, frame.height].every(Number.isFinite) ||
+      viewport.width <= 0 || viewport.height <= 0 ||
+      !Number.isSafeInteger(frame.width) || !Number.isSafeInteger(frame.height) ||
+      frame.width <= 0 || frame.height <= 0) return null;
+  return {
+    x: Math.floor(Math.max(0, Math.min(frame.width - 1, (x / viewport.width) * frame.width))),
+    y: Math.floor(Math.max(0, Math.min(frame.height - 1, (y / viewport.height) * frame.height))),
+  };
+}

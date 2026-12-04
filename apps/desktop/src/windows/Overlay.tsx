@@ -23,7 +23,7 @@ import RecordingError from "../components/RecordingError";
 import { recordingSetupCopy } from "../lib/recordingSetupCopy";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { renderAnnotations } from "../lib/canvas";
-import { clampRect, applyResize } from "../lib/selectionGeometry";
+import { clampRect, applyResize, physicalSelection, physicalPixel } from "../lib/selectionGeometry";
 import { TOOLS, SWATCHES, uid, textFont, cursorFor } from "../lib/overlay/toolkit";
 import { REVEAL_DELAY_MS, sleep, painted } from "../lib/overlay/paint";
 import type {
@@ -90,13 +90,12 @@ export default function Overlay() {
   const actionLock = useRef(false);
   const [actionBusy, setActionBusy] = useState<"copy" | "save" | "export" | null>(null);
 
-  const ratio = () =>
-    frozenRef.current && frozenRef.current.width ? frozenRef.current.width / window.innerWidth : 1;
+  const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
   // Display the real frozen desktop from Rust memory, not an asset:// file.
   // The asset protocol is intentionally scoped to gallery media, and an
   // inaccessible frozen.png used to silently render a completely black overlay.
-  const loadFrozen = useCallback(async (monitorId: number, token: number) => {
+  const loadFrozen = useCallback(async (monitorId: number, token: number, expectedWidth: number, expectedHeight: number) => {
     const canvas = frozenRef.current;
     if (!canvas) throw new Error("Capture canvas is unavailable");
     const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -112,7 +111,7 @@ export default function Overlay() {
       const height = view.getUint32(4, true);
       // Both arithmetic and frame dimensions are checked before allocating
       // ImageData, so malformed data never creates a huge or blank canvas.
-      if (!width || !height || width > 32768 || height > 32768 ||
+      if (!width || !height || width !== expectedWidth || height !== expectedHeight || width > 32768 || height > 32768 ||
           !Number.isSafeInteger(width * height * 4) ||
           width * height * 4 !== bytes.byteLength - 8) {
         throw new Error("Invalid screenshot dimensions or incomplete image data");
@@ -132,7 +131,8 @@ export default function Overlay() {
       const image = new Image();
       image.src = dataUrl;
       await image.decode();
-      if (!image.naturalWidth || !image.naturalHeight) {
+      if (latestToken.current !== token) return;
+      if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth !== expectedWidth || image.naturalHeight !== expectedHeight) {
         throw new Error("The desktop screenshot could not be decoded");
       }
       canvas.width = image.naturalWidth;
@@ -172,9 +172,13 @@ export default function Overlay() {
       draft.current = null;
       drawing.current = false;
       dragOp.current = null;
+      dragStart.current = null;
+      frozenCtxRef.current = null;
       setImgReady(false);
       const w = getCurrentWindow();
-      scaleRef.current = await w.scaleFactor().catch(() => 1);
+      const scale = await w.scaleFactor().catch(() => 1);
+      if (latestToken.current !== token) return;
+      scaleRef.current = scale;
 
       if (e.payload.mode === "record") {
         // Record mode ne zamrzava ekran: prozor je proziran, ispod je živi desktop,
@@ -204,7 +208,7 @@ export default function Overlay() {
       } else {
         document.body.classList.remove("rec-live");
         try {
-          await loadFrozen(e.payload.id, token);
+          await loadFrozen(e.payload.id, token, e.payload.width, e.payload.height);
         } catch (error) {
           // Never display an opaque black window as if it were a valid capture.
           if (latestToken.current === token) {
@@ -248,11 +252,10 @@ export default function Overlay() {
     const ctx = frozenCtxRef.current;
     const c = frozenRef.current;
     if (!ctx || !c) return "#000000";
-    const r = ratio();
-    const px = Math.max(0, Math.min(Math.round(ax * r), c.width - 1));
-    const py = Math.max(0, Math.min(Math.round(ay * r), c.height - 1));
+    const pixel = physicalPixel(ax, ay, viewport(), c);
+    if (!pixel) return "#000000";
     try {
-      const d = ctx.getImageData(px, py, 1, 1).data;
+      const d = ctx.getImageData(pixel.x, pixel.y, 1, 1).data;
       return "#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("");
     } catch {
       // Tainted canvas (asset protokol bez CORS-a) — bez ovoga bi throw iz rendera
@@ -266,16 +269,16 @@ export default function Overlay() {
     const c = canvasRef.current;
     const fz = frozenRef.current;
     if (!c || !fz || !sel) return;
-    const r = ratio();
-    const W = Math.max(1, Math.round(sel.w * r));
-    const H = Math.max(1, Math.round(sel.h * r));
+    const region = physicalSelection(sel, viewport(), fz);
+    if (!region) return;
+    const { width: W, height: H, scaleX, scaleY, x, y } = region;
     if (c.width !== W) c.width = W;
     if (c.height !== H) c.height = H;
     const ctx = c.getContext("2d")!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.setTransform(r, 0, 0, r, -sel.x * r, -sel.y * r);
-    renderAnnotations(ctx, annotations, draft.current, { frozen: fz, originX: 0, originY: 0, scale: r });
+    ctx.setTransform(scaleX, 0, 0, scaleY, -x, -y);
+    renderAnnotations(ctx, annotations, draft.current, { frozen: fz, originX: 0, originY: 0, scale: scaleX, scaleY });
   }, [annotations, sel]);
 
   useEffect(() => {
@@ -293,9 +296,9 @@ export default function Overlay() {
     const ctx = c.getContext("2d")!;
     const Z = 8;
     const span = Math.round(c.width / Z);
-    const r = ratio();
-    const cx = Math.round(cursor.x * r);
-    const cy = Math.round(cursor.y * r);
+    const pixel = physicalPixel(cursor.x, cursor.y, viewport(), fz);
+    if (!pixel) return;
+    const { x: cx, y: cy } = pixel;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.drawImage(fz, cx - span / 2, cy - span / 2, span, span, 0, 0, c.width, c.height);
@@ -494,15 +497,19 @@ export default function Overlay() {
 
   // ── export → kopiraj / spremi / spremi kao ──
   const exportPng = (): string => {
-    const fz = frozenRef.current!;
-    const r = ratio();
+    const fz = frozenRef.current;
+    const region = fz && sel && imgReady && physicalSelection(sel, viewport(), fz);
+    if (!region || !fz) throw new Error("Invalid screenshot selection");
+    const { x, y, width, height, scaleX, scaleY } = region;
     const ex = document.createElement("canvas");
-    ex.width = Math.round(sel!.w * r);
-    ex.height = Math.round(sel!.h * r);
-    const ctx = ex.getContext("2d")!;
-    ctx.drawImage(fz, sel!.x * r, sel!.y * r, sel!.w * r, sel!.h * r, 0, 0, ex.width, ex.height);
-    ctx.setTransform(r, 0, 0, r, -sel!.x * r, -sel!.y * r);
-    renderAnnotations(ctx, annotations, null, { frozen: fz, originX: 0, originY: 0, scale: r });
+    ex.width = width;
+    ex.height = height;
+    const ctx = ex.getContext("2d");
+    if (!ctx) throw new Error("Could not initialize export canvas");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fz, x, y, width, height, 0, 0, width, height);
+    ctx.setTransform(scaleX, 0, 0, scaleY, -x, -y);
+    renderAnnotations(ctx, annotations, null, { frozen: fz, originX: 0, originY: 0, scale: scaleX, scaleY });
     return ex.toDataURL("image/png").split(",")[1];
   };
 
@@ -603,7 +610,7 @@ export default function Overlay() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sel, annotations],
+    [sel, annotations, imgReady],
   );
 
   const saveAs = async () => {
