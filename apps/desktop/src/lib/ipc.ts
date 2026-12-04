@@ -199,6 +199,8 @@ export const ipc = {
   beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
+  cloudSessionVaultAvailable: () => invoke<boolean>("cloud_session_vault_available"),
+  forgetCloudVaultRecord: (wrapped: string) => invoke<void>("forget_cloud_vault_record", { wrapped }),
   protectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", passphrase: string) =>
     invoke<string>("protect_vault_passphrase", { scope, passphrase }),
   unprotectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", wrapped: string) =>

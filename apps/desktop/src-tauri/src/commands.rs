@@ -2697,7 +2697,30 @@ pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<
     Ok(())
 }
 
-/// Wrap a user-selected passphrase for this Windows user and vault scope.
+/// Query the system Cloud credential provider without revealing a credential.
+#[tauri::command]
+pub async fn cloud_session_vault_available(window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(crate::credential_vault::cloud_session_available)
+        .await
+        .map_err(estr)
+}
+
+/// Remove only an application-owned Linux Secret Service record.
+#[tauri::command]
+pub async fn forget_cloud_vault_record(
+    window: tauri::WebviewWindow,
+    wrapped: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::credential_vault::forget_cloud_session(&wrapped)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Wrap a user-selected passphrase for this user and vault scope.
 #[tauri::command]
 pub async fn protect_vault_passphrase(
     window: tauri::WebviewWindow,
@@ -2721,8 +2744,8 @@ pub async fn unprotect_vault_passphrase(
     wrapped: String,
 ) -> Result<String, String> {
     require_window_label(window.label(), &["home"])?;
-    if !cfg!(windows) {
-        return Err("Windows credential protection unavailable".into());
+    if !cfg!(windows) && !(cfg!(target_os = "linux") && scope == "cloud-session") {
+        return Err("System credential protection unavailable".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let language = get_app_language(window.clone(), app.clone())?;

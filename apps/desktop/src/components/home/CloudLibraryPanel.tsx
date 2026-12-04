@@ -11,7 +11,7 @@ import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,clou
 import {cloudSessionStatus,CloudSessionUnauthorized,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
-import {CLOUD_SESSION_KEY,disconnectCloudSession,rememberCloudSession} from "../../lib/cloudSessionMemory";
+import {disconnectCloudSession,rememberCloudSession,hasSavedCloudSession} from "../../lib/cloudSessionMemory";
 import {cloudActiveSession} from "../../lib/cloudActiveSession";
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
   en:["Cloud library","Access token","Load library","Download copy","Stop","Disconnect","Verified copy saved","Cloud operation failed","No Cloud files"],
@@ -55,8 +55,8 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   useEffect(()=>{
     if(!open)return;
     let mounted=true;
-    const refresh=()=>{try{if(mounted)setHasSaved(localStorage.getItem(CLOUD_SESSION_KEY)!==null);}catch{if(mounted)setHasSaved(true);}};
-    void ipc.getPlatformCapabilities().then(cap=>{if(mounted){setRememberSupported(cap.os==="windows");refresh();}}).catch(()=>{});
+    const refresh=()=>{try{if(mounted)setHasSaved(hasSavedCloudSession(localStorage));}catch{if(mounted)setHasSaved(true);}};
+    void ipc.cloudSessionVaultAvailable().then(available=>{if(mounted){setRememberSupported(available===true);refresh();}}).catch(()=>{refresh();});
     window.addEventListener("storage",refresh);
     return()=>{mounted=false;window.removeEventListener("storage",refresh);};
   },[open,connected,mode]);
@@ -80,9 +80,9 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     const outcome=await disconnectCloudSession(localStorage,expected,revoke&&deviceSession?()=>cloudAccountChange("session_logout",secret,{},AbortSignal.timeout(10000)):null,()=>{
       active.current?.abort();active.current=null;cloudActiveSession.clear();savedBinding.current=null;token.current="";
       setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setExpiresAt(null);setBusy(false);setSyncRunning(false);setProgress(0);setTotal(0);setMessage("");
-    });
+    },record=>ipc.forgetCloudVaultRecord(record));
     if(generation.current===epoch){
-      try{setHasSaved(outcome.storageFailed||localStorage.getItem(CLOUD_SESSION_KEY)!==null);}catch{setHasSaved(true);}
+      try{setHasSaved(outcome.storageFailed||hasSavedCloudSession(localStorage));}catch{setHasSaved(true);}
       setMessage([!outcome.revoked?logoutWarning:"",outcome.storageFailed?storageWarning:""].filter(Boolean).join(" "));
     }
   },[deviceSession,logoutWarning,storageWarning]);
@@ -125,8 +125,8 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     if(status.deviceSession&&status.expiresAt!==null)cloudActiveSession.publish(status.account,secret,true,status.expiresAt);
     if(remember&&status.deviceSession){
       try{
-        if(!rememberSupported||localStorage.getItem(CLOUD_SESSION_KEY)!==null)throw new Error("Saved sign-in unavailable");
-        savedBinding.current=await rememberCloudSession(localStorage,secret,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal);
+        if(!rememberSupported||hasSavedCloudSession(localStorage))throw new Error("Saved sign-in unavailable");
+        savedBinding.current=await rememberCloudSession(localStorage,secret,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal,record=>ipc.forgetCloudVaultRecord(record));
         setHasSaved(true);
       }catch{if(!signal.aborted)setMessage(cloudRememberFailure(language));}
     }
@@ -152,10 +152,10 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
     {connected&&open&&(view==="account"||view==="profile"||view==="storage"||view==="subscription"||view==="security"||view==="privacy")&&<CloudAccountOverview key={accountId+":"+view} language={language} mode={view} token={token.current} accountId={accountId} disabled={blocked} execute={run}/>}
-    {(!connected||view==="security"||view==="subscription"||view==="devices")&&(open||connected)&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+    {(!connected||view==="security"||view==="subscription"||view==="devices")&&open&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved} onSessionInvalidated={()=>void signOut(false)}/>}
-    {((view==="login"&&open)||view==="security")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
+    {open&&(view==="login"||view==="security")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
     <div className="mt-2 flex flex-wrap gap-2">

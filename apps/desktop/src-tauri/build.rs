@@ -1,5 +1,17 @@
 // Snapvere by Brendigo
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rerun-if-changed=native/linux_cloud_keyring.c");
+        let gio = pkg_config::Config::new()
+            .probe("gio-2.0")
+            .expect("GIO development libraries required for Linux credential integration");
+        cc::Build::new()
+            .file("native/linux_cloud_keyring.c")
+            .includes(&gio.include_paths)
+            .warnings_into_errors(true)
+            .compile("snapvere_linux_cloud_keyring");
+        println!("cargo:rustc-link-lib=dl");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE_MEDIA").is_some()
     {

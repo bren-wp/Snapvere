@@ -214,6 +214,8 @@ pub fn run() {
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
+            commands::cloud_session_vault_available,
+            commands::forget_cloud_vault_record,
             commands::protect_vault_passphrase,
             commands::unprotect_vault_passphrase,
             commands::pro_export_batch,

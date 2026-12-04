@@ -84,7 +84,7 @@ test("Account identifier is read from authenticated account status",async()=>{
  await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
 });
 
-import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession} from "../src/lib/cloudSessionMemory.ts";
+import {CLOUD_SESSION_KEY,CLOUD_SESSION_RETIRED_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession,forgetSavedCloudSession,readCloudWrapped} from "../src/lib/cloudSessionMemory.ts";
 test("Cloud device memory persists only a protected blob and refuses primary credentials",async()=>{
  const map=new Map(),store={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};
  const secret="a".repeat(64),blob="B".repeat(128),signal=new AbortController().signal;
@@ -408,4 +408,20 @@ test("Privileged device requests require fresh proof and reject malformed recove
  await assert.rejects(cloudSecurityChange("device_mfa_regenerate",token,{password,mfa:"123456"},signal,async()=>response({codes:Array(8).fill("a".repeat(32))})),/Invalid recovery codes/);
  await assert.rejects(cloudSecurityChange("device_session_revoke",token,{password,mfa:"",id:"a".repeat(32),extra:"x"},signal),/Invalid security operation/);
  assert.deepEqual(await cloudSecurityChange("device_mfa_disable",token,{password,mfa:"123456"},signal,async()=>response({updated:true})),{kind:"updated"});
+});
+
+test("Linux keyring marker is never a bearer and failed OS cleanup cannot resume sign-in",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const marker="secret-service-v1:"+"a".repeat(32),token="c".repeat(64),signal=new AbortController().signal;
+ assert.equal(await rememberCloudSession(store,token,true,async()=>marker,signal,async()=>{}),marker);
+ assert.equal(await unlockCloudSession(store,async value=>{assert.equal(value,marker);return token;},signal),token);
+ const outcome=await disconnectCloudSession(store,marker,async()=>{},()=>{},async()=>{throw new Error("locked");});
+ assert.equal(outcome.storageFailed,true);assert.equal(readCloudWrapped(store),null);
+ assert.equal(store.getItem(CLOUD_SESSION_RETIRED_KEY),marker);
+ await assert.rejects(rememberCloudSession(store,token,true,async()=>marker,signal,async()=>{}),/already exists/);
+ await forgetSavedCloudSession(store,async value=>assert.equal(value,marker));
+ assert.equal(data.size,0);
+ const abort=new AbortController();let cleaned=false;
+ await assert.rejects(rememberCloudSession(store,token,true,async()=>{abort.abort();return marker;},abort.signal,async value=>{assert.equal(value,marker);cleaned=true;}),{name:"AbortError"});
+ assert.equal(cleaned,true);assert.equal(data.size,0);
 });

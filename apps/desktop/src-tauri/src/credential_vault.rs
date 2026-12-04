@@ -128,10 +128,127 @@ mod platform {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn clear(bytes: &mut [u8]) {
     for byte in bytes {
         unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod keyring {
+    use super::clear;
+    use std::ffi::{c_char, c_int, CString};
+
+    const PREFIX: &str = "secret-service-v1:";
+    unsafe extern "C" {
+        fn snapvere_cloud_keyring_available() -> c_int;
+        fn snapvere_cloud_keyring_store(record: *const c_char, token: *const c_char) -> c_int;
+        fn snapvere_cloud_keyring_lookup(
+            record: *const c_char,
+            out: *mut c_char,
+            capacity: usize,
+        ) -> c_int;
+        fn snapvere_cloud_keyring_clear(record: *const c_char) -> c_int;
+    }
+
+    fn hex(value: &str, length: usize) -> bool {
+        value.len() == length
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    }
+
+    fn record(wrapped: &str) -> Result<CString, String> {
+        let id = wrapped
+            .strip_prefix(PREFIX)
+            .filter(|value| hex(value, 32))
+            .ok_or("Invalid protected session record")?;
+        CString::new(id).map_err(|_| "Invalid protected session record".into())
+    }
+
+    pub(super) fn available() -> bool {
+        // SAFETY: the C adapter resolves only fixed libsecret functions and
+        // serializes operations; it owns all GObject and GError lifetimes.
+        unsafe { snapvere_cloud_keyring_available() == 1 }
+    }
+
+    pub(super) fn protect(secret: String) -> Result<String, String> {
+        if !hex(&secret, 64) {
+            return Err("Invalid device session".into());
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let marker = format!("{PREFIX}{id}");
+        let record = record(&marker)?;
+        let mut bytes = secret.into_bytes();
+        bytes.push(0);
+        // SAFETY: both C strings are NUL-terminated and live through the call.
+        let stored = unsafe {
+            snapvere_cloud_keyring_store(record.as_ptr(), bytes.as_ptr().cast()) == 1
+        };
+        clear(&mut bytes);
+        if !stored {
+            return Err("System credential storage unavailable".into());
+        }
+        Ok(marker)
+    }
+
+    pub(super) fn unprotect(wrapped: &str) -> Result<String, String> {
+        let record = record(wrapped)?;
+        let mut bytes = [0_u8; 65];
+        // SAFETY: the adapter writes at most the exact supplied 65-byte buffer.
+        let ok = unsafe {
+            snapvere_cloud_keyring_lookup(record.as_ptr(), bytes.as_mut_ptr().cast(), bytes.len())
+                == 1
+        };
+        let result = if ok && bytes[64] == 0 {
+            std::str::from_utf8(&bytes[..64])
+                .ok()
+                .filter(|value| hex(value, 64))
+                .map(str::to_owned)
+                .ok_or_else(|| "Invalid recovered session".into())
+        } else {
+            Err("System credential storage unavailable".into())
+        };
+        clear(&mut bytes);
+        result
+    }
+
+    pub(super) fn forget(wrapped: &str) -> Result<(), String> {
+        let record = record(wrapped)?;
+        // SAFETY: validated record from our application-specific schema.
+        if unsafe { snapvere_cloud_keyring_clear(record.as_ptr()) } == 1 {
+            Ok(())
+        } else {
+            Err("System credential removal not confirmed".into())
+        }
+    }
+}
+
+pub fn cloud_session_available() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        keyring::available()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        false
+    }
+}
+
+pub fn forget_cloud_session(wrapped: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        keyring::forget(wrapped)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = wrapped;
+        Err("System credential record unavailable".into())
     }
 }
 
@@ -148,10 +265,19 @@ pub fn protect(scope: &str, secret: String) -> Result<String, String> {
         clear(&mut bytes);
         protected.map(|blob| STANDARD.encode(blob))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (entropy, MAX_BLOB);
+        if scope == "cloud-session" {
+            keyring::protect(secret)
+        } else {
+            Err("System credential protection unavailable for this vault".into())
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (entropy, secret, MAX_BLOB);
-        Err("Windows credential protection unavailable".into())
+        Err("System credential protection unavailable".into())
     }
 }
 
@@ -178,10 +304,19 @@ pub fn unprotect(scope: &str, wrapped: &str) -> Result<String, String> {
         clear(&mut plain);
         result
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         let _ = entropy;
-        Err("Windows credential protection unavailable".into())
+        if scope == "cloud-session" {
+            keyring::unprotect(wrapped)
+        } else {
+            Err("System credential protection unavailable for this vault".into())
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = entropy;
+        Err("System credential protection unavailable".into())
     }
 }
 
@@ -232,11 +367,32 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Requires an isolated, unlocked OS Secret Service"]
+    fn linux_secret_service_round_trip_and_exact_record_removal() -> Result<(), String> {
+        assert!(cloud_session_available());
+        let token = "a".repeat(64);
+        let first = protect("cloud-session", token.clone())?;
+        let second = protect("cloud-session", "b".repeat(64))?;
+        assert!(first.starts_with("secret-service-v1:"));
+        assert_ne!(first, second);
+        assert!(!first.contains(&token));
+        assert_eq!(unprotect("cloud-session", &first)?, token);
+        assert!(unprotect("history", &first).is_err());
+        forget_cloud_session(&first)?;
+        assert!(unprotect("cloud-session", &first).is_err());
+        assert_eq!(unprotect("cloud-session", &second)?, "b".repeat(64));
+        forget_cloud_session(&second)?;
+        Ok(())
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn unsupported_platform_never_falls_back_to_plaintext() {
         assert!(protect("history", "private-test-passphrase".into()).is_err());
         assert!(unprotect("history", "QUJD").is_err());
-        assert!(protect("cloud-session", "a".repeat(64)).is_err());
+        assert!(protect("cloud-session", "not-a-device-session".into()).is_err());
+        assert!(unprotect("cloud-session", "secret-service-v1:invalid").is_err());
     }
 }
