@@ -78,7 +78,9 @@ pub(crate) fn buffered_playback(token: &str) -> Result<Vec<u8>, String> {
         }
         Err(error) => {
             sessions.remove(token);
-            Err(format!("Video source changed or could not be read: {error}"))
+            Err(format!(
+                "Video source changed or could not be read: {error}"
+            ))
         }
     }
 }

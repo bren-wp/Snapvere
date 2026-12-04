@@ -93,7 +93,7 @@ export default function VideoStage({
       current.url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
       setSourceUrl(current.url);
     }).catch(error => {
-      if (fallback.current === current) setFailed(detail + "\\n" + String(error));
+      if (fallback.current === current) setFailed(detail + "\n" + String(error));
     });
   }, []);
 

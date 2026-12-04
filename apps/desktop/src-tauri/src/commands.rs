@@ -1053,8 +1053,7 @@ pub fn begin_region_capture(
 
 /// Zajednička ulazna točka za hotkey, tray i frontend.
 pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
-    if record::is_active(app)
-        || lock(&app.state::<AppState>().frozen).recording_start_in_progress()
+    if record::is_active(app) || lock(&app.state::<AppState>().frozen).recording_start_in_progress()
     {
         let _ = app.emit("snapvere:toast", "A recording is already in progress.");
         return;

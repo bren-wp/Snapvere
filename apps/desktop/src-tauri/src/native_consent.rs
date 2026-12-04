@@ -28,7 +28,8 @@ pub(crate) fn confirm(
     const APP_ICON: usize = 32512;
 
     let parent = window.hwnd().map_err(|error| error.to_string())?;
-    let caption = HSTRING::from(format!("Snapvere — {title}"));
+    let caption = HSTRING::from(format!("Snapvere by Brendigo — {title}"));
+    let footer = HSTRING::from("Snapvere by Brendigo");
     let heading = HSTRING::from(title);
     let body = HSTRING::from(message);
     let yes = HSTRING::from(accept);
@@ -61,6 +62,7 @@ pub(crate) fn confirm(
             Anonymous1: TASKDIALOGCONFIG_0 { hMainIcon: icon },
             pszMainInstruction: PCWSTR(heading.as_ptr()),
             pszContent: PCWSTR(body.as_ptr()),
+            pszFooter: PCWSTR(footer.as_ptr()),
             cButtons: buttons.len() as u32,
             pButtons: buttons.as_ptr(),
             nDefaultButton: CANCEL_BUTTON,
@@ -88,7 +90,7 @@ pub(crate) fn confirm(
     Ok(app
         .dialog()
         .message(message)
-        .title(format!("Snapvere — {title}"))
+        .title(format!("Snapvere by Brendigo — {title}"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             accept.to_owned(),

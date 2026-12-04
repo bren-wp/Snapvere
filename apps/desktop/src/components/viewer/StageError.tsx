@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import { AlertTriangle } from "lucide-react";
+import BrandMark from "../BrandMark";
 import { useLanguage } from "../../lib/LanguageProvider";
 
 export default function StageError({
@@ -16,10 +17,13 @@ export default function StageError({
 }) {
   const { t } = useLanguage();
   return (
-    <div className="grid h-full place-items-center p-8 text-center">
+    <div role="alert" className="grid h-full place-items-center p-8 text-center">
       <div className="max-w-sm">
-        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-white/5 ring-1 ring-white/10">
-          <AlertTriangle size={22} className="text-warn" />
+        <div className="mx-auto mb-4 relative h-14 w-14">
+          <BrandMark className="h-full w-full" />
+          <span className="absolute -bottom-1 -right-1 rounded-full bg-black p-1 ring-1 ring-white/15">
+            <AlertTriangle size={16} className="text-warn" aria-hidden="true" />
+          </span>
         </div>
         <h2 className="mb-1 text-base font-semibold">
           {t(video ? "This video can’t be played here" : "This image can’t be shown")}
