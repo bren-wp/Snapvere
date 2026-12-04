@@ -135,9 +135,9 @@ pub struct CloudCopyUpload {
 
 pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCopyUpload, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
-    let expected = {
+    let (expected, epoch) = {
         let slot = lock(&SESSION);
-        approved(
+        let expected = approved(
             slot.as_ref()
                 .ok_or("Cloud copy authorization unavailable")?,
             session,
@@ -145,7 +145,8 @@ pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCo
         .allowed
         .get(id)
         .cloned()
-        .ok_or("Media was not approved")?
+        .ok_or("Media was not approved")?;
+        (expected, authority_epoch())
     };
     let state = app.state::<AppState>();
     let shot = lock(&state.db)
@@ -165,11 +166,12 @@ pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCo
         .map(str::to_owned)
         .ok_or("Unsupported Cloud media filename")?;
     let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
-    let info = gallery_helpers::begin_confirmed_share(path, source)?;
+    let info = gallery_helpers::begin_confirmed_share(path, source, Some(epoch))?;
     let valid =
         info.sha256 == expected && lock(&state.db).check_media_digest(id, &info.sha256).is_ok();
     let mut slot = lock(&SESSION);
     if !valid
+        || authority_epoch() != epoch
         || slot
             .as_ref()
             .is_none_or(|value| approved(value, session).is_err())
@@ -272,6 +274,8 @@ pub(super) fn revoke_all() {
     if let Some(previous) = slot.take() {
         revoke(previous);
     }
+    // Standalone Cloud uploads need not belong to a copy session either.
+    gallery_helpers::revoke_cloud_share();
     // The standalone Cloud download shares the same native sink but need
     // not have a Cloud copy session. Revoke it under the same lock order.
     crate::update_download::cloud_abort_all();

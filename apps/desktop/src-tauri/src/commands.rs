@@ -2694,6 +2694,8 @@ pub async fn begin_share_media(
     cloud: Option<bool>,
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
+    let cloud = cloud.unwrap_or(false);
+    let epoch = cloud.then(cloud_copy::authority_epoch);
     tauri::async_runtime::spawn_blocking(move || {
         // Hold the local media operation guard, not the database mutex,
         // during the native consent dialog. Bind consent to the same handle.
@@ -2703,7 +2705,6 @@ pub async fn begin_share_media(
             .get(&id)
             .map_err(estr)?
             .ok_or("This capture is no longer in the gallery")?;
-        let cloud = cloud.unwrap_or(false);
         if cloud && shot.size_bytes > 2 * 1024 * 1024 * 1024 {
             return Err("Cloud media size limit".into());
         }
@@ -2745,13 +2746,17 @@ pub async fn begin_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        let info = gallery_helpers::begin_confirmed_share(path, source)?;
+        let info = gallery_helpers::begin_confirmed_share(path, source, epoch)?;
         let integrity = lock(&state.db).check_media_digest(&id, &info.sha256);
         if let Err(error) = integrity {
             gallery_helpers::close_confirmed_share(&info.token);
             return Err(estr(error));
         }
-        Ok(info)
+        if let Some(epoch) = epoch {
+            cloud_copy::with_authority_epoch(epoch, || Ok(info))
+        } else {
+            Ok(info)
+        }
     })
     .await
     .map_err(estr)?

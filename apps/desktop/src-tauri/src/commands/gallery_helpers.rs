@@ -75,6 +75,7 @@ struct ConfirmedShare {
     source: ShareSource,
     chunks: Vec<[u8; 32]>,
     expires: std::time::Instant,
+    cloud_epoch: Option<u64>,
 }
 
 static CONFIRMED_SHARE: std::sync::Mutex<Option<ConfirmedShare>> = std::sync::Mutex::new(None);
@@ -82,10 +83,31 @@ static CONFIRMED_SHARE: std::sync::Mutex<Option<ConfirmedShare>> = std::sync::Mu
 pub(super) fn begin_confirmed_share(
     path: PathBuf,
     source: ShareSource,
+    cloud_epoch: Option<u64>,
 ) -> Result<ShareSessionInfo, String> {
-    let (session, info) = ConfirmedShare::new(path, source)?;
-    *lock(&CONFIRMED_SHARE) = Some(session);
-    Ok(info)
+    let (mut session, info) = ConfirmedShare::new(path, source)?;
+    session.cloud_epoch = cloud_epoch;
+    // Hash outside the authority lock; publish only if consent still belongs
+    // to the current epoch. Ordinary local/P2P shares have no Cloud epoch.
+    let publish = || {
+        *lock(&CONFIRMED_SHARE) = Some(session);
+        Ok(info)
+    };
+    match cloud_epoch {
+        Some(epoch) => super::cloud_copy::with_authority_epoch(epoch, publish),
+        None => publish(),
+    }
+}
+
+pub(super) fn revoke_cloud_share() {
+    revoke_cloud_share_in(&CONFIRMED_SHARE);
+}
+
+fn revoke_cloud_share_in(shares: &std::sync::Mutex<Option<ConfirmedShare>>) {
+    let mut slot = lock(shares);
+    if slot.as_ref().is_some_and(|share| share.cloud_epoch.is_some()) {
+        *slot = None;
+    }
 }
 
 pub(super) fn read_confirmed_chunk(token: &str, offset: u64) -> Result<Vec<u8>, String> {
@@ -94,7 +116,11 @@ pub(super) fn read_confirmed_chunk(token: &str, offset: u64) -> Result<Vec<u8>, 
     if session.token != token {
         return Err("Share session unavailable".into());
     }
-    if std::time::Instant::now() >= session.expires {
+    if session
+        .cloud_epoch
+        .is_some_and(|epoch| epoch != super::cloud_copy::authority_epoch())
+        || std::time::Instant::now() >= session.expires
+    {
         *slot = None;
         return Err("Share session expired".into());
     }
@@ -153,6 +179,7 @@ impl ConfirmedShare {
                 source,
                 chunks,
                 expires: std::time::Instant::now() + SESSION_TTL,
+                cloud_epoch: None,
             },
             info,
         ))
@@ -526,6 +553,21 @@ mod tests {
         assert!(source.read_confirmed(&path).is_err());
         assert_eq!(fs::read(&saved).unwrap(), b"original");
         assert_eq!(fs::read(&path).unwrap(), b"replaced");
+    }
+
+    #[test]
+    fn cloud_logout_revokes_only_cloud_share_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        fs::write(&path, b"capture").unwrap();
+        let source = ShareSource::open(&path, 7).unwrap();
+        let (session, _) = ConfirmedShare::new(path, source).unwrap();
+        let shares = std::sync::Mutex::new(Some(session));
+        revoke_cloud_share_in(&shares);
+        assert!(lock(&shares).is_some());
+        lock(&shares).as_mut().unwrap().cloud_epoch = Some(7);
+        revoke_cloud_share_in(&shares);
+        assert!(lock(&shares).is_none());
     }
 
     #[test]
