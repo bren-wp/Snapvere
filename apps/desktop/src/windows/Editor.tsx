@@ -309,10 +309,11 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       // Tipkovnica dijaloga pripada unosu teksta, ne alatima editora.
       if (pendingText || e.defaultPrevented || (e.target instanceof HTMLElement &&
         e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
-      if (e.ctrlKey && e.key === "z") (e.preventDefault(), undo());
-      else if (e.ctrlKey && (e.key === "y" || (e.shiftKey && e.key === "Z"))) (e.preventDefault(), doRedo());
-      else if (e.ctrlKey && e.key === "s") (e.preventDefault(), void onSave());
-      else if (e.ctrlKey && e.key === "c") (e.preventDefault(), void onCopy());
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey && (key === "y" || (e.shiftKey && key === "z"))) (e.preventDefault(), doRedo());
+      else if (e.ctrlKey && key === "z") (e.preventDefault(), undo());
+      else if (e.ctrlKey && key === "s") (e.preventDefault(), void onSave());
+      else if (e.ctrlKey && key === "c") (e.preventDefault(), void onCopy());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

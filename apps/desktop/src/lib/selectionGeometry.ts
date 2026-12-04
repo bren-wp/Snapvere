@@ -16,6 +16,18 @@ export function clampRect(r: Rect, viewport: Viewport): Rect {
   return { x, y, w, h };
 }
 
+/** Use actual pointer endpoints and clip without expanding a tiny selection. */
+export function pointerSelection(start: {x:number;y:number}, end: {x:number;y:number}, viewport: Viewport): Rect | null {
+  if (![start.x,start.y,end.x,end.y,viewport.width,viewport.height].every(Number.isFinite) ||
+      viewport.width <= 0 || viewport.height <= 0) return null;
+  const edge = (value: number, limit: number) => Math.max(0, Math.min(limit, value));
+  const x = edge(Math.min(start.x,end.x),viewport.width);
+  const y = edge(Math.min(start.y,end.y),viewport.height);
+  const right = edge(Math.max(start.x,end.x),viewport.width);
+  const bottom = edge(Math.max(start.y,end.y),viewport.height);
+  return {x,y,w:right-x,h:bottom-y};
+}
+
 export function applyResize(dir: ResizeDirection, s: Rect, dx: number, dy: number, viewport: Viewport): Rect {
   let { x, y, w, h } = s;
   if (dir.includes("w")) { x = s.x + dx; w = s.w - dx; }

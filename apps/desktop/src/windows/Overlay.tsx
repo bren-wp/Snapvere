@@ -23,7 +23,7 @@ import RecordingError from "../components/RecordingError";
 import { recordingSetupCopy } from "../lib/recordingSetupCopy";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { renderAnnotations } from "../lib/canvas";
-import { clampRect, applyResize, physicalSelection, physicalPixel } from "../lib/selectionGeometry";
+import { clampRect, applyResize, physicalSelection, physicalPixel, pointerSelection } from "../lib/selectionGeometry";
 import { TOOLS, SWATCHES, uid, textFont, cursorFor } from "../lib/overlay/toolkit";
 import { REVEAL_DELAY_MS, sleep, painted } from "../lib/overlay/paint";
 import type {
@@ -334,7 +334,9 @@ export default function Overlay() {
         ? clampRect({ ...op.start, x: op.start.x + dx, y: op.start.y + dy }, viewport)
         : applyResize(op.dir, op.start, dx, dy, viewport));
     };
-    const up = () => {
+    const up = (e: MouseEvent) => {
+      if (e.button !== 0 || !dragOp.current) return;
+      move(e);
       dragOp.current = null;
     };
     window.addEventListener("mousemove", move);
@@ -346,7 +348,7 @@ export default function Overlay() {
   }, []);
 
   const startDrag = (e: React.MouseEvent, type: "move" | "resize", dir: Dir) => {
-    if (!sel) return;
+    if (!sel || e.button !== 0) return;
     e.stopPropagation();
     dragOp.current = { type, dir, sx: e.clientX, sy: e.clientY, start: sel };
   };
@@ -406,8 +408,8 @@ export default function Overlay() {
       }
       if (phase !== "edit" || textEdit) return;
       const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
-      else if (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); doRedo(); }
+      if (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); doRedo(); }
+      else if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
       else if (e.ctrlKey && k === "c") { e.preventDefault(); void finish("copy"); }
       else if (e.ctrlKey && k === "s") { e.preventDefault(); void finish("save"); }
     };
@@ -417,25 +419,28 @@ export default function Overlay() {
 
   // ── selekcija (phase select) ──
   const onSelDown = (e: React.MouseEvent) => {
-    if (phase !== "select") return;
+    if (phase !== "select" || e.button !== 0 || recordingLock.current || actionLock.current) return;
     dragStart.current = { x: e.clientX, y: e.clientY };
-    setSel({ x: e.clientX, y: e.clientY, w: 0, h: 0 });
+    setSel(pointerSelection(dragStart.current, dragStart.current, viewport()));
   };
   const onSelMove = (e: React.MouseEvent) => {
     if (phase === "select" || tool === "eyedropper") setCursor({ x: e.clientX, y: e.clientY });
     if (phase !== "select" || !dragStart.current) return;
-    const s = dragStart.current;
-    setSel({ x: Math.min(s.x, e.clientX), y: Math.min(s.y, e.clientY), w: Math.abs(e.clientX - s.x), h: Math.abs(e.clientY - s.y) });
+    setSel(pointerSelection(dragStart.current, {x:e.clientX,y:e.clientY}, viewport()));
   };
-  const onSelUp = () => {
-    if (phase !== "select") return;
+  const onSelUp = (e: React.MouseEvent) => {
+    if (phase !== "select" || e.button !== 0 || !dragStart.current) return;
+    const final = pointerSelection(dragStart.current, {x:e.clientX,y:e.clientY}, viewport());
     dragStart.current = null;
-    if (sel && sel.w > 6 && sel.h > 6) setPhase("edit");
-    else setSel(null);
+    if (final && final.w > 6 && final.h > 6) {
+      setSel(final);
+      setPhase("edit");
+    } else setSel(null);
   };
 
   // ── crtanje (phase edit) ──
   const onCanvasDown = (e: React.MouseEvent) => {
+    if (e.button !== 0 || actionLock.current || recordingLock.current) return;
     if (textEdit) { commitText(); return; } // klik drugdje potvrđuje otvoreni tekst
     if (tool === "select" || tool === "eyedropper") return;
     setPopover(null);
