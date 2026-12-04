@@ -1,0 +1,59 @@
+name: Import verified v1.0.9 README screenshots
+on:
+  push:
+    branches: [docs/v1.0.9-marketing-screenshots]
+    paths: ['.github/workflows/import-readme-v109.yml']
+permissions: {}
+jobs:
+  import:
+    if: github.repository == 'bren-wp/Snapvere' && github.ref == 'refs/heads/docs/v1.0.9-marketing-screenshots'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: docs/v1.0.9-marketing-screenshots
+      - name: Fetch and verify exact successful screenshot artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api repos/bren-wp/Snapvere/actions/runs/47393733851 > "$RUNNER_TEMP/run.json"
+          jq -e '.head_sha == "37bb21184b6082291203f41df26cfd818271124e" and .conclusion == "success" and .head_branch == "main"' "$RUNNER_TEMP/run.json"
+          gh api repos/bren-wp/Snapvere/actions/artifacts/15871807479/zip > "$RUNNER_TEMP/screenshots.zip"
+          echo "e34999c88e532fe6b5ca28cdb20fc07fc24c21e8b0a072d50de2a98592f88929  $RUNNER_TEMP/screenshots.zip" | sha256sum --check
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os, struct, zipfile
+          root = Path("docs/screenshots/v1.0.9")
+          root.mkdir(parents=True, exist_ok=True)
+          names = ("home", "home-light", "editor", "editor-light", "capture-overlay", "settings", "settings-hotkeys", "settings-capture", "settings-recording", "settings-save", "settings-privacy", "settings-about", "auth-sign-in", "auth-registration")
+          lines = ["# Screenshot provenance", "", "Version: 1.0.9 (English application frontend).", "", "Source commit: [37bb211](https://github.com/bren-wp/Snapvere/commit/37bb21184b6082291203f41df26cfd818271124e).", "", "Successful screenshot run: [47393733851](https://github.com/bren-wp/Snapvere/actions/runs/47393733851). Artifact 15871807479, SHA-256 e34999c88e532fe6b5ca28cdb20fc07fc24c21e8b0a072d50de2a98592f88929.", "", "Actual React interface rendered in Chromium with isolated IPC fixtures; not screenshots of an installed native binary or production account. PNGs are unchanged from CI.", "", "| File | Dimensions | SHA-256 |", "|---|---|---|"]
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"]) / "screenshots.zip") as archive:
+              for name in names:
+                  filename = name + ".png"
+                  member = archive.getinfo("docs/screenshots/" + filename)
+                  assert 0 < member.file_size < 5_000_000
+                  data = archive.read(member)
+                  assert data[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+                  width, height = struct.unpack(">II", data[16:24])
+                  assert (width, height) == ((1440, 900) if name == "capture-overlay" else (1120, 740))
+                  (root / filename).write_bytes(data)
+                  lines.append(f"| {filename} | {width} × {height} | `{hashlib.sha256(data).hexdigest()}` |")
+          (root / "PROVENANCE.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+      - name: Commit only verified screenshot files to documentation branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- docs/screenshots/v1.0.9
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: import verified English v1.0.9 screenshots"
+          git push origin HEAD:refs/heads/docs/v1.0.9-marketing-screenshots
