@@ -394,3 +394,26 @@ test("recovery candidate catalog covers both recovery flows",()=>{
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("account, library, editor and navigation candidate catalogs match their source groups",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-workspace-candidates.json",import.meta.url),"utf8"));
+  const source=path=>readFileSync(new URL("../src/lib/"+path,import.meta.url),"utf8");
+  const parse=(path,pattern)=>JSON.parse(source(path).match(pattern)[1]);
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    profile:parse("cloudOverviewCopy.ts",/const profileCopy:[^\n]*?\{en:(\[[^\]]+\])/),
+    account:parse("cloudOverviewCopy.ts",/\n en:(\[[^\n]*\]),/),
+    library:parse("cloudLibraryCopy.ts",/\n  en:(\[[^\n]*\]),/),
+    logout:parse("cloudLibraryCopy.ts",/\n en:(\[[^\n]*\]),/),
+    layers:parse("editorLayerCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
+    project:parse("editorProjectCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
+    navigation:parse("homeNavigationCopy.ts",/\n  en:\s*(\[[^\n]*\]),/)
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,Object.values(draft.groups).flat().length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+    assert.equal(values[15].split(" / ").length,2);
+  }
+});
