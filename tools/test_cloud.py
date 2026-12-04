@@ -816,15 +816,15 @@ with tempfile.TemporaryDirectory() as directory:
         call("session_logout","POST","96"*32)
         # New security operations never disclose or issue a primary bearer.
         password=modern_reset["password"]
-        token_a="a1"*32
-        token_b="a2"*32
+        token_a=os.urandom(32).hex()
+        token_b=os.urandom(32).hex()
         identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_a})
         identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_b})
-        recovery_code="a3"*32
+        recovery_code=os.urandom(32).hex()
         identity_request("device_recovery_setup",{"password":password,"code":recovery_code},modern_reset["token"],403)
         identity_request("device_recovery_setup",{"password":"incorrect test password","code":recovery_code},token_a,401)
         identity_request("device_recovery_setup",{"password":password,"code":recovery_code},token_a)
-        identity_request("device_recovery_setup",{"password":password,"code":"a4"*32},token_b,409)
+        identity_request("device_recovery_setup",{"password":password,"code":os.urandom(32).hex()},token_b,409)
         session_b=json.loads(call("account",token=token_b))["sessionId"]
         identity_request("device_session_revoke",{"password":"incorrect test password","id":session_b},token_a,401)
         identity_request("device_session_revoke",{"password":password,"id":session_b},token_a)
@@ -835,7 +835,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert set(mfa_setup)=={"secret","codes"} and len(mfa_setup["codes"])==8
         secret=base64.b32decode(mfa_setup["secret"])
         code_now=totp(int(time.time())//30)
-        token_c="a5"*32
+        token_c=os.urandom(32).hex()
         identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_c})
         proof={"password":password,"code":code_now,"saved":True}
         identity_request("device_mfa_confirm",proof,token_c,409)
@@ -843,7 +843,7 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("device_mfa_confirm",proof,token_a)
         call("list",token=token_a,expected=401)
         call("list",token=token_c,expected=401)
-        token_d="a6"*32
+        token_d=os.urandom(32).hex()
         challenge=json.loads(identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_d}))
         identity_request("email_device_mfa",{"email":modern["email"],"challenge":challenge["challenge"],"token":token_d,"mfa":mfa_setup["codes"][0]})
         identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
