@@ -17,7 +17,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|"device_profile_update"|"device_email_change_start"|"device_email_change_finish"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|"device_profile_update"|"device_email_change_start"|"device_email_change_finish"|"device_password_change"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -230,3 +230,11 @@ export async function cloudAccountId(token:string,signal:AbortSignal,transport:t
 
 // Optional second factor for every currently shipped desktop locale.
 export const mfaPrompt={en:"Authenticator or one-time recovery code (if enabled)",hr:"Autentifikacijski ili jednokratni kod za oporavak (ako je omogućen)",de:"Authenticator- oder einmaliger Wiederherstellungscode (falls aktiviert)",es:"Código de autenticador o recuperación de un solo uso (si está activado)",fr:"Code d’authentification ou de récupération à usage unique (si activé)",it:"Codice autenticatore o recupero monouso (se attivo)",pt:"Código do autenticador ou recuperação de uso único (se ativado)",nl:"Authenticator- of eenmalige herstelcode (indien ingeschakeld)",pl:"Kod uwierzytelniający lub jednorazowy kod odzyskiwania (jeśli włączony)",cs:"Kód autentizátoru nebo jednorázový kód obnovy (je-li zapnutý)",sk:"Kód autentifikátora alebo jednorazový obnovovací kód (ak je zapnutý)",sl:"Koda overjevalnika ali enkratna obnovitvena koda (če je omogočeno)"} as const;
+
+// Password changes never return or mint a primary credential. Success
+// explicitly requires the caller to invalidate every local session lease.
+export async function changeCloudPassword(token:string,password:string,newPassword:string,mfa:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!validCloudSecret(token)||!validCloudPassword(password)||!validRegistrationPassword(newPassword)||password===newPassword||mfa!==""&&!validMfaCode(mfa))throw new Error("Invalid password change proof");
+  const result=await cloudAccountRequest("device_password_change",token,{password,newPassword,mfa},signal,transport);
+  if(result.updated!==true||result.signInRequired!==true||Object.keys(result).length!==2)throw new Error("Password change not confirmed");
+}
