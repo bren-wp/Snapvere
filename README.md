@@ -1,82 +1,91 @@
 <!-- Snapvere by Brendigo -->
 <div align="center">
-  <img src="site/icon.png" width="104" alt="Snapvere" />
+  <img src="site/icon.png" width="100" alt="Snapvere logo" />
 
 # SNAPVERE
 
-### Capture what matters. Keep it yours.
+### Capture. Edit. Done.
 
-**Screenshots, screen recording and clear visual communication — all in one free workspace.**
+**Your screen, your story, your workspace.**
 
-Windows · Linux · Local-first · No account required
+Capture screenshots, record your screen, annotate images and keep everything organized — without a mandatory account or subscription.
 
-<img src="site/og.png" alt="Snapvere brand artwork" width="860" />
+[**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Latest release](https://github.com/bren-wp/Snapvere/releases/latest)
+
+**Windows · Linux · Free local workspace · Light & dark themes**
+
+<img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 capture workspace in English" width="900" />
 </div>
 
----
-
-## From an idea to a clear visual
-
-A quick screenshot. A focused tutorial. An annotated design review. Snapvere helps you turn what is on your screen into something worth sharing — without an account or a subscription.
+## Everything you need to communicate visually
 
 | | |
 |---|---|
-| 📸 **Capture your screen** | Take a region or full-screen screenshot with a shortcut. |
-| ✏️ **Make every detail clear** | Add text, arrows, highlights and shapes, or redact sensitive details. |
-| 🎬 **Record your workflow** | Capture a screen or selected area, with recording controls for your workflow. |
-| 🗂️ **Keep your captures organized** | Browse images and videos, search names and tags, and create saved collections. |
-| 📋 **Share on your terms** | Copy and export images without automatically uploading your captures. |
-| 🔒 **Stay in control** | Your local library is yours. No account or subscription is required. |
+| 📸 **Capture** | Select a region or an entire screen and capture the moment with a shortcut. |
+| ✏️ **Edit** | Draw attention to details with text, arrows, highlights and shapes. |
+| 🎬 **Record** | Make walkthroughs and demonstrations with screen recording controls. |
+| 🗂️ **Organize** | Find images and videos, search names and tags, and create saved collections. |
+| 📋 **Share** | Copy and export captures when you choose. |
+| 🔒 **Stay in control** | Use the local workspace without signing in. |
 
-## A workspace built around your captures
+## Capture exactly what matters
 
-<p align="center"><img src="docs/screenshots/home.png" alt="Snapvere English gallery interface" width="860" /></p>
+<p align="center"><img src="docs/screenshots/v1.0.9/capture-overlay.png" alt="English screen selection overlay" width="900" /></p>
 
-Find your screenshots and recordings in one organized place. Browse your library, search for what you need, and open the capture you want to work with.
+Select the content you want to show, rather than explaining it in a long message. Capture a region or the entire screen and take the next step from your workspace.
 
-## Capture exactly what you need
+## Turn screenshots into clear visual stories
 
-<p align="center"><img src="docs/screenshots/capture-overlay.png" alt="Snapvere screen selection interface" width="860" /></p>
+<p align="center"><img src="docs/screenshots/v1.0.9/editor.png" alt="Snapvere English image editor and annotation tools" width="900" /></p>
 
-Select an area, capture the whole screen or begin a recording. Keep your focus on the content you want to explain.
+Add context with annotations, shapes and highlights. Use the editing tools to cover unwanted details and export your result.
 
-## Make your message unmistakable
+## Record your workflow
 
-<p align="center"><img src="docs/screenshots/editor.png" alt="Snapvere English annotation editor" width="860" /></p>
+<p align="center"><img src="docs/screenshots/v1.0.9/settings-recording.png" alt="English recording preferences" width="900" /></p>
 
-Bring attention to the important parts with arrows, text, shapes and highlighting. Hide details you do not want to include, and keep the original capture in your library.
+Create tutorials, document a problem or demonstrate a process. Choose recording preferences and use pause, resume and stop controls. Supported formats, audio options and capture capabilities vary by platform.
 
-## Record at your pace
-
-<p align="center"><img src="docs/screenshots/settings-recording.png" alt="Snapvere recording settings in English" width="860" /></p>
-
-Record short clips or longer demonstrations. Pause, resume and stop when you are ready. Windows supports MP4 and GIF recording, with audio preferences; Linux currently supports silent GIF recording. Recording length depends on available storage, system resources and the selected format.
-
-## Make Snapvere your own
+## A workspace that feels like yours
 
 <table>
-<tr><td width="50%"><img src="docs/screenshots/settings.png" alt="Snapvere general settings" /></td><td width="50%"><img src="docs/screenshots/settings-hotkeys.png" alt="Snapvere keyboard shortcuts" /></td></tr>
-<tr><td align="center"><b>Personalize your workspace</b></td><td align="center"><b>Capture with a shortcut</b></td></tr>
-<tr><td><img src="docs/screenshots/settings-capture.png" alt="Screenshot format settings" /></td><td><img src="docs/screenshots/settings-save.png" alt="Local storage preferences" /></td></tr>
-<tr><td align="center"><b>Choose your capture format</b></td><td align="center"><b>Choose where captures live</b></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/v1.0.9/home.png" alt="Dark appearance" /></td><td width="50%"><img src="docs/screenshots/v1.0.9/home-light.png" alt="Light appearance" /></td></tr>
+<tr><td align="center"><b>Dark appearance</b></td><td align="center"><b>Light appearance</b></td></tr>
+<tr><td><img src="docs/screenshots/v1.0.9/settings-hotkeys.png" alt="Keyboard shortcuts" /></td><td><img src="docs/screenshots/v1.0.9/settings-save.png" alt="Save preferences" /></td></tr>
+<tr><td align="center"><b>Quick keyboard shortcuts</b></td><td align="center"><b>Your preferred save location</b></td></tr>
 </table>
 
-Enjoy a consistent design, flexible preferences and a choice of 12 interface languages: English, Hrvatski, Deutsch, Español, Français, Italiano, Português, Nederlands, Polski, Čeština, Slovenčina and Slovenščina.
+## Your account is optional
 
-*Images show English-language application interface previews.*
+<table>
+<tr><td width="50%"><img src="docs/screenshots/v1.0.9/auth-sign-in.png" alt="Separate sign-in dialog" /></td><td width="50%"><img src="docs/screenshots/v1.0.9/auth-registration.png" alt="Separate create-account dialog" /></td></tr>
+<tr><td align="center"><b>Sign in</b></td><td align="center"><b>Create an account</b></td></tr>
+</table>
 
-## Free. Private. Yours.
+Keep your local workspace independent of your account. Sign in only when you choose to use account-based features.
 
-Snapvere brings together capture, annotation, recording and organization in one free application. Your captures remain local unless you choose to share or export them. Windows 10 and 11 (64-bit) and Linux x86_64 are the current desktop targets; features and system requirements vary by platform.
+*Screenshots: English interface of Snapvere 1.0.9, rendered from the application frontend. [Screenshot provenance](docs/screenshots/v1.0.9/PROVENANCE.md).*
 
-**Proprietary commercial software — All rights reserved.** Official application downloads and lawful local use are free under the [commercial EULA](legal/SNAPVERE-COMMERCIAL-EULA.txt). The [proprietary source license](LICENSE) prohibits unauthorized copying, reuse, redistribution, rebranding and AI-assisted equivalents to the extent permitted by law. Earlier MIT grants and independent third-party licenses remain intact.
+## Download Snapvere
 
-**Release status:** latest published desktop release: v1.0.8; development candidate: v1.0.9. Download the published application from the [official website](https://snapvere.com/download/). See the [documentation index](docs/README.md) for technical references and historical verification.
+| Platform | Download |
+|---|---|
+| Windows 10 / 11 (64-bit) | [Windows downloads](https://snapvere.com/download/) |
+| Linux x86_64 | [Linux downloads](https://snapvere.com/download/) |
+
+Get the currently published version from the [official download page](https://snapvere.com/download/) or [GitHub Releases](https://github.com/bren-wp/Snapvere/releases). System requirements and available features vary by platform.
+
+## Free local use. Your captures remain yours.
+
+Official application downloads and lawful local use are free under the [commercial EULA](legal/SNAPVERE-COMMERCIAL-EULA.txt).
+
+**Proprietary commercial software — All rights reserved.** The [proprietary source license](LICENSE) prohibits unauthorized copying, reuse, redistribution, rebranding and AI-assisted equivalents to the extent permitted by law. Earlier MIT grants and independent third-party licenses remain intact.
+
+[Privacy](https://snapvere.com/privacy/) · [Documentation](docs/README.md)
 
 ---
 
 <div align="center">
-
 <img src="site/icon.png" width="48" alt="" />
 
 **SNAPVERE by BRENDIGO**
@@ -84,5 +93,4 @@ Snapvere brings together capture, annotation, recording and organization in one 
 *Capture what matters. Keep it yours.*
 
 [Official website](https://snapvere.com/)
-
 </div>
