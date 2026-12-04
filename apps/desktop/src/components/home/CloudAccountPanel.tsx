@@ -7,6 +7,7 @@ import CloudBillingPanel from "./CloudBillingPanel";
 import CloudDevicesPanel from "./CloudDevicesPanel";
 import CloudSecurityPanel from "./CloudSecurityPanel";
 import type {Language} from "../../lib/i18n";
+import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
@@ -61,6 +62,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
  const submitLogin=()=>void execute(async signal=>{
    const fresh=newCloudSecret(),secret=password,mail=email.trim(),keep=remember&&rememberAvailable;setPassword("");setShowPassword(false);
    const result=await cloudEmailLogin(mail,secret,fresh,signal);
+   signal.throwIfAborted();
    if(result.kind==="mfa"){setPending({email:mail,token:fresh,challenge:result.challenge,remember:keep});onModeChange("mfa");}
    else await connect(fresh,signal,true,keep);
  });
@@ -68,6 +70,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
    if(!pending)return;
    const proof=mfa.trim();setMfa("");
    await cloudEmailMfa(pending.email,pending.challenge,pending.token,proof,signal);
+   signal.throwIfAborted();
    await connect(pending.token,signal,true,pending.remember);
    setPending(null);
  });
@@ -90,7 +93,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <button className={button} disabled={(mode==="legacy-login"&&!validCloudAccount(account.trim()))||!email||!validCloudPassword(password)}>{mode==="legacy-login"?cloudLegacyLoginTitle(language):signIn}</button>
     </form>}
     {mode==="mfa"&&pending&&<form aria-label={cloudMfaTitle(language)} onSubmit={event=>{event.preventDefault();submitMfa();}}>
-     <label className="block">{codeLabel}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} required maxLength={32} autoComplete="one-time-code"/></label>
+     <label className="block">{cloudSecurityCopy[language][4]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} required maxLength={32} autoComplete="one-time-code"/></label>
      <button className={button} disabled={!validMfaCode(mfa.trim())}>{signIn}</button>
     </form>}
     {(mode==="register"||mode==="verify")&&<CloudRegistration mode={mode} onModeChange={onModeChange} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}

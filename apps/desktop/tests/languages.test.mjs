@@ -317,3 +317,14 @@ test("MFA and recovery candidate copy matches the account security catalog",()=>
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("MFA challenge labels accept recovery codes and security setup guards cancelled responses",()=>{
+  const account=readFileSync(new URL("../src/components/home/CloudAccountPanel.tsx",import.meta.url),"utf8");
+  const security=readFileSync(new URL("../src/components/home/CloudSecurityPanel.tsx",import.meta.url),"utf8");
+  assert.match(account,/cloudSecurityCopy\[language\]\[4\]/);
+  assert.match(account,/await cloudEmailMfa\([^;]+;\s*signal\.throwIfAborted\(\);/);
+  assert.match(security,/aria-labelledby=\{heading\} aria-busy=\{disabled\}/);
+  assert.match(security,/disabled=\{disabled\|\|!!setup\|\|!!codes\|\|!!fresh\}/);
+  assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="setup"\)/);
+  assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="codes"\)/);
+});
