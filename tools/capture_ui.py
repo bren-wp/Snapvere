@@ -498,7 +498,7 @@ with sync_playwright() as p:
     cloud.get_by_label("Confirm password",exact=True).fill("isolated reset password")
     cloud.get_by_role("button",name="Reset password",exact=True).click()
     cloud.get_by_role("heading",name="Two-factor authentication",exact=True).wait_for()
-    cloud.get_by_label("Verification code",exact=True).wait_for()
+    cloud.get_by_label("Authenticator or recovery code",exact=True).wait_for()
     assert cloud.get_by_label("New password",exact=True).count()==0
     assert cloud.get_by_label("Account ID",exact=True).count()==0
     page.keyboard.press("Escape")

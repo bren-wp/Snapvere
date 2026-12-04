@@ -371,3 +371,12 @@ test("registration candidate copy covers all source fields and consent notices",
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("recovery copy is modular and MFA recovery uses the same proof label as login",()=>{
+  const source=readFileSync(new URL("../src/components/home/CloudPasswordRecovery.tsx",import.meta.url),"utf8");
+  const copy=readFileSync(new URL("../src/lib/cloudRecoveryCopy.ts",import.meta.url),"utf8");
+  assert.match(source,/cloudSecurityCopy\[language\]\[4\]/);
+  assert.match(source,/await cloudEmailResetMfa\([^;]+;\s*signal\.throwIfAborted\(\);/);
+  assert.match(copy,/export const recoveryCopy:/);
+  assert.match(copy,/export const resetCopy:/);
+});
