@@ -1,3 +1,5 @@
+import {EDITOR_KEYS} from "../src/lib/i18nEditor.ts";
+import {MISC_KEYS} from "../src/lib/i18nMisc.ts";
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -229,15 +231,15 @@ test("raw translation entries never report fallback as completed localization", 
     assert.equal(normalizeLanguage(code), "en", "Unfinished locale must not enter production picker");
 });
 
-test("candidate core and action translations cover all 12 target locales without enabling them", () => {
+test("candidate core, action, editor and miscellaneous translations cover all 12 target locales without enabling them", () => {
   const draft = JSON.parse(readFileSync(new URL("../../../tools/localization-core-candidates.json", import.meta.url), "utf8"));
   assert.equal(draft.status, "draft-not-enabled");
   const expected = ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"];
   assert.deepEqual(Object.keys(draft.locales), expected);
   for (const code of expected) {
     assert.equal(normalizeLanguage(code), "en");
-    assert.deepEqual(Object.keys(draft.locales[code]), [...CORE_STRINGS,...ACTION_STRINGS]);
-    for (const key of [...CORE_STRINGS,...ACTION_STRINGS]) assert.ok(draft.locales[code][key]?.trim(), code + ": " + key);
+    assert.deepEqual(Object.keys(draft.locales[code]), [...CORE_STRINGS,...ACTION_STRINGS,...EDITOR_KEYS,...MISC_KEYS]);
+    for (const key of [...CORE_STRINGS,...ACTION_STRINGS,...EDITOR_KEYS,...MISC_KEYS]) assert.ok(draft.locales[code][key]?.trim(), code + ": " + key);
   }
 });
 
