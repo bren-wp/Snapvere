@@ -17,7 +17,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|"device_profile_update"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -187,10 +187,13 @@ export async function cloudSessionStatus(token:string,signal:AbortSignal,transpo
   if(deviceSession&&Number(sessionExpires)*1000<=Date.now())throw new CloudSessionUnauthorized("Cloud session expired");
   return {account,deviceSession,expiresAt:deviceSession?Number(sessionExpires)*1000:null};
 }
-export type CloudAccountProfile={email:string|null;emailVerifiedAt:number|null;quota:number;used:number;uploadAllowed:boolean;hasSubscription:boolean;mfaEnabled:boolean;recoveryEnabled:boolean;consent:{version:string;acceptedAt:number}|null};
+export const validCloudDisplayName=(value:string)=>value===value.trim()&&[...value].length<=80&&new TextEncoder().encode(value).length<=320&&/^[\p{L}\p{M}\p{N} .'’\-]*$/u.test(value)&&!/[\r\n]/.test(value);
+export type CloudAccountProfile={displayName:string;email:string|null;emailVerifiedAt:number|null;quota:number;used:number;uploadAllowed:boolean;hasSubscription:boolean;mfaEnabled:boolean;recoveryEnabled:boolean;consent:{version:string;acceptedAt:number}|null};
 export async function cloudAccountProfile(token:string,account:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudAccountProfile>{
   const result=await readAccountStatus(token,signal,transport,"account_profile");
   const {email,emailVerifiedAt,quota,used,uploadAllowed,hasSubscription,mfaEnabled,recoveryEnabled,consent}=result;
+  const displayName=result.displayName===undefined?"":result.displayName;
+  if(typeof displayName!=="string"||!validCloudDisplayName(displayName))throw new Error("Invalid account profile");
   const natural=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
   const date=(v:unknown):v is number=>natural(v)&&v>0&&v<=253402300799;
   if(result.account!==account||!natural(quota)||quota<1||!natural(used)
@@ -204,7 +207,12 @@ export async function cloudAccountProfile(token:string,account:string,signal:Abo
     if(typeof value.version!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(value.version)||!date(value.acceptedAt))throw new Error("Invalid consent record");
     receipt={version:value.version,acceptedAt:value.acceptedAt};
   }
-  return {email:email as string|null,emailVerifiedAt:emailVerifiedAt as number|null,quota,used,uploadAllowed,hasSubscription,mfaEnabled,recoveryEnabled,consent:receipt};
+  return {displayName,email:email as string|null,emailVerifiedAt:emailVerifiedAt as number|null,quota,used,uploadAllowed,hasSubscription,mfaEnabled,recoveryEnabled,consent:receipt};
+}
+export async function updateCloudDisplayName(token:string,displayName:string,password:string,mfa:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!validCloudSecret(token)||!validCloudDisplayName(displayName)||!validCloudPassword(password)||mfa!==""&&!validMfaCode(mfa))throw new Error("Invalid profile proof");
+  const result=await cloudAccountRequest("device_profile_update",token,{displayName,password,mfa},signal,transport);
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Profile change not confirmed");
 }
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;

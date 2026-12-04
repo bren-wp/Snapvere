@@ -152,7 +152,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {connected&&open&&(view==="account"||view==="profile"||view==="storage"||view==="subscription"||view==="security"||view==="privacy")&&<CloudAccountOverview key={accountId+":"+view} language={language} mode={view} token={token.current} accountId={accountId} disabled={blocked} execute={run}/>}
+    {connected&&open&&(view==="account"||view==="profile"||view==="storage"||view==="subscription"||view==="security"||view==="privacy")&&<CloudAccountOverview key={accountId+":"+view} language={language} mode={view} token={token.current} accountId={accountId} deviceSession={deviceSession} disabled={blocked} execute={run}/>}
     {(!connected||view==="security"||view==="subscription"||view==="devices")&&open&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved} onSessionInvalidated={()=>void signOut(false)}/>}

@@ -781,7 +781,7 @@ with tempfile.TemporaryDirectory() as directory:
         profile=json.loads(call("account_profile",token="8f"*32))
         assert profile["account"]==draft and profile["email"]==modern["email"] and profile["deviceSession"]
         assert profile["quota"]==8192 and profile["used"]==0 and profile["consent"]=={"version":consent["version"],"acceptedAt":consent["acceptedAt"]}
-        assert set(profile)=={"account","deviceSession","sessionExpires","email","emailVerifiedAt","quota","used","uploadAllowed","hasSubscription","mfaEnabled","recoveryEnabled","consent"}
+        assert set(profile)=={"account","deviceSession","sessionExpires","email","emailVerifiedAt","displayName","quota","used","uploadAllowed","hasSubscription","mfaEnabled","recoveryEnabled","consent"}
         call("account_profile",token="00"*32,expected=401)
         call("session_logout","POST","8f"*32)
         call("account_profile",token="8f"*32,expected=401)
@@ -840,6 +840,9 @@ with tempfile.TemporaryDirectory() as directory:
         billing_status=json.loads(identity_request("device_billing_status",{"password":password,"mfa":""},token_a))
         assert billing_status["account"]==draft and billing_status["deviceSession"] and not billing_status["billingAvailable"]
         identity_request("device_billing_checkout",{"password":password,"mfa":""},token_a,503)
+        identity_request("device_profile_update",{"password":password,"mfa":"","displayName":"<script>"},token_a,400)
+        identity_request("device_profile_update",{"password":password,"mfa":"","displayName":"Željka Test"},token_a)
+        assert json.loads(call("account_profile",token=token_a))["displayName"]=="Željka Test"
         identity_request("device_recovery_setup",{"password":"incorrect test password","code":recovery_code},token_a,401)
         identity_request("device_recovery_setup",{"password":password,"code":recovery_code},token_a)
         identity_request("device_recovery_setup",{"password":password,"code":os.urandom(32).hex()},token_b,409)
@@ -873,6 +876,7 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("device_mfa_disable",{"password":password,"mfa":new_codes[0]},token_d)
         call("list",token=token_d,expected=401)
         assert not json.loads(call("account",token=modern_reset["token"]))["mfaEnabled"]
+        assert json.loads(call("account_profile",token=modern_reset["token"]))["displayName"]=="Željka Test"
         assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
     finally:
         server.terminate()

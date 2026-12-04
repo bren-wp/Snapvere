@@ -115,6 +115,22 @@ try {
             'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next)
         ]);
     }
+    if ($action==='device_profile_update') {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        $body=cloud_identity_body();
+        $name=$body['displayName'] ?? null;
+        if (!cloud_display_name($name)) cloud_reply(400,['error'=>'Invalid display name']);
+        $access=cloud_mfa_budget($directory,$access);
+        if (!cloud_mfa_password($access,$body['password'] ?? null)
+            ||($next=cloud_mfa_factor($auth['account'],$access,$body['mfa'] ?? null,time()))===null)
+            cloud_reply(401,['error'=>'Security authorization failed']);
+        if ($name==='') unset($next['displayName']);
+        else $next['displayName']=$name;
+        unset($next['mfaBudget'],$next['kind']);
+        cloud_write_access($directory,$next);
+        cloud_reply(200,['updated'=>true]);
+    }
     if ($current!==null && !in_array($action,['account','account_profile','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
         cloud_reply(403,['error'=>'Primary account access required']);
     if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);
@@ -142,6 +158,8 @@ try {
         // return password hashes, bearer hashes, MFA secrets or recovery codes.
         $identity=$access['identity'] ?? null;
         $consent=$access['registrationConsent'] ?? null;
+        $displayName=$access['displayName'] ?? '';
+        if (!cloud_display_name($displayName)) throw new RuntimeException('Invalid display name');
         if ($identity!==null && (!is_array($identity)||!cloud_identity_mailbox($identity['email'] ?? null)
             ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1))
             throw new RuntimeException('Invalid verified identity');
@@ -153,7 +171,7 @@ try {
         cloud_reply(200,[
             'account'=>$auth['account'],
             'deviceSession'=>$current!==null,'sessionExpires'=>$current['expires'] ?? null,
-            'email'=>$identity['email'] ?? null,'emailVerifiedAt'=>$identity['verifiedAt'] ?? null,
+            'email'=>$identity['email'] ?? null,'emailVerifiedAt'=>$identity['verifiedAt'] ?? null,'displayName'=>$displayName,
             'quota'=>$quota,'used'=>cloud_usage($directory),'uploadAllowed'=>cloud_upload_allowed($access),
             'hasSubscription'=>isset($access['billing']['subscription']),
             'mfaEnabled'=>cloud_mfa_record($access)!==null,'recoveryEnabled'=>cloud_recovery_hash($access)!==null,

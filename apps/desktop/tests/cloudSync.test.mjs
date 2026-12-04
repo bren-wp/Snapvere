@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -450,4 +450,14 @@ test("Device billing is explicitly scoped and requires proof, not primary creden
  await assert.rejects(readDeviceBilling(token,account,{password:"short",mfa:""},false,signal,transport),/Invalid billing proof/);
  await assert.rejects(readDeviceBilling(token,"b".repeat(32),proof,false,signal,transport),/Invalid billing account/);
  await assert.rejects(deviceBillingLink(token,true,proof,signal,async()=>response({url:"https://example.invalid/"})),/Invalid hosted payment URL/);
+});
+
+test("Display name updates are bounded, reauthenticated and reject unsafe characters",async()=>{
+ const token="c".repeat(64),signal=new AbortController().signal;
+ assert.ok(validCloudDisplayName("Željka Test"));assert.ok(validCloudDisplayName(""));assert.ok(validCloudDisplayName("李 小明"));
+ for(const name of ["<script>","bad\nname","a".repeat(81),"a\u202eb"," trailing "])assert.equal(validCloudDisplayName(name),false);
+ await updateCloudDisplayName(token,"Željka Test","valid test password","123456",signal,async(url,options)=>{
+   assert.match(url,/action=device_profile_update$/);assert.equal(options.headers.Authorization,"Bearer "+token);assert.deepEqual(JSON.parse(options.body),{displayName:"Željka Test",password:"valid test password",mfa:"123456"});
+   return new Response(JSON.stringify({updated:true}),{headers:{"Content-Type":"application/json"}});
+ });
 });

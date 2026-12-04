@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import {useEffect,useState} from "react";
-import {validCloudSecret,validCloudPassword,validMfaCode} from "../../lib/cloudAccount";
+import {validCloudSecret,validCloudPassword,validMfaCode,mfaPrompt} from "../../lib/cloudAccount";
 import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 import {openUrl} from "@tauri-apps/plugin-opener";
 import {readCloudBilling,refreshCloudBilling,cloudBillingLink,readDeviceBilling,deviceBillingLink,type BillingStatus} from "../../lib/cloudBilling";
@@ -40,7 +40,7 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
  const [status,setStatus]=useState<BillingStatus|null>(null);
  const [password,setPassword]=useState(""),[factor,setFactor]=useState("");
  const [, ,unavailable]=accessCopy[language];
- const [, ,passwordLabel,,factorLabel]=cloudSecurityCopy[language];
+ const [, ,passwordLabel]=cloudSecurityCopy[language];
  const authorized=validCloudSecret(token)&&(!deviceSession||validCloudPassword(password)&&(factor.trim()===""||validMfaCode(factor.trim())));
  const takeProof=()=>{const proof={password,mfa:factor.trim()};setPassword("");setFactor("");return proof;};
  useEffect(()=>{setStatus(null);setPassword("");setFactor("");},[accountId,token,deviceSession]);
@@ -51,7 +51,7 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
    <label className="mt-2 block">{passwordLabel}<input type="password" autoComplete="current-password" maxLength={72}
      disabled={disabled} value={password} onChange={event=>setPassword(event.target.value)}
      className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
-   <label className="block">{factorLabel}<input type="password" autoComplete="one-time-code" maxLength={32}
+   <label className="block">{mfaPrompt[language]}<input type="password" autoComplete="one-time-code" maxLength={32}
      disabled={disabled} value={factor} onChange={event=>setFactor(event.target.value)}
      className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
   </div>}
