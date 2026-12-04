@@ -105,7 +105,10 @@ pub(super) fn revoke_cloud_share() {
 
 fn revoke_cloud_share_in(shares: &std::sync::Mutex<Option<ConfirmedShare>>) {
     let mut slot = lock(shares);
-    if slot.as_ref().is_some_and(|share| share.cloud_epoch.is_some()) {
+    if slot
+        .as_ref()
+        .is_some_and(|share| share.cloud_epoch.is_some())
+    {
         *slot = None;
     }
 }

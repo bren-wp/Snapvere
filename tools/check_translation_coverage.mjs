@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { LANGUAGES, hasTranslationKey, translate } from "../apps/desktop/src/lib/i18n.ts";
+import { LANGUAGES, ALL_TRANSLATION_KEYS, hasTranslationKey, translationEntry } from "../apps/desktop/src/lib/i18n.ts";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../apps/desktop");
 const src = path.join(project, "src");
@@ -46,13 +46,18 @@ for (const file of walk(src).filter(f => /\.tsx?$/.test(f) && !f.endsWith(".d.ts
           continue;
         }
         for (const { code: lang } of LANGUAGES)
-          if (!translate(lang, key).trim()) problems.push(lang + ": empty translation: " + key);
+          if (!translationEntry(lang, key)?.trim()) problems.push(lang + ": empty translation: " + key);
       }
     }
     ts.forEachChild(cursor, visit);
   }
   visit(node);
 }
+
+// Validate raw entries for dynamic and static catalog keys alike.
+for (const {code} of LANGUAGES)
+  for (const key of ALL_TRANSLATION_KEYS)
+    if (!translationEntry(code, key)?.trim()) problems.push(code + ": missing catalog value: " + key);
 
 // The dedicated update notice uses its own localized 10-field copy table.
 // Validate the complete structured table instead of only the common t() catalog.
@@ -97,5 +102,5 @@ if (problems.length) {
   process.exitCode = 1;
 } else {
   console.log("Localization audit: " + keys.size + " static keys in " + files +
-    " modules; 12 languages and 10 update-notice strings per locale");
+    " modules; " + LANGUAGES.length + " active languages and 10 update-notice strings per locale");
 }

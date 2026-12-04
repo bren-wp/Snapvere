@@ -199,6 +199,14 @@ jobs:
       - name: NPM security audit (production and development)
         working-directory: apps/desktop
         run: npm audit --audit-level=high
+      - name: Qualify official upstream picomatch candidate without changing the shipped lock
+        run: node tools/qualify_picomatch_upstream.mjs
+      - name: Archive upstream qualification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-picomatch-upstream-qualification
+          path: dependency-reports/picomatch-upstream.json
+          if-no-files-found: error
       - name: Produce auditable npm and Cargo SBOM for this build
         run: python tools/generate_sbom.py --output dependency-reports/snapvere-sbom.cdx.json
       - name: Archive version-locked supply-chain inventory
@@ -223,7 +231,9 @@ jobs:
       - name: Assert SQLite bundled crate contains known CVE-2026-119375 fix
         run: python tools/check_sqlite_security.py
       - name: Fail on RustSec dependency security advisories
-        run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+        run: |
+          cargo audit --file apps/desktop/src-tauri/Cargo.lock
+          cargo audit --file tools/native-update-auth/Cargo.lock
 
   native:
     name: Rust tests and all Windows packages

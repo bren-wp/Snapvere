@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { picomatchProbe } from "./picomatchProbe.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -14,24 +15,8 @@ test("picomatch build dependency is the reviewed patched fork", () => {
 });
 
 test("patched picomatch matches ordinary files and rejects ReDoS patterns promptly", () => {
-  const code = [
-    "const assert = require('node:assert/strict');",
-    "const pm = require('picomatch');",
-    "assert.equal(pm.isMatch('gallery/shot.png', '**/*.png'), true);",
-    "assert.equal(pm.isMatch('gallery/shot.jpg', '**/*.png'), false);",
-    "assert.equal(pm.isMatch('src/main.tsx', 'src/*.tsx'), true);",
-    "const cases = [",
-    "  ['+(*a)', 'a'.repeat(80) + '!'],",
-    "  ['*(*a)', 'a'.repeat(80) + '!'],",
-    "  ['+(a*)', 'a'.repeat(80) + '/'],",
-    "  ['+(*)b', 'a'.repeat(80) + '!'],",
-    "  ['+(*a)c', 'a'.repeat(80) + '!'],",
-    "  ['+(a*b)', 'ab'.repeat(40) + '!'],",
-    "];",
-    "for (const [glob, input] of cases) assert.equal(pm.isMatch(input, glob), false, glob);"
-  ].join("\n");
   // Run in a child process. An unpatched catastrophic regex must never stall CI indefinitely.
-  const result = spawnSync(process.execPath, ["-e", code], {
+  const result = spawnSync(process.execPath, ["-e", picomatchProbe], {
     encoding: "utf8",
     timeout: 4000,
     windowsHide: true
