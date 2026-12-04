@@ -158,8 +158,8 @@ TAURI_PREVIEW = r"""
         const history = window.__SNAPVERE_TEST_INDEX_PAGES ||= [];
         history.push(args?.cursor ?? null);
         if (!args?.cursor) return {total:2, processed:1, observed:1, visual:1, unavailable:0, visualUnavailable:0,
-          candidateGroups:null, candidateFiles:null, next:{afterId:"parity-image", revision:"fixture"}};
-        if (args.cursor.afterId !== "parity-image" || args.cursor.revision !== "fixture") throw new Error("Invalid index fixture cursor");
+          candidateGroups:null, candidateFiles:null, next:{afterId:"parity-image", revision:"fixture", scanId:"fixture-scan"}};
+        if (args.cursor.afterId !== "parity-image" || args.cursor.revision !== "fixture" || args.cursor.scanId !== "fixture-scan") throw new Error("Invalid index fixture cursor");
         return {total:2, processed:2, observed:0, visual:0, unavailable:1, visualUnavailable:0,
           candidateGroups:0, candidateFiles:0, next:null};
       }
@@ -1077,7 +1077,7 @@ with sync_playwright() as p:
                     index_panel.get_by_text("Processed: 2/2", exact=True).wait_for()
                     index_panel.get_by_text("Unavailable files: 1", exact=False).wait_for()
                     assert gallery.evaluate("() => window.__SNAPVERE_TEST_INDEX_PAGES") == [
-                        None, {"afterId": "parity-image", "revision": "fixture"}
+                        None, {"afterId": "parity-image", "revision": "fixture", "scanId": "fixture-scan"}
                     ]
                     gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
                     gallery.get_by_role("button", name="Select captures", exact=True).click()

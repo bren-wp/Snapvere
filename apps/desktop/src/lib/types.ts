@@ -38,6 +38,7 @@ export interface RetainedMove {
 export interface MediaIndexCursor {
   afterId: string;
   revision: string;
+  scanId: string;
 }
 export interface MediaIndexPage {
   total: number;

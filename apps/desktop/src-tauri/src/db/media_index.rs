@@ -15,15 +15,14 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
 }
 
 impl Db {
-    pub(crate) fn index_page(&self, after: &str) -> anyhow::Result<(u64, u64, Vec<Screenshot>)> {
+    pub(crate) fn index_total(&self) -> anyhow::Result<u64> {
         let total: i64 = self
             .conn
             .query_row("SELECT count(*) FROM screenshots", [], |row| row.get(0))?;
-        let processed: i64 = self.conn.query_row(
-            "SELECT count(*) FROM screenshots WHERE id <= ?1",
-            params![after],
-            |row| row.get(0),
-        )?;
+        Ok(u64::try_from(total)?)
+    }
+
+    pub(crate) fn index_page(&self, after: &str) -> anyhow::Result<Vec<Screenshot>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, file_path, thumb_path, name, format, width, height,
                     size_bytes, source, created_at, is_uploaded
@@ -31,7 +30,7 @@ impl Db {
         )?;
         let rows = stmt.query_map(params![after], Self::map_row)?;
         let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok((u64::try_from(total)?, u64::try_from(processed)?, items))
+        Ok(items)
     }
 
     pub(crate) fn store_observed_digest(&self, id: &str, digest: &str) -> anyhow::Result<()> {

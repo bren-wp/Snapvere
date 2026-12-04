@@ -47,11 +47,12 @@ pub struct RetainedMove {
 }
 
 /// Keyset continuation for an explicit full-library indexing pass.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MediaIndexCursor {
     pub after_id: String,
     pub revision: String,
+    pub scan_id: String,
 }
 
 #[derive(Debug, Serialize)]
