@@ -1,7 +1,8 @@
+// Snapvere by Brendigo
+import {HELP_KEYS} from "../src/lib/i18nHelp.ts";
 import {GENERAL_KEYS} from "../src/lib/i18nGeneral.ts";
 import {EDITOR_KEYS} from "../src/lib/i18nEditor.ts";
 import {MISC_KEYS} from "../src/lib/i18nMisc.ts";
-// Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -258,4 +259,16 @@ test("password change copy covers each active locale and the form remains a sepa
   assert.match(form,/aria-invalid=/);
   assert.match(form,/clear\(\);setOpen\(false\)/);
   assert.match(form,/await changeCloudPassword\([\s\S]*?onSessionInvalidated\(\)/);
+});
+
+test("help candidates contain every key for all twelve additional languages", () => {
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-help-candidates.json",import.meta.url),"utf8"));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.keys,[...HELP_KEYS]);
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,HELP_KEYS.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
 });
