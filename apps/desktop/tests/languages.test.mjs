@@ -285,3 +285,22 @@ test("feedback candidates cover every message for all additional languages", () 
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("account navigation, auth titles and base native tray candidate groups match their English source",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-auth-tray-candidates.json",import.meta.url),"utf8"));
+  const auth=readFileSync(new URL("../src/lib/cloudAuthCopy.ts",import.meta.url),"utf8");
+  const tray=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
+  const parse=(source,pattern)=>JSON.parse(source.match(pattern)[1].replace(/,\s*\]$/,"]"));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups.center,parse(auth,/const centerCopy:[\s\S]*?\n en:(\[[^\n]*\]),/));
+  assert.deepEqual(draft.groups.auth,parse(auth,/const copy:[\s\S]*?\n en:(\[[^\n]*\]),/));
+  assert.deepEqual(draft.groups.reset,parse(auth,/const resetTitles:[\s\S]*?\n en:(\[[^\n]*\]),/));
+  assert.deepEqual(draft.groups.verify,["Verify email"]);
+  assert.deepEqual(draft.groups.tray,parse(tray,/"en" => (\[[\s\S]*?\]),/));
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,Object.values(draft.groups).flat().length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
