@@ -814,6 +814,46 @@ with tempfile.TemporaryDirectory() as directory:
         post_reset_challenge=json.loads(identity_request("email_device_login",after_reset_login))
         identity_request("email_device_mfa",{"email":signup["email"],"challenge":post_reset_challenge["challenge"],"token":"96"*32,"mfa":setup["codes"][2]})
         call("session_logout","POST","96"*32)
+        # New security operations never disclose or issue a primary bearer.
+        password=modern_reset["password"]
+        token_a="a1"*32
+        token_b="a2"*32
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_a})
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_b})
+        recovery_code="a3"*32
+        identity_request("device_recovery_setup",{"password":password,"code":recovery_code},modern_reset["token"],403)
+        identity_request("device_recovery_setup",{"password":"incorrect test password","code":recovery_code},token_a,401)
+        identity_request("device_recovery_setup",{"password":password,"code":recovery_code},token_a)
+        identity_request("device_recovery_setup",{"password":password,"code":"a4"*32},token_b,409)
+        session_b=json.loads(call("account",token=token_b))["sessionId"]
+        identity_request("device_session_revoke",{"password":"incorrect test password","id":session_b},token_a,401)
+        identity_request("device_session_revoke",{"password":password,"id":session_b},token_a)
+        call("list",token=token_b,expected=401)
+        assert json.loads(call("account",token=token_a))["deviceSession"]
+        identity_request("mfa_begin",{"password":password,"recovery":recovery_code},token_a,403)
+        mfa_setup=json.loads(identity_request("device_mfa_begin",{"password":password,"recovery":recovery_code},token_a))
+        assert set(mfa_setup)=={"secret","codes"} and len(mfa_setup["codes"])==8
+        secret=base64.b32decode(mfa_setup["secret"])
+        code_now=totp(int(time.time())//30)
+        token_c="a5"*32
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_c})
+        proof={"password":password,"code":code_now,"saved":True}
+        identity_request("device_mfa_confirm",proof,token_c,409)
+        identity_request("mfa_confirm",proof,modern_reset["token"],409)
+        identity_request("device_mfa_confirm",proof,token_a)
+        call("list",token=token_a,expected=401)
+        call("list",token=token_c,expected=401)
+        token_d="a6"*32
+        challenge=json.loads(identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_d}))
+        identity_request("email_device_mfa",{"email":modern["email"],"challenge":challenge["challenge"],"token":token_d,"mfa":mfa_setup["codes"][0]})
+        identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
+        new_codes=json.loads(identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][1]},token_d))["codes"]
+        assert len(new_codes)==8 and not set(new_codes)&set(mfa_setup["codes"])
+        identity_request("device_mfa_disable",{"password":password,"mfa":mfa_setup["codes"][2]},token_d,401)
+        identity_request("device_mfa_disable",{"password":password,"mfa":new_codes[0]},token_d)
+        call("list",token=token_d,expected=401)
+        assert not json.loads(call("account",token=modern_reset["token"]))["mfaEnabled"]
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
     finally:
         server.terminate()
         server.wait(timeout=5)

@@ -85,6 +85,10 @@ try {
     if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
     $current=cloud_session_current($access,$auth);
+    if (in_array($action,['device_recovery_setup','device_mfa_begin','device_mfa_confirm','device_mfa_disable','device_mfa_regenerate','device_session_revoke'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        cloud_device_security($root,$auth,$access,$current,$action);
+    }
     if ($current!==null && !in_array($action,['account','account_profile','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
         cloud_reply(403,['error'=>'Primary account access required']);
     if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);

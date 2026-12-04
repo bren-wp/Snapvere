@@ -105,7 +105,7 @@ function cloud_mfa_password(array $state,mixed $value): bool {
         && is_string($value)&&strlen($value)>=12&&strlen($value)<=72&&!str_contains($value,"\0")
         && password_verify($value,$identity['passwordHash']);
 }
-function cloud_mfa_begin(array $auth,array $state): never {
+function cloud_mfa_begin(array $auth,array $state,?array $current=null): never {
     if (cloud_mfa_key()===null) cloud_reply(503,['error'=>'MFA unavailable']);
     if (cloud_mfa_record($state)!==null||!isset($state['identity'])||cloud_recovery_hash($state)===null)
         cloud_reply(409,['error'=>'Verified identity and independent recovery required']);
@@ -118,17 +118,21 @@ function cloud_mfa_begin(array $auth,array $state): never {
     for ($i=0;$i<8;$i++) $codes[]=bin2hex(random_bytes(16));
     $state['mfaPending']=cloud_mfa_seal($auth['account'],$secret)+[
         'expires'=>time()+600,'codes'=>array_map(fn(string $code)=>hash('sha256',$code),$codes)];
+    if ($current!==null) $state['mfaPending']['owner']=$current['id'];
     cloud_write_access($auth['directory'],$state);
     cloud_reply(200,['secret'=>cloud_mfa_base32($secret),'codes'=>$codes]);
 }
-function cloud_mfa_confirm(array $auth,array $state): never {
+function cloud_mfa_confirm(array $auth,array $state,?array $current=null): never {
     if (cloud_mfa_record($state)!==null) cloud_reply(409,['error'=>'MFA already enabled']);
     $body=cloud_identity_body();
     $pending=$state['mfaPending'] ?? null;
     if (!is_array($pending)||!is_int($pending['expires'] ?? null)||$pending['expires']<time()
+        || ($pending['owner'] ?? null)!==($current['id'] ?? null)
         || ($body['saved'] ?? null)!==true) cloud_reply(409,['error'=>'Restart authenticator setup']);
     $state=cloud_mfa_budget($auth['directory'],$state);
-    unset($pending['expires']);
+    if ($current!==null&&!cloud_mfa_password($state,$body['password'] ?? null))
+        cloud_reply(401,['error'=>'Security authorization failed']);
+    unset($pending['expires'],$pending['owner']);
     $candidate=$state;
     $candidate['mfa']=$pending+['lastStep'=>0];
     // Activation must prove the authenticator, not a recovery code.
@@ -148,6 +152,48 @@ function cloud_mfa_disable(array $auth,array $state): never {
         || ($next=cloud_mfa_factor($auth['account'],$state,$body['mfa'] ?? null,time()))===null)
         cloud_reply(401,['error'=>'Security authorization failed']);
     unset($next['mfa'],$next['mfaPending'],$next['mfaBudget'],$next['sessions'],$next['passwordReset']);
+    cloud_write_access($auth['directory'],$next);
+    cloud_reply(200,['updated'=>true]);
+}
+
+// Device bearers never become primary credentials. These narrowly scoped
+// changes require fresh proof within the same locked account transaction.
+function cloud_device_security(string $root,array $auth,array $state,?array $current,string $action): never {
+    if ($current===null||!isset($state['identity']))
+        cloud_reply(403,['error'=>'Verified device session required']);
+    if ($action==='device_mfa_begin') cloud_mfa_begin($auth,$state,$current);
+    if ($action==='device_mfa_confirm') cloud_mfa_confirm($auth,$state,$current);
+    if ($action==='device_mfa_disable') cloud_mfa_disable($auth,$state);
+    $body=cloud_identity_body();
+    if ($action==='device_recovery_setup'&&(cloud_recovery_hash($state)!==null||cloud_mfa_record($state)!==null))
+        cloud_reply(409,['error'=>'Independent recovery already configured']);
+    $state=cloud_mfa_budget($auth['directory'],$state);
+    if (!cloud_mfa_password($state,$body['password'] ?? null)
+        ||($next=cloud_mfa_factor($auth['account'],$state,$body['mfa'] ?? null,time()))===null)
+        cloud_reply(401,['error'=>'Security authorization failed']);
+    if ($action==='device_recovery_setup') {
+        $hash=cloud_recovery_secret($body['code'] ?? null);
+        cloud_email_token_available($root,$next,$hash);
+        $next['recoveryHash']=$hash;
+        unset($next['identityPending']);
+    } elseif ($action==='device_session_revoke') {
+        $id=$body['id'] ?? null;
+        if (!is_string($id)||!cloud_id($id)||$id===$current['id'])
+            cloud_reply(400,['error'=>'Invalid session']);
+        $items=cloud_sessions($next);
+        if (!in_array($id,array_column($items,'id'),true))
+            cloud_reply(404,['error'=>'Session unavailable']);
+        $next['sessions']=array_values(array_filter($items,fn(array $item)=>$item['id']!==$id));
+    } elseif ($action==='device_mfa_regenerate') {
+        if (cloud_mfa_record($next)===null) cloud_reply(409,['error'=>'MFA not enabled']);
+        $codes=[];
+        for ($i=0;$i<8;$i++) $codes[]=bin2hex(random_bytes(16));
+        $next['mfa']['codes']=array_map(fn(string $code)=>hash('sha256',$code),$codes);
+        unset($next['mfaBudget'],$next['mfaPending'],$next['emailLoginChallenge'],$next['emailResetChallenge']);
+        cloud_write_access($auth['directory'],$next);
+        cloud_reply(200,['codes'=>$codes]);
+    } else cloud_reply(405,['error'=>'Unsupported request']);
+    unset($next['mfaBudget']);
     cloud_write_access($auth['directory'],$next);
     cloud_reply(200,['updated'=>true]);
 }
