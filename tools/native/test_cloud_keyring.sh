@@ -13,5 +13,10 @@ unset GNOME_KEYRING_CONTROL DBUS_SESSION_BUS_ADDRESS
 dbus-run-session -- bash -euo pipefail -c '
   printf %s "isolated-snapvere-keyring-test" |
     gnome-keyring-daemon --daemonize --replace --unlock --components=secrets >/dev/null
-  cargo test --locked credential_vault::tests::linux_secret_service_round_trip_and_exact_record_removal -- --ignored --exact --nocapture
+  test_name=credential_vault::tests::linux_secret_service_round_trip_and_exact_record_removal
+  output=$(cargo test --locked --lib "$test_name" -- --ignored --exact --nocapture)
+  printf "%s\n" "$output"
+  # A renamed or filtered-out ignored test must not make this gate green.
+  grep -Fq "test $test_name ... ok" <<< "$output"
+  grep -Fq "test result: ok. 1 passed; 0 failed;" <<< "$output"
 '

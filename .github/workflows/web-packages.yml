@@ -49,6 +49,7 @@ jobs:
           php -l deploy/snpv.re/direct-signal.php
           for file in deploy/snpv.re/cloud/*.php; do php -l "$file"; done
           python tools/test_cloud.py
+          python tools/test_email_recovery.py
           php tools/test_cloud_billing.php
           node --test snpv.re/direct.test.mjs
 
