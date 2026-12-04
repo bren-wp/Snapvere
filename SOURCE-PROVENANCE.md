@@ -2,7 +2,7 @@
 
 ## Owner declaration
 
-On 2026-11-26, the project owner stated that Snapvere's first-party source code is their own original work and has not been copied. Record this as the owner's declaration, not an independent legal certification. Brendigo is the product's publisher/maintainer identity; the legal licensor identity must be confirmed before activating new proprietary terms.
+On 2026-11-26, the project owner stated that Snapvere's first-party source code is their own original work and has not been copied. Record this as the owner's declaration, not an independent legal certification. Brendigo is the product's publisher/maintainer identity; the registered legal identity and authority of the licensor should be confirmed by the owner and qualified counsel before commercial enforcement.
 
 ## Functional references and development
 
@@ -10,11 +10,11 @@ Competitors are used only to compare capabilities and plan features. The previou
 
 ## Licensing boundaries
 
-- [MIT](LICENSE) remains the operative source license. Previous lawful MIT grants and applicable third-party notices remain intact.
-- [Commercial EULA](legal/SNAPVERE-COMMERCIAL-EULA.txt) remains applicable to the current distribution within its stated scope.
-- [BSP 1.0 draft](legal/BSP-LICENSE-DRAFT.md) is not active. Confirm legal identity, applicable rights, dependency/asset notices and final terms before adoption.
-- Keep a versioned SBOM and applicable third-party attribution; do not claim first-party authorship of dependencies or licensed assets.
+- [Proprietary source license](LICENSE): applies prospectively only to material Brendigo has the right to license. Prior lawful MIT grants and third-party notices remain intact; see [historical MIT notice](legal/HISTORICAL-MIT.txt).
+- [Commercial EULA](legal/SNAPVERE-COMMERCIAL-EULA.txt) governs official binary use within its stated scope.
+- The superseded [BSP draft](https://github.com/bren-wp/Snapvere/blob/6e7387ba026881d6c24ea1d5d6a508bbaae2af0b/legal/BSP-LICENSE-DRAFT.md) is archived in Git history, not operative terms.
+- Maintain SBOM, contributor and asset rights inventory and applicable attribution; no proprietary claim over independent third-party rights.
 
 ## Acceptance
 
-The owner's declaration does not replace security, dead-code, semantic-clone, native memory safety, physical QA, signing or release checks. Track those in the [current audit register](docs/AUDIT-2026-11-26.md), [roadmap](ROADMAP.md), [feature matrix](FEATURE-MATRIX.md) and [verification matrix](docs/TASK-BREAKDOWN.md). No new release or license activation is claimed by this documentation update.
+The owner declaration is not independent legal certification or a substitute for security, native QA or release checks. See [documentation index](docs/README.md) and [roadmap](ROADMAP.md).
