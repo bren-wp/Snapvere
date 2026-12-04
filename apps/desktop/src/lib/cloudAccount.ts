@@ -6,7 +6,8 @@ export function newCloudSecret(){
   return Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
 type Action="activate"|"identity_login"|"device_login"|"session_logout"|"password_reset_request"|"password_reset_finish"|"registration_start"|"registration_finish"|"identity_enroll"|"identity_verify"|"recovery_setup";
-type Payload=Record<string,string>;
+type Payload=Record<string,string|boolean>;
+export type CloudSecurityAction="device_recovery_setup"|"device_mfa_begin"|"device_mfa_confirm"|"device_mfa_disable"|"device_mfa_regenerate"|"device_session_revoke";
 export async function cloudAccountChange(action:Action,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch=fetch){
   const publicLogin=action==="identity_login"||action==="device_login"||action==="password_reset_request"||action==="password_reset_finish"||action==="registration_start"||action==="registration_finish";
   if(!["activate","identity_login","device_login","session_logout","password_reset_request","password_reset_finish","registration_start","registration_finish","identity_enroll","identity_verify","recovery_setup"].includes(action)
@@ -16,7 +17,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -109,6 +110,31 @@ export async function cloudEmailResetMfa(email:string,challenge:string,token:str
   if(!email||email.length>254||!validCloudSecret(challenge)||!validCloudSecret(token)||!validMfaCode(mfa))throw new Error("Invalid recovery challenge");
   const result=await cloudAccountRequest("email_password_reset_mfa","",{email,challenge,token,mfa},signal,transport);
   if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Recovery not confirmed");
+}
+export type CloudSecurityResult={kind:"updated"}|{kind:"setup";secret:string;codes:string[]}|{kind:"codes";codes:string[]};
+export async function cloudSecurityChange(action:CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudSecurityResult>{
+  if(!validCloudSecret(token)||typeof payload.password!=="string"||!validCloudPassword(payload.password))throw new Error("Invalid security proof");
+  const keys:Record<CloudSecurityAction,string[]>={device_recovery_setup:["password","code"],device_mfa_begin:["password","recovery"],device_mfa_confirm:["password","code","saved"],device_mfa_disable:["password","mfa"],device_mfa_regenerate:["password","mfa"],device_session_revoke:["password","mfa","id"]};
+  if(!Object.prototype.hasOwnProperty.call(keys,action)||Object.keys(payload).length!==keys[action].length||keys[action].some(key=>!Object.prototype.hasOwnProperty.call(payload,key)))throw new Error("Invalid security operation");
+  if(action==="device_recovery_setup"&&(typeof payload.code!=="string"||!validCloudSecret(payload.code)||payload.code===token)
+    ||action==="device_mfa_begin"&&(typeof payload.recovery!=="string"||!validCloudSecret(payload.recovery))
+    ||action==="device_mfa_confirm"&&(typeof payload.code!=="string"||!/^\d{6}$/.test(payload.code)||payload.saved!==true)
+    ||(action==="device_mfa_disable"||action==="device_mfa_regenerate")&&(typeof payload.mfa!=="string"||!validMfaCode(payload.mfa))
+    ||action==="device_session_revoke"&&(typeof payload.id!=="string"||!validCloudAccount(payload.id)||typeof payload.mfa!=="string"||payload.mfa!==""&&!validMfaCode(payload.mfa)))
+    throw new Error("Invalid security proof");
+  const result=await cloudAccountRequest(action,token,payload,signal,transport);
+  if(action==="device_mfa_begin"||action==="device_mfa_regenerate"){
+    const codes=result.codes;
+    if(!Array.isArray(codes)||codes.length!==8||codes.some(code=>typeof code!=="string"||!/^\w{32}$/.test(code)||!validMfaCode(code))||new Set(codes).size!==8)throw new Error("Invalid recovery codes");
+    if(action==="device_mfa_begin"){
+      if(typeof result.secret!=="string"||!(/^[A-Z2-7]{32}$/).test(result.secret)||Object.keys(result).length!==2)throw new Error("Invalid authenticator secret");
+      return {kind:"setup",secret:result.secret,codes};
+    }
+    if(Object.keys(result).length!==1)throw new Error("Invalid recovery response");
+    return {kind:"codes",codes};
+  }
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Security change not confirmed");
+  return {kind:"updated"};
 }
 export async function cloudLinkChange(token:string,id:string,create:boolean,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string|null>{
   if(!validCloudSecret(token)||!validCloudAccount(id))throw new Error("Invalid media authorization");

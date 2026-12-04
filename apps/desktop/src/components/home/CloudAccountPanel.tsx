@@ -5,6 +5,7 @@ import CloudPasswordRecovery, {LegacyCloudPasswordRecovery} from "./CloudPasswor
 import CloudRegistration from "./CloudRegistration";
 import CloudBillingPanel from "./CloudBillingPanel";
 import CloudDevicesPanel from "./CloudDevicesPanel";
+import CloudSecurityPanel from "./CloudSecurityPanel";
 import type {Language} from "../../lib/i18n";
 import { mfaPrompt,cloudAccountChange,newCloudSecret,validCloudSecret,validCloudAccount,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword} from "../../lib/cloudAccount";
 type Copy=readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string,string];
@@ -43,11 +44,11 @@ const passwordVisibility:Record<Language,readonly [string,string]>={
  nl:["Wachtwoord tonen","Wachtwoord verbergen"],pl:["Pokaż hasło","Ukryj hasło"],cs:["Zobrazit heslo","Skrýt heslo"],
  sk:["Zobraziť heslo","Skryť heslo"],sl:["Prikaži geslo","Skrij geslo"]
 };
-type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;rememberAvailable:boolean;
+type Props={language:Language;disabled:boolean;connected:boolean;token:string;accountId:string;deviceSession:boolean;mode?:CloudWorkspaceMode;onModeChange:(mode:CloudWorkspaceMode)=>void;rememberAvailable:boolean;onSessionInvalidated:()=>void;
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal,requireDevice?:boolean,remember?:boolean)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud",onModeChange,rememberAvailable}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud",onModeChange,rememberAvailable,onSessionInvalidated}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
@@ -109,8 +110,9 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      </form>
     </section>}
    </div>:<div className="space-y-2">
-    {mode==="devices"&&<CloudDevicesPanel language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>}
+    {mode==="devices"&&<CloudDevicesPanel accountId={accountId} language={language} disabled={disabled} token={token} deviceSession={deviceSession} execute={execute} report={report}/>}
     {mode==="subscription"&&<CloudBillingPanel language={language} disabled={disabled} token={token} accountId={accountId} deviceSession={deviceSession} execute={execute}/>}
+    {mode==="security"&&deviceSession&&<CloudSecurityPanel language={language} disabled={disabled} token={token} accountId={accountId} execute={execute} report={report} onSessionInvalidated={onSessionInvalidated}/>}
     {mode==="security"&&!deviceSession&&<><details><summary className="cursor-pointer">{recoverySetup}</summary>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const old=previous.trim(),fresh=recovery;setPrevious("");

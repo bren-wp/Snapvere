@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -392,4 +392,20 @@ test("Verified device expiry is required and server revocation is distinguishabl
  for(const invalid of [{used:-1},{emailVerifiedAt:null},{consent:{version:"v1",acceptedAt:-1}}]){
    await assert.rejects(cloudAccountProfile(token,account,signal,async()=>new Response(JSON.stringify({...data,...invalid}),{headers:{"Content-Type":"application/json"}})),/Invalid/);
  }
+});
+
+test("Privileged device requests require fresh proof and reject malformed recovery material",async()=>{
+ const token="c".repeat(64),password="correct test password",signal=new AbortController().signal;
+ const codes=Array.from({length:8},(_,i)=>String(i).repeat(32));
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const result=await cloudSecurityChange("device_mfa_begin",token,{password,recovery:"a".repeat(64)},signal,async(url,options)=>{
+   assert.match(url,/action=device_mfa_begin$/);assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.deepEqual(JSON.parse(options.body),{password,recovery:"a".repeat(64)});
+   return response({secret:"A".repeat(32),codes});
+ });
+ assert.equal(result.kind,"setup");
+ await assert.rejects(cloudSecurityChange("device_mfa_confirm",token,{password,code:"123456",saved:false},signal),/Invalid security proof/);
+ await assert.rejects(cloudSecurityChange("device_mfa_regenerate",token,{password,mfa:"123456"},signal,async()=>response({codes:Array(8).fill("a".repeat(32))})),/Invalid recovery codes/);
+ await assert.rejects(cloudSecurityChange("device_session_revoke",token,{password,mfa:"",id:"a".repeat(32),extra:"x"},signal),/Invalid security operation/);
+ assert.deepEqual(await cloudSecurityChange("device_mfa_disable",token,{password,mfa:"123456"},signal,async()=>response({updated:true})),{kind:"updated"});
 });
