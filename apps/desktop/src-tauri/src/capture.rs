@@ -13,6 +13,8 @@ use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncode
 use image::{imageops::FilterType, ImageEncoder, Rgb, RgbImage, RgbaImage};
 use xcap::Monitor;
 
+mod desktop_layout;
+
 use crate::models::{ImageFormat, MonitorInfo, Region};
 
 fn monitor_info(m: &Monitor) -> Result<MonitorInfo> {
@@ -117,6 +119,21 @@ pub fn capture_monitor(id: u32) -> Result<RgbaImage> {
         }
     }
     Err(anyhow!("Selected monitor is no longer available"))
+}
+
+/// Capture the explicitly selected set of all displays. Never include a
+/// newly attached screen without another user selection.
+pub fn capture_all(expected_ids: &[u32]) -> Result<RgbaImage> {
+    let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
+    let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
+    let layout = desktop_layout::Layout::new(&infos, expected_ids)?;
+    let mut image = layout.allocate()?;
+    for (monitor, info) in monitors.iter().zip(&infos) {
+        let frame = capture_checked(monitor, info)?;
+        layout.place(&mut image, info, &frame)?;
+    }
+    desktop_layout::validate_topology(&infos, &list_monitors()?)?;
+    Ok(image)
 }
 
 fn validate_capture_geometry(

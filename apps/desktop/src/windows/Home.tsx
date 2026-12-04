@@ -52,6 +52,7 @@ import WindowFrame from "../components/WindowFrame";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
+import { allDisplaysCopy } from "../lib/allDisplaysCopy";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -573,14 +574,14 @@ export default function Home() {
       setCaptureBusy(false);
     }
   };
-  const captureFull = async (monitorId?: number) => {
+  const captureFull = async (monitorId?: number, allMonitorIds?: number[]) => {
     if (captureLock.current) return;
     captureLock.current = true;
     setCaptureBusy(true);
     const win = getCurrentWindow();
     let hidden = false;
     try {
-      if (monitorId === undefined) {
+      if (monitorId === undefined && allMonitorIds === undefined) {
         const monitors = await ipc.listMonitors();
         if (!Array.isArray(monitors) || monitors.length === 0) throw new Error("No displays available");
         if (monitors.length > 1) {
@@ -597,7 +598,7 @@ export default function Home() {
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      noteSaved(await ipc.captureFullscreen(format, quality, monitorId));
+      noteSaved(await ipc.captureFullscreen(format, quality, monitorId, allMonitorIds));
       await load();
       setToast(t("Full-screen screenshot saved."));
     } catch (e) {
@@ -864,6 +865,11 @@ export default function Home() {
         </div>
         {captureMonitors.length > 0 && (
           <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
+            {captureMonitors.length <= 16 && <button type="button" disabled={captureBusy}
+              onClick={() => void captureFull(undefined, captureMonitors.map(monitor => monitor.id))}
+              className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+              {allDisplaysCopy[language]}
+            </button>}
             {captureMonitors.map(monitor => (
               <button key={monitor.id} type="button" disabled={captureBusy}
                 onClick={() => void captureFull(monitor.id)}

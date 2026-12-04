@@ -1337,14 +1337,22 @@ pub async fn capture_fullscreen(
     format: ImageFormat,
     quality: u8,
     monitor_id: Option<u32>,
+    all_monitor_ids: Option<Vec<u32>>,
 ) -> Result<Screenshot, String> {
     require_window_label(window.label(), &["home"])?;
+    if all_monitor_ids.as_ref().is_some_and(|ids| ids.len() < 2 || ids.len() > 16)
+        || (monitor_id.is_some() && all_monitor_ids.is_some())
+    {
+        return Err("Invalid display selection".into());
+    }
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
-            let img = match monitor_id {
-                Some(id) => capture::capture_monitor(id),
-                None => capture::capture_primary(),
+            let img = match (monitor_id, all_monitor_ids) {
+                (Some(id), None) => capture::capture_monitor(id),
+                (None, Some(ids)) => capture::capture_all(&ids),
+                (None, None) => capture::capture_primary(),
+                _ => return Err("Invalid display selection".into()),
             }
             .map_err(estr)?;
             let state = handle.state::<AppState>();
