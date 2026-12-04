@@ -149,12 +149,25 @@ el("login").addEventListener("submit", event => {
     try { await refresh(); status("Connected."); } catch (error) { token = ""; throw error; }
   });
 });
-el("disconnect").addEventListener("click", () => void run(async()=>{
-  if(deviceSession) await request("session_logout",{method:"POST"});
-  deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();resetDeviceLogin();clearSessionSelection();el("session-items").replaceChildren();el("device-billing-form").reset();el("device-billing-summary").textContent="";el("device-billing-plan").replaceChildren(new Option("Default plan",""));
-  generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
+function clearLocalSession(){
+  // Invalidate authority before clearing the interface or waiting for the network.
+  generation++; token = ""; deviceSession=false;
+  el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();resetDeviceLogin();clearSessionSelection();el("session-items").replaceChildren();el("device-billing-form").reset();el("device-billing-summary").textContent="";el("device-billing-plan").replaceChildren(new Option("Default plan",""));
+  el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
-  clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
+  clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); el("media").value=""; el("token").value="";
+}
+function beginSessionRevocation(){
+  // request() captures the bearer header synchronously, before its first await.
+  return deviceSession && token
+    ? request("session_logout",{method:"POST",signal:AbortSignal.timeout(10000)}).then(()=>true,()=>false)
+    : null;
+}
+el("disconnect").addEventListener("click", () => void run(async()=>{
+  const revocation=beginSessionRevocation();
+  clearLocalSession();
+  status(revocation ? "Disconnected locally. Confirming remote sign-out…" : "Disconnected.");
+  if(revocation) status(await revocation ? "Disconnected." : "Disconnected locally. Remote sign-out was not confirmed. Revoke this session from another signed-in device if needed.");
 }));
 el("account-export").addEventListener("click",()=>void run(async()=>{
   const data=await (await request("account_export")).json();
@@ -332,7 +345,7 @@ el("mfa-disable").addEventListener("submit",event=>{
 let pendingDevice=null;
 function resetDeviceLogin(){pendingDevice=null;el("device-login").reset();el("device-mfa").reset();el("device-login").hidden=false;el("device-mfa").hidden=true;}
 async function publicCloudRequest(action,body){const response=await fetch("api.php?action="+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("Sign-in could not be completed. Check your credentials or try again later.");return response.json();}
-async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){try{await request("session_logout",{method:"POST"});}catch{}token="";deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();el("library").hidden=true;resetDeviceLogin();throw error;}}
+async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){const revocation=beginSessionRevocation();clearLocalSession();if(revocation && !await revocation) throw Error("Sign-in failed. Local session cleared, but remote sign-out was not confirmed.");throw error;}}
 el("device-login").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
  const email=el("device-email").value,password=el("device-password").value,next=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
  el("device-password").value="";
