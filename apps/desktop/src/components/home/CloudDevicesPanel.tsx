@@ -32,8 +32,10 @@ export default function CloudDevicesPanel({language,disabled,token,accountId,dev
   <summary className="cursor-pointer font-medium">{title}</summary>
   <button type="button" className={button+" mt-2"} disabled={disabled} onClick={()=>void execute(async signal=>{
     setPending("");setItems(null);setPassword("");setFactor("");setMfaEnabled(null);
-    if(deviceSession)setMfaEnabled((await cloudAccountProfile(token,accountId,signal)).mfaEnabled);
-    setItems(await listCloudDevices(token,deviceSession,signal));
+    const enabled=deviceSession?(await cloudAccountProfile(token,accountId,signal)).mfaEnabled:null;
+    signal.throwIfAborted();
+    const devices=await listCloudDevices(token,deviceSession,signal);
+    signal.throwIfAborted();setMfaEnabled(enabled);setItems(devices);
   })}>{load}</button>
   {items?.length===0&&<p className="mt-2 text-xs text-muted">{empty}</p>}
   {items?.map(item=><div key={item.id} className="mt-2 rounded-lg border border-border p-2 text-xs">
@@ -43,7 +45,8 @@ export default function CloudDevicesPanel({language,disabled,token,accountId,dev
       {pending===item.id?<form className="space-y-2" onSubmit={event=>{event.preventDefault();void execute(async signal=>{
         const secret=password,mfa=factor.trim();setPassword("");setFactor("");
         await cloudSecurityChange("device_session_revoke",token,{password:secret,mfa,id:item.id},signal);
-        setPending("");report(done);setItems(await listCloudDevices(token,true,signal));
+        signal.throwIfAborted();setPending("");setItems(null);report(done);
+        const devices=await listCloudDevices(token,true,signal);signal.throwIfAborted();setItems(devices);
       });}}>
       <label className="block">{passwordLabel}<input className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2" type="password" autoComplete="current-password" maxLength={72} value={password} onChange={e=>setPassword(e.target.value)}/></label>
       {mfaEnabled&&<label className="block">{factorLabel}<input className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2" type="password" autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
@@ -52,7 +55,8 @@ export default function CloudDevicesPanel({language,disabled,token,accountId,dev
     </div>}
     {!deviceSession&&<div className="mt-2 flex flex-wrap gap-2">
       {pending===item.id?<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
-        setPending("");setItems(null);await revokeCloudDevice(token,item.id,signal);report(done);setItems(await listCloudDevices(token,false,signal));
+        setPending("");setItems(null);await revokeCloudDevice(token,item.id,signal);signal.throwIfAborted();report(done);
+        const devices=await listCloudDevices(token,false,signal);signal.throwIfAborted();setItems(devices);
       })}>{confirm}</button>:<button type="button" className={button} disabled={disabled} onClick={()=>setPending(item.id)}>{revoke}</button>}
     </div>}
   </div>)}

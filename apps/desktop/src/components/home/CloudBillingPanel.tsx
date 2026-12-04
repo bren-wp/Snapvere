@@ -57,10 +57,12 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
   </div>}
   <div className="mt-2 flex flex-wrap gap-2">
    <button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
-      setStatus(null);setStatus(deviceSession?await readDeviceBilling(token,accountId,takeProof(),false,signal):await readCloudBilling(token,accountId,signal));
+      setStatus(null);const value=deviceSession?await readDeviceBilling(token,accountId,takeProof(),false,signal):await readCloudBilling(token,accountId,signal);
+      signal.throwIfAborted();setStatus(value);
    })}>{load}</button>
    {status?.billingAvailable&&<button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
-      setStatus(null);setStatus(deviceSession?await readDeviceBilling(token,accountId,takeProof(),true,signal):await refreshCloudBilling(token,accountId,signal));
+      setStatus(null);const value=deviceSession?await readDeviceBilling(token,accountId,takeProof(),true,signal):await refreshCloudBilling(token,accountId,signal);
+      signal.throwIfAborted();setStatus(value);
    })}>{refresh}</button>}
   </div>
   {status&&<div className="mt-2 space-y-1 text-xs">

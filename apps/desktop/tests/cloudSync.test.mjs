@@ -514,3 +514,36 @@ test("Authenticated password changes require strong new password and exact sign-
  await assert.rejects(changeCloudPassword(token,password,next,mfa,aborted.signal,transport),{name:"AbortError"});
  assert.equal(calls,1);
 });
+
+test("saved sign-in cannot be unlocked after its retirement marker is written",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const wrapped="secret-service-v1:"+"a".repeat(32);
+ store.setItem(CLOUD_SESSION_KEY,wrapped);
+ const signal=new AbortController().signal;
+ await assert.rejects(unlockCloudSessionRecord(store,async()=>{
+   store.setItem("snapvere.cloud.session.retired.v1",wrapped);
+   return "c".repeat(64);
+ },signal),/Protected session changed or invalid/);
+});
+
+test("cancelled Cloud catalog, upload and download never report completion",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const cancelled=new AbortController();cancelled.abort();
+ let calls=0;
+ await assert.rejects(listCloudMedia(token,cancelled.signal,async()=>{calls++;throw Error("unexpected");}),{name:"AbortError"});
+ assert.equal(calls,0);
+ const catalog=new AbortController();
+ await assert.rejects(listCloudMedia(token,catalog.signal,async()=>{
+   catalog.abort();
+   return new Response(JSON.stringify({files:[]}),{headers:{"Content-Type":"application/json"}});
+ }),{name:"AbortError"});
+ const upload=new AbortController(),progress=[];
+ await assert.rejects(syncCloudCapture(token,{name:"capture.png",size:1,sha256,read:async()=>new ArrayBuffer(1)},upload.signal,v=>progress.push(v),async()=>{
+   upload.abort();
+   return new Response(JSON.stringify({id,offset:1,complete:true,sha256}),{headers:{"Content-Type":"application/json"}});
+ }),{name:"AbortError"});
+ assert.deepEqual(progress,[]);
+ const download=new AbortController(),written=[];
+ await assert.rejects(downloadCloudMedia(token,{id,name:"capture.png",size:1,sha256,format:"png"},download.signal,async()=>download.abort(),v=>written.push(v),async()=>new Response(new Uint8Array([1]),{headers:{"Content-Length":"1"}})),{name:"AbortError"});
+ assert.deepEqual(written,[]);
+});

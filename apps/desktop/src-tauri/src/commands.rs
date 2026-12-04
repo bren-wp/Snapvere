@@ -3153,7 +3153,8 @@ pub async fn begin_cloud_copy_session(
     ids: Vec<String>,
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids))
+    let epoch = cloud_copy::authority_epoch();
+    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids, epoch))
         .await
         .map_err(estr)?
 }

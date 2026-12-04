@@ -33,8 +33,11 @@ pub(super) fn start(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     ids: Vec<String>,
+    epoch: u64,
 ) -> Result<Option<String>, String> {
-    let epoch = AUTHORITY_EPOCH.load(Ordering::Acquire);
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended before confirmation".into());
+    }
     if ids.len() > MAX_ITEMS {
         return Err("Cloud selection exceeds limit".into());
     }
@@ -82,6 +85,9 @@ pub(super) fn start(
             .collect();
         names.push(name);
     }
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended before confirmation".into());
+    }
     let selected = app
         .dialog()
         .file()
@@ -91,6 +97,9 @@ pub(super) fn start(
     let Some(selected) = selected else {
         return Ok(None);
     };
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended during confirmation".into());
+    }
     let folder = selected.into_path().map_err(estr)?;
     let directory = crate::pinned_directory::PinnedDirectory::open(&folder)?;
     let language = get_app_language(window.clone(), app.clone())?;
