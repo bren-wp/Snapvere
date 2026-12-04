@@ -3,7 +3,7 @@
 let token = "", busy = false, generation = 0, deviceSession = false;
 const el = id => document.getElementById(id);
 const status = message => { el("status").textContent = message; };
-const bytes = value => new Intl.NumberFormat("en", {maximumFractionDigits:2}).format(value / 1048576) + " MiB";
+const bytes = value => {const unit=value>=1e9?"GB":value>=1e6?"MB":value>=1e3?"KB":"B";const scale={GB:1e9,MB:1e6,KB:1e3,B:1}[unit];return new Intl.NumberFormat("en",{maximumFractionDigits:2}).format(value/scale)+" "+unit;};
 async function request(action, options = {}, id = "") {
   const headers = new Headers(options.headers);
   headers.set("Authorization", "Bearer " + token);
@@ -37,7 +37,7 @@ async function refresh(expected = generation) {
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
   deviceSession=account.deviceSession===true;
-  el("auth-options").hidden=true;
+  el("auth-options").hidden=true;el("auth-section").hidden=true;el("auth-links").hidden=true;
   el("rotate-panel").hidden=deviceSession||!account.managed;
   el("recovery-settings").hidden = deviceSession||!account.managed;
   el("recovery-state").textContent = account.recoveryEnabled ? "Recovery code configured." : "No recovery code configured.";
@@ -78,6 +78,7 @@ async function refresh(expected = generation) {
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
+  fileRows=[];
   for (const file of result.files) {
     const row = document.createElement("article");
     const name = document.createElement("strong"); name.textContent = file.name;
@@ -115,12 +116,13 @@ async function refresh(expected = generation) {
       }));
       row.append(trashButton);
     }
-    el("files").append(row);
+    fileRows.push({row,name:file.name,size:file.size});
   }
+  filterFiles();
   el("library").hidden = false;
   el("quota-progress").value=result.quota>0?Math.min(100,Math.max(0,result.used/result.quota*100)):0;
-  el("device-billing-panel").hidden=!deviceSession;
-  await refreshSessions();
+  el("device-billing-panel").hidden=!deviceSession;el("billing-jump").hidden=!deviceSession;
+  await refreshProfile();await refreshSessions();
 }
 async function run(operation) {
   if (busy) return;
@@ -139,7 +141,7 @@ el("login").addEventListener("submit", event => {
 });
 el("disconnect").addEventListener("click", () => void run(async()=>{
   if(deviceSession) await request("session_logout",{method:"POST"});
-  deviceSession=false;el("auth-options").hidden=false;resetDeviceLogin();clearSessionSelection();el("session-items").replaceChildren();el("device-billing-form").reset();el("device-billing-summary").textContent="";el("device-billing-plan").replaceChildren(new Option("Default plan",""));
+  deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();resetDeviceLogin();clearSessionSelection();el("session-items").replaceChildren();el("device-billing-form").reset();el("device-billing-summary").textContent="";el("device-billing-plan").replaceChildren(new Option("Default plan",""));
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
   clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
@@ -320,7 +322,7 @@ el("mfa-disable").addEventListener("submit",event=>{
 let pendingDevice=null;
 function resetDeviceLogin(){pendingDevice=null;el("device-login").reset();el("device-mfa").reset();el("device-login").hidden=false;el("device-mfa").hidden=true;}
 async function publicCloudRequest(action,body){const response=await fetch("api.php?action="+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("Sign-in could not be completed. Check your credentials or try again later.");return response.json();}
-async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){try{await request("session_logout",{method:"POST"});}catch{}token="";deviceSession=false;el("auth-options").hidden=false;el("library").hidden=true;resetDeviceLogin();throw error;}}
+async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){try{await request("session_logout",{method:"POST"});}catch{}token="";deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();el("library").hidden=true;resetDeviceLogin();throw error;}}
 el("device-login").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
  const email=el("device-email").value,password=el("device-password").value,next=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
  el("device-password").value="";
@@ -379,4 +381,35 @@ el("device-billing-form").addEventListener("submit",event=>{event.preventDefault
  el("device-billing-summary").textContent=data.billingAvailable===true?(data.billingMode==="test"?"Test billing — no real payment. ":"")+(summary?"Subscription: "+summary.status:"Choose a configured storage plan. Actual price is shown before payment."):"Subscriptions are not available at the moment.";
  if(action==="refresh")await refresh();
  status("Subscription information refreshed.");
+});});
+
+let fileRows=[];
+function filterFiles(){
+ const search=el("file-search").value.trim().toLocaleLowerCase(),sort=el("file-sort").value;
+ const rows=fileRows.filter(f=>f.name.toLocaleLowerCase().includes(search));
+ rows.sort((a,b)=>sort==="size-desc"?b.size-a.size:sort==="size-asc"?a.size-b.size:a.name.localeCompare(b.name));
+ el("files").replaceChildren(...rows.map(f=>f.row));
+ el("file-count").textContent=rows.length+" of "+fileRows.length+" files"+(rows.length===0?" · No matching files":"");
+}
+function clearWorkspace(){
+ fileRows=[];el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
+}
+async function refreshProfile(){
+ el("profile-edit").hidden=true;el("profile-edit").reset();
+ try{
+  const p=await (await request("account_profile")).json();
+  const labels=[p.displayName||"No display name",p.email||"No verified email",p.mfaEnabled?"Two-factor authentication enabled":"Two-factor authentication not enabled",p.recoveryEnabled?"Recovery code configured":"No recovery code configured"];
+  el("profile-details").textContent=labels.join(" · ");
+  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;}
+ }catch{el("profile-details").textContent="Profile information is temporarily unavailable.";}
+}
+el("file-search").addEventListener("input",filterFiles);
+el("file-sort").addEventListener("change",filterFiles);
+el("workspace-refresh").addEventListener("click",()=>void run(async()=>{await refresh();status("Workspace refreshed.");}));
+el("profile-edit").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession)throw Error("Sign in with your email first.");
+ const displayName=el("profile-name").value.trim(),password=el("profile-password").value,mfa=el("profile-factor").value.trim();
+ el("profile-password").value="";el("profile-factor").value="";
+ await request("device_profile_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName,password,mfa})});
+ await refreshProfile();status("Profile updated.");
 });});
