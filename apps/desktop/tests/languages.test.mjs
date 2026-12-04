@@ -420,19 +420,33 @@ test("account, library, editor and navigation candidate catalogs match their sou
 
 test("backup and update candidate catalogs cover source labels and messages",()=>{
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-backup-update-candidates.json",import.meta.url),"utf8"));
-  const backup=readFileSync(new URL("../src/components/home/CloudCopySession.tsx",import.meta.url),"utf8");
-  const update=readFileSync(new URL("../src/components/UpdateNotice.tsx",import.meta.url),"utf8");
-  const parse=(source,pattern)=>JSON.parse(source.match(pattern)[1]);
+  const backupSource=readFileSync(new URL("../src/components/home/CloudCopySession.tsx",import.meta.url),"utf8");
+  const updateSource=readFileSync(new URL("../src/components/UpdateNotice.tsx",import.meta.url),"utf8");
+  const normalize=source=>source.replace(/\r\n/g,"\n");
+  const capture=(source,pattern)=>{
+    const match=source.match(pattern);
+    assert.ok(match,`Missing localization source group: ${pattern}`);
+    return match[1];
+  };
+  const parse=(source,pattern)=>JSON.parse(capture(source,pattern));
+  const groups=(backupSource,updateSource)=>{
+    const backup=normalize(backupSource),update=normalize(updateSource);
+    return {
+      backup:parse(backup,/\n  en:(\[[^\n]*\]),/),
+      selection:parse(backup,/\n en:(\[[^\n]*\]),\n/),
+      outside:parse(backup,/\n en:(\[[^\]]*\]),hr:/),
+      notice:[...capture(update,/const en: TextSet = \{([\s\S]*?)\};/).matchAll(/:\s*"([^"]*)"/g)].map(x=>x[1]),
+      unavailable:parse(update.slice(update.indexOf("const unavailableCopy")),/"en":\s*(\[[\s\S]*?\]),/),
+      download:parse(update.slice(update.indexOf("const downloadCopy")),/"en":\s*(\[[\s\S]*?\]),/),
+      install:parse(update,/\n  en:(\[[^\n]*\]),/)
+    };
+  };
   assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(draft.groups,{
-    backup:parse(backup,/\n  en:(\[[^\n]*\]),/),
-    selection:parse(backup,/\n en:(\[[^\n]*\]),\n/),
-    outside:parse(backup,/\n en:(\[[^\]]*\]),hr:/),
-    notice:[...update.match(/const en: TextSet = \{([\s\S]*?)\};/)[1].matchAll(/:\s*"([^"]*)"/g)].map(x=>x[1]),
-    unavailable:parse(update.slice(update.indexOf("const unavailableCopy")),/"en":\s*(\[[\s\S]*?\]),/),
-    download:parse(update.slice(update.indexOf("const downloadCopy")),/"en":\s*(\[[\s\S]*?\]),/),
-    install:parse(update,/\n  en:(\[[^\n]*\]),/)
-  });
+  // Exercise both checkout conventions regardless of the runner's operating system.
+  for(const [name,eol] of [["LF","\n"],["CRLF","\r\n"]]){
+    const withEol=source=>normalize(source).replace(/\n/g,eol);
+    assert.deepEqual(groups(withEol(backupSource),withEol(updateSource)),draft.groups,name);
+  }
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
   for(const [code,values] of Object.entries(draft.locales)){
     assert.equal(normalizeLanguage(code),"en");
