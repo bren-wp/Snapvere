@@ -312,3 +312,7 @@ Quality run [47386269669](https://github.com/bren-wp/Snapvere/actions/runs/47386
 ### Follow-up: download and edition regression contracts
 
 Quality run [47388703510](https://github.com/bren-wp/Snapvere/actions/runs/47388703510), frontend job [145237660635](https://github.com/bren-wp/Snapvere/actions/runs/47388703510/job/145237660635), passed the IPC gate and failed three outdated distribution tests (missing supportedOS and old WinUI/Tauri page layout). Updated tests to exercise actual landing-page routing for Windows/Linux and reject unknown/prototype targets, assert script-free explicit download pages, and verify current/legacy channel separation plus the existing empty incremental catalog. Added streaming SHA-256 verification of the generated official deployment ZIP and actual package links on both current aliases. No download automation restored, no production CSP, updater, editor or media code changed. New CI acceptance required.
+
+## Phase 5/10 OCR and secure sharing checkpoint
+
+See docs/AUDIT-2026-12-04-ocr-sharing-phase5.md. Web shortener: fixed captured-receipt revocation and stale result clearing, canonical receipt validation, duplicate create guard, confirmed 204 only and redirect rejection. Three UI lifecycle VM regressions under tools/tests/shortLinkLifecycle.test.mjs; exact CI pending. Offline OCR/FTS content, privacy/QR, direct receiver digest and native desktop shortener remain open. Main release revision unchanged.
