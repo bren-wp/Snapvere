@@ -77,6 +77,19 @@ try {
     $event='evt_fixture_receipt';
     check(!cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     cloud_billing_receipt_capacity($directory);
+    try { cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid'); throw new LogicException('Missing intent accepted'); }
+    catch (RuntimeException $error) {}
+    cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.paid');
+    $pending=cloud_billing_receipt_read($directory,$event,false,$binding,'invoice.paid');
+    check($pending['status']==='pending' && !isset($pending['completedAt']));
+    check(!cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
+    // Simulate process interruption before or after provider reconciliation:
+    // a redelivery retains the original intent and cannot skip reconciliation.
+    cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.paid');
+    check(cloud_billing_receipt_read($directory,$event,false,$binding,'invoice.paid')===$pending);
+    try { cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.payment_failed'); throw new LogicException('Conflicting pending event accepted'); }
+    catch (RuntimeException $error) {}
+    check(!cloud_billing_receipt_exists($directory,$event,true,$binding,'invoice.paid'));
     cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid');
     check(cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     check(!cloud_billing_receipt_exists($directory,$event,true,$binding,'invoice.paid'));
@@ -85,6 +98,10 @@ try {
     try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.payment_failed'); throw new LogicException('Conflicting receipt accepted'); }
     catch (RuntimeException $error) {}
     $path=cloud_billing_receipt_path($directory,$event,false);
+    // Backward compatibility with a previously published completed receipt.
+    file_put_contents($path,json_encode(['version'=>1,'eventHash'=>hash('sha256',$event),'live'=>false,
+        'binding'=>$binding,'type'=>'invoice.paid','completedAt'=>$now],JSON_THROW_ON_ERROR));
+    check(cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     file_put_contents($path,'{}');
     try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'); throw new LogicException('Damaged receipt accepted'); }
     catch (RuntimeException $error) {}

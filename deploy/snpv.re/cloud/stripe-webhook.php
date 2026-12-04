@@ -35,7 +35,7 @@ try {
     if ($state['live']!==$config['live']) throw new RuntimeException('Billing mode mismatch');
     if (cloud_billing_receipt_exists($directory,$eventId,$config['live'],$binding,$type))
         cloud_reply(200,['received'=>true]);
-    cloud_billing_receipt_capacity($directory);
+    cloud_billing_receipt_begin($directory,$eventId,$config['live'],$binding,$type);
     // Event delivery order is not authority: fetch current provider state
     // under the account lock. No event payload directly grants storage.
     if (!isset($state['session']) && str_starts_with($type,'checkout.session.') && stripe_id($object['id'] ?? null,'cs')) {
