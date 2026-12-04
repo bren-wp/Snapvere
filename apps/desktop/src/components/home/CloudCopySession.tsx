@@ -49,7 +49,7 @@ function wait(ms:number,signal:AbortSignal){
     const timer=setTimeout(done,ms);signal.addEventListener("abort",done,{once:true});
   });
 }
-export default function CloudCopySession({language,disabled,items,accessToken,accountId,onRunning}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string;accountId:string;onRunning:(value:boolean)=>void}){
+export default function CloudCopySession({language,disabled,items,accessToken,accountId,deviceSession,onRunning}:{language:Language;disabled:boolean;items:Screenshot[];accessToken:string;accountId:string;deviceSession:boolean;onRunning:(value:boolean)=>void}){
   const [title,description,startText,stopText,uploading,downloading,waiting,stopped,failed,completed]=labels[language];
   const [selected,setSelected]=useState<Set<string>>(new Set()),[running,setRunning]=useState(false),[status,setStatus]=useState("");
   const [savePlan,clearPlan,planSaved,planFailed]=planLabels[language];
@@ -69,7 +69,7 @@ export default function CloudCopySession({language,disabled,items,accessToken,ac
     let session:string|null=null;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     try{
-      const lease=cloudActiveSession.snapshot()===accountId?cloudActiveSession.lease(accountId):null;
+      const lease=deviceSession?cloudActiveSession.lease(accountId):null;
       if(lease&&lease.token!==accessToken)throw new Error("Cloud session changed");
       const signal=lease?AbortSignal.any([abort.signal,lease.signal]):abort.signal;
       signal.throwIfAborted();

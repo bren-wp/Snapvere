@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {ipc} from "../../lib/ipc";
 import {listCloudMedia,downloadCloudMedia,type CloudMedia} from "../../lib/cloudSync";
 import type {Language} from "../../lib/i18n";
@@ -7,7 +7,7 @@ import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
 import CloudAccountPanel from "./CloudAccountPanel";
 import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudLegacyResetTitle,cloudRememberFailure,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
-import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
+import {cloudSessionStatus,CloudSessionUnauthorized,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
 import {CLOUD_SESSION_KEY,disconnectCloudSession,rememberCloudSession} from "../../lib/cloudSessionMemory";
@@ -46,7 +46,8 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   const [title,access,load,download,stop,disconnect,saved,failed,empty]=labels[language];
   const [input,setInput]=useState(""),[files,setFiles]=useState<CloudMedia[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[progress,setProgress]=useState(0),[total,setTotal]=useState(0);
   const [syncRunning,setSyncRunning]=useState(false),[accountId,setAccountId]=useState(""),[deviceSession,setDeviceSession]=useState(false);
-  const token=useRef(""),active=useRef<AbortController|null>(null),savedBinding=useRef<string|null>(null);
+  const token=useRef(""),active=useRef<AbortController|null>(null),savedBinding=useRef<string|null>(null),generation=useRef(0);
+  const [expiresAt,setExpiresAt]=useState<number|null>(null);
   const [logoutWarning,storageWarning]=logoutLabels[language];
   const connected = accountId !== "";
   const [rememberSupported,setRememberSupported]=useState(false),[hasSaved,setHasSaved]=useState(true);
@@ -70,27 +71,63 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   },[open,connected,mode,onModeChange]);
   useEffect(() => { onConnectedChange?.(connected); }, [connected, onConnectedChange]);
   useEffect(() => { onOperationChange?.(busy||syncRunning); }, [busy,syncRunning,onOperationChange]);
-  useEffect(()=>()=>{active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
+  useEffect(()=>()=>{generation.current++;active.current?.abort();token.current="";cloudActiveSession.clear();},[]);
+  const signOut=useCallback(async(revoke=true)=>{
+    const secret=token.current,expected=savedBinding.current;
+    if(!secret)return;
+    const epoch=++generation.current;
+    const outcome=await disconnectCloudSession(localStorage,expected,revoke&&deviceSession?()=>cloudAccountChange("session_logout",secret,{},AbortSignal.timeout(10000)):null,()=>{
+      active.current?.abort();active.current=null;cloudActiveSession.clear();savedBinding.current=null;token.current="";
+      setInput("");setFiles(null);setAccountId("");setDeviceSession(false);setExpiresAt(null);setBusy(false);setSyncRunning(false);setProgress(0);setTotal(0);setMessage("");
+    });
+    if(generation.current===epoch){
+      try{setHasSaved(outcome.storageFailed||localStorage.getItem(CLOUD_SESSION_KEY)!==null);}catch{setHasSaved(true);}
+      setMessage([!outcome.revoked?logoutWarning:"",outcome.storageFailed?storageWarning:""].filter(Boolean).join(" "));
+    }
+  },[deviceSession,logoutWarning,storageWarning]);
+  // Wall-clock expiry also catches resume from sleep. Never rely on a remote
+  // response to clear a known-expired session or retain a revoked credential.
+  useEffect(()=>{
+    if(!connected)return;
+    const secret=token.current,epoch=generation.current;
+    const controller=new AbortController();let checking=false;
+    const current=()=>!controller.signal.aborted&&token.current===secret&&generation.current===epoch;
+    const expired=()=>{if(current()&&expiresAt!==null&&Date.now()>=expiresAt){void signOut(false);return true;}return false;};
+    const check=async()=>{
+      if(expired()||!current()||checking||!navigator.onLine)return;
+      checking=true;
+      try{
+        const status=await cloudSessionStatus(secret,controller.signal);
+        if(current()&&(status.account!==accountId||status.deviceSession!==deviceSession||status.expiresAt!==expiresAt))void signOut(false);
+      }catch(error){if(current()&&error instanceof CloudSessionUnauthorized)void signOut(false);}
+      finally{checking=false;}
+    };
+    const expiryTimer=window.setInterval(expired,1000);
+    const verificationTimer=window.setInterval(()=>void check(),60000);
+    const resume=()=>{void check();};
+    window.addEventListener("online",resume);window.addEventListener("focus",resume);
+    return()=>{controller.abort();window.clearInterval(expiryTimer);window.clearInterval(verificationTimer);window.removeEventListener("online",resume);window.removeEventListener("focus",resume);};
+  },[connected,accountId,deviceSession,expiresAt,signOut]);
   const run=async(action:(signal:AbortSignal)=>Promise<void>)=>{
     if(active.current||disabled||syncRunning)return;
     const controller=new AbortController();active.current=controller;setBusy(true);setMessage("");setProgress(0);setTotal(0);
-    try{await action(controller.signal);}catch{setMessage(failed);}finally{active.current=null;setBusy(false);}
+    try{await action(controller.signal);}catch{if(active.current===controller&&!controller.signal.aborted)setMessage(failed);}finally{if(active.current===controller){active.current=null;setBusy(false);}}
   };
   const connect=async(secret:string,signal:AbortSignal,requireDevice=false,remember=false)=>{
     const previousBinding=token.current===secret?savedBinding.current:null;
-    const status=await cloudAccountStatus(secret,signal);
+    const status=await cloudSessionStatus(secret,signal);
     if(requireDevice&&!status.deviceSession)throw new Error("Device session required");
     signal.throwIfAborted();
     cloudActiveSession.clear();savedBinding.current=null;setInput("");setFiles(null);
     // A verified account is independent of the media catalog.
-    signal.throwIfAborted();savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);
-    if(status.deviceSession)cloudActiveSession.publish(status.account,secret,true);
+    signal.throwIfAborted();generation.current++;savedBinding.current=status.deviceSession?previousBinding:null;token.current=secret;setAccountId(status.account);setDeviceSession(status.deviceSession);setExpiresAt(status.expiresAt);
+    if(status.deviceSession&&status.expiresAt!==null)cloudActiveSession.publish(status.account,secret,true,status.expiresAt);
     if(remember&&status.deviceSession){
       try{
         if(!rememberSupported||localStorage.getItem(CLOUD_SESSION_KEY)!==null)throw new Error("Saved sign-in unavailable");
         savedBinding.current=await rememberCloudSession(localStorage,secret,true,value=>ipc.protectVaultPassphrase("cloud-session",value),signal);
         setHasSaved(true);
-      }catch{setMessage(cloudRememberFailure(language));}
+      }catch{if(!signal.aborted)setMessage(cloudRememberFailure(language));}
     }
     // Do not fetch media during authentication. The authenticated library
     // loads only on explicit request from the account center.
@@ -131,17 +168,11 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
         const media=await listCloudMedia(token.current,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
         signal.throwIfAborted();setFiles(media);
       })}>{load}</button>}
-      {connected&&<button type="button" className={button} disabled={busy||disabled||syncRunning} onClick={()=>void run(async signal=>{
-        const secret=token.current,expected=savedBinding.current;
-        const outcome=await disconnectCloudSession(localStorage,expected,deviceSession?()=>cloudAccountChange("session_logout",secret,{},signal):null,()=>{
-          cloudActiveSession.clear();savedBinding.current=null;token.current="";setInput("");setFiles(null);setAccountId("");setDeviceSession(false);
-        });
-        setMessage([!outcome.revoked?logoutWarning:"",outcome.storageFailed?storageWarning:""].filter(Boolean).join(" "));
-      })}>{disconnect}</button>}
+      {connected&&<button type="button" className={button} onClick={()=>void signOut()}>{disconnect}</button>}
       {busy&&<button type="button" className={button} onClick={()=>active.current?.abort()}>{stop}</button>}
     </div>
     {connected&&view==="cloud"&&<section aria-label={title}>
-    {connected&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} onRunning={setSyncRunning}/>}
+    {connected&&<CloudCopySession key={accountId} accountId={accountId} language={language} disabled={busy||disabled||syncRunning} items={items} accessToken={token.current} deviceSession={deviceSession} onRunning={setSyncRunning}/>}
     {files?.length===0&&<p className="mt-2 text-muted">{empty}</p>}
     {files?.map(file=><div key={file.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2">
       <span className="min-w-0 break-all text-xs">{file.name} · {(file.size/1048576).toFixed(2)} MiB</span>
@@ -150,12 +181,12 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
         try{
           session=await ipc.beginCloudDownload(file.id,file.format,file.size,file.sha256);
           if(!session)return;
-          const key=session;setTotal(file.size);
+          signal.throwIfAborted();const key=session;setTotal(file.size);
           await downloadCloudMedia(token.current,file,signal,async(offset,bytes)=>{
             let binary="";for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
             await ipc.writeCloudDownload(key,offset,btoa(binary));
           },setProgress);
-          signal.throwIfAborted();await ipc.finishCloudDownload(key);session=null;setMessage(saved);
+          signal.throwIfAborted();await ipc.finishCloudDownload(key);session=null;signal.throwIfAborted();setMessage(saved);
         }finally{if(session)await ipc.abortCloudDownload(session).catch(()=>{});}
       })}>{download}</button>
       <CloudMediaLinkPanel language={language} disabled={busy||disabled||syncRunning} execute={run} fileId={file.id} token={token.current} change={cloudLinkChange}/>

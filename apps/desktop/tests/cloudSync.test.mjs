@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -160,21 +160,23 @@ test("Hosted share waits for verified upload and reports stored media even when 
 
 import {createCloudActiveSession} from "../src/lib/cloudActiveSession.ts";
 test("Active device session is scoped, memory-only and invalidates outstanding leases",()=>{
- const session=createCloudActiveSession(),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
+ let now=1000;const session=createCloudActiveSession(()=>now),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
  const observed=[];const unsubscribe=session.subscribe(()=>observed.push(session.snapshot()));
  assert.equal(session.snapshot(),"");
- assert.throws(()=>session.publish(a,token,false),/Verified device/);
+ assert.throws(()=>session.publish(a,token,false,2000),/Verified device/);
  assert.throws(()=>session.lease(a),/unavailable/);
- session.publish(a,token,true);
+ session.publish(a,token,true,2000);
  assert.equal(session.snapshot(),a);
  const old=session.lease(a);
  assert.equal(old.token,token);
  assert.throws(()=>session.lease(b),/unavailable/);
- session.publish(b,"d".repeat(64),true);
+ session.publish(b,"d".repeat(64),true,2000);
  assert.equal(old.signal.aborted,true);
  assert.throws(()=>session.lease(a),/unavailable/);
  const current=session.lease(b);
- session.clear();assert.equal(current.signal.aborted,true);
+ now=2000;assert.equal(session.snapshot(),"");
+ assert.throws(()=>session.lease(b),/unavailable/);assert.equal(current.signal.aborted,true);
+ assert.throws(()=>session.publish(a,token,true,2000),/Verified device/);
  assert.deepEqual(observed,[a,b,""]);
  unsubscribe();
 });
@@ -365,4 +367,17 @@ test("email recovery sends no account ID and requests MFA only from a verified r
  });
  await assert.rejects(cloudEmailResetFinish(email,code,password,code,signal,async()=>response({updated:true})),/Invalid recovery proof/);
  await assert.rejects(cloudEmailResetFinish(email,code,password,token,signal,async()=>response({mfaRequired:true,challenge:"invalid"})),/Invalid recovery response/);
+});
+
+
+test("Verified device expiry is required and server revocation is distinguishable from network failure",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const response=value=>async()=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const sessionExpires=Math.floor(Date.now()/1000)+3600;
+ assert.deepEqual(await cloudSessionStatus(token,signal,response({account,deviceSession:true,sessionExpires})),{account,deviceSession:true,expiresAt:sessionExpires*1000});
+ assert.deepEqual(await cloudSessionStatus(token,signal,response({account,deviceSession:false,sessionExpires:null})),{account,deviceSession:false,expiresAt:null});
+ await assert.rejects(cloudSessionStatus(token,signal,response({account,deviceSession:true})),/Invalid device session expiry/);
+ await assert.rejects(cloudSessionStatus(token,signal,response({account,deviceSession:true,sessionExpires:1})),CloudSessionUnauthorized);
+ await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:401})),CloudSessionUnauthorized);
+ await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:503})),/Account unavailable/);
 });

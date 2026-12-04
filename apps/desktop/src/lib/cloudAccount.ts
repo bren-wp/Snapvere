@@ -129,13 +129,16 @@ export async function cloudLinkChange(token:string,id:string,create:boolean,sign
   return result.url;
 }
 
-export async function cloudAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<{account:string;deviceSession:boolean}>{
+export class CloudSessionUnauthorized extends Error {}
+async function readAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch){
   if(!validCloudSecret(token))throw new Error("Invalid account authorization");
   signal.throwIfAborted();
   const response=await transport(ENDPOINT+"?action=account",{method:"GET",headers:{Authorization:"Bearer "+token},
     signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer"});
   if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
-    await response.body?.cancel().catch(()=>{});throw new Error("Account unavailable");
+    await response.body?.cancel().catch(()=>{});
+    if(response.status===401)throw new CloudSessionUnauthorized("Cloud session is no longer authorized");
+    throw new Error("Account unavailable");
   }
   const reader=response.body.getReader(),buffer=new Uint8Array(4096);
   let length=0;
@@ -145,7 +148,18 @@ export async function cloudAccountStatus(token:string,signal:AbortSignal,transpo
   if(typeof result?.account!=="string"||!validCloudAccount(result.account))throw new Error("Invalid account identity");
   if(typeof result.deviceSession!=="boolean")throw new Error("Invalid account session type");
   signal.throwIfAborted();
-  return {account:result.account,deviceSession:result.deviceSession};
+  return result as {account:string;deviceSession:boolean;sessionExpires?:unknown};
+}
+export async function cloudAccountStatus(token:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  const {account,deviceSession}=await readAccountStatus(token,signal,transport);
+  return {account,deviceSession};
+}
+export async function cloudSessionStatus(token:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  const {account,deviceSession,sessionExpires}=await readAccountStatus(token,signal,transport);
+  if(deviceSession&&(typeof sessionExpires!=="number"||!Number.isSafeInteger(sessionExpires)||sessionExpires<=0||sessionExpires>253402300799))
+    throw new Error("Invalid device session expiry");
+  if(deviceSession&&Number(sessionExpires)*1000<=Date.now())throw new CloudSessionUnauthorized("Cloud session expired");
+  return {account,deviceSession,expiresAt:deviceSession?Number(sessionExpires)*1000:null};
 }
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;
