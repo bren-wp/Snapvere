@@ -26,3 +26,25 @@ New native Windows consent adapter: real Win32 modal with shared executable icon
 ### In-app signed installer handoff
 
 New distinct signed catalog product snapvere-installed-upgrade-v1 admits only the Windows full updater, with minimum installed version in from, strict newer target and exact package identity/size/digest. The old delta product continues exact-base matching; a full installer is never accepted as delta. Nonempty catalogs still require an independently pinned Ed25519 key in JS and native Rust. Windows stages the authorized installer in an owned temporary directory under application data rather than asking for a browser download destination. After verified download, Settings offers Install update; explicit native confirmation, idle recording/capture/editor and batch/Save As checks, a second SHA-256 verification through pinned handles, and the updater's --check eligibility gate precede the fixed --apply process launch and normal Tauri shutdown. No arbitrary renderer path/arguments, no forced termination, no unsigned auto execution. Added version-range and format-isolation regressions. Existing startup check remains opt-in; all 12 existing languages get install labels. Legacy v1.0.9 must first use a manual installer because it cannot recognize the new product. Production key provisioning, signed catalog generation and deployment, actual installed upgrade and crash recovery remain required. No claim of completed automatic production installation or release.
+
+## v1.0.10 post-merge security audit increment (2026-12-05)
+
+Evidence: `47d3b2d9d1bddd75d99fbd5a9e45d38cfe4f18e8`, [quality run 47442231828](https://github.com/bren-wp/Snapvere/actions/runs/47442231828), frontend 145422637765 and RustSec 145422638121. npm audit reported zero known vulnerabilities; 129 npm and 617 registry Rust entries passed provenance checks; 110 IPC contracts and Tauri capability checks passed; 141 JS/TS modules scanned by the previous pattern guard; independent native-update-auth lock (39 packages) scanned without reported warnings. SBOM uploaded. These are historical CI results, not current full penetration-test results.
+
+- SEC-CI-001: Windows QA omitted frontend unit tests, which allowed the LF/CRLF-sensitive localization regression to escape to release run 47442232007. PR #84 fixes the test and now runs lint and the complete frontend unit suite on Windows before packaging. Exact-head CI pending.
+- SEC-WEB-001: prior DOM sink guard omitted the four deployed PHP Cloud browser scripts. Expanded scan to all deployment JS/MJS and fail closed if expected Cloud scripts are missing. Manual review of the four scripts found no matches for the existing patterns; this guard is not a comprehensive XSS analysis. New Cloud graph also checks private PHP denial and CLI-only guards. Exact-head CI pending.
+- SEC-SCA-001: seven allowed warnings remain in desktop Rust lock. Prioritize glib unsoundness and yanked pin-project-lite; no unsupported blanket lockfile update or advisory suppression. Direct lock reverse-dependency review identified glib 0.18.5 as used by GTK3/WebKit-related packages (including gtk, gio, webkit2gtk); pin-project-lite has broad async dependencies. chrono is direct and used by serde_with. proc-macro-error is required by glib-macros and gtk3-macros; zbus family is coupled to zbus/zbus_macros. Review compatible replacements and compile/test Windows and Linux before changing any lockfile.
+
+| Package/version | Advisory | Status |
+|---|---|---|
+| chrono 0.4.45 | RUSTSEC-2026-0543, unmaintained | Open; no fixed upgrade reported |
+| proc-macro-error 1.0.4 | RUSTSEC-2024-0370, unmaintained | Open; no fixed upgrade reported |
+| zbus_names 4.3.5 | RUSTSEC-2026-0371, unmaintained | Open; no fixed upgrade reported |
+| zvariant 5.15.1 | RUSTSEC-2026-0370, unmaintained | Open; no fixed upgrade reported |
+| zvariant_derive 5.15.1 | RUSTSEC-2026-0372, unmaintained | Open; no fixed upgrade reported |
+| glib 0.18.5 | RUSTSEC-2024-0429, VariantStrIter unsoundness | Open; patched >=0.20.0 requires compatible GTK stack |
+| pin-project-lite 0.2.17 | yanked | Open; compatible non-yanked resolution required |
+
+- SEC-SCA-002: official picomatch 4.0.7 candidate failed qualification (bounded regression timeout despite npm audit pass); existing pinned fork remains a supply-chain review item; no dependency changed.
+
+Limitations: GitHub alert endpoints (Dependabot/code scanning/secret scanning) were unavailable through the connector; no fresh local checkout, Cargo, external penetration test, production credential verification, or physical-device acceptance. No claim of zero vulnerabilities, production release, or completed full security audit. Full manual trust-boundary review, secret/history scanning, dependency remediation, native installer/update trust, PHP authorization/storage/payment/recovery fault tests and production deployment verification remain OPEN. Existing gates and user data unchanged.
