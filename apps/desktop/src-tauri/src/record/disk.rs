@@ -15,10 +15,11 @@ pub(super) struct DiskGuard {
 
 impl DiskGuard {
     pub(super) fn open(path: &Path) -> Result<Self, String> {
-        let directory =
-            PinnedDirectory::open(path.parent().ok_or("Missing recording directory")?)?;
+        let directory = PinnedDirectory::open(path.parent().ok_or("Missing recording directory")?)?;
         if directory.available_bytes()? < START_RESERVE {
-            return Err("Not enough disk space to start recording (512 MiB reserve required).".into());
+            return Err(
+                "Not enough disk space to start recording (512 MiB reserve required).".into(),
+            );
         }
         Ok(Self {
             directory,

@@ -7,3 +7,5 @@ Baseline f387c7a, PR #80. Prior PHP/web and HTTPS at 696cbd2 passed; quality pen
 - Real React renderer acceptance now exercises explicit multi-display selection, cancellation without capture, selected-monitor invocation and all-display IPC invocation in the existing browser fixture. This is a UI/IPC regression, not native capture evidence. The visual test is required by the existing workflow; current execution remains pending.
 
 Confirmed CI regressions: visual run 47242876433 failed because Playwright evaluated a string under CSP; use a function predicate, preserve CSP and all assertions. Unified run 47240147708 failed Node ESM resolution of cloudAccount from cloudBilling (explicit .ts extension matches existing tsconfig) and Windows rustfmt (two exact diff hunks applied). Latest native/visual execution not yet verified.
+
+Unified run 47242876429 on 8126395 confirmed four additional rustfmt changes in desktop_layout.rs and record/disk.rs (Windows job 144738255231); exact diff applied, no semantic changes. The same run's frontend/Linux jobs failed on the ESM resolution already fixed in 5571af3. New CI acceptance remains mandatory.

@@ -70,7 +70,9 @@ impl Layout {
         let mut bounds = rectangles[0];
         for (index, rect) in rectangles.iter().enumerate() {
             ensure!(
-                !rectangles[..index].iter().any(|other| rect.overlaps(*other)),
+                !rectangles[..index]
+                    .iter()
+                    .any(|other| rect.overlaps(*other)),
                 "Overlapping or mirrored desktop geometry is unavailable"
             );
             bounds.left = bounds.left.min(rect.left);
@@ -181,9 +183,7 @@ mod tests {
         let first = display(1, 0, 0, 100, 100);
         assert!(Layout::new(&[first.clone()], &[2]).is_err());
         assert!(Layout::new(&[first.clone(), display(2, 50, 0, 100, 100)], &[1, 2]).is_err());
-        assert!(
-            Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err()
-        );
+        assert!(Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err());
         assert!(Layout::new(&[first.clone(), first], &[1, 1]).is_err());
     }
 
