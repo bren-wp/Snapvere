@@ -358,3 +358,16 @@ test("native confirmation candidate groups preserve exact English source and rem
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("registration candidate copy covers all source fields and consent notices",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-registration-candidates.json",import.meta.url),"utf8"));
+  const source=readFileSync(new URL("../src/components/home/CloudRegistration.tsx",import.meta.url),"utf8");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.keys,JSON.parse(source.match(/\n en:(\[[^\n]*\]),/)[1]));
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,draft.keys.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
