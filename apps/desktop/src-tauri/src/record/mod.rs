@@ -111,6 +111,10 @@ pub struct Ctl {
     cancel: AtomicBool,
     elapsed_ms: AtomicU64,
     frames: AtomicU64,
+    target_fps: u32,
+    fresh_source_frames: AtomicU64,
+    reused_source_frames: AtomicU64,
+    unknown_source_frames: AtomicU64,
     missed_frame_slots: AtomicU64,
     audio_peak_permille: AtomicU64,
     size_bytes: AtomicU64,
@@ -134,6 +138,15 @@ pub struct Ctl {
 }
 
 impl Ctl {
+    fn count_accepted_source(&self, fresh: Option<bool>) {
+        let counter = match fresh {
+            Some(true) => &self.fresh_source_frames,
+            Some(false) => &self.reused_source_frames,
+            None => &self.unknown_source_frames,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn status(&self) -> RecordStatus {
         // Read the acknowledged revision first to avoid reporting it ahead of the submitted one.
         let encoded_blur_revision = self.encoded_blur_revision.load(Ordering::Acquire);
@@ -150,6 +163,10 @@ impl Ctl {
             },
             elapsed_ms: self.elapsed_ms.load(Ordering::Relaxed),
             frames: self.frames.load(Ordering::Relaxed),
+            target_fps: self.target_fps,
+            fresh_source_frames: self.fresh_source_frames.load(Ordering::Relaxed),
+            reused_source_frames: self.reused_source_frames.load(Ordering::Relaxed),
+            unknown_source_frames: self.unknown_source_frames.load(Ordering::Relaxed),
             missed_frame_slots: self.missed_frame_slots.load(Ordering::Relaxed),
             audio_peak_permille: (self.phase.load(Ordering::Acquire) == PHASE_RECORDING
                 && (self.mic.load(Ordering::Relaxed) || self.system_audio.load(Ordering::Relaxed)))
@@ -365,6 +382,10 @@ pub fn start(
         cancel: AtomicBool::new(false),
         elapsed_ms: AtomicU64::new(0),
         frames: AtomicU64::new(0),
+        target_fps: fps,
+        fresh_source_frames: AtomicU64::new(0),
+        reused_source_frames: AtomicU64::new(0),
+        unknown_source_frames: AtomicU64::new(0),
         missed_frame_slots: AtomicU64::new(0),
         audio_peak_permille: AtomicU64::new(0),
         size_bytes: AtomicU64::new(0),

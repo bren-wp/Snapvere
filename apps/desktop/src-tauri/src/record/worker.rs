@@ -330,6 +330,7 @@ pub(super) fn run(
         }
         crop_bgra(full, src_w, src_h, ox, oy, ow, oh, &mut frame_buf);
         let has_frame = source.has_frame();
+        let freshness = source.freshness();
         let active_time = started.elapsed().saturating_sub(paused_total);
         if first_frame_timed_out(has_frame, active_time) {
             recording_error = Some(
@@ -401,9 +402,11 @@ pub(super) fn run(
         }
 
         ctl.acknowledge_encoded_masks(mask_revision);
+        ctl.count_accepted_source(freshness);
+        let frames = ctl.frames.fetch_add(1, Ordering::Relaxed) + 1;
 
         if let Some(preview) = &ctl.preview {
-            let id = ctl.frames.load(Ordering::Relaxed) + 1;
+            let id = frames;
             let stamp = preview::FrameStamp {
                 id,
                 timestamp_100ns: encoder.preview_pts_100ns(id, time_100ns as u64),
@@ -445,7 +448,6 @@ pub(super) fn run(
             }
         }
 
-        let frames = ctl.frames.fetch_add(1, Ordering::Relaxed) + 1;
         ctl.elapsed_ms
             .store(media.as_millis() as u64, Ordering::Relaxed);
         work_total += work_started.elapsed();
@@ -507,8 +509,11 @@ pub(super) fn run(
         1000.0 / fps as f64
     ));
     log(&format!(
-        "Recording diagnostics: {} accepted frames; {} missed scheduled capture slots",
+        "Recording diagnostics: {} accepted frames; {} new source; {} reused source; {} unknown source freshness; {} missed scheduled capture slots",
         ctl.frames.load(Ordering::Relaxed),
+        ctl.fresh_source_frames.load(Ordering::Relaxed),
+        ctl.reused_source_frames.load(Ordering::Relaxed),
+        ctl.unknown_source_frames.load(Ordering::Relaxed),
         ctl.missed_frame_slots.load(Ordering::Relaxed)
     ));
     // An unpublished Linux MP4 is discarded on cancellation or runtime error.

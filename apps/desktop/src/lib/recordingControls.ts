@@ -26,3 +26,10 @@ export function matchesRecordingSession(
 ): boolean {
   return Boolean(current && requested && current === requested);
 }
+
+/** Cumulative encoder acceptance rate, not independently decoded output FPS. */
+export function acceptedFrameRate(status: {frames: number; elapsedMs: number} | null | undefined): number | null {
+  if (!status || !Number.isSafeInteger(status.frames) || status.frames < 0 ||
+      !Number.isFinite(status.elapsedMs) || status.elapsedMs < 1000) return null;
+  return Math.round(status.frames * 1000 / status.elapsedMs);
+}
