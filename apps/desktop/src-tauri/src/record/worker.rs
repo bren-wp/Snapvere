@@ -11,6 +11,22 @@ fn missed_slots(lateness: Duration, interval: Duration) -> u64 {
     u64::try_from(lateness.as_nanos() / interval.as_nanos()).unwrap_or(u64::MAX)
 }
 
+// High-rate MP4 only: reduce sustained overload, recover gradually with headroom.
+// The negotiated encoder rate remains the requested ceiling; timestamps use active time.
+fn adaptive_rate(target: u32, current: u32, average_work: Duration, missed: u64) -> u32 {
+    if target <= 60 {
+        return target;
+    }
+    let budget = Duration::from_secs_f64(1.0 / f64::from(current));
+    if missed >= 2 || average_work > budget.mul_f64(0.85) {
+        (current * 3 / 4).max(60)
+    } else if missed == 0 && average_work < budget.mul_f64(0.50) {
+        (current + (current / 10).max(1)).min(target)
+    } else {
+        current
+    }
+}
+
 fn first_frame_timed_out(has_frame: bool, active_time: Duration) -> bool {
     !has_frame && active_time >= FIRST_FRAME_TIMEOUT
 }
@@ -128,8 +144,12 @@ pub(super) fn run(
         t0.elapsed() - t_source
     ));
 
-    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let mut scheduled_fps = fps;
+    let mut interval = Duration::from_secs_f64(1.0 / fps as f64);
+    // Keep sample duration at the negotiated nominal rate. Presentation timestamps
+    // are based on active time, so adaptive pacing does not speed up the recording.
     let dur_100ns = (interval.as_nanos() / 100) as i64;
+    let adaptive = opts.format == RecordFormat::Mp4 && fps > 60;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     if let Some(mixer) = &mut mixer {
         mixer.resume()?;
@@ -185,6 +205,10 @@ pub(super) fn run(
     let mut recording_error: Option<String> = None;
     // Dijagnostika: koliko obrada framea (grab+crop+kursor+blur+encode) stvarno traje.
     let mut work_total = Duration::ZERO;
+    let mut rate_window = Instant::now();
+    let mut rate_work = Duration::ZERO;
+    let mut rate_frames = 0_u32;
+    let mut rate_missed = 0_u64;
     #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
     let mut audio_window_peak = 0_u16;
 
@@ -286,6 +310,10 @@ pub(super) fn run(
             }
             paused_total += p.elapsed();
             next_due = Instant::now();
+            rate_window = next_due;
+            rate_work = Duration::ZERO;
+            rate_frames = 0;
+            rate_missed = 0;
             #[cfg(windows)]
             if let Some(m) = &mixer {
                 m.clear();
@@ -302,6 +330,7 @@ pub(super) fn run(
         let missed = missed_slots(now.duration_since(next_due), interval);
         if missed > 0 {
             ctl.missed_frame_slots.fetch_add(missed, Ordering::Relaxed);
+            rate_missed = rate_missed.saturating_add(missed);
             // Do not burst-capture old deadlines or count intentional pauses.
             next_due = now + interval;
         } else {
@@ -314,7 +343,7 @@ pub(super) fn run(
         // nije promijenio, DXGI vrati zadnji poznati frame — točno što želimo.
         // At high target rates the old 2 ms wait consumes most of a slot.
         // Never block waiting for a refresh when the budget is below 5 ms.
-        let capture_wait_ms = if fps > 200 { 0 } else { 2 };
+        let capture_wait_ms = if scheduled_fps > 200 { 0 } else { 2 };
         let full = match source.grab(capture_wait_ms) {
             Ok(f) => f,
             Err(e) => {
@@ -342,6 +371,7 @@ pub(super) fn run(
         if !has_frame {
             // Ne šalji crne zamjenske kadrove prije stvarne slike.
             ctl.missed_frame_slots.fetch_add(1, Ordering::Relaxed);
+            rate_missed = rate_missed.saturating_add(1);
             continue;
         }
 
@@ -450,7 +480,25 @@ pub(super) fn run(
 
         ctl.elapsed_ms
             .store(media.as_millis() as u64, Ordering::Relaxed);
-        work_total += work_started.elapsed();
+        let work = work_started.elapsed();
+        work_total += work;
+        if adaptive {
+            rate_work += work;
+            rate_frames += 1;
+            if rate_window.elapsed() >= Duration::from_secs(1) {
+                let next = adaptive_rate(fps, scheduled_fps, rate_work / rate_frames, rate_missed);
+                if next != scheduled_fps {
+                    scheduled_fps = next;
+                    interval = Duration::from_secs_f64(1.0 / f64::from(next));
+                    ctl.scheduled_fps.store(u64::from(next), Ordering::Relaxed);
+                    next_due = now + interval;
+                }
+                rate_window = Instant::now();
+                rate_work = Duration::ZERO;
+                rate_frames = 0;
+                rate_missed = 0;
+            }
+        }
 
         // ── HUD tick ~4x/s ──
         if last_tick.elapsed() >= Duration::from_millis(250) {
@@ -586,6 +634,18 @@ mod tests {
         assert_eq!(missed_slots(Duration::from_millis(19), interval), 0);
         assert_eq!(missed_slots(Duration::from_millis(20), interval), 1);
         assert_eq!(missed_slots(Duration::from_millis(99), interval), 4);
+    }
+
+    #[test]
+    fn adaptive_high_rate_backs_off_and_recovers_within_bounds() {
+        let fast = Duration::from_micros(100);
+        let slow = Duration::from_millis(12);
+        assert_eq!(adaptive_rate(480, 480, slow, 0), 360);
+        assert_eq!(adaptive_rate(480, 480, fast, 2), 360);
+        assert_eq!(adaptive_rate(480, 60, slow, 10), 60);
+        assert_eq!(adaptive_rate(480, 240, fast, 0), 264);
+        assert_eq!(adaptive_rate(480, 475, fast, 0), 480);
+        assert_eq!(adaptive_rate(60, 60, slow, 10), 60);
     }
 
     #[test]

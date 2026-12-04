@@ -150,6 +150,7 @@ export interface RecordStatus {
   /** Scheduled capture opportunities missed (not hardware encoder drop telemetry). */
   missedFrameSlots?: number;
   targetFps?: number;
+  scheduledFps?: number;
   freshSourceFrames?: number;
   reusedSourceFrames?: number;
   unknownSourceFrames?: number;

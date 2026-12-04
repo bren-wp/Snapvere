@@ -328,6 +328,8 @@ pub struct RecordStatus {
     pub frames: u64,
     #[serde(default)]
     pub target_fps: u32,
+    #[serde(default)]
+    pub scheduled_fps: u32,
     /// Accepted frames sourced from a new backend delivery, not pixel uniqueness.
     #[serde(default)]
     pub fresh_source_frames: u64,
@@ -361,6 +363,7 @@ impl RecordStatus {
             elapsed_ms: 0,
             frames: 0,
             target_fps: 0,
+            scheduled_fps: 0,
             fresh_source_frames: 0,
             reused_source_frames: 0,
             unknown_source_frames: 0,

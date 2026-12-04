@@ -98,6 +98,7 @@ mod tests {
             elapsed_ms: AtomicU64::new(0),
             frames: AtomicU64::new(0),
             target_fps: 24,
+            scheduled_fps: AtomicU64::new(24),
             fresh_source_frames: AtomicU64::new(0),
             reused_source_frames: AtomicU64::new(0),
             unknown_source_frames: AtomicU64::new(0),

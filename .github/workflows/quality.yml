@@ -492,6 +492,7 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = h264
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
+          python ../../../tools/native/verify_recording_frames.py "$SNAPVERE_TEST_MP4_PATH"
       - name: Native headless wlroots mixed-DPI geometry
         shell: bash
         run: bash tools/native/test_wayland_outputs.sh

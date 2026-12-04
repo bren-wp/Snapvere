@@ -321,7 +321,7 @@ export default function RecBar() {
           <>
             {status?.width ?? 0}×{status?.height ?? 0}
             {acceptedFps !== null && !!status?.targetFps && (
-              <span title={frameRateCopy[language]}>{` · ${acceptedFps}/${status.targetFps} FPS`}</span>
+              <span title={frameRateCopy[language]}>{` · ${acceptedFps}/${status.scheduledFps || status.targetFps}/${status.targetFps} FPS`}</span>
             )}
             <br />
             <span className="inline-flex items-center gap-1">
