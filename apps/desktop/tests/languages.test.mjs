@@ -1,4 +1,5 @@
 // Snapvere by Brendigo
+import {FEEDBACK_KEYS} from "../src/lib/i18nFeedback.ts";
 import {HELP_KEYS} from "../src/lib/i18nHelp.ts";
 import {GENERAL_KEYS} from "../src/lib/i18nGeneral.ts";
 import {EDITOR_KEYS} from "../src/lib/i18nEditor.ts";
@@ -269,6 +270,18 @@ test("help candidates contain every key for all twelve additional languages", ()
   for(const [code,values] of Object.entries(draft.locales)){
     assert.equal(normalizeLanguage(code),"en");
     assert.equal(values.length,HELP_KEYS.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
+
+test("feedback candidates cover the staged first nineteen messages for all additional languages", () => {
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-feedback-candidates.json",import.meta.url),"utf8"));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.keys,[...FEEDBACK_KEYS.slice(0,19)]);
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,draft.keys.length);
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
