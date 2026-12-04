@@ -149,6 +149,11 @@ export interface RecordStatus {
   frames: number;
   /** Scheduled capture opportunities missed (not hardware encoder drop telemetry). */
   missedFrameSlots?: number;
+  targetFps?: number;
+  scheduledFps?: number;
+  freshSourceFrames?: number;
+  reusedSourceFrames?: number;
+  unknownSourceFrames?: number;
   /** Peak mixed PCM level (0–1000), null when unavailable. */
   audioPeakPermille?: number | null;
   format: RecordFormat;

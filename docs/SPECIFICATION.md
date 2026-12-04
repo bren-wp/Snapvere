@@ -3,14 +3,14 @@
 **Product:** SNAPVERE  
 **Publisher / maintainer:** BRENDIGO · https://brendigo.com  
 **Official product domain:** https://snapvere.com  
-**Latest published desktop package:** v1.0.8 (2026-12-03); **development candidate:** v1.0.9 (PR #81). Published status is not evidence of physical acceptance or signing.  
+**Latest published desktop package:** v1.0.9 (2026-12-04); **development candidate:** v1.0.10 (PR #82). Published status is not evidence of physical acceptance or signing.  
 **Current source implementation:** Tauri 2 + Rust + React/TypeScript; this is not the separate WinUI implementation presently displayed on the public domain.
 
 This document describes the **current codebase**, not an aspirational feature list. Availability must be checked against actual source, native tests and Windows release artifacts.
 
 ## Platform and edition scope
 
-Windows 10/11 x64 is primary. Development and distribution are limited to Windows and Linux. Linux x64 is a preview with shared interface, image capture/editor/gallery and silent GIF; public MP4/audio and cursor compositing remain gated. Free keeps core capture and editing; Pro adds eight recording presets, six local profiles, smart collections, export profiles, native batch export (100 items) and A/B playback review. No commercial entitlement, video rendering, OCR or live audio meter is implemented. Browser extensions were retired. See [roadmap](../ROADMAP.md) and [current verification](TASK-BREAKDOWN.md).
+Windows 10/11 x64 is primary. Development and distribution are limited to Windows and Linux. Linux x64 is a preview with shared interface, image capture/editor/gallery and silent GIF; public MP4/audio and cursor compositing remain gated. Free keeps core capture and editing; Pro adds eight recording presets, six local profiles, smart collections, export profiles, native batch export (100 items) and A/B playback review. Optional account/billing and live audio meter code exist; complete native video rendering remains open. PR #82 introduces optional Linux OCR with system models and explicit local indexing, pending exact native acceptance. Windows OCR is not yet available. Browser extensions were retired. See [roadmap](../ROADMAP.md) and [current verification](TASK-BREAKDOWN.md).
 
 ## Product principles
 

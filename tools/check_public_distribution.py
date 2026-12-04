@@ -51,8 +51,11 @@ for name in ("index.html", "download/index.html", "download/tauri/index.html",
              "download/legacy/index.html", "privacy/index.html"):
     assert 'href="/license/"' in (SITE / name).read_text(encoding="utf-8"), name
 settings_source = (APP / "src/windows/Settings.tsx").read_text(encoding="utf-8")
-assert "https://snapvere.com/license/" in settings_source
-assert "https://brendigo.com" not in settings_source, "External UI links must be Snapvere links"
+about_source = (APP / "src/windows/settings/AboutSettings.tsx").read_text(encoding="utf-8")
+assert 'import AboutSettings from "./settings/AboutSettings";' in settings_source
+assert 'tab === "about" && <AboutSettings ' in settings_source
+assert "https://snapvere.com/license/" in about_source
+assert "https://brendigo.com" not in settings_source + about_source, "External UI links must be Snapvere links"
 feed_source = (APP / "src/lib/updateFeed.ts").read_text(encoding="utf-8")
 assert "https://update.snapvere.com/stable.json" in feed_source
 assert "https://snapvere.com/download/tauri/" in feed_source
@@ -129,11 +132,21 @@ assert not any(permission.startswith("store:") for permission in caps["permissio
 )
 app_src = (APP / "src")
 for source in app_src.rglob("*.tsx"):
-    if source.name == "Settings.tsx":
+    if source == app_src / "windows/Settings.tsx":
         continue
     value = source.read_text(encoding="utf-8")
     assert '@tauri-apps/plugin-autostart' not in value, source
-    if source == app_src / "components/home/CloudBillingPanel.tsx":
+    if source == app_src / "windows/settings/AboutSettings.tsx":
+        # The extracted About page is rendered only by Settings; its
+        # native opener grant remains bound to the settings window.
+        assert value.count('@tauri-apps/plugin-opener') == 1
+        assert value.count("openUrl(") == 3, source
+        assert 'openUrl("https://snapvere.com/")' in value
+        assert 'openUrl("https://snapvere.com/license/")' in value
+        assert 'if (url) void openUrl(url)' in value
+        assert 'ipc.logFilePath()' in value and 'if (path) await openPath(path)' in value
+        assert value.count("openPath(") == 1, source
+    elif source == app_src / "components/home/CloudBillingPanel.tsx":
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("await openUrl(") == 1, source
         # Device sessions must supply fresh password/MFA proof to the scoped

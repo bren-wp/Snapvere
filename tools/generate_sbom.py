@@ -17,6 +17,8 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 NPM_LOCK = ROOT / "apps/desktop/package-lock.json"
 CARGO_LOCK = ROOT / "apps/desktop/src-tauri/Cargo.lock"
+UPDATER_LOCK = ROOT / "tools/native-update-auth/Cargo.lock"
+LOCKFILES = (NPM_LOCK, CARGO_LOCK, UPDATER_LOCK)
 APP_MANIFEST = ROOT / "apps/desktop/package.json"
 
 
@@ -42,8 +44,19 @@ def npm_integrity_hash(integrity):
 
 def components():
     npm = json.loads(NPM_LOCK.read_text(encoding="utf-8"))
-    cargo = tomllib.loads(CARGO_LOCK.read_text(encoding="utf-8"))
     seen = {}
+
+    def add(record, lock, role):
+        ref = record["bom-ref"]
+        existing = seen.setdefault(ref, record)
+        if existing.get("hashes") != record.get("hashes"):
+            raise ValueError(f"Conflicting locked integrity for {ref}")
+        properties = existing.setdefault("properties", [])
+        for name, value in (("snapvere:lockfile", lock.relative_to(ROOT).as_posix()),
+                            ("snapvere:dependency-class", role)):
+            item = {"name": name, "value": value}
+            if item not in properties:
+                properties.append(item)
     for path, entry in npm["packages"].items():
         if not path or not entry.get("version") or "node_modules/" not in path:
             continue
@@ -55,17 +68,21 @@ def components():
                   "name": name, "version": version, "purl": purl}
         if hashes := npm_integrity_hash(entry.get("integrity")):
             record["hashes"] = hashes
-        seen[purl] = record
-    for entry in cargo["package"]:
-        if entry["name"] == "snapvere" or not entry.get("source"):
-            continue
-        name, version = entry["name"], entry["version"]
-        purl = f"pkg:cargo/{quote(name, safe='')}@{quote(version, safe='')}"
-        record = {"type": "library", "bom-ref": purl,
-                  "name": name, "version": version, "purl": purl}
-        if checksum := entry.get("checksum"):
-            record["hashes"] = [{"alg": "SHA-256", "content": checksum.lower()}]
-        seen[purl] = record
+        if declared := entry.get("license"):
+            record["properties"] = [{"name": "snapvere:declared-license", "value": str(declared)}]
+        add(record, NPM_LOCK, "build/dev" if entry.get("dev") else "runtime-or-shared")
+    for lock in (CARGO_LOCK, UPDATER_LOCK):
+        cargo = tomllib.loads(lock.read_text(encoding="utf-8"))
+        for entry in cargo["package"]:
+            if entry["name"] == "snapvere" or not entry.get("source"):
+                continue
+            name, version = entry["name"], entry["version"]
+            purl = f"pkg:cargo/{quote(name, safe='')}@{quote(version, safe='')}"
+            record = {"type": "library", "bom-ref": purl,
+                      "name": name, "version": version, "purl": purl}
+            if checksum := entry.get("checksum"):
+                record["hashes"] = [{"alg": "SHA-256", "content": checksum.lower()}]
+            add(record, lock, "native-runtime/build-unclassified")
     return sorted(seen.values(), key=lambda item: item["bom-ref"])
 
 
@@ -74,7 +91,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     app_version = json.loads(APP_MANIFEST.read_text("utf-8"))["version"]
-    fingerprint = hashlib.sha256(NPM_LOCK.read_bytes() + CARGO_LOCK.read_bytes()).hexdigest()
+    fingerprint = hashlib.sha256(b"".join(lock.read_bytes() for lock in LOCKFILES)).hexdigest()
     items = components()
     assert len(items) > 50, f"Unreasonably small dependency inventory: {len(items)}"
     sbom = {
@@ -89,6 +106,7 @@ def main():
             "properties": [
                 {"name": "snapvere:lockfile-sha256", "value": fingerprint},
                 {"name": "snapvere:assessment", "value": "dependency-inventory-only-not-a-security-pass"},
+                {"name": "snapvere:scope", "value": "all three npm/Cargo lockfiles; native system libraries and license verification not included"},
             ],
         },
         "components": items,

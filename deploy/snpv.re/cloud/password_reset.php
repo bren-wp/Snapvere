@@ -131,3 +131,26 @@ function cloud_password_reset_mfa(string $root): never {
     }
     cloud_password_reset_publish($root,$context,$verified,$next,$proof['passwordHash']);
 }
+
+// Authenticated change is separate from mailbox recovery. The device never
+// receives a primary bearer; the independently saved primary/recovery keys
+// remain valid. All device sessions and pending password-bound proofs expire.
+function cloud_device_password_change(array $auth,array $state): never {
+    $body=cloud_identity_body();
+    $password=cloud_registration_password($body['newPassword'] ?? null);
+    $directory=$auth['directory'];
+    $state=cloud_mfa_budget($directory,$state);
+    if (!cloud_mfa_password($state,$body['password'] ?? null)
+        ||($next=cloud_mfa_factor($auth['account'],$state,$body['mfa'] ?? null,time()))===null)
+        cloud_reply(401,['error'=>'Security authorization failed']);
+    if (password_verify($password,$state['identity']['passwordHash']))
+        cloud_reply(400,['error'=>'Choose a different password']);
+    $hash=password_hash($password,PASSWORD_DEFAULT);
+    if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
+    $next['identity']['passwordHash']=$hash;
+    unset($next['kind'],$next['sessions'],$next['passwordReset'],$next['emailResetChallenge'],
+        $next['emailLoginChallenge'],$next['emailChangePending'],$next['identityPending'],
+        $next['registrationReceipt'],$next['mfaPending'],$next['mfaBudget']);
+    cloud_write_access($directory,$next);
+    cloud_reply(200,['updated'=>true,'signInRequired'=>true]);
+}

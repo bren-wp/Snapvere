@@ -73,24 +73,11 @@ import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
 import { quarantineCopy } from "../lib/quarantineCopy";
+import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
 type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery";
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
-const sidebarCopy = {
-  en: ["Collapse navigation", "Expand navigation"],
-  hr: ["Sažmi navigaciju", "Proširi navigaciju"],
-  de: ["Navigation einklappen", "Navigation ausklappen"],
-  es: ["Contraer navegación", "Expandir navegación"],
-  fr: ["Réduire la navigation", "Développer la navigation"],
-  it: ["Comprimi navigazione", "Espandi navigazione"],
-  pt: ["Recolher navegação", "Expandir navegação"],
-  nl: ["Navigatie inklappen", "Navigatie uitklappen"],
-  pl: ["Zwiń nawigację", "Rozwiń nawigację"],
-  cs: ["Sbalit navigaci", "Rozbalit navigaci"],
-  sk: ["Zbaliť navigáciu", "Rozbaliť navigáciu"],
-  sl: ["Strni navigacijo", "Razširi navigacijo"],
-} as const;
 const PAGE_SIZE = 120;
 
 export default function Home() {
@@ -520,23 +507,19 @@ export default function Home() {
       if (!await ipc.deleteScreenshot(s.id)) return false;
       setRecentSaved(previous => previous?.id === s.id ? null : previous);
       setProSelected((prev) => { const next = new Set(prev); next.delete(s.id); return next; });
-      const currentlyLoaded = loadedItems.current;
-      if (currentlyLoaded.some((item) => item.id === s.id)) {
-        // In-flight pages may still contain the deleted row. The keyset
-        // boundary itself remains valid even when that row is deleted.
-        galleryRequest.current += 1;
-        invalidatePaging();
-        const remaining = currentlyLoaded.filter((item) => item.id !== s.id);
-        loadedItems.current = remaining;
-        setItems(remaining);
-        setLoading(false);
-      }
+      // Even a row outside the visible page may be in an outstanding SQL
+      // response. Supersede every pending request after confirmed deletion,
+      // and reload the current criteria rather than the old visible filter.
+      const remaining = loadedItems.current.filter((item) => item.id !== s.id);
+      loadedItems.current = remaining;
+      setItems(remaining);
+      await load();
       return true;
     } catch (e) {
       setToast(`${t("Could not delete capture:")} ${String(e)}`);
       return false;
     }
-  }, [t, invalidatePaging]);
+  }, [t, load]);
 
   const copyPath = useCallback(async (s: Screenshot) => {
     try {

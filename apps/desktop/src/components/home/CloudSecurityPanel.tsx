@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import {useState} from "react";
+import {useId,useState} from "react";
 import type {Language} from "../../lib/i18n";
 import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 import {cloudAccountProfile,cloudSecurityChange,newCloudSecret,validCloudPassword,validCloudSecret,validMfaCode,type CloudAccountProfile} from "../../lib/cloudAccount";
@@ -8,16 +8,19 @@ export default function CloudSecurityPanel({language,disabled,token,accountId,ex
  const [title,load,passwordLabel,recoveryLabel,factorLabel,recoverySetup,saveHint,savedLabel,enable,authHint,authCode,confirm,disable,regenerate,saveNew,done,cancel]=cloudSecurityCopy[language];
  const [profile,setProfile]=useState<CloudAccountProfile|null>(null),[password,setPassword]=useState(""),[recovery,setRecovery]=useState(""),[factor,setFactor]=useState("");
  const [fresh,setFresh]=useState(""),[saved,setSaved]=useState(false),[setup,setSetup]=useState<{secret:string;codes:string[]}|null>(null),[codes,setCodes]=useState<string[]|null>(null);
- const field="mt-1 w-full rounded-lg border border-border bg-black/15 p-2 text-sm";
+ const heading=useId();
+ const field="mt-1 w-full min-w-0 rounded-lg border border-border bg-black/15 p-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const refresh=async(signal:AbortSignal)=>{const next=await cloudAccountProfile(token,accountId,signal);signal.throwIfAborted();setProfile(next);};
  const clear=()=>{setPassword("");setRecovery("");setFactor("");setFresh("");setSaved(false);setSetup(null);setCodes(null);};
  const proof=validCloudPassword(password);
  const passwordField=<label className="block">{passwordLabel}<input type="password" className={field} autoComplete="current-password" maxLength={72} value={password} onChange={event=>setPassword(event.target.value)} required/></label>;
  const codeList=(values:string[])=><div className="grid grid-cols-1 gap-1 rounded-lg border border-border p-3 font-mono text-xs select-text">{values.map(value=><div key={value} className="break-all">{value}</div>)}</div>;
- return <section aria-label={title} className="space-y-3 rounded-lg border border-border p-3">
-   <h3 className="font-semibold">{title}</h3>
-   <button type="button" className={button} disabled={disabled||!!setup||!!codes} onClick={()=>void execute(refresh)}>{load}</button>
+ return <section aria-labelledby={heading} aria-busy={disabled} className="space-y-3 rounded-lg border border-border p-3">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+     <h3 id={heading} className="min-w-0 font-semibold">{title}</h3>
+     <button type="button" className={button} disabled={disabled||!!setup||!!codes||!!fresh} onClick={()=>void execute(refresh)}>{load}</button>
+   </div>
    {profile&&<fieldset disabled={disabled} className="space-y-3 min-w-0">
      {codes?<><p className="text-xs">{saveNew}</p>{codeList(codes)}<button type="button" className={button} onClick={()=>{setCodes(null);report(done);}}>{savedLabel}</button></>:
       setup?<form className="space-y-3" onSubmit={event=>{event.preventDefault();void execute(async signal=>{
@@ -44,6 +47,7 @@ export default function CloudSecurityPanel({language,disabled,token,accountId,ex
       </div>:!profile.mfaEnabled?<form className="space-y-3" onSubmit={event=>{event.preventDefault();void execute(async signal=>{
         const secret=password,code=recovery.trim();setPassword("");setRecovery("");
         const result=await cloudSecurityChange("device_mfa_begin",token,{password:secret,recovery:code},signal);
+        signal.throwIfAborted();
         if(result.kind!=="setup")throw new Error("Invalid MFA setup");setSetup(result);setSaved(false);setFactor("");
       });}}>
         {passwordField}<label className="block">{recoveryLabel}<input type="password" className={field} autoComplete="off" maxLength={64} value={recovery} onChange={e=>setRecovery(e.target.value)}/></label>
@@ -54,6 +58,7 @@ export default function CloudSecurityPanel({language,disabled,token,accountId,ex
         <button type="button" className={button} disabled={!proof||!validMfaCode(factor.trim())} onClick={()=>void execute(async signal=>{
           const secret=password,mfa=factor.trim();setPassword("");setFactor("");
           const result=await cloudSecurityChange("device_mfa_regenerate",token,{password:secret,mfa},signal);
+          signal.throwIfAborted();
           if(result.kind!=="codes")throw new Error("Invalid recovery codes");setCodes(result.codes);
         })}>{regenerate}</button>
         <button type="button" className={button} disabled={!proof||!validMfaCode(factor.trim())} onClick={()=>void execute(async signal=>{

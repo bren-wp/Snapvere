@@ -10,6 +10,7 @@ use crate::media_source::SourceStamp;
 use tauri::http::{Request, Response};
 
 const CHUNK: u64 = 2 * 1024 * 1024;
+const MAX_BUFFERED_PLAYBACK: u64 = 32 * 1024 * 1024;
 const TTL: Duration = Duration::from_secs(900);
 const MAX_SESSIONS: usize = 4;
 struct Session {
@@ -47,6 +48,40 @@ pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
 pub(crate) fn close(token: &str) {
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions.remove(token);
+    }
+}
+
+/// Bounded fallback for WebViews that cannot consume a custom scheme as media.
+/// Uses the same registered file handle and source identity, never a raw path.
+pub(crate) fn buffered_playback(token: &str) -> Result<Vec<u8>, String> {
+    let mut sessions = SESSIONS.lock().map_err(|error| error.to_string())?;
+    sessions.retain(|_, session| session.expires > Instant::now());
+    let session = sessions.get_mut(token).ok_or("Video stream expired")?;
+    if session.size > MAX_BUFFERED_PLAYBACK {
+        return Err(
+            "Buffered playback is limited to 32 MiB. Retry streaming or open the video in your default player."
+                .into(),
+        );
+    }
+    let result = (|| -> std::io::Result<Vec<u8>> {
+        session.stamp.verify(&session.file)?;
+        let mut bytes = vec![0; session.size as usize];
+        session.file.seek(SeekFrom::Start(0))?;
+        session.file.read_exact(&mut bytes)?;
+        session.stamp.verify(&session.file)?;
+        Ok(bytes)
+    })();
+    match result {
+        Ok(bytes) => {
+            session.expires = Instant::now() + TTL;
+            Ok(bytes)
+        }
+        Err(error) => {
+            sessions.remove(token);
+            Err(format!(
+                "Video source changed or could not be read: {error}"
+            ))
+        }
     }
 }
 
@@ -177,6 +212,21 @@ pub(crate) fn respond(home: bool, request: &Request<Vec<u8>>) -> Response<Vec<u8
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn buffered_playback_is_token_bound_and_size_limited() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"registered video").unwrap();
+        let token = open(file, 16).unwrap();
+        assert_eq!(buffered_playback(&token).unwrap(), b"registered video");
+        close(&token);
+        assert!(buffered_playback(&token).is_err());
+        let large = tempfile::tempfile().unwrap();
+        large.set_len(MAX_BUFFERED_PLAYBACK + 1).unwrap();
+        let token = open(large, MAX_BUFFERED_PLAYBACK + 1).unwrap();
+        assert!(buffered_playback(&token).is_err());
+        close(&token);
+    }
 
     #[test]
     fn bounded_ranges_reject_invalid_and_support_large_offsets() {

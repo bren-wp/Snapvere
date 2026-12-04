@@ -77,6 +77,44 @@ fn com_initialization_owned(hr: HRESULT) -> Result<bool, String> {
     }
 }
 
+/// Discover registered hardware H.264 encoder candidates in the active MF session.
+/// Enumeration is not a guarantee of activation, selected adapter, or supported rate.
+pub(super) fn hardware_h264_candidates() -> Result<u32, String> {
+    let output = mf::MFT_REGISTER_TYPE_INFO {
+        guidMajorType: MFMediaType_Video,
+        guidSubtype: MFVideoFormat_H264,
+    };
+    let mut activations: *mut Option<mf::IMFActivate> = std::ptr::null_mut();
+    let mut count = 0_u32;
+    // SAFETY: MF is initialized by the caller on this thread. On success the
+    // API transfers an array of COM references allocated by CoTaskMemAlloc.
+    unsafe {
+        mf::MFTEnumEx(
+            mf::MFT_CATEGORY_VIDEO_ENCODER,
+            mf::MFT_ENUM_FLAG_HARDWARE,
+            None,
+            Some(&output),
+            &mut activations,
+            &mut count,
+        )
+        .map_err(|error| format!("Hardware H.264 enumeration: {error}"))?;
+        if activations.is_null() {
+            return if count == 0 {
+                Ok(0)
+            } else {
+                Err("Media Foundation returned an invalid encoder array".into())
+            };
+        }
+        // Move each owned COM reference out exactly once before freeing the
+        // array. No encoder is activated and no GPU or user media is opened.
+        for index in 0..count as usize {
+            drop(std::ptr::read(activations.add(index)));
+        }
+        windows::Win32::System::Com::CoTaskMemFree(Some(activations.cast()));
+    }
+    Ok(count)
+}
+
 pub struct Mp4Encoder {
     writer: IMFSinkWriter,
     stream: u32,
@@ -611,6 +649,14 @@ mod com_lifecycle_tests {
         assert!(rgb32_preview(&bytes[..4], 1, 2, 4).is_err());
         assert!(preview_dimensions(pack(u32::MAX, u32::MAX)).is_err());
         assert!(decode_mp4_preview(b"not an mp4").is_err());
+    }
+
+    #[test]
+    fn native_hardware_encoder_inventory_accepts_zero_candidates() {
+        let _session = MfSession::start().expect("Media Foundation runtime");
+        let count = hardware_h264_candidates().expect("Hardware encoder enumeration");
+        // Hosted runners may have no hardware encoder. Zero is a valid result.
+        println!("Registered hardware H.264 candidates: {count}");
     }
 
     #[test]

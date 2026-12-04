@@ -9,12 +9,13 @@ import argparse
 import hashlib
 import shutil
 import json
+import os
 import re
 import tempfile
 import zipfile
 from pathlib import Path
-from generate_update_manifest import PACKAGE_NAMES, SEMVER
-from prepare_update_site import prepare
+from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
+from prepare_update_site import prepare, prepare_installer
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = {"SHA256SUMS.txt", "Snapvere-SBOM.cdx.json", "Snapvere-update-stable.json"}
@@ -28,7 +29,7 @@ def release_catalog(release):
     assets = release.get("assets", [])
     # Old published releases have a separate package inventory. Never
     # require those historical packages for the unified 1.0.2+ release.
-    package_names = set(PACKAGE_NAMES)
+    package_names = set(package_names_for_version(tag[1:]))
     if tuple(map(int, tag[1:].split("."))) < (1, 0, 2):
         package_names |= {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
     expected = package_names | EXTRA
@@ -59,6 +60,30 @@ def archive(path, files):
         if z.testzip() is not None:
             raise ValueError("Archive integrity check failed")
 
+def prepare_published_update(release, assets_dir, fallback_manifest, update):
+    tag = release["tag_name"]
+    if assets_dir is None or tuple(map(int, tag[1:].split("."))) < (1, 0, 10):
+        prepare(fallback_manifest, update)
+        return
+    metadata = {a["name"]: a for a in release["assets"]}
+    source = assets_dir / "Snapvere-update-stable.json"
+    info = metadata["Snapvere-update-stable.json"]
+    if source.is_symlink() or not source.is_file() or source.stat().st_size != info["size"] or source.stat().st_size > 8192:
+        raise ValueError("Missing published update manifest")
+    raw = source.read_bytes()
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != info["digest"]:
+        raise ValueError("Published update manifest digest mismatch")
+    data = json.loads(raw)
+    if data.get("version") != tag[1:] or data.get("product") != "snapvere-tauri-windows":
+        raise ValueError("Incorrect published update manifest")
+    envelope = data.get("installer_catalog")
+    if envelope is None:
+        raise ValueError("Current release has no authenticated installer catalog")
+    prepare_installer(envelope, assets_dir / "Snapvere-Update.exe", tag[1:], update,
+                      os.environ.get("SNAPVERE_UPDATE_PUBLIC_KEY_HEX", ""),
+                      os.environ.get("SNAPVERE_UPDATE_KEY_PIN", ""))
+
+
 def build(release, out, assets_dir=None):
     catalog = release_catalog(release)
     out.mkdir(parents=True, exist_ok=True)
@@ -67,7 +92,7 @@ def build(release, out, assets_dir=None):
         manifest = tmp / "stable.json"
         manifest.write_text(json.dumps(catalog, indent=2)+"\n", encoding="utf-8")
         update = tmp / "update"
-        prepare(manifest, update)
+        prepare_published_update(release, assets_dir, manifest, update)
         update_files = {p.relative_to(update).as_posix():p for p in update.rglob("*") if p.is_file()}
         update_files["README.txt"] = ROOT / "deploy/update.snapvere.com/README.txt"
         share = ROOT / "deploy/snpv.re"
@@ -104,10 +129,11 @@ def build_official(release, assets_dir, staging, out):
         "Snapvere-Portable.exe": ("Windows", "Portable app"),
         "Snapvere-Setup.exe": ("Windows", "Installer"),
         "Snapvere-Setup.msi": ("Windows", "MSI installer"),
+        "Snapvere-Update.exe": ("Windows", "Update existing NSIS installation"),
         "Snapvere-Linux-amd64.deb": ("Linux preview", "Debian package"),
         "Snapvere-Linux-x86_64.AppImage": ("Linux preview", "AppImage"),
     }
-    for name in PACKAGE_NAMES:
+    for name in package_names_for_version(catalog["version"]):
         source, info = assets_dir / name, metadata[name]
         if source.is_symlink() or not source.is_file() or source.stat().st_size != info["size"]:
             raise ValueError("Missing or incorrect release package: " + name)

@@ -92,6 +92,18 @@ with tempfile.TemporaryDirectory() as directory:
         item = json.loads(call("upload", "PUT", first, PNG, expected=201))
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()
         assert json.loads(call("list", token=first))["used"] == len(PNG)
+        # Bounded catalog, stable ties, global search and account isolation.
+        other = json.loads(call("upload", "PUT", first, PNG, expected=201, name="second.png"))
+        page = json.loads(call("list&limit=1&sort=name", token=first))
+        assert page["total"] == 2 and page["nextOffset"] == 1 and page["files"][0]["id"] == item["id"]
+        page = json.loads(call("list&limit=1&offset=1&sort=name", token=first))
+        assert page["files"][0]["id"] == other["id"] and page["nextOffset"] is None
+        page = json.loads(call("list&limit=1&q=SECOND", token=first))
+        assert page["total"] == 1 and page["files"][0]["id"] == other["id"]
+        assert json.loads(call("list&limit=1", token=second))["total"] == 0
+        for invalid in ("limit=0", "limit=101", "limit[]=1", "limit=1&offset=-1", "limit=1&sort=unknown", "q=abc"):
+            call("list&"+invalid, token=first, expected=400)
+        call("delete", "DELETE", first, id=other["id"])
         assert call("download", token=first, id=item["id"]) == PNG
         blob, = storage.glob("account-*/" + item["id"] + ".blob")
         corrupt = PNG[:-1] + bytes([PNG[-1] ^ 1])
@@ -111,6 +123,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("list", token=first))["used"] == len(PNG)
         assert json.loads(call("trash_list", token=first))["files"][0]["id"] == item["id"]
         assert json.loads(call("trash_list", token=second))["files"] == []
+        page = json.loads(call("trash_list&limit=1", token=first))
+        assert page["total"] == 1 and page["files"][0]["id"] == item["id"] and page["nextOffset"] is None
+        assert json.loads(call("trash_list&limit=1", token=second))["total"] == 0
         call("download", token=first, id=item["id"], expected=404)
         call("trash_restore", "POST", second, id=item["id"], expected=404)
         export = json.loads(call("account_export", token=first))
@@ -938,6 +953,48 @@ with tempfile.TemporaryDirectory() as directory:
         assert record_path.read_bytes()==before and not journal.exists()
         assert not (index_dir/change_record["old"]).exists()
         assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
+        # Authenticated password changes revoke every scoped device session,
+        # preserve independent recovery/primary access and invalidate pending reset.
+        one=os.urandom(32).hex()
+        two=os.urandom(32).hex()
+        for bearer in (one,two):
+            identity_request("email_device_login",{"email":new_email,"password":password,"token":bearer})
+        # Simulate the persisted pending reset rather than bypassing the
+        # real mailbox delivery cooldown in a timing-dependent test.
+        pending_code=os.urandom(32).hex()
+        pending_state=json.loads(record_path.read_text())
+        pending_state["passwordReset"]={"hash":hashlib.sha256(pending_code.encode()).hexdigest(),"expires":int(time.time())+900,"attempts":0}
+        private_record(record_path,pending_state)
+        change_password={"password":password,"newPassword":"A new distinct Cloud password!","mfa":""}
+        identity_request("device_password_change",change_password,modern_reset["token"],403)
+        identity_request("device_password_change",dict(change_password,newPassword="short"),one,400)
+        identity_request("device_password_change",dict(change_password,password="incorrect test password"),one,401)
+        assert json.loads(identity_request("device_password_change",change_password,one))=={"updated":True,"signInRequired":True}
+        for bearer in (one,two):
+            call("list",token=bearer,expected=401)
+        saved=json.loads(record_path.read_text())
+        assert saved["registrationConsent"]==consent and saved["displayName"]=="Željka Test"
+        assert "passwordReset" not in saved and "sessions" not in saved
+        assert change_password["newPassword"] not in record_path.read_text()
+        assert json.loads(call("account",token=modern_reset["token"]))["recoveryEnabled"]
+        identity_request("email_password_reset_finish",{"email":new_email,"code":pending_code,"password":"Another reset password!","token":os.urandom(32).hex()},expected=401)
+        identity_request("email_device_login",{"email":new_email,"password":password,"token":os.urandom(32).hex()},expected=401)
+        fresh=os.urandom(32).hex()
+        identity_request("email_device_login",{"email":new_email,"password":change_password["newPassword"],"token":fresh})
+        call("session_logout","POST",fresh)
+        # MFA-enabled account: a previously consumed code or no factor cannot
+        # change the password; a fresh recovery code is consumed atomically.
+        bearer=os.urandom(32).hex()
+        login={"email":signup["email"],"password":mfa_reset["password"],"token":bearer}
+        proof=json.loads(identity_request("email_device_login",login))
+        identity_request("email_device_mfa",{"email":signup["email"],"challenge":proof["challenge"],"token":bearer,"mfa":setup["codes"][3]})
+        change_mfa={"password":mfa_reset["password"],"newPassword":"A distinct new MFA password!","mfa":""}
+        identity_request("device_password_change",change_mfa,bearer,401)
+        identity_request("device_password_change",dict(change_mfa,mfa=setup["codes"][3]),bearer,401)
+        identity_request("device_password_change",dict(change_mfa,mfa=setup["codes"][4]),bearer)
+        call("list",token=bearer,expected=401)
+        assert json.loads(call("account",token=mfa_reset["token"]))["mfaEnabled"]
+        assert hashlib.sha256(setup["codes"][4].encode()).hexdigest() not in state_path.read_text()
     finally:
         server.terminate()
         server.wait(timeout=5)

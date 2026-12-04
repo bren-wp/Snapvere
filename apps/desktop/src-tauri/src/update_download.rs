@@ -24,6 +24,21 @@ fn check_capacity(available: u64, remaining: u64) -> Result<(), String> {
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
 static CLOUD: Mutex<Option<Download>> = Mutex::new(None);
 
+#[cfg(windows)]
+struct InstallerStage {
+    token: String,
+    directory: tempfile::TempDir,
+    version: String,
+    size: u64,
+    digest: String,
+    ready_at: Instant,
+}
+
+#[cfg(windows)]
+static READY_INSTALLER: Mutex<Option<InstallerStage>> = Mutex::new(None);
+#[cfg(windows)]
+const INSTALLER_TTL: Duration = Duration::from_secs(30 * 60);
+
 fn expected_name() -> Option<&'static str> {
     match std::env::consts::OS {
         "windows" => Some("Snapvere-Update.exe"),
@@ -77,7 +92,7 @@ fn admit_catalog(
     name: &str,
     size: u64,
     digest: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     validate(name, size, digest)?;
     let target = match std::env::consts::OS {
         "windows" => "windows-free",
@@ -99,7 +114,7 @@ fn admit_catalog(
     {
         return Err("Update request differs from signed native catalog".into());
     }
-    Ok(())
+    Ok(selection.package.kind == "installer")
 }
 
 pub fn validate_catalog(
@@ -108,7 +123,7 @@ pub fn validate_catalog(
     name: &str,
     size: u64,
     digest: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let key = option_env!("SNAPVERE_UPDATE_PUBLIC_KEY_HEX")
         .ok_or("Native update public key not configured")?;
     let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
@@ -137,6 +152,8 @@ struct Download {
     updated: Instant,
     // Keep the approved directory alive until the temporary file is dropped.
     directory: PinnedDirectory,
+    #[cfg(windows)]
+    installer: Option<InstallerStage>,
 }
 
 impl Download {
@@ -179,6 +196,8 @@ impl Download {
             written: 0,
             updated: Instant::now(),
             directory,
+            #[cfg(windows)]
+            installer: None,
         })
     }
 
@@ -243,6 +262,108 @@ pub fn begin(target: &Path, name: &str, size: u64, digest: &str) -> Result<Strin
     begin_in(&ACTIVE, || Download::new(target, name, size, digest))
 }
 
+#[cfg(windows)]
+pub fn begin_installer(
+    root: &Path,
+    version: &str,
+    size: u64,
+    digest: &str,
+) -> Result<String, String> {
+    validate("Snapvere-Update.exe", size, digest)?;
+    begin_in(&ACTIVE, || {
+        let directory = tempfile::Builder::new()
+            .prefix("snapvere-update-")
+            .tempdir_in(root)
+            .map_err(|error| error.to_string())?;
+        let path = directory.path().join("Snapvere-Update.exe");
+        let mut download = Download::new(&path, "Snapvere-Update.exe", size, digest)?;
+        download.installer = Some(InstallerStage {
+            token: download.token.clone(),
+            directory,
+            version: version.to_owned(),
+            size,
+            digest: digest.to_owned(),
+            ready_at: Instant::now(),
+        });
+        *READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")? = None;
+        Ok(download)
+    })
+}
+
+#[cfg(windows)]
+pub fn installer_version(token: &str) -> Result<String, String> {
+    let ready = READY_INSTALLER
+        .lock()
+        .map_err(|_| "Update staging unavailable")?;
+    let stage = ready
+        .as_ref()
+        .filter(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
+        .ok_or("Verified installer is unavailable")?;
+    Ok(stage.version.clone())
+}
+
+#[cfg(windows)]
+pub fn launch_installer(token: &str) -> Result<(), String> {
+    installer_version(token)?;
+    let stage = {
+        let mut ready = READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")?;
+        if !ready
+            .as_ref()
+            .is_some_and(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
+        {
+            return Err("Verified installer is unavailable".into());
+        }
+        ready.take().ok_or("Verified installer is unavailable")?
+    };
+    let directory = PinnedDirectory::open(stage.directory.path())?;
+    let name = std::ffi::OsStr::new("Snapvere-Update.exe");
+    let (mut file, size) =
+        crate::pinned_directory::open_pinned_child(&directory, name, stage.size, false)?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0_u8; BLOCK];
+    let mut total = 0_u64;
+    loop {
+        let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > stage.size {
+            return Err("Oversized verified installer".into());
+        }
+        hash.update(&buffer[..count]);
+    }
+    if size != stage.size || total != size || format!("{:x}", hash.finalize()) != stage.digest {
+        return Err("Verified installer changed before installation".into());
+    }
+    // Hold the exact read-only file and directory handles across both launches.
+    // The path is derived exclusively from native signed-download staging.
+    let path = directory.path.join(name);
+    let status = std::process::Command::new(&path)
+        .arg("--check")
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err(
+            "This installation type or version cannot use the Windows update package".into(),
+        );
+    }
+    std::process::Command::new(&path)
+        .arg("--apply")
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    drop(file);
+    drop(directory);
+    // Windows keeps the running image mapped; retain the private handoff
+    // directory instead of trying to delete the executable during activation.
+    let _ = stage.directory.keep();
+    Ok(())
+}
+
 fn begin_in(
     active: &Mutex<Option<Download>>,
     create: impl FnOnce() -> Result<Download, String>,
@@ -298,11 +419,34 @@ fn finish_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String
         *slot = None;
         return Err("Update session expired".into());
     }
-    slot.take().ok_or("No update download")?.finish()
+    let download = slot.take().ok_or("No update download")?;
+    #[cfg(windows)]
+    let mut download = download;
+    #[cfg(windows)]
+    let installer = download.installer.take();
+    download.finish()?;
+    #[cfg(windows)]
+    if let Some(mut installer) = installer {
+        installer.ready_at = Instant::now();
+        *READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")? = Some(installer);
+    }
+    Ok(())
 }
 
 pub fn abort(token: &str) -> Result<(), String> {
-    abort_in(&ACTIVE, token)
+    abort_in(&ACTIVE, token)?;
+    #[cfg(windows)]
+    {
+        let mut ready = READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")?;
+        if ready.as_ref().is_some_and(|stage| stage.token == token) {
+            *ready = None;
+        }
+    }
+    Ok(())
 }
 
 fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String> {

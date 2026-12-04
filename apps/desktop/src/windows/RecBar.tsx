@@ -25,7 +25,8 @@ import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import type { Language } from "../lib/i18n";
 import { formatMediaSize } from "../lib/mediaFormatting";
-import { matchesRecordingSession, runRecordingAction } from "../lib/recordingControls";
+import { acceptedFrameRate, matchesRecordingSession, runRecordingAction } from "../lib/recordingControls";
+import { frameRateCopy } from "../lib/frameRateCopy";
 import type { DrawToolMsg, RecordDone, RecordStatus, RecTool } from "../lib/types";
 
 /**
@@ -164,6 +165,7 @@ export default function RecBar() {
     sendTool(next, color, size);
   };
 
+  const acceptedFps = acceptedFrameRate(status);
   const paused = status?.phase === "paused";
   const finishing = status?.phase === "finishing";
 
@@ -318,6 +320,9 @@ export default function RecBar() {
         ) : (
           <>
             {status?.width ?? 0}×{status?.height ?? 0}
+            {acceptedFps !== null && !!status?.targetFps && (
+              <span title={frameRateCopy[language]}>{` · ${acceptedFps}/${status.scheduledFps || status.targetFps}/${status.targetFps} FPS`}</span>
+            )}
             <br />
             <span className="inline-flex items-center gap-1">
               {(status?.format ?? "mp4").toUpperCase()}

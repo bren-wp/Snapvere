@@ -23,8 +23,8 @@ import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
-import type { Language } from "../lib/i18n";
-import { commitLayers, emptyLayerHistory, hitLayer, moveLayers, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
+import { LAYER_COPY } from "../lib/editorLayerCopy";
+import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
 import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
@@ -45,21 +45,6 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "text", icon: Type, label: "Text" },
 ];
 
-// English first, with labels for every currently shipped locale.
-const LAYER_COPY: Record<Language, readonly [string, string, string, string, string, string]> = {
-  en: ["Layers", "Opaque redaction", "Visible", "Opacity", "Move up", "Move down"],
-  hr: ["Slojevi", "Neprozirna redakcija", "Vidljivo", "Neprozirnost", "Pomakni gore", "Pomakni dolje"],
-  de: ["Ebenen", "Deckende Schwärzung", "Sichtbar", "Deckkraft", "Nach oben", "Nach unten"],
-  es: ["Capas", "Censura opaca", "Visible", "Opacidad", "Subir", "Bajar"],
-  fr: ["Calques", "Masquage opaque", "Visible", "Opacité", "Monter", "Descendre"],
-  it: ["Livelli", "Oscuramento opaco", "Visibile", "Opacità", "Sposta su", "Sposta giù"],
-  pt: ["Camadas", "Ocultação opaca", "Visível", "Opacidade", "Subir", "Descer"],
-  nl: ["Lagen", "Dekkende redactie", "Zichtbaar", "Dekking", "Omhoog", "Omlaag"],
-  pl: ["Warstwy", "Nieprzezroczyste maskowanie", "Widoczna", "Krycie", "Przesuń w górę", "Przesuń w dół"],
-  cs: ["Vrstvy", "Neprůhledné zakrytí", "Viditelná", "Krytí", "Posunout nahoru", "Posunout dolů"],
-  sk: ["Vrstvy", "Nepriehľadné zakrytie", "Viditeľná", "Krytie", "Posunúť hore", "Posunúť dole"],
-  sl: ["Plasti", "Neprosojno zakrivanje", "Vidno", "Motnost", "Premakni gor", "Premakni dol"],
-};
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
 
 let counter = 0;
@@ -206,9 +191,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     redraw();
   };
 
-  const onUp = () => {
+  const onUp = (e: React.MouseEvent) => {
     if (drag.current) {
-      const next = drag.current.preview;
+      const p = toCanvas(e);
+      const next = moveLayers(annotations, drag.current.ids, p.x - drag.current.start.x, p.y - drag.current.start.y);
       drag.current = null;
       updateLayers(() => next);
       redraw();
@@ -216,13 +202,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     }
     if (!drawing.current || !draft.current) return;
     drawing.current = false;
-    const d = draft.current;
+    const d = finishLayerPointer(draft.current, toCanvas(e));
     draft.current = null;
     commit(d);
   };
 
   const commit = (a: EditorLayer) => {
-    if (a.tool === "redact" && (a.points.length !== 2 || a.points[0].x === a.points[1].x || a.points[0].y === a.points[1].y)) {
+    if (a.tool === "redact" && (a.points.length !== 2 || !canvasRef.current ||
+      !opaqueMaskBounds(a.points[0], a.points[1], canvasRef.current.width, canvasRef.current.height))) {
       redraw();
       return;
     }
@@ -322,10 +309,11 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       // Tipkovnica dijaloga pripada unosu teksta, ne alatima editora.
       if (pendingText || e.defaultPrevented || (e.target instanceof HTMLElement &&
         e.target.closest("input, textarea, select, [contenteditable=true]"))) return;
-      if (e.ctrlKey && e.key === "z") (e.preventDefault(), undo());
-      else if (e.ctrlKey && (e.key === "y" || (e.shiftKey && e.key === "Z"))) (e.preventDefault(), doRedo());
-      else if (e.ctrlKey && e.key === "s") (e.preventDefault(), void onSave());
-      else if (e.ctrlKey && e.key === "c") (e.preventDefault(), void onCopy());
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey && (key === "y" || (e.shiftKey && key === "z"))) (e.preventDefault(), doRedo());
+      else if (e.ctrlKey && key === "z") (e.preventDefault(), undo());
+      else if (e.ctrlKey && key === "s") (e.preventDefault(), void onSave());
+      else if (e.ctrlKey && key === "c") (e.preventDefault(), void onCopy());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

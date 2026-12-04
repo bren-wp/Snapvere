@@ -98,6 +98,18 @@ impl Source {
         }
     }
 
+    /// Whether the most recent grab delivered new source pixels.
+    /// Xcap does not expose a producer frame identity.
+    pub(super) fn freshness(&self) -> Option<bool> {
+        match self {
+            #[cfg(windows)]
+            Source::Dxgi(g) => Some(g.fresh_frame()),
+            #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+            Source::Wayland(g) => Some(g.fresh_frame()),
+            Source::Xcap { .. } => None,
+        }
+    }
+
     /// Ima li izvor stvarnu sliku (DXGI na statičnom ekranu prvo neko vrijeme nema).
     pub(super) fn has_frame(&self) -> bool {
         match self {

@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampRect, applyResize, physicalSelection, physicalPixel } from "../src/lib/selectionGeometry.ts";
+import { clampRect, applyResize, physicalSelection, physicalPixel, pointerSelection } from "../src/lib/selectionGeometry.ts";
 
 test("selection clamps negative, oversized and nonfinite geometry", () => {
   assert.deepEqual(clampRect({x:-20,y:-10,w:200,h:90},{width:100,height:70}),
@@ -50,4 +50,13 @@ test("eyedropper and magnifier select the containing physical pixel on both axes
   assert.deepEqual(physicalPixel(800,600,viewport,frame),{x:1000,y:900});
   assert.deepEqual(physicalPixel(-20,-2,viewport,frame),{x:0,y:0});
   assert.equal(physicalPixel(NaN,0,viewport,frame),null);
+});
+
+test("pointer selection uses final endpoints, clips all edges and preserves zero-area clicks",()=>{
+  const viewport={width:100,height:80};
+  assert.deepEqual(pointerSelection({x:90,y:70},{x:-5,y:95},viewport),{x:0,y:70,w:90,h:10});
+  assert.deepEqual(pointerSelection({x:3,y:7},{x:3,y:7},viewport),{x:3,y:7,w:0,h:0});
+  assert.deepEqual(pointerSelection({x:130,y:10},{x:140,y:30},viewport),{x:100,y:10,w:0,h:20});
+  assert.equal(pointerSelection({x:NaN,y:1},{x:2,y:3},viewport),null);
+  assert.equal(pointerSelection({x:0,y:0},{x:1,y:1},{width:0,height:80}),null);
 });

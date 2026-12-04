@@ -1,6 +1,6 @@
 # Snapvere — product roadmap and release acceptance
 
-Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.9** (2026-12-04 19:12 UTC, eight assets, verified main `37bb211`). Current development candidate: **v1.0.10** (PR #82), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
 
 Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 
@@ -81,6 +81,18 @@ Legacy Windows risk: Microsoft WebView2 109 was the final version for Windows 7/
 Retain en, hr, de, es, fr, it, pt, nl, pl, cs, sk, sl. Target at least 12 additional locales: Swedish (sv), Danish (da), Norwegian Bokmål (nb), Finnish (fi), Estonian (et), Latvian (lv), Lithuanian (lt), Hungarian (hu), Romanian (ro), Bulgarian (bg), Greek (el), Ukrainian (uk). Total target: 24 locales.
 
 Before enabling each locale, inventory core/general/editor/help/feedback/misc keys, gallery/media actions, recording setup, updater, backup/recovery, tray and native error/consent messages; translate all user-visible text, validate placeholders/plurals, language and date/number formats, layout, font rendering and persisted language preference. Keep English fallback for unexpected runtime failures, not as evidence of completed translation. Native speaker review and real screenshot evidence are required before calling a locale complete. New locales are not shipped by this roadmap.
+
+## Permanent marketing README acceptance — every release
+
+Before publishing any new desktop version, the release owner must verify the public root README against the exact release candidate:
+
+- Write professional product-facing English copy with the original Snapvere by Brendigo branding, clear download links and only implemented, verified functionality. State actual platform limitations and retain licensing and privacy links. Keep development notes, internal CI status, placeholders, and speculative claims out of the public README.
+- Capture the actual installed Windows and Linux application in English using the candidate build. Include the current main workspace, capture overlay, image editor, recording, preferences, independent sign-in and registration, and other changed user-facing screens; cover light and dark appearance where applicable. Use non-sensitive demo content, never real account secrets or private user files.
+- Store unmodified, version-specific PNGs in the repository under `docs/screenshots/v<version>/`. Record the release version, source commit, package hash, operating system, capture date, image dimensions and SHA-256 for each image in a provenance manifest. Update every README screenshot reference to the current version; verify that every linked image exists and displays correctly. Never reuse outdated screenshots, generate synthetic mockups or alter screenshots to imply unsupported features.
+- Actual frontend renders with isolated IPC fixtures may supplement native evidence only when explicitly identified as frontend previews; they do not satisfy installed native screenshot acceptance. Existing v1.0.9 preview evidence does not establish that native acceptance is complete.
+- Review English copy, feature accuracy, screenshot readability, image provenance and all download links before release approval. A missing, stale or misleading screenshot, unsupported claim or development text is a release acceptance blocker. Record the review result with the exact candidate revision; do not mark it passed without evidence.
+
+This is a mandatory release-owner acceptance criterion for all future versions, in addition to the existing automated quality and distribution gates. An automated version/provenance validator may assist but cannot replace native capture and human visual/content review.
 
 ## Release gate and audit evidence
 

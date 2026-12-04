@@ -24,14 +24,18 @@ function update_catalog(string $path,string $trustedKey=UPDATE_PUBLIC_KEY_HEX): 
         $d=json_decode($d['signed'],true,16);
         $authenticated=true;
     }
-    if (!is_array($d)||($d['product']??'')!=='snapvere-installed-delta-v1'||
+    $installer=is_array($d)&&($d['product']??'')==='snapvere-installed-upgrade-v1';
+    if (!is_array($d)||(!$installer&&($d['product']??'')!=='snapvere-installed-delta-v1')||
+        ($installer&&(!$authenticated||count($d['packages']??[])!==1))||
         ($d['channel']??'')!=='stable'||!update_version($d['version']??null)||
         !is_array($d['packages']??null)||count($d['packages'])>2) return null;
     if ($d['packages']!==[]&&!$authenticated) return null;
     $remaining=array_fill_keys(update_names(),true);
     foreach ($d['packages'] as $p) {
         if (!is_array($p)||!is_string($p['name']??null)||!isset($remaining[$p['name']])||
-            ($p['kind']??'')!=='delta'||!update_version($p['from']??null)||version_compare($d['version'],$p['from'],'<=')||
+            ($p['kind']??'')!==($installer?'installer':'delta')||
+            ($installer&&$p['name']!=='Snapvere-Update.exe')||
+            !update_version($p['from']??null)||version_compare($d['version'],$p['from'],'<=')||
             !is_int($p['size']??null)||$p['size']<1||$p['size']>536870912||
             !is_string($p['sha256']??null)||!preg_match('/\A[0-9a-f]{64}\z/',$p['sha256'])) return null;
         unset($remaining[$p['name']]);

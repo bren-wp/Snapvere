@@ -8,6 +8,7 @@ export const UPDATE_FEED_URL = "https://update.snapvere.com/stable.json";
 export const OFFICIAL_DOWNLOAD_URL = "https://snapvere.com/download/tauri/";
 export const UPDATE_PRODUCT = "snapvere-tauri-windows";
 export const PATCH_PRODUCT = "snapvere-installed-delta-v1";
+export const INSTALLER_PRODUCT = "snapvere-installed-upgrade-v1";
 /** A Windows-only release feed must never advertise Windows installers on Linux. */
 export function canCheckWindowsUpdates(os: string | null): boolean {
   return os === "windows";
@@ -17,7 +18,7 @@ const TIMEOUT_MS = 6500;
 
 type Version = readonly [number, number, number];
 export type UpdateTarget = Readonly<{ os: "windows" | "linux"; edition: "free" }>;
-export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" }>;
+export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" | "installer" }>;
 export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[]; signedCatalog?: string }>;
 export function updateTarget(os: string | null, installed: boolean): UpdateTarget | null {
   return installed && (os === "windows" || os === "linux") ? { os, edition: "free" } : null;
@@ -57,7 +58,8 @@ export function parseUpdateManifest(raw: unknown, currentVersion: string, target
     throw new Error("Invalid update manifest");
   }
   const record = raw as Record<string, unknown>;
-  if (record.product !== (target ? PATCH_PRODUCT : UPDATE_PRODUCT) || typeof record.version !== "string" ||
+  const installer = record.product === INSTALLER_PRODUCT;
+  if ((target ? record.product !== PATCH_PRODUCT && !installer : record.product !== UPDATE_PRODUCT) || typeof record.version !== "string" ||
       !parseVersion(record.version)) {
     throw new Error("Update manifest does not describe the official release channel");
   }
@@ -71,7 +73,7 @@ export function parseUpdateManifest(raw: unknown, currentVersion: string, target
   if (!isNewerVersion(record.version, currentVersion)) return null;
   const result = { version: record.version, notes: (record.notes as string | undefined) ?? "" };
   if (!target) return result;
-  if (!Array.isArray(record.packages) || record.packages.length > 2 || record.channel !== "stable") {
+  if (!Array.isArray(record.packages) || record.packages.length > 2 || (installer && record.packages.length !== 1) || record.channel !== "stable") {
     throw new Error("No verified package catalog");
   }
   const names = new Set([
@@ -85,10 +87,12 @@ export function parseUpdateManifest(raw: unknown, currentVersion: string, target
     if (typeof item.name !== "string" || !names.delete(item.name) ||
         typeof item.size !== "number" || !Number.isSafeInteger(item.size) || item.size < 1 || item.size > 536870912 ||
         typeof item.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.sha256) ||
-        item.kind !== "delta" || typeof item.from !== "string" || !isNewerVersion(record.version,item.from)) throw new Error("Invalid package");
-    packages.push({name:item.name,size:item.size,sha256:item.sha256,from:item.from,kind:"delta"});
+        item.kind !== (installer ? "installer" : "delta") || (installer && item.name !== "Snapvere-Update.exe") ||
+        typeof item.from !== "string" || !isNewerVersion(record.version,item.from)) throw new Error("Invalid package");
+    packages.push({name:item.name,size:item.size,sha256:item.sha256,from:item.from,kind:installer?"installer":"delta"});
   }
-  const matching = packages.filter(item => packageNames(target).includes(item.name) && item.from === currentVersion);
+  const matching = packages.filter(item => packageNames(target).includes(item.name) &&
+    (item.kind === "installer" ? target.os === "windows" && !isNewerVersion(item.from,currentVersion) : item.from === currentVersion));
   return {...result, packages:matching};
 }
 
@@ -215,9 +219,12 @@ export async function downloadUpdatePackage(version:string, target:UpdateTarget,
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   let committed=false;
   try{
-    if(entry.from!==currentVersion||entry.kind!=="delta"||!Number.isSafeInteger(entry.size)||
+    const compatible = entry.kind==="installer"
+      ? target.os==="windows" && parseVersion(entry.from)!==null && !isNewerVersion(entry.from,currentVersion)
+      : entry.kind==="delta" && entry.from===currentVersion;
+    if(!compatible||!isNewerVersion(version,currentVersion)||!Number.isSafeInteger(entry.size)||
        entry.size<1||entry.size>536870912||!/^[a-f0-9]{64}$/.test(entry.sha256))throw new Error("Invalid update entry");
-    const url=updateDownloadUrl(version,entry.name,target,currentVersion);
+    const url=updateDownloadUrl(version,entry.name,target,entry.from);
     signal.throwIfAborted();
     const response = await fetch(url, {
       method:"GET",credentials:"omit",redirect:"error",cache:"no-store",

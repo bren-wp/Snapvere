@@ -220,3 +220,17 @@ test("in-app update download splits received bytes and never commits invalid res
  await assert.rejects(downloadUpdatePackage("1.0.1",target,entry,"1.0.0",signal,sink,()=>{}),/Incomplete/);
  assert.deepEqual(states,["finish","abort"]);
 });
+
+test("signed full installer catalog has a distinct identity and compatible Windows version range", async () => {
+  const {INSTALLER_PRODUCT,PATCH_PRODUCT,authenticateUpdateCatalog,parseUpdateManifest}=await import('../src/lib/updateFeed.ts');
+  const target={os:"windows",edition:"free"};
+  const catalog={product:INSTALLER_PRODUCT,version:"1.0.11",channel:"stable",packages:[
+    {name:"Snapvere-Update.exe",kind:"installer",size:5000000,sha256:"a".repeat(64),from:"1.0.2"}
+  ]};
+  assert.equal(parseUpdateManifest(catalog,"1.0.10",target).packages[0].kind,"installer");
+  assert.deepEqual(parseUpdateManifest(catalog,"1.0.1",target).packages,[]);
+  assert.deepEqual(parseUpdateManifest(catalog,"1.0.10",{os:"linux",edition:"free"}).packages,[]);
+  assert.equal(parseUpdateManifest(catalog,"1.0.11",target),null);
+  assert.throws(()=>parseUpdateManifest({...catalog,product:PATCH_PRODUCT},"1.0.10",target));
+  await assert.rejects(authenticateUpdateCatalog(catalog,undefined));
+});

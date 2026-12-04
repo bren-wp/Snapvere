@@ -34,6 +34,11 @@ impl Ctl {
         } else if discard {
             return Err("Discard requires a recording session".into());
         }
+        // Preserve the phase at the stop request: PHASE_FINISHING alone
+        // cannot tell the worker whether queued WASAPI samples are private.
+        if self.phase.load(Ordering::Acquire) == PHASE_PAUSED {
+            self.finish_while_paused.store(true, Ordering::Release);
+        }
         if discard {
             self.cancel.store(true, Ordering::SeqCst);
         }
@@ -97,6 +102,11 @@ mod tests {
             cancel: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(0),
             frames: AtomicU64::new(0),
+            target_fps: 24,
+            scheduled_fps: AtomicU64::new(24),
+            fresh_source_frames: AtomicU64::new(0),
+            reused_source_frames: AtomicU64::new(0),
+            unknown_source_frames: AtomicU64::new(0),
             missed_frame_slots: AtomicU64::new(0),
             audio_peak_permille: AtomicU64::new(0),
             size_bytes: AtomicU64::new(0),
@@ -108,11 +118,27 @@ mod tests {
             encoded_blur_revision: AtomicU64::new(0),
             preview: None,
             pause_ack: AtomicBool::new(false),
+            finish_while_paused: AtomicBool::new(false),
             started: Instant::now(),
             mic: AtomicBool::new(false),
             system_audio: AtomicBool::new(false),
             output_owned: AtomicBool::new(false),
         }
+    }
+
+    #[test]
+    fn accepted_source_counters_distinguish_reuse_and_unknown_freshness() {
+        let ctl = recorder();
+        for fresh in [Some(true), Some(false), None, Some(true)] {
+            ctl.count_accepted_source(fresh);
+            ctl.frames.fetch_add(1, Ordering::Relaxed);
+        }
+        let status = ctl.status();
+        assert_eq!(status.frames, 4);
+        assert_eq!(status.fresh_source_frames, 2);
+        assert_eq!(status.reused_source_frames, 1);
+        assert_eq!(status.unknown_source_frames, 1);
+        assert_eq!(status.target_fps, 24);
     }
 
     #[test]
@@ -187,6 +213,22 @@ mod tests {
         assert!(!ctl.cancel.load(Ordering::Acquire));
         assert!(ctl.request_finish(Some("new-session"), true).is_err());
         assert!(!ctl.cancel.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn paused_stop_preserves_audio_privacy_even_before_worker_acknowledgement() {
+        let ctl = recorder();
+        ctl.phase.store(PHASE_PAUSED, Ordering::Release);
+        assert!(!ctl.pause_ack.load(Ordering::Acquire));
+        ctl.request_finish(Some("new-session"), false).unwrap();
+        assert_eq!(ctl.phase.load(Ordering::Acquire), PHASE_FINISHING);
+        assert!(ctl.finish_while_paused.load(Ordering::Acquire));
+        ctl.request_finish(None, false).unwrap();
+        assert!(ctl.finish_while_paused.load(Ordering::Acquire));
+
+        let active = recorder();
+        active.request_finish(Some("new-session"), false).unwrap();
+        assert!(!active.finish_while_paused.load(Ordering::Acquire));
     }
 
     #[test]

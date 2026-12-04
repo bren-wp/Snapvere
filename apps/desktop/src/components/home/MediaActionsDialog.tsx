@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, FileText, FolderOpen, FolderInput, Pencil, Play, Share2, Trash2, Files } from "lucide-react";
 import BrandMark from "../BrandMark";
+import OfflineOcrPanel from "./OfflineOcrPanel";
 import { ipc } from "../../lib/ipc";
 import { useLanguage } from "../../lib/LanguageProvider";
 import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
@@ -125,6 +126,7 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
             {duplicates.matches.map(match => <li key={match.id} className="truncate" title={match.name}>{match.name}</li>)}
           </ul>}
         </section>}
+        {!isVideo(shot) && <OfflineOcrPanel shot={shot} disabled={busy} onBusy={value => { lock.current=value; setBusy(value); }} />}
         <div className="snapvere-dialog-footer">
           <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => void run("findDuplicates")}>{copy.findDuplicates}</button>
           {stillImage && <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => void run("findSimilar")}>{copy.findSimilar}</button>}

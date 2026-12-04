@@ -96,13 +96,14 @@ export const ipc = {
 
   // ── snimanje ekrana ──
   startRecording: (
+    token: number,
     region: Region | null,
     monitorId?: number,
     options?: Partial<RecordOptions>,
     logicalSelection?: LogicalRecordingSelection,
     cursorZoom?: boolean,
   ) =>
-    invoke<RecordStatus>("start_recording", { region, monitorId, options, logicalSelection, cursorZoom }),
+    invoke<RecordStatus>("start_recording", { token, region, monitorId, options, logicalSelection, cursorZoom }),
   stopRecording: (sessionId: string) => invoke<void>("stop_recording", { sessionId }),
   cancelRecording: (sessionId: string) => invoke<void>("cancel_recording", { sessionId }),
   pauseRecording: (paused: boolean, sessionId: string) =>
@@ -154,6 +155,14 @@ export const ipc = {
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
+  ocrAvailable: () => invoke<boolean>("ocr_available"),
+  ocrModels: () => invoke<string[]>("ocr_models"),
+  exportOcrText: (text: string) => invoke<boolean>("export_ocr_text", { text }),
+  recognizeGalleryOcr: (id: string, language: string, region: PixelRect | null, persist: boolean, operationId: string) =>
+    invoke<string>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
+  readGalleryOcr: (id: string) => invoke<string | null>("read_gallery_ocr", { id }),
+  clearGalleryOcr: (id: string) => invoke<void>("clear_gallery_ocr", { id }),
+  copyOcrText: (text: string) => invoke<void>("copy_ocr_text", { text }),
   indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),
   findExactMediaDuplicates: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id, cursor }),
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
@@ -193,12 +202,14 @@ export const ipc = {
   writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
   finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),
   abortUpdateDownload: (token:string) => invoke<void>("abort_update_download", {token}),
+  installUpdate: (token:string) => invoke<boolean>("install_update", {token}),
   /** Pokaži datoteku u Exploreru. */
   revealMedia: (id: string) => invoke<void>("reveal_media", { id }),
   copyMediaImage: (id: string) => invoke<void>("copy_media_image", { id }),
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
+  readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
   beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),

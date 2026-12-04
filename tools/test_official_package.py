@@ -5,9 +5,10 @@ import json
 import sys
 import zipfile
 from pathlib import Path
-from generate_update_manifest import PACKAGE_NAMES
+from generate_update_manifest import package_names_for_version
 release = json.loads(Path(sys.argv[2]).read_text())
 assets = {a["name"]:a for a in release["assets"]}
+PACKAGE_NAMES = package_names_for_version(release["tag_name"][1:])
 with zipfile.ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
     names = set(z.namelist())
@@ -26,4 +27,4 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     for name in names:
         if name.endswith((".html", ".js", ".css")):
             assert b"github.com" not in z.read(name).lower(), name
-print("Official website archive: all five published packages and first-party links verified")
+print("Official website archive: all version-specific published packages and first-party links verified")

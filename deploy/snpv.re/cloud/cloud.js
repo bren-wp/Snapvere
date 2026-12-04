@@ -4,19 +4,29 @@ let token = "", busy = false, generation = 0, deviceSession = false;
 const el = id => document.getElementById(id);
 const status = message => { el("status").textContent = message; };
 const bytes = value => {const unit=value>=1e9?"GB":value>=1e6?"MB":value>=1e3?"KB":"B";const scale={GB:1e9,MB:1e6,KB:1e3,B:1}[unit];return new Intl.NumberFormat("en",{maximumFractionDigits:2}).format(value/scale)+" "+unit;};
-async function request(action, options = {}, id = "") {
+async function request(action, options = {}, id = "", query = {}) {
   const headers = new Headers(options.headers);
   headers.set("Authorization", "Bearer " + token);
-  const response = await fetch("api.php?action=" + action + (id ? "&id=" + encodeURIComponent(id) : ""), {
+  const params = new URLSearchParams({action, ...query});
+  if (id) params.set("id", id);
+  const response = await fetch("api.php?" + params.toString(), {
     ...options, headers, cache:"no-store", credentials:"omit", redirect:"error"
   });
   if (!response.ok) throw new Error("Cloud request failed (" + response.status + ").");
   return response;
 }
-async function refresh(expected = generation) {
+const PAGE_SIZE = 50;
+let filePage = null, trashPage = null;
+async function refresh(expected = generation, fileOffset = 0, trashOffset = 0) {
   const account = await (await request("account")).json();
-  const result = await (await request("list")).json();
-  const trash = account.deviceSession ? {files:[]} : await (await request("trash_list")).json();
+  const query = {limit:PAGE_SIZE,offset:fileOffset,q:el("file-search").value.trim(),sort:el("file-sort").value};
+  const result = await (await request("list", {}, "", query)).json();
+  const trash = account.deviceSession ? {files:[],total:0,offset:0,nextOffset:null}
+    : await (await request("trash_list", {}, "", {limit:PAGE_SIZE,offset:trashOffset})).json();
+  if (expected !== generation) return;
+  if (result.total>0 && result.offset>=result.total) return refresh(expected,0,trashOffset);
+  if (trash.total>0 && trash.offset>=trash.total) return refresh(expected,fileOffset,0);
+  filePage=result; trashPage=trash;
   if (expected !== generation) return;
   el("account-export").hidden = !!account.deviceSession;
   el("trash-panel").hidden = !!account.deviceSession;
@@ -78,7 +88,6 @@ async function refresh(expected = generation) {
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
-  fileRows=[];
   for (const file of result.files) {
     const row = document.createElement("article");
     const name = document.createElement("strong"); name.textContent = file.name;
@@ -116,9 +125,10 @@ async function refresh(expected = generation) {
       }));
       row.append(trashButton);
     }
-    fileRows.push({row,name:file.name,size:file.size});
+    el("files").append(row);
   }
-  filterFiles();
+  renderPage("file",result);
+  renderPage("trash",trash);
   el("library").hidden = false;
   el("quota-progress").value=result.quota>0?Math.min(100,Math.max(0,result.used/result.quota*100)):0;
   el("device-billing-panel").hidden=!deviceSession;el("billing-jump").hidden=!deviceSession;
@@ -383,28 +393,38 @@ el("device-billing-form").addEventListener("submit",event=>{event.preventDefault
  status("Subscription information refreshed.");
 });});
 
-let fileRows=[];
-function filterFiles(){
- const search=el("file-search").value.trim().toLocaleLowerCase(),sort=el("file-sort").value;
- const rows=fileRows.filter(f=>f.name.toLocaleLowerCase().includes(search));
- rows.sort((a,b)=>sort==="size-desc"?b.size-a.size:sort==="size-asc"?a.size-b.size:a.name.localeCompare(b.name));
- el("files").replaceChildren(...rows.map(f=>f.row));
- el("file-count").textContent=rows.length+" of "+fileRows.length+" files"+(rows.length===0?" · No matching files":"");
+function renderPage(prefix,page){
+ const count=page.files.length;
+ el(prefix+"-count").textContent=count ? (page.offset+1)+"–"+(page.offset+count)+" of "+page.total+" files" : "No matching files";
+ el(prefix+"-previous").disabled=page.offset===0;
+ el(prefix+"-next").disabled=page.nextOffset===null;
+}
+function changePage(prefix,direction){
+ void run(async()=>{
+  const page=prefix==="file"?filePage:trashPage;
+  if(!page)return;
+  const offset=direction<0?Math.max(0,page.offset-PAGE_SIZE):page.nextOffset;
+  if(offset===null)return;
+  await refresh(generation,prefix==="file"?offset:(filePage?.offset??0),prefix==="trash"?offset:(trashPage?.offset??0));
+ });
 }
 function clearWorkspace(){
- fileRows=[];el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
+ filePage=null;trashPage=null;el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("password-change").reset();el("password-change").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
 }
 async function refreshProfile(){
- el("profile-edit").hidden=true;el("profile-edit").reset();
+ el("profile-edit").hidden=true;el("profile-edit").reset();el("password-change").hidden=true;el("password-change").reset();
  try{
   const p=await (await request("account_profile")).json();
   const labels=[p.displayName||"No display name",p.email||"No verified email",p.mfaEnabled?"Two-factor authentication enabled":"Two-factor authentication not enabled",p.recoveryEnabled?"Recovery code configured":"No recovery code configured"];
   el("profile-details").textContent=labels.join(" · ");
-  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;}
+  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;el("password-change").hidden=false;}
  }catch{el("profile-details").textContent="Profile information is temporarily unavailable.";}
 }
-el("file-search").addEventListener("input",filterFiles);
-el("file-sort").addEventListener("change",filterFiles);
+el("file-search-form").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{await refresh();});});
+for(const prefix of ["file","trash"]){
+ el(prefix+"-previous").addEventListener("click",()=>changePage(prefix,-1));
+ el(prefix+"-next").addEventListener("click",()=>changePage(prefix,1));
+}
 el("workspace-refresh").addEventListener("click",()=>void run(async()=>{await refresh();status("Workspace refreshed.");}));
 el("profile-edit").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
  if(!deviceSession)throw Error("Sign in with your email first.");
@@ -412,4 +432,17 @@ el("profile-edit").addEventListener("submit",event=>{event.preventDefault();void
  el("profile-password").value="";el("profile-factor").value="";
  await request("device_profile_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName,password,mfa})});
  await refreshProfile();status("Profile updated.");
+});});
+
+el("password-change").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession)throw Error("Sign in with your email first.");
+ const password=el("change-current-password").value,newPassword=el("change-new-password").value,confirmation=el("change-confirm-password").value,mfa=el("change-password-factor").value.trim();
+ el("password-change").reset();
+ if(newPassword!==confirmation)throw Error("New passwords do not match.");
+ if(!confirm("Change your password and sign out all devices?"))return;
+ const result=await (await request("device_password_change",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password,newPassword,mfa})})).json();
+ if(result.updated!==true||result.signInRequired!==true)throw Error("Password change was not confirmed.");
+ // The server revoked this session. Drop the in-memory credential before
+ // returning to sign-in; do not send a redundant logout with a revoked token.
+ token="";generation++;deviceSession=false;window.location.reload();
 });});

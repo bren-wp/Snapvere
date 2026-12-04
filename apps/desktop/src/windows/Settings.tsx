@@ -1,13 +1,11 @@
 // Snapvere by Brendigo
 import BrandNotice from "../components/BrandNotice";
-import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info } from "lucide-react";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { emit, listen } from "@tauri-apps/api/event";
-import UpdateNotice from "../components/UpdateNotice";
 import { ipc } from "../lib/ipc";
 import { LANGUAGES, type Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -15,13 +13,14 @@ import { printScreenCopy } from "../lib/printScreenHelp";
 import type { ImageFormat, RecordFormat, PlatformCapabilities, LinuxAudioSnapshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import ProRecordingProfiles from "../components/ProRecordingProfiles";
-import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
+import { STUDIO_ENABLED } from "../lib/edition";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
-import { DEFAULTS, normalizeSettings, type AppSettings } from "./settings/preferences";
+import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
 import NamingSettings from "./settings/NamingSettings";
-import { version as appVersion } from "../../package.json";
+import PrivacySettings from "./settings/PrivacySettings";
+import AboutSettings from "./settings/AboutSettings";
 
 type Tab =
   | "general"
@@ -65,6 +64,8 @@ export default function Settings() {
   const [autostartBusy, setAutostartBusy] = useState(true);
   const [captureHotkeyActive, setCaptureHotkeyActive] = useState<string | null>(null);
   const [hotkeyRegistrationChecked, setHotkeyRegistrationChecked] = useState(false);
+  const hotkeyOperation = useRef(false);
+  const [hotkeyBusy, setHotkeyBusy] = useState(false);
   const printHelp = printScreenCopy(language);
   const [notice, setNotice] = useState<string | null>(null);
   const [platform, setPlatform] = useState<PlatformCapabilities | null>(null);
@@ -96,7 +97,6 @@ export default function Settings() {
   useEffect(() => {
     (async () => {
       const st = await load("settings.json", { autoSave: true, defaults: {} });
-      setStore(st);
       // Parallel, bounded reads: a bad/old settings.json must not break the UI.
       const values = await Promise.all(
         (Object.keys(DEFAULTS) as (keyof AppSettings)[]).map(async (key) => [key, await st.get(key)] as const),
@@ -112,7 +112,9 @@ export default function Settings() {
       } catch {
         /* noop */
       }
+      // Publish the store only with the loaded settings, never with defaults.
       setS(loaded);
+      setStore(st);
       try {
         setAutostart(await isEnabled());
       } catch (error) {
@@ -171,6 +173,9 @@ export default function Settings() {
   // Save a hotkey only after the operating system has accepted it. On failure,
   // the native service attempts to restore the previous binding.
   const applyHotkey = async (key: "hotkey" | "recordHotkey", accelerator: string) => {
+    if (!store || hotkeyOperation.current) return;
+    hotkeyOperation.current = true;
+    setHotkeyBusy(true);
     setStatus(null);
     try {
       if (key === "hotkey") await ipc.updateHotkey(accelerator);
@@ -191,6 +196,9 @@ export default function Settings() {
         if (previous) setS((state) => ({ ...state, [key]: prettyAccel(previous) }));
       }
       setNotice(`${t("Shortcut was not changed:")} ${String(error)}`);
+    } finally {
+      hotkeyOperation.current = false;
+      setHotkeyBusy(false);
     }
   };
 
@@ -201,6 +209,12 @@ export default function Settings() {
       set("recordFormat", "gif");
     }
   }, [linuxGifOnly, store, s.recordFormat]);
+
+  useEffect(() => {
+    if (store && (linuxGifOnly || s.recordFormat === "gif") && s.recordFps > 50) {
+      set("recordFps", 50);
+    }
+  }, [linuxGifOnly, store, s.recordFormat, s.recordFps]);
 
   const applyTheme = (theme: "dark" | "light") => {
     if (!store) {
@@ -366,6 +380,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Screenshot shortcut")}
                 value={s.hotkey}
+                disabled={!store || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("hotkey", accel)}
               />
             </Row>
@@ -380,7 +395,7 @@ export default function Settings() {
                 </p>
                 <button
                   type="button"
-                  disabled={!hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
+                  disabled={!store || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
                   onClick={() => void applyHotkey("hotkey", "PrintScreen")}
                   className="rounded-lg border border-border px-3 py-2 font-medium text-text hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -396,6 +411,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Recording shortcut")}
                 value={s.recordHotkey}
+                disabled={!store || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("recordHotkey", accel)}
               />
             </Row>
@@ -451,16 +467,16 @@ export default function Settings() {
               />
             </Row>
             <Row label={t("Frame rate")} hint={t("Higher frame rates provide smoother video.")}>
-              <Segmented
-                value={String(s.recordFps)}
-                options={[
-                  { v: "15", l: "15" },
-                  { v: "24", l: "24" },
-                  { v: "30", l: "30" },
-                  { v: "60", l: "60" },
-                ]}
-                onChange={(v) => set("recordFps", Number(v))}
-              />
+              <select
+                aria-label={t("Frame rate")}
+                className="snapvere-dialog-input w-32"
+                value={String(linuxGifOnly || s.recordFormat === "gif" ? Math.min(s.recordFps, 50) : s.recordFps)}
+                onChange={(event) => set("recordFps", Number(event.target.value))}
+              >
+                {frameRateOptions(linuxGifOnly ? "gif" : s.recordFormat).map(fps => (
+                  <option key={fps} value={fps}>{fps} FPS</option>
+                ))}
+              </select>
             </Row>
             <Row
               label={`${t("Quality")} (${s.recordQuality})`}
@@ -577,7 +593,6 @@ export default function Settings() {
                   { v: "1800", l: `30 ${t("min")}` },
                   { v: "7200", l: `2 ${t("h")}` },
                   { v: "0", l: t("Until stopped") },
-                  { v: "0", l: t("Never") },
                 ]}
                 onChange={(v) => set("recordMaxSeconds", Number(v))}
               />
@@ -613,94 +628,8 @@ export default function Settings() {
           </Section>
         )}
 
-        {tab === "privacy" && (
-          <Section title={t("Privacy")}>
-            <div className="rounded-2xl border border-accent/25 bg-accent/5 p-5">
-              <h2 className="text-base font-semibold">{t("Your captures stay on your computer")}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                {t("Screenshots, recordings, and settings stay on your device. No account or upload is required.")}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button type="button" onClick={async () => {
-                  try { await ipc.openCaptureFolder(); }
-                  catch (error) { setNotice(`${t("Cannot open capture folder:")} ${String(error)}`); }
-                }} className="rounded-xl border border-border bg-elevated px-4 py-2 text-sm font-medium hover:border-accent focus-visible:ring-2 focus-visible:ring-accent">
-                  {t("Open capture folder")}
-                </button>
-                <button type="button" onClick={async () => {
-                  try { await ipc.openDataFolder(); }
-                  catch (error) { setNotice(`${t("Cannot open data folder:")} ${String(error)}`); }
-                }} className="rounded-xl border border-border bg-elevated px-4 py-2 text-sm font-medium hover:border-accent focus-visible:ring-2 focus-visible:ring-accent">
-                  {t("Open data folder")}
-                </button>
-              </div>
-            </div>
-            <p className="mt-4 text-xs leading-relaxed text-muted">
-              {t("Review and delete captures in the gallery. Closing Snapvere does not delete files.")}
-            </p>
-          </Section>
-        )}
-
-        {tab === "about" && (
-          <Section title={t("About")}>
-            <p className="text-sm text-muted">{APP_NAME} · {t("Version")} {appVersion}</p>
-            <p className="mt-2 text-sm text-muted">
-              {t("Screen capture and recording by Brendigo.")}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-3 text-sm">
-              <span className="font-medium text-muted">{t("Developer")}: Brendigo</span>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://snapvere.com/").catch((error) => setNotice(String(error)))}
-                className="font-medium text-accent underline-offset-4 hover:underline focus-visible:underline"
-                aria-label={t("Open Snapvere website")}
-              >
-                {t("Official website")}: snapvere.com
-              </button>
-            </div>
-            <div className="mt-4">
-              {linuxGifOnly && <p className="mb-2 text-sm text-muted">
-                {t("On Linux, silent GIF recording is available. MP4, audio and recorded cursor are not supported.")}
-              </p>}
-              <UpdateNotice mode="settings" onAction={(url) => {
-                if (url) void openUrl(url).catch(() => setNotice(t("Could not open the page.")));
-              }} />
-            </div>
-            <div className="mt-5 rounded-xl border border-border/60 bg-elevated/20 p-4">
-              <div className="text-sm font-medium">{t("Commercial license agreement")}</div>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                {t("Commercial use is permitted. Open-source licenses remain valid. No account or activation key is needed.")}
-              </p>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://snapvere.com/license/").catch((error) => setNotice(`${t("Cannot open license:")} ${String(error)}`))}
-                className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                {t("Read license terms")}
-              </button>
-            </div>
-            <div className="mt-6 rounded-xl border border-border/60 p-4">
-              <div className="mb-1 text-sm font-medium">{t("Diagnostics")}</div>
-              <p className="mb-3 text-xs text-muted">
-                {t("Check the log to investigate recording and application errors.")}
-              </p>
-              <button
-                onClick={async () => {
-                  try {
-                    const path = await ipc.logFilePath();
-                    if (path) await openPath(path);
-                  } catch (error) {
-                    console.error("Cannot open diagnostics log", error);
-                    setNotice(String(error));
-                  }
-                }}
-                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-elevated"
-              >
-                {t("Open log file")}
-              </button>
-            </div>
-          </Section>
-        )}
+        {tab === "privacy" && <PrivacySettings setNotice={setNotice} />}
+        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} />}
       </div>
       </div>
     </WindowFrame>

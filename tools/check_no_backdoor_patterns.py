@@ -33,7 +33,7 @@ CODE = [*sorted(NATIVE.rglob("*.rs")), *sorted((NATIVE / "native").rglob("*.c"))
         *sorted((NATIVE / "native").rglob("*.h")),
         *sorted(DESKTOP.rglob("*.ts")),
         *sorted(DESKTOP.rglob("*.tsx"))]
-# The sole dynamic-library exception is the optional local OS credential
+# Fixed optional dynamic-library exceptions include the local OS credential
 # provider. Its loader and symbol list are fixed, not renderer input. Keep
 # process/network primitives prohibited even in this adapter.
 KEYRING = NATIVE / "native/linux_cloud_keyring.c"
@@ -61,6 +61,34 @@ assert set(keyring_calls) == KEYRING_LOADER_LINES, "Unreviewed credential provid
 assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', keyring_source, re.M) == KEYRING_SYMBOLS
 assert len(re.findall(r'\bLOAD\s*\(', keyring_source)) == len(KEYRING_SYMBOLS) + 1
 assert '#define LOAD(field, name) do {' in keyring_source
+OCR = NATIVE / "native/linux_ocr.c"
+OCR_LOADER_LINES = {
+    'void *handle = dlopen("libtesseract.so.5", RTLD_NOW | RTLD_LOCAL);',
+    'void *symbol = dlsym(handle, name); ' + chr(92),
+    'if (!ok && handle != NULL) dlclose(handle);',
+}
+ocr_source = OCR.read_text(encoding="utf-8")
+ocr_calls = [line.strip() for line in ocr_source.splitlines()
+             if re.search(r"\b(?:dlopen|dlsym|dlclose)\s*\(", line)]
+assert len(ocr_calls) == len(OCR_LOADER_LINES) and set(ocr_calls) == OCR_LOADER_LINES
+assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', ocr_source, re.M) == [
+    ('version', 'TessVersion'),
+    ('create', 'TessBaseAPICreate'),
+    ('destroy', 'TessBaseAPIDelete'),
+    ('init', 'TessBaseAPIInit3'),
+    ('variable', 'TessBaseAPISetVariable'),
+    ('image', 'TessBaseAPISetImage'),
+    ('recognize', 'TessBaseAPIRecognize'),
+    ('text', 'TessBaseAPIGetUTF8Text'),
+    ('free_text', 'TessDeleteText'),
+    ('monitor', 'TessMonitorCreate'),
+    ('free_monitor', 'TessMonitorDelete'),
+    ('cancel', 'TessMonitorSetCancelFunc'),
+    ('context', 'TessMonitorSetCancelThis'),
+    ('deadline', 'TessMonitorSetDeadlineMSecs'),
+]
+assert len(re.findall(r'\bLOAD\s*\(', ocr_source)) == 15
+assert '#define LOAD(field, name) do {' in ocr_source
 count = 0
 for path in CODE:
     if "target" in path.parts or "node_modules" in path.parts:
@@ -94,7 +122,13 @@ for path in CODE:
             }
         )
         local_keyring = path == KEYRING and line.strip() in KEYRING_LOADER_LINES
-        if pattern.search(line) and not (official_feed or explicit_share or local_keyring):
+        local_ocr = path == OCR and line.strip() in OCR_LOADER_LINES
+        # Only the native, signature-admitted and hash-locked installer handoff.
+        verified_installer = (
+            path == NATIVE / "src/update_download.rs"
+            and line.strip() in {"let status = std::process::Command::new(&path)", "std::process::Command::new(&path)"}
+        )
+        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )

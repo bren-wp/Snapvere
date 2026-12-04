@@ -23,7 +23,7 @@ import RecordingError from "../components/RecordingError";
 import { recordingSetupCopy } from "../lib/recordingSetupCopy";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { renderAnnotations } from "../lib/canvas";
-import { clampRect, applyResize, physicalSelection, physicalPixel } from "../lib/selectionGeometry";
+import { clampRect, applyResize, physicalSelection, physicalPixel, pointerSelection } from "../lib/selectionGeometry";
 import { TOOLS, SWATCHES, uid, textFont, cursorFor } from "../lib/overlay/toolkit";
 import { REVEAL_DELAY_MS, sleep, painted } from "../lib/overlay/paint";
 import type {
@@ -53,6 +53,10 @@ export default function Overlay() {
   const [cursorZoom, setCursorZoom] = useState(false);
   const [zoomSupported, setZoomSupported] = useState(false);
   const recordingLock = useRef(false);
+  const preferencesReady = useRef(false);
+  const audioWrite = useRef<Promise<void> | null>(null);
+  const [recordPreferencesReady, setRecordPreferencesReady] = useState(false);
+  const [audioBusy, setAudioBusy] = useState(false);
   // Zvuk se bira po snimci, a izbor se pamti u settings.json (isti ključevi kao u Settings).
   const [mic, setMic] = useState(false);
   const [sysAudio, setSysAudio] = useState(false);
@@ -155,6 +159,9 @@ export default function Overlay() {
       setMode(e.payload.mode === "record" ? "record" : "shot");
       setMonId(e.payload.id);
       recordingLock.current = false;
+      preferencesReady.current = false;
+      setRecordPreferencesReady(false);
+      setAudioBusy(false);
       setStarting(false);
       setRecordingError(null);
       setMonitors([]);
@@ -185,6 +192,7 @@ export default function Overlay() {
         // pa nema ni screenshota ni učitavanja — overlay se pojavi odmah.
         document.body.classList.add("rec-live");
         void ipc.listMonitors().then(items => {
+          if (!Array.isArray(items) || items.length === 0) throw new Error("No displays available");
           if (latestToken.current === token) setMonitors(items);
         }).catch(error => {
           if (latestToken.current === token) setRecordingError(String(error));
@@ -192,13 +200,23 @@ export default function Overlay() {
         void ipc.getPlatformCapabilities().then(platform => {
           if (latestToken.current === token) setZoomSupported(platform.os === "windows");
         }).catch(() => { if (latestToken.current === token) setZoomSupported(false); });
-        void ipc.getOverlayRecordingPreferences()
-          .then((settings) => {
+        // A previous overlay's write must settle before reading the new
+        // session's effective audio preferences.
+        void (async () => {
+          try {
+            await audioWrite.current?.catch(() => undefined);
+            if (latestToken.current !== token) return;
+            const settings = await ipc.getOverlayRecordingPreferences();
+            if (latestToken.current !== token) return;
             setMic(settings.recordMic);
             setSysAudio(settings.recordSystemAudio);
             setGifFormat(settings.recordFormat === "gif");
-          })
-          .catch(() => undefined);
+            preferencesReady.current = true;
+            setRecordPreferencesReady(true);
+          } catch (error) {
+            if (latestToken.current === token) setRecordingError(String(error));
+          }
+        })();
         const c = frozenRef.current;
         if (c) {
           c.width = 1;
@@ -224,14 +242,21 @@ export default function Overlay() {
       // Rust je prozor cloakao: show() pusti Chromium da iscrta NOVI frame dok ga DWM
       // još ne prikazuje. Bez toga bi ekran ~50 ms pokazivao staru sliku (često s drugog
       // monitora), crninu ili šarene smetnje — tek onda otkrivamo prozor.
-      await w.show();
-      await painted();
-      await sleep(REVEAL_DELAY_MS);
-      // Drugi PrintScreen / Esc u tih ~70 ms već je sakrio prozor — ne fokusiraj ga natrag.
-      if (latestToken.current !== token || !(await w.isVisible())) return;
-      await ipc.revealOverlay(token);
-      await w.setAlwaysOnTop(true);
-      await w.setFocus();
+      try {
+        await w.show();
+        await painted();
+        await sleep(REVEAL_DELAY_MS);
+        if (latestToken.current !== token || !(await w.isVisible())) return;
+        await ipc.revealOverlay(token);
+        await w.setAlwaysOnTop(true);
+        await w.setFocus();
+      } catch (error) {
+        if (latestToken.current !== token) return;
+        console.error("Could not present capture overlay", error);
+        const event = e.payload.mode === "record" ? "snapvere:recording-error" : "snapvere:toast";
+        await emit(event, String(error)).catch(() => undefined);
+        await ipc.cancelCapture(token).catch(() => undefined);
+      }
     });
     return () => {
       void un.then((f) => f());
@@ -325,7 +350,9 @@ export default function Overlay() {
         ? clampRect({ ...op.start, x: op.start.x + dx, y: op.start.y + dy }, viewport)
         : applyResize(op.dir, op.start, dx, dy, viewport));
     };
-    const up = () => {
+    const up = (e: MouseEvent) => {
+      if (e.button !== 0 || !dragOp.current) return;
+      move(e);
       dragOp.current = null;
     };
     window.addEventListener("mousemove", move);
@@ -337,7 +364,7 @@ export default function Overlay() {
   }, []);
 
   const startDrag = (e: React.MouseEvent, type: "move" | "resize", dir: Dir) => {
-    if (!sel) return;
+    if (!sel || e.button !== 0) return;
     e.stopPropagation();
     dragOp.current = { type, dir, sx: e.clientX, sy: e.clientY, start: sel };
   };
@@ -397,8 +424,8 @@ export default function Overlay() {
       }
       if (phase !== "edit" || textEdit) return;
       const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
-      else if (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); doRedo(); }
+      if (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); doRedo(); }
+      else if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
       else if (e.ctrlKey && k === "c") { e.preventDefault(); void finish("copy"); }
       else if (e.ctrlKey && k === "s") { e.preventDefault(); void finish("save"); }
     };
@@ -408,25 +435,28 @@ export default function Overlay() {
 
   // ── selekcija (phase select) ──
   const onSelDown = (e: React.MouseEvent) => {
-    if (phase !== "select") return;
+    if (phase !== "select" || e.button !== 0 || recordingLock.current || actionLock.current) return;
     dragStart.current = { x: e.clientX, y: e.clientY };
-    setSel({ x: e.clientX, y: e.clientY, w: 0, h: 0 });
+    setSel(pointerSelection(dragStart.current, dragStart.current, viewport()));
   };
   const onSelMove = (e: React.MouseEvent) => {
     if (phase === "select" || tool === "eyedropper") setCursor({ x: e.clientX, y: e.clientY });
     if (phase !== "select" || !dragStart.current) return;
-    const s = dragStart.current;
-    setSel({ x: Math.min(s.x, e.clientX), y: Math.min(s.y, e.clientY), w: Math.abs(e.clientX - s.x), h: Math.abs(e.clientY - s.y) });
+    setSel(pointerSelection(dragStart.current, {x:e.clientX,y:e.clientY}, viewport()));
   };
-  const onSelUp = () => {
-    if (phase !== "select") return;
+  const onSelUp = (e: React.MouseEvent) => {
+    if (phase !== "select" || e.button !== 0 || !dragStart.current) return;
+    const final = pointerSelection(dragStart.current, {x:e.clientX,y:e.clientY}, viewport());
     dragStart.current = null;
-    if (sel && sel.w > 6 && sel.h > 6) setPhase("edit");
-    else setSel(null);
+    if (final && final.w > 6 && final.h > 6) {
+      setSel(final);
+      setPhase("edit");
+    } else setSel(null);
   };
 
   // ── crtanje (phase edit) ──
   const onCanvasDown = (e: React.MouseEvent) => {
+    if (e.button !== 0 || actionLock.current || recordingLock.current) return;
     if (textEdit) { commitText(); return; } // klik drugdje potvrđuje otvoreni tekst
     if (tool === "select" || tool === "eyedropper") return;
     setPopover(null);
@@ -532,18 +562,34 @@ export default function Overlay() {
   };
 
   const setAudio = useCallback(async (key: "recordMic" | "recordSystemAudio", v: boolean) => {
-    if (key === "recordMic") setMic(v);
-    else setSysAudio(v);
+    if (!preferencesReady.current || audioWrite.current || recordingLock.current || gifFormat) return;
+    const token = latestToken.current;
+    const request = ipc.setOverlayAudioPreference(key, v);
+    audioWrite.current = request;
+    setAudioBusy(true);
     try {
-      await ipc.setOverlayAudioPreference(key, v);
-    } catch (e) {
-      console.error(e);
+      await request;
+      if (latestToken.current !== token) return;
+      if (key === "recordMic") setMic(v);
+      else setSysAudio(v);
+    } catch (error) {
+      if (latestToken.current === token) {
+        // A failed native save may have changed the in-memory store.
+        // Require a new setup snapshot instead of recording with unknown audio.
+        preferencesReady.current = false;
+        setRecordPreferencesReady(false);
+        setRecordingError(String(error));
+      }
+    } finally {
+      if (audioWrite.current === request) audioWrite.current = null;
+      if (latestToken.current === token) setAudioBusy(false);
     }
-  }, []);
+  }, [gifFormat]);
 
   const beginRecording = useCallback(
     async (fullScreen: boolean) => {
-      if (recordingLock.current) return;
+      if (recordingLock.current || !preferencesReady.current || audioWrite.current) return;
+      if (!fullScreen && !sel) return;
       recordingLock.current = true;
       const token = latestToken.current;
       setStarting(true);
@@ -561,7 +607,7 @@ export default function Overlay() {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
         } : undefined;
-        await ipc.startRecording(region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
+        await ipc.startRecording(token, region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
         // Backend sakriva overlay i diže HUD; ovdje nema više posla.
       } catch (err) {
         console.error(err);
@@ -745,11 +791,13 @@ export default function Overlay() {
               {monitors.map((m, index) => <option key={m.id} value={m.id}>{setup.monitor} {index + 1} · {m.name} · {m.width} × {m.height}</option>)}
             </select>
             <button type="button" className="snapvere-btn-primary rounded-lg px-3 py-2 text-sm text-white"
-              disabled={starting} onClick={() => void beginRecording(true)}>{t(starting ? "Starting…" : "Record the whole screen")}</button>
+              disabled={starting || !recordPreferencesReady || audioBusy} onClick={() => void beginRecording(true)}>{t(starting ? "Starting…" : "Record the whole screen")}</button>
             {zoomSupported && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={cursorZoom} disabled={starting} onChange={event => setCursorZoom(event.target.checked)} />
               {setup.zoom}
             </label>}
+            <button type="button" className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm"
+              disabled={starting} onClick={() => void ipc.cancelCapture(latestToken.current)}>{t("Cancel")}</button>
           </div>
           <p className="mt-1 text-center text-xs text-muted">{setup.regionHint}</p>
         </div>
@@ -960,7 +1008,7 @@ export default function Overlay() {
             <button
               title={`${t("Start recording")} (Enter)`} aria-label={t("Start recording")}
               onClick={() => beginRecording(false)}
-              disabled={starting}
+              disabled={starting || !recordPreferencesReady || audioBusy}
               className="flex items-center gap-2 rounded-full bg-danger px-4 py-1.5 text-sm font-medium text-white transition hover:brightness-110 active:scale-95 disabled:opacity-50"
             >
               <span className="h-2.5 w-2.5 rounded-full bg-white" />
@@ -970,7 +1018,7 @@ export default function Overlay() {
             <button
               title={t("Record the whole screen")} aria-label={t("Record the whole screen")}
               onClick={() => beginRecording(true)}
-              disabled={starting}
+              disabled={starting || !recordPreferencesReady || audioBusy}
               className="lg-btn"
             >
               <MonitorIcon size={16} />
@@ -984,7 +1032,7 @@ export default function Overlay() {
               title={t(gifFormat ? "GIF has no audio" : mic ? "Microphone: on" : "Microphone: off")}
               aria-label={t(gifFormat ? "GIF has no audio" : mic ? "Microphone: on" : "Microphone: off")}
               onClick={() => void setAudio("recordMic", !mic)}
-              disabled={gifFormat}
+              disabled={gifFormat || starting || !recordPreferencesReady || audioBusy}
               className={`lg-btn ${mic && !gifFormat ? "is-active" : ""}`}
             >
               {mic && !gifFormat ? <Mic size={16} /> : <MicOff size={16} />}
@@ -993,7 +1041,7 @@ export default function Overlay() {
               title={t(gifFormat ? "GIF has no audio" : sysAudio ? "System audio: on" : "System audio: off")}
               aria-label={t(gifFormat ? "GIF has no audio" : sysAudio ? "System audio: on" : "System audio: off")}
               onClick={() => void setAudio("recordSystemAudio", !sysAudio)}
-              disabled={gifFormat}
+              disabled={gifFormat || starting || !recordPreferencesReady || audioBusy}
               className={`lg-btn ${sysAudio && !gifFormat ? "is-active" : ""}`}
             >
               {sysAudio && !gifFormat ? <Volume2 size={16} /> : <VolumeX size={16} />}

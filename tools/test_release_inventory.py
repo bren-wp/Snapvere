@@ -3,7 +3,7 @@
 """Regression tests for the unified and historical public release inventories."""
 import unittest
 from build_web_packages import release_catalog, EXTRA
-from generate_update_manifest import PACKAGE_NAMES
+from generate_update_manifest import PACKAGE_NAMES, package_names_for_version
 
 
 def fixture(version, names):
@@ -25,10 +25,14 @@ class ReleaseInventoryTests(unittest.TestCase):
         legacy = names | {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
         self.assertEqual(len(names), 8)
         self.assertEqual(len(legacy), 13)
-        for version, inventory in (("1.0.1", legacy), ("1.0.2", names), ("1.1.0", names)):
+        current = set(package_names_for_version("1.0.10")) | EXTRA
+        self.assertEqual(len(current), 9)
+        for version, inventory in (("1.0.1", legacy), ("1.0.2", names), ("1.0.9", names),
+                                   ("1.0.10", current), ("1.1.0", current)):
             self.assertEqual(release_catalog(fixture(version, inventory))["packages"], [])
         for version, inventory in (("1.0.1", names), ("1.0.2", legacy),
-                                   ("1.0.2", names - {"SHA256SUMS.txt"})):
+                                   ("1.0.2", names - {"SHA256SUMS.txt"}),
+                                   ("1.0.10", names), ("1.0.9", current)):
             with self.assertRaises(ValueError):
                 release_catalog(fixture(version, inventory))
 

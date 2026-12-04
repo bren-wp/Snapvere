@@ -111,6 +111,11 @@ pub struct Ctl {
     cancel: AtomicBool,
     elapsed_ms: AtomicU64,
     frames: AtomicU64,
+    target_fps: u32,
+    scheduled_fps: AtomicU64,
+    fresh_source_frames: AtomicU64,
+    reused_source_frames: AtomicU64,
+    unknown_source_frames: AtomicU64,
     missed_frame_slots: AtomicU64,
     audio_peak_permille: AtomicU64,
     size_bytes: AtomicU64,
@@ -124,6 +129,7 @@ pub struct Ctl {
     encoded_blur_revision: AtomicU64,
     preview: Option<Mutex<preview::Preview>>,
     pause_ack: AtomicBool,
+    finish_while_paused: AtomicBool,
     /// Trenutak pokretanja — hotkey ne smije zaustaviti tek pokrenuto snimanje.
     started: Instant,
     /// Što se od zvuka STVARNO snima (postavlja recorder nakon otvaranja izvora).
@@ -134,6 +140,15 @@ pub struct Ctl {
 }
 
 impl Ctl {
+    fn count_accepted_source(&self, fresh: Option<bool>) {
+        let counter = match fresh {
+            Some(true) => &self.fresh_source_frames,
+            Some(false) => &self.reused_source_frames,
+            None => &self.unknown_source_frames,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn status(&self) -> RecordStatus {
         // Read the acknowledged revision first to avoid reporting it ahead of the submitted one.
         let encoded_blur_revision = self.encoded_blur_revision.load(Ordering::Acquire);
@@ -150,6 +165,11 @@ impl Ctl {
             },
             elapsed_ms: self.elapsed_ms.load(Ordering::Relaxed),
             frames: self.frames.load(Ordering::Relaxed),
+            target_fps: self.target_fps,
+            scheduled_fps: self.scheduled_fps.load(Ordering::Relaxed) as u32,
+            fresh_source_frames: self.fresh_source_frames.load(Ordering::Relaxed),
+            reused_source_frames: self.reused_source_frames.load(Ordering::Relaxed),
+            unknown_source_frames: self.unknown_source_frames.load(Ordering::Relaxed),
             missed_frame_slots: self.missed_frame_slots.load(Ordering::Relaxed),
             audio_peak_permille: (self.phase.load(Ordering::Acquire) == PHASE_RECORDING
                 && (self.mic.load(Ordering::Relaxed) || self.system_audio.load(Ordering::Relaxed)))
@@ -279,6 +299,30 @@ pub fn status(app: &AppHandle) -> RecordStatus {
         .unwrap_or_else(RecordStatus::idle)
 }
 
+/// Requested MP4 cadence is a target, not a measured capture or encoder rate.
+pub(crate) const MAX_MP4_FPS: u32 = 480;
+const MAX_GIF_FPS: u32 = 50;
+
+fn effective_record_fps(format: RecordFormat, requested: u32) -> u32 {
+    let ceiling = match format {
+        RecordFormat::Gif => MAX_GIF_FPS,
+        RecordFormat::Mp4 => MAX_MP4_FPS,
+    };
+    requested.clamp(5, ceiling)
+}
+
+#[cfg(test)]
+#[test]
+fn frame_rate_targets_respect_format_limits() {
+    for rate in [60, 120, 144, 165, 240, 360, 480] {
+        assert_eq!(effective_record_fps(RecordFormat::Mp4, rate), rate);
+    }
+    assert_eq!(effective_record_fps(RecordFormat::Mp4, u32::MAX), 480);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 240), 50);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 24), 24);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 0), 5);
+}
+
 /// GIF cannot contain audio: reject incompatible options instead of silently
 /// returning an audio-less recording that was requested with audio enabled.
 fn validate_audio_options(opts: &RecordOptions) -> Result<(), String> {
@@ -324,7 +368,7 @@ pub fn start(
         return Err("Experimental Linux MP4 requires cursor capture to be disabled".into());
     }
 
-    let fps = opts.fps.clamp(5, 60);
+    let fps = effective_record_fps(opts.format, opts.fps);
     // Izlazne dimenzije moraju biti parne (NV12 uzorkuje kromu 2x2).
     let (ox, oy, ow, oh) = crop_rect(&target)?;
 
@@ -341,6 +385,11 @@ pub fn start(
         cancel: AtomicBool::new(false),
         elapsed_ms: AtomicU64::new(0),
         frames: AtomicU64::new(0),
+        target_fps: fps,
+        scheduled_fps: AtomicU64::new(u64::from(fps)),
+        fresh_source_frames: AtomicU64::new(0),
+        reused_source_frames: AtomicU64::new(0),
+        unknown_source_frames: AtomicU64::new(0),
         missed_frame_slots: AtomicU64::new(0),
         audio_peak_permille: AtomicU64::new(0),
         size_bytes: AtomicU64::new(0),
@@ -352,6 +401,7 @@ pub fn start(
         encoded_blur_revision: AtomicU64::new(0),
         preview,
         pause_ack: AtomicBool::new(false),
+        finish_while_paused: AtomicBool::new(false),
         started: Instant::now(),
         mic: AtomicBool::new(false),
         system_audio: AtomicBool::new(false),

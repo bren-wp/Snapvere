@@ -1,0 +1,231 @@
+// Snapvere by Brendigo - dedicated, offline, current-user NSIS upgrade launcher.
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <tlhelp32.h>
+#include <shellapi.h>
+#include <objbase.h>
+#include <wchar.h>
+#include <stdint.h>
+#include "update_version.h"
+
+#define PATH_CAP 32768
+#define PAYLOAD_ID 201
+#define UNINSTALL_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Snapvere"
+#define PRODUCT_KEY L"Software\\Brendigo\\Snapvere"
+
+static wchar_t installed[PATH_CAP], executable[PATH_CAP];
+static wchar_t temp_dir[PATH_CAP], payload[PATH_CAP], command[PATH_CAP];
+
+static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DWORD count) {
+    DWORD bytes = count * sizeof(wchar_t);
+    return RegGetValueW(HKEY_CURRENT_USER, key, name,
+        RRF_RT_REG_SZ | RRF_NOEXPAND, NULL, value, &bytes) == ERROR_SUCCESS &&
+        bytes >= sizeof(wchar_t) && bytes <= count * sizeof(wchar_t) &&
+        value[bytes / sizeof(wchar_t) - 1] == L'\0';
+}
+
+static BOOL version_value(const wchar_t *s, uint64_t *value) {
+    uint64_t v = 0;
+    int part;
+    for (part = 0; part < 3; part++) {
+        unsigned n = 0, digits = 0;
+        if (*s < L'0' || *s > L'9' || (*s == L'0' && s[1] >= L'0' && s[1] <= L'9'))
+            return FALSE;
+        while (*s >= L'0' && *s <= L'9') {
+            n = n * 10U + (unsigned)(*s++ - L'0');
+            if (++digits > 5 || n > 65535) return FALSE;
+        }
+        v = (v << 16) | n;
+        if (part < 2 && *s++ != L'.') return FALSE;
+    }
+    if (*s) return FALSE;
+    *value = v;
+    return TRUE;
+}
+
+static BOOL file_version(const wchar_t *path, uint64_t *result) {
+    DWORD ignored = 0, bytes = GetFileVersionInfoSizeW(path, &ignored);
+    void *buffer;
+    VS_FIXEDFILEINFO *info = NULL;
+    UINT size = 0;
+    BOOL ok = FALSE;
+    if (!bytes || bytes > 1024 * 1024) return FALSE;
+    buffer = HeapAlloc(GetProcessHeap(), 0, bytes);
+    if (!buffer) return FALSE;
+    if (GetFileVersionInfoW(path, 0, bytes, buffer) &&
+        VerQueryValueW(buffer, L"\\", (void **)&info, &size) &&
+        size >= sizeof(*info) && info->dwSignature == 0xFEEF04BD) {
+        *result = ((uint64_t)HIWORD(info->dwFileVersionMS) << 32) |
+            ((uint64_t)LOWORD(info->dwFileVersionMS) << 16) |
+            HIWORD(info->dwFileVersionLS);
+        ok = TRUE;
+    }
+    HeapFree(GetProcessHeap(), 0, buffer);
+    return ok;
+}
+
+static BOOL regular(const wchar_t *path) {
+    DWORD attr = GetFileAttributesW(path);
+    return attr != INVALID_FILE_ATTRIBUTES &&
+        !(attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+/* Validate all directory components and reject remote, relative and reparse paths. */
+static BOOL local_directory(wchar_t *path) {
+    wchar_t canonical[PATH_CAP], root[4];
+    DWORD length;
+    wchar_t *p;
+    if (wcslen(path) < 4 || path[1] != L':' || path[2] != L'\\' ||
+        wcschr(path, L'"') || wcschr(path + 2, L':')) return FALSE;
+    root[0] = path[0]; root[1] = L':'; root[2] = L'\\'; root[3] = 0;
+    if (GetDriveTypeW(root) != DRIVE_FIXED) return FALSE;
+    length = GetFullPathNameW(path, PATH_CAP, canonical, NULL);
+    if (!length || length >= PATH_CAP || _wcsicmp(canonical, path) != 0) return FALSE;
+    for (p = path + 3;; p++) {
+        if (*p == L'\\' || !*p) {
+            wchar_t old = *p;
+            DWORD attr;
+            *p = 0;
+            attr = GetFileAttributesW(path);
+            *p = old;
+            if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY) ||
+                (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return FALSE;
+            if (!old) break;
+        }
+    }
+    return TRUE;
+}
+
+static BOOL installation(uint64_t *old, uint64_t *target) {
+    wchar_t value[512], reg_location[PATH_CAP], uninstall[PATH_CAP], quoted[PATH_CAP];
+    uint64_t registry_version, binary_version;
+    if (!version_value(SNAPVERE_TARGET_VERSION, target) ||
+        !read_reg(UNINSTALL_KEY,L"DisplayName",value,512) || wcscmp(value,L"Snapvere") ||
+        !read_reg(UNINSTALL_KEY,L"Publisher",value,512) || wcscmp(value,L"Brendigo") ||
+        !read_reg(UNINSTALL_KEY,L"MainBinaryName",value,512) || _wcsicmp(value,L"snapvere.exe") ||
+        !read_reg(UNINSTALL_KEY,L"DisplayVersion",value,512) ||
+        !version_value(value,&registry_version) ||
+        !read_reg(PRODUCT_KEY,NULL,installed,PATH_CAP) || !local_directory(installed)) return FALSE;
+    if (swprintf_s(executable,PATH_CAP,L"%ls\\snapvere.exe",installed)<0 ||
+        swprintf_s(uninstall,PATH_CAP,L"%ls\\uninstall.exe",installed)<0 ||
+        !regular(executable) || !regular(uninstall) ||
+        !file_version(executable,&binary_version) || binary_version != registry_version) return FALSE;
+    if (!read_reg(UNINSTALL_KEY,L"InstallLocation",reg_location,PATH_CAP) ||
+        swprintf_s(quoted,PATH_CAP,L"\"%ls\"",installed)<0 ||
+        (_wcsicmp(reg_location,installed) && _wcsicmp(reg_location,quoted))) return FALSE;
+    if (!read_reg(UNINSTALL_KEY,L"UninstallString",reg_location,PATH_CAP) ||
+        swprintf_s(quoted,PATH_CAP,L"\"%ls\"",uninstall)<0 ||
+        _wcsicmp(reg_location,quoted)) return FALSE;
+    *old = binary_version;
+    return TRUE;
+}
+
+/* Fail closed on process inventory failure; never terminate another process. */
+static BOOL app_running(void) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+    PROCESSENTRY32W entry = {0};
+    BOOL running = TRUE;
+    if (snapshot == INVALID_HANDLE_VALUE) return TRUE;
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(snapshot,&entry)) {
+        running = FALSE;
+        do {
+            if (_wcsicmp(entry.szExeFile,L"snapvere.exe")==0) {
+                running = TRUE;
+                break;
+            }
+        } while (Process32NextW(snapshot,&entry));
+    }
+    CloseHandle(snapshot);
+    return running;
+}
+
+static BOOL extract_payload(void) {
+    wchar_t base[PATH_CAP], id[48];
+    DWORD length = GetTempPathW(PATH_CAP,base), bytes, written;
+    GUID guid;
+    HRSRC res;
+    HGLOBAL data;
+    const void *address;
+    HANDLE out;
+    BOOL ok;
+    if (!length || length >= PATH_CAP || CoCreateGuid(&guid)!=S_OK ||
+        !StringFromGUID2(&guid,id,48)) return FALSE;
+    if (swprintf_s(temp_dir,PATH_CAP,L"%lsSnapvere-Update-%ls",base,id)<0 ||
+        !CreateDirectoryW(temp_dir,NULL)) { temp_dir[0]=0; return FALSE; }
+    if (!local_directory(temp_dir) ||
+        swprintf_s(payload,PATH_CAP,L"%ls\\Snapvere-Setup.exe",temp_dir)<0) return FALSE;
+    res = FindResourceW(NULL,MAKEINTRESOURCEW(PAYLOAD_ID),RT_RCDATA);
+    if (!res || !(bytes=SizeofResource(NULL,res)) || bytes>256U*1024U*1024U) return FALSE;
+    data = LoadResource(NULL,res);
+    address = data ? LockResource(data) : NULL;
+    if (!address) return FALSE;
+    out = CreateFileW(payload,GENERIC_WRITE,0,NULL,CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+    if (out==INVALID_HANDLE_VALUE) return FALSE;
+    ok = WriteFile(out,address,bytes,&written,NULL) && written==bytes && FlushFileBuffers(out);
+    CloseHandle(out);
+    return ok;
+}
+
+static void cleanup(void) {
+    if (*payload) DeleteFileW(payload);
+    if (*temp_dir) RemoveDirectoryW(temp_dir);
+}
+
+/* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
+    uint64_t old,target,now,again;
+    STARTUPINFOW startup = {0};
+    PROCESS_INFORMATION process = {0};
+    DWORD code=1;
+    const wchar_t *caption=L"Snapvere by Brendigo - Update";
+    (void)instance; (void)previous; (void)show;
+    int argc=0, mode=0;
+    LPWSTR *argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    (void)args;
+    if (!argv) return 12;
+    if (argc==2 && wcscmp(argv[1],L"--check")==0) mode=1;
+    else if (argc==2 && wcscmp(argv[1],L"--apply")==0) mode=2;
+    else if (argc!=1) mode=3;
+    LocalFree(argv);
+    if (mode==1) {
+        if (!installation(&old,&target)) return 10;
+        return old<target ? 0 : 11;
+    }
+    if (mode==3) return 12;
+    if (!installation(&old,&target)) {
+        MessageBoxW(NULL,L"No supported current-user Snapvere NSIS installation was found. Use the original installation type.",caption,MB_ICONWARNING|MB_OK);
+        return 10;
+    }
+    if (old>=target) {
+        MessageBoxW(NULL,L"Your installed version is already current or newer.",caption,MB_ICONINFORMATION|MB_OK);
+        return 11;
+    }
+    if (mode==0 && MessageBoxW(NULL,L"Save your work and exit Snapvere from the tray before continuing. Update your existing installation to " SNAPVERE_TARGET_VERSION L"? Your captures and settings are not removed.",caption,MB_ICONQUESTION|MB_OKCANCEL|MB_DEFBUTTON2)!=IDOK) return 2;
+    if (mode==2) {
+        unsigned poll;
+        for (poll=0; poll<240 && app_running(); poll++) Sleep(250);
+    }
+    if (app_running()) {
+        MessageBoxW(NULL,L"Snapvere is still running. Exit it from the tray and start the update again.",caption,MB_ICONWARNING|MB_OK);
+        return 13;
+    }
+    if (!installation(&now,&again) || now!=old || again!=target || !extract_payload() ||
+        swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P /R /D=%ls",payload,installed)<0) {
+        cleanup();
+        MessageBoxW(NULL,L"The installation changed or the embedded update could not be prepared.",caption,MB_ICONERROR|MB_OK);
+        return 14;
+    }
+    startup.cb=sizeof(startup);
+    if (CreateProcessW(payload,command,NULL,NULL,FALSE,0,NULL,temp_dir,&startup,&process)) {
+        CloseHandle(process.hThread);
+        if (WaitForSingleObject(process.hProcess,INFINITE)==WAIT_OBJECT_0)
+            GetExitCodeProcess(process.hProcess,&code);
+        CloseHandle(process.hProcess);
+    }
+    cleanup();
+    if (code==0 && (!installation(&now,&again) || now!=target || again!=target)) code=15;
+    if (code!=0) MessageBoxW(NULL,L"The update did not complete successfully. Check the existing installation before trying again.",caption,MB_ICONERROR|MB_OK);
+    return (int)code;
+}

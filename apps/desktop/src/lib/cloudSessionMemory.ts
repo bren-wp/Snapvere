@@ -46,7 +46,7 @@ export async function unlockCloudSessionRecord(store:Store,unwrap:(wrapped:strin
   if(wrapped===null)throw new Error("No saved session");
   const token=await unwrap(wrapped);
   signal.throwIfAborted();
-  if(!validToken(token)||store.getItem(CLOUD_SESSION_KEY)!==wrapped)
+  if(!validToken(token)||readCloudWrapped(store)!==wrapped)
     throw new Error("Protected session changed or invalid");
   return {token,wrapped};
 }

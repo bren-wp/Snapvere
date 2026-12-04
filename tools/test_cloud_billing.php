@@ -77,6 +77,19 @@ try {
     $event='evt_fixture_receipt';
     check(!cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     cloud_billing_receipt_capacity($directory);
+    try { cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid'); throw new LogicException('Missing intent accepted'); }
+    catch (RuntimeException $error) {}
+    cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.paid');
+    $pending=cloud_billing_receipt_read($directory,$event,false,$binding,'invoice.paid');
+    check($pending['status']==='pending' && !isset($pending['completedAt']));
+    check(!cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
+    // Simulate process interruption before or after provider reconciliation:
+    // a redelivery retains the original intent and cannot skip reconciliation.
+    cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.paid');
+    check(cloud_billing_receipt_read($directory,$event,false,$binding,'invoice.paid')===$pending);
+    try { cloud_billing_receipt_begin($directory,$event,false,$binding,'invoice.payment_failed'); throw new LogicException('Conflicting pending event accepted'); }
+    catch (RuntimeException $error) {}
+    check(!cloud_billing_receipt_exists($directory,$event,true,$binding,'invoice.paid'));
     cloud_billing_receipt_commit($directory,$event,false,$binding,'invoice.paid');
     check(cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     check(!cloud_billing_receipt_exists($directory,$event,true,$binding,'invoice.paid'));
@@ -85,6 +98,10 @@ try {
     try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.payment_failed'); throw new LogicException('Conflicting receipt accepted'); }
     catch (RuntimeException $error) {}
     $path=cloud_billing_receipt_path($directory,$event,false);
+    // Backward compatibility with a previously published completed receipt.
+    file_put_contents($path,json_encode(['version'=>1,'eventHash'=>hash('sha256',$event),'live'=>false,
+        'binding'=>$binding,'type'=>'invoice.paid','completedAt'=>$now],JSON_THROW_ON_ERROR));
+    check(cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'));
     file_put_contents($path,'{}');
     try { cloud_billing_receipt_exists($directory,$event,false,$binding,'invoice.paid'); throw new LogicException('Damaged receipt accepted'); }
     catch (RuntimeException $error) {}
@@ -93,3 +110,67 @@ try {
     rmdir($directory);
 }
 echo "Configurable billing plans, interval/mode verification and persistent event receipt checks PASS\n";
+
+// Isolated worker contract: never contact Stripe in this fixture.
+$directory=sys_get_temp_dir().'/snapvere-billing-recovery-'.bin2hex(random_bytes(16));
+check(mkdir($directory,0700));
+try {
+    $active=['billing'=>$state+['started'=>$now,'quota'=>8192,'session'=>'cs_fixture','subscription'=>'sub_fixture']];
+    $test=['live'=>false];
+    cloud_billing_receipt_begin($directory,'evt_one',false,$binding,'invoice.paid');
+    cloud_billing_receipt_begin($directory,'evt_two',false,$binding,'customer.subscription.updated');
+    cloud_billing_receipt_begin($directory,'evt_other',false,str_repeat('c',32),'invoice.paid');
+    cloud_billing_receipt_begin($directory,'evt_live',true,$binding,'invoice.paid');
+    $calls=0;
+    $fail=function() use (&$calls): array {$calls++;throw new RuntimeException('Provider unavailable');};
+    try { cloud_billing_recover_account($test,$directory,$account,$active,$fail); throw new LogicException('Provider failure swallowed'); }
+    catch (RuntimeException $error) { check($error->getMessage()==='Provider unavailable'); }
+    check(!cloud_billing_receipt_exists($directory,'evt_one',false,$binding,'invoice.paid'));
+    $verified=function(array $config,string $dir,string $id,array $access) use (&$calls,$directory,$account): array {
+        $calls++;check($config['live']===false&&$dir===$directory&&$id===$account);return $access;
+    };
+    check(cloud_billing_recover_account($test,$directory,$account,$active,$verified)===['completed'=>2,'pending'=>1]);
+    check($calls===2);
+    check(cloud_billing_receipt_exists($directory,'evt_one',false,$binding,'invoice.paid'));
+    check(!cloud_billing_receipt_exists($directory,'evt_live',true,$binding,'invoice.paid'));
+    check(cloud_billing_recover_account($test,$directory,$account,$active,$verified)===['completed'=>0,'pending'=>1]);
+    check($calls===2);
+    $open=$active;unset($open['billing']['subscription']);
+    cloud_billing_receipt_begin($directory,'evt_open',false,$binding,'checkout.session.completed');
+    check(cloud_billing_recover_account($test,$directory,$account,$open,$verified)===['completed'=>0,'pending'=>2]);
+    check($calls===3&&!cloud_billing_receipt_exists($directory,'evt_open',false,$binding,'checkout.session.completed'));
+    $unknown=$open;unset($unknown['billing']['session']);
+    check(cloud_billing_recover_account($test,$directory,$account,$unknown,$verified)===['completed'=>0,'pending'=>2]);
+    check($calls===3);
+} finally {
+    foreach (glob($directory.'/*') as $path) unlink($path);
+    rmdir($directory);
+}
+echo "Scheduled billing recovery, retry safety and binding/mode isolation PASS\n";
+
+// Writer and reader must enforce the same byte and nesting constraints.
+// A rejected oversized update must never replace a previously valid state.
+$directory=sys_get_temp_dir().'/snapvere-record-bound-'.bin2hex(random_bytes(16));
+check(mkdir($directory,0700));
+try {
+    $path=$directory.'/valid.json';
+    $payload=['value'=>str_repeat('a',CLOUD_MAX_RECORD_BYTES-strlen('{"value":""}'))];
+    cloud_write_json($path,$payload);
+    check(filesize($path)===CLOUD_MAX_RECORD_BYTES&&cloud_json_file($path)===$payload);
+    $oversized=$directory.'/oversized.json';
+    try { cloud_write_json($oversized,['value'=>$payload['value'].'a']); throw new LogicException('Oversized record accepted'); }
+    catch (RuntimeException $error) { check($error->getMessage()==='Cloud record capacity exceeded'); }
+    check(!file_exists($oversized)&&cloud_json_file($path)===$payload);
+    file_put_contents($oversized,json_encode(['value'=>$payload['value'].'a'],JSON_THROW_ON_ERROR));
+    try { cloud_json_file($oversized); throw new LogicException('Oversized read accepted'); }
+    catch (RuntimeException $error) {}
+    $nested=[];for($i=0;$i<13;$i++) $nested=['nested'=>$nested];
+    $deep=$directory.'/deep.json';
+    try { cloud_write_json($deep,$nested); throw new LogicException('Excess nesting accepted'); }
+    catch (JsonException $error) {}
+    check(!file_exists($deep));
+} finally {
+    foreach (glob($directory.'/*') as $path) unlink($path);
+    rmdir($directory);
+}
+echo "Cloud bounded record read/write consistency PASS\n";

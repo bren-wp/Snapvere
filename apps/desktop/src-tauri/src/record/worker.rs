@@ -11,6 +11,22 @@ fn missed_slots(lateness: Duration, interval: Duration) -> u64 {
     u64::try_from(lateness.as_nanos() / interval.as_nanos()).unwrap_or(u64::MAX)
 }
 
+// High-rate MP4 only: reduce sustained overload, recover gradually with headroom.
+// The negotiated encoder rate remains the requested ceiling; timestamps use active time.
+fn adaptive_rate(target: u32, current: u32, average_work: Duration, missed: u64) -> u32 {
+    if target <= 60 {
+        return target;
+    }
+    let budget = Duration::from_secs_f64(1.0 / f64::from(current));
+    if missed >= 2 || average_work > budget.mul_f64(0.85) {
+        (current * 3 / 4).max(60)
+    } else if missed == 0 && average_work < budget.mul_f64(0.50) {
+        (current + (current / 10).max(1)).min(target)
+    } else {
+        current
+    }
+}
+
 fn first_frame_timed_out(has_frame: bool, active_time: Duration) -> bool {
     !has_frame && active_time >= FIRST_FRAME_TIMEOUT
 }
@@ -59,7 +75,12 @@ pub(super) fn run(
     // MF sesija mora živjeti dulje od enkodera (Drop redoslijed je obrnut od deklaracije).
     #[cfg(windows)]
     let _mf = if matches!(opts.format, RecordFormat::Mp4) {
-        Some(mp4::MfSession::start()?)
+        let session = mp4::MfSession::start()?;
+        match mp4::hardware_h264_candidates() {
+            Ok(count) => log(&format!("Registered hardware H.264 candidates: {count}")),
+            Err(error) => log(&format!("Hardware H.264 inventory unavailable: {error}")),
+        }
+        Some(session)
     } else {
         None
     };
@@ -128,8 +149,12 @@ pub(super) fn run(
         t0.elapsed() - t_source
     ));
 
-    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let mut scheduled_fps = fps;
+    let mut interval = Duration::from_secs_f64(1.0 / fps as f64);
+    // Keep sample duration at the negotiated nominal rate. Presentation timestamps
+    // are based on active time, so adaptive pacing does not speed up the recording.
     let dur_100ns = (interval.as_nanos() / 100) as i64;
+    let adaptive = opts.format == RecordFormat::Mp4 && fps > 60;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     if let Some(mixer) = &mut mixer {
         mixer.resume()?;
@@ -185,15 +210,21 @@ pub(super) fn run(
     let mut recording_error: Option<String> = None;
     // Dijagnostika: koliko obrada framea (grab+crop+kursor+blur+encode) stvarno traje.
     let mut work_total = Duration::ZERO;
+    let mut rate_window = Instant::now();
+    let mut rate_work = Duration::ZERO;
+    let mut rate_frames = 0_u32;
+    let mut rate_missed = 0_u64;
     #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
     let mut audio_window_peak = 0_u16;
 
     loop {
-        if ctl.cancel.load(Ordering::Relaxed) {
+        if ctl.cancel.load(Ordering::Acquire) {
             cancelled = true;
             break;
         }
-        if ctl.stop.load(Ordering::Relaxed) {
+        if ctl.stop.load(Ordering::Acquire) {
+            // Discard publishes cancel before stop; recheck after acquiring stop.
+            cancelled = ctl.cancel.load(Ordering::Acquire);
             break;
         }
         // Check even while paused. A low-capacity stop goes through the normal
@@ -286,6 +317,10 @@ pub(super) fn run(
             }
             paused_total += p.elapsed();
             next_due = Instant::now();
+            rate_window = next_due;
+            rate_work = Duration::ZERO;
+            rate_frames = 0;
+            rate_missed = 0;
             #[cfg(windows)]
             if let Some(m) = &mixer {
                 m.clear();
@@ -302,6 +337,7 @@ pub(super) fn run(
         let missed = missed_slots(now.duration_since(next_due), interval);
         if missed > 0 {
             ctl.missed_frame_slots.fetch_add(missed, Ordering::Relaxed);
+            rate_missed = rate_missed.saturating_add(missed);
             // Do not burst-capture old deadlines or count intentional pauses.
             next_due = now + interval;
         } else {
@@ -312,7 +348,10 @@ pub(super) fn run(
         let work_started = Instant::now();
         // Timeout ~0: tempo diktira sleep iznad, ne čekanje na novi frame. Ako se ekran
         // nije promijenio, DXGI vrati zadnji poznati frame — točno što želimo.
-        let full = match source.grab(2) {
+        // At high target rates the old 2 ms wait consumes most of a slot.
+        // Never block waiting for a refresh when the budget is below 5 ms.
+        let capture_wait_ms = if scheduled_fps > 200 { 0 } else { 2 };
+        let full = match source.grab(capture_wait_ms) {
             Ok(f) => f,
             Err(e) => {
                 let error = format!("snimanje: greška pri hvatanju framea — {e}");
@@ -327,6 +366,7 @@ pub(super) fn run(
         }
         crop_bgra(full, src_w, src_h, ox, oy, ow, oh, &mut frame_buf);
         let has_frame = source.has_frame();
+        let freshness = source.freshness();
         let active_time = started.elapsed().saturating_sub(paused_total);
         if first_frame_timed_out(has_frame, active_time) {
             recording_error = Some(
@@ -338,6 +378,7 @@ pub(super) fn run(
         if !has_frame {
             // Ne šalji crne zamjenske kadrove prije stvarne slike.
             ctl.missed_frame_slots.fetch_add(1, Ordering::Relaxed);
+            rate_missed = rate_missed.saturating_add(1);
             continue;
         }
 
@@ -398,9 +439,11 @@ pub(super) fn run(
         }
 
         ctl.acknowledge_encoded_masks(mask_revision);
+        ctl.count_accepted_source(freshness);
+        let frames = ctl.frames.fetch_add(1, Ordering::Relaxed) + 1;
 
         if let Some(preview) = &ctl.preview {
-            let id = ctl.frames.load(Ordering::Relaxed) + 1;
+            let id = frames;
             let stamp = preview::FrameStamp {
                 id,
                 timestamp_100ns: encoder.preview_pts_100ns(id, time_100ns as u64),
@@ -442,10 +485,27 @@ pub(super) fn run(
             }
         }
 
-        let frames = ctl.frames.fetch_add(1, Ordering::Relaxed) + 1;
         ctl.elapsed_ms
             .store(media.as_millis() as u64, Ordering::Relaxed);
-        work_total += work_started.elapsed();
+        let work = work_started.elapsed();
+        work_total += work;
+        if adaptive {
+            rate_work += work;
+            rate_frames += 1;
+            if rate_window.elapsed() >= Duration::from_secs(1) {
+                let next = adaptive_rate(fps, scheduled_fps, rate_work / rate_frames, rate_missed);
+                if next != scheduled_fps {
+                    scheduled_fps = next;
+                    interval = Duration::from_secs_f64(1.0 / f64::from(next));
+                    ctl.scheduled_fps.store(u64::from(next), Ordering::Relaxed);
+                    next_due = now + interval;
+                }
+                rate_window = Instant::now();
+                rate_work = Duration::ZERO;
+                rate_frames = 0;
+                rate_missed = 0;
+            }
+        }
 
         // ── HUD tick ~4x/s ──
         if last_tick.elapsed() >= Duration::from_millis(250) {
@@ -475,6 +535,10 @@ pub(super) fn run(
     // Release the screen source and portal consent before potentially slow
     // encoder finalization, even on cancellation or device loss.
     drop(source);
+    #[cfg(windows)]
+    let paused_at_finish = pause_started.is_some()
+        || ctl.phase.load(Ordering::Acquire) == PHASE_PAUSED
+        || ctl.finish_while_paused.load(Ordering::Acquire);
     ctl.phase.store(PHASE_FINISHING, Ordering::SeqCst);
     let _ = app.emit("snapvere:rec-state", ctl.status());
     #[cfg(windows)]
@@ -484,7 +548,10 @@ pub(super) fn run(
                 recording_error = Some(format!("Requested WASAPI audio failed: {e}"));
             }
         }
-        if !cancelled && recording_error.is_none() {
+        // WASAPI continues collecting during pause. Never pull that queue
+        // into the file when stopping from a paused state. The unflushed
+        // audio latency tail is intentionally omitted rather than replaced.
+        if !cancelled && !paused_at_finish && recording_error.is_none() {
             // Treat even the final audio write as a recording failure.
             let end = ((last_time_100ns.max(0) as f64 / 1e7) * audio::RATE as f64) as i64;
             if let Err(e) = write_audio_until(&mut encoder, m, &mut audio_written, end) {
@@ -504,8 +571,11 @@ pub(super) fn run(
         1000.0 / fps as f64
     ));
     log(&format!(
-        "Recording diagnostics: {} accepted frames; {} missed scheduled capture slots",
+        "Recording diagnostics: {} accepted frames; {} new source; {} reused source; {} unknown source freshness; {} missed scheduled capture slots",
         ctl.frames.load(Ordering::Relaxed),
+        ctl.fresh_source_frames.load(Ordering::Relaxed),
+        ctl.reused_source_frames.load(Ordering::Relaxed),
+        ctl.unknown_source_frames.load(Ordering::Relaxed),
         ctl.missed_frame_slots.load(Ordering::Relaxed)
     ));
     // An unpublished Linux MP4 is discarded on cancellation or runtime error.
@@ -578,6 +648,18 @@ mod tests {
         assert_eq!(missed_slots(Duration::from_millis(19), interval), 0);
         assert_eq!(missed_slots(Duration::from_millis(20), interval), 1);
         assert_eq!(missed_slots(Duration::from_millis(99), interval), 4);
+    }
+
+    #[test]
+    fn adaptive_high_rate_backs_off_and_recovers_within_bounds() {
+        let fast = Duration::from_micros(100);
+        let slow = Duration::from_millis(12);
+        assert_eq!(adaptive_rate(480, 480, slow, 0), 360);
+        assert_eq!(adaptive_rate(480, 480, fast, 2), 360);
+        assert_eq!(adaptive_rate(480, 60, slow, 10), 60);
+        assert_eq!(adaptive_rate(480, 240, fast, 0), 264);
+        assert_eq!(adaptive_rate(480, 475, fast, 0), 480);
+        assert_eq!(adaptive_rate(60, 60, slow, 10), 60);
     }
 
     #[test]

@@ -187,9 +187,24 @@ export const ALL_TRANSLATION_KEYS: readonly string[] = [
   ...MISC_KEYS,
 ];
 
+// Build the key index once. All render paths now use a single lookup rather
+// than walking seven string arrays on every translated label. Keep the
+// existing catalog ordering for compatibility; duplicate keys fail tests.
+const translationIndex = new Map<string, { group: number; index: number }>();
+const catalogGroups = [
+  { keys: CORE_STRINGS, translations },
+  { keys: ACTION_STRINGS, translations: actionTranslations },
+  ...EXTENDED_CATALOGS,
+] as const;
+for (const [group, catalog] of catalogGroups.entries()) {
+  for (const [index, key] of catalog.keys.entries()) {
+    if (!translationIndex.has(key)) translationIndex.set(key, { group, index });
+  }
+}
+
 /** Static key existence check; unlike translate(), this cannot mask missing locales. */
 export function hasTranslationKey(source: string): boolean {
-  return ALL_TRANSLATION_KEYS.includes(source);
+  return translationIndex.has(source);
 }
 
 export function normalizeLanguage(value: unknown): Language {
@@ -197,17 +212,16 @@ export function normalizeLanguage(value: unknown): Language {
     ? value as Language : "en";
 }
 
-export function translate(language: Language, englishText: string): string {
+/** Raw catalog value, without English fallback, for strict acceptance tests. */
+export function translationEntry(language: Language, englishText: string): string | undefined {
+  const position = translationIndex.get(englishText);
+  if (!position) return undefined;
   if (language === "en") return englishText;
-  const index = (CORE_STRINGS as readonly string[]).indexOf(englishText);
-  if (index >= 0) return translations[language][index] || englishText;
-  const actionIndex = (ACTION_STRINGS as readonly string[]).indexOf(englishText);
-  if (actionIndex >= 0) return actionTranslations[language][actionIndex] || englishText;
-  for (const catalog of EXTENDED_CATALOGS) {
-    const at = (catalog.keys as readonly string[]).indexOf(englishText);
-    if (at >= 0) return (catalog.translations[language] as readonly string[])[at] || englishText;
-  }
-  return englishText;
+  return catalogGroups[position.group].translations[language]?.[position.index];
+}
+
+export function translate(language: Language, englishText: string): string {
+  return translationEntry(language, englishText) || englishText;
 }
 
 export function missingCoreTranslations(): string[] {

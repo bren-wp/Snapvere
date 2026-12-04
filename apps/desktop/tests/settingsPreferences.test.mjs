@@ -31,7 +31,7 @@ test("settings keep explicitly chosen values within supported ranges", () => {
   assert.deepEqual(
     [out.theme, out.format, out.recordFormat, out.quality, out.recordQuality, out.recordFps,
       out.recordMaxSeconds, out.recordMic, out.recordCursor, out.saveFolder],
-    ["light", "webp", "gif", 50, 66, 60, 7200, true, false, "D:/Videos/Snapvere"],
+    ["light", "webp", "gif", 50, 66, 50, 7200, true, false, "D:/Videos/Snapvere"],
   );
 });
 
@@ -47,4 +47,33 @@ test("recording duration defaults to manual stop and preserves a saved timer", (
   assert.equal(DEFAULTS.recordMaxSeconds, 0);
   assert.equal(normalizeSettings({ recordMaxSeconds: 0 }).recordMaxSeconds, 0);
   assert.equal(normalizeSettings({ recordMaxSeconds: 1800 }).recordMaxSeconds, 1800);
+});
+
+test("high frame rate targets survive settings reload; GIF is limited separately", () => {
+  for (const fps of [90, 120, 144, 165, 180, 240, 300, 360, 480]) {
+    assert.equal(normalizeSettings({ recordFormat: "mp4", recordFps: fps }).recordFps, fps);
+    assert.equal(normalizeSettings({ recordFormat: "gif", recordFps: fps }).recordFps, 50);
+  }
+  assert.equal(normalizeSettings({ recordFps: 481 }).recordFps, DEFAULTS.recordFps);
+  assert.equal(normalizeSettings({ recordFps: Infinity }).recordFps, DEFAULTS.recordFps);
+});
+
+test("recording duration selector has one manual-stop option and settings sections are delegated", async () => {
+  const {readFileSync}=await import("node:fs");
+  const source=readFileSync(new URL("../src/windows/Settings.tsx",import.meta.url),"utf8");
+  assert.equal([...source.matchAll(/\{ v: "0", l: t\("(?:Never|Until stopped)"\) \}/g)].length,1);
+  assert.match(source,/<PrivacySettings /);
+  assert.match(source,/<AboutSettings /);
+});
+
+test("settings expose the store only after loading saved values and serialize hotkey changes", async () => {
+  const {readFileSync}=await import("node:fs");
+  const source=readFileSync(new URL("../src/windows/Settings.tsx",import.meta.url),"utf8");
+  const controls=readFileSync(new URL("../src/windows/settings/SettingsControls.tsx",import.meta.url),"utf8");
+  assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
+  assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
+  assert.match(source,/if \(!store \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
+  assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
+  assert.match(controls,/if \(e.key === "Escape"/);
 });

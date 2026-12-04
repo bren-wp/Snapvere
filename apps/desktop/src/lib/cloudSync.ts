@@ -8,7 +8,7 @@ type Status = {id:string; offset:number; complete:boolean; sha256:string};
 type Transport = typeof fetch;
 
 class CloudRetryableError extends Error {}
-async function statusResponse(response:Response, source:Source):Promise<Status> {
+async function statusResponse(response:Response, source:Source, signal:AbortSignal, timeout:AbortSignal):Promise<Status> {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("application/json")) {
     await response.body?.cancel().catch(()=>{});
     if([408,429,500,502,503,504].includes(response.status))throw new CloudRetryableError("Cloud temporarily unavailable");
@@ -18,12 +18,25 @@ async function statusResponse(response:Response, source:Source):Promise<Status> 
   let length=0;
   try {
     for (;;) {
-      const part=await reader.read();
+      signal.throwIfAborted();
+      let part:ReadableStreamReadResult<Uint8Array>;
+      try {
+        part=await reader.read();
+      } catch(error) {
+        signal.throwIfAborted();
+        if(error instanceof TypeError||timeout.aborted)throw new CloudRetryableError("Cloud response interrupted");
+        throw error;
+      }
+      signal.throwIfAborted();
+      if(timeout.aborted)throw new CloudRetryableError("Cloud response timed out");
       if(part.done)break;
       if(part.value.byteLength>buffer.length-length){await reader.cancel();throw new Error("Cloud response too large");}
       buffer.set(part.value,length);length+=part.value.byteLength;
     }
-  } finally {reader.releaseLock();}
+  } finally {
+    await reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
   const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length))) as Status;
   if (!value || !/^[0-9a-f]{32}$/.test(value.id) || value.sha256!==source.sha256
       || !Number.isSafeInteger(value.offset) || value.offset<0 || value.offset>source.size
@@ -54,7 +67,9 @@ export async function syncCloudCapture(token:string,source:Source,signal:AbortSi
       if(error instanceof TypeError||timeout.aborted)throw new CloudRetryableError("Cloud connection interrupted");
       throw error;
     }
-    return statusResponse(response,source);
+    const status=await statusResponse(response,source,signal,timeout);
+    signal.throwIfAborted();
+    return status;
   }
   let state=await request("sync_begin","POST",JSON.stringify({name:source.name,size:source.size,sha256:source.sha256}));
   const id=state.id;
@@ -78,6 +93,7 @@ export async function syncCloudCapture(token:string,source:Source,signal:AbortSi
 export type CloudMedia = {id:string;name:string;size:number;sha256:string;format:string};
 const mediaFormats:Record<string,string> = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif","video/mp4":"mp4"};
 function cloudRequest(token:string,action:string,signal:AbortSignal,id?:string,transport:Transport=fetch) {
+  signal.throwIfAborted();
   if(!/^[0-9a-f]{64}$/.test(token)|| (id!==undefined&&!/^[0-9a-f]{32}$/.test(id)))throw new Error("Invalid Cloud access");
   return transport(ENDPOINT+"?action="+action+(id?"&id="+id:""),{
     method:"GET",headers:{Authorization:"Bearer "+token},credentials:"omit",redirect:"error",cache:"no-store",
@@ -94,6 +110,7 @@ export async function listCloudMedia(token:string,signal:AbortSignal,transport:T
   try{
     for(;;){const part=await reader.read();if(part.done)break;if(part.value.byteLength>buffer.length-length)throw new Error("Cloud catalog too large");buffer.set(part.value,length);length+=part.value.byteLength;}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  signal.throwIfAborted();
   const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length)));
   if(!Array.isArray(data.files)||data.files.length>1000)throw new Error("Invalid Cloud catalog");
   const ids=new Set<string>();
@@ -118,9 +135,10 @@ export async function downloadCloudMedia(token:string,file:CloudMedia,signal:Abo
       if(part.value.byteLength>file.size-offset)throw new Error("Oversized Cloud download");
       for(let start=0;start<part.value.byteLength;start+=65536){
         signal.throwIfAborted();const block=part.value.subarray(start,start+65536);
-        await write(offset,block);offset+=block.byteLength;onProgress(offset);
+        await write(offset,block);signal.throwIfAborted();offset+=block.byteLength;onProgress(offset);
       }
     }
+    signal.throwIfAborted();
     if(offset!==file.size)throw new Error("Incomplete Cloud download");
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }

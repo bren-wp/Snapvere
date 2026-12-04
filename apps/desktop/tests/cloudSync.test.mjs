@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName,startCloudEmailChange,finishCloudEmailChange} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName,startCloudEmailChange,finishCloudEmailChange,changeCloudPassword} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -488,4 +488,96 @@ test("Email changes require two distinct mailbox proofs and never return a prima
  });
  await assert.rejects(finishCloudEmailChange(token,oldCode,oldCode,signal),/Invalid email change proof/);
  await assert.rejects(finishCloudEmailChange(token,oldCode,newCode,signal,async()=>response({updated:true,token})),/Email change not confirmed/);
+});
+
+test("Authenticated password changes require strong new password and exact sign-in invalidation",async()=>{
+ const token="a".repeat(64),signal=new AbortController().signal,password="valid current password",next="A distinct new password!",mfa="123456";
+ const reply=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ let calls=0;
+ const transport=async(url,options)=>{
+   calls++;assert.equal(url,"https://snpv.re/cloud/api.php?action=device_password_change");
+   assert.equal(options.method,"POST");assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");
+   assert.deepEqual(JSON.parse(options.body),{password,newPassword:next,mfa});
+   return reply({updated:true,signInRequired:true});
+ };
+ await changeCloudPassword(token,password,next,mfa,signal,transport);
+ assert.equal(calls,1);
+ for(const [key,old,fresh,factor] of [["",password,next,mfa],[token,password,"short",mfa],[token,password,password,mfa],[token,password,next,"invalid"]]){
+   await assert.rejects(changeCloudPassword(key,old,fresh,factor,signal,transport),/Invalid password change proof/);
+ }
+ assert.equal(calls,1);
+ for(const value of [{updated:true},{updated:true,signInRequired:false},{updated:true,signInRequired:true,token}]){
+   await assert.rejects(changeCloudPassword(token,password,next,mfa,signal,async()=>reply(value)),/Password change not confirmed/);
+ }
+ const aborted=new AbortController();aborted.abort();
+ await assert.rejects(changeCloudPassword(token,password,next,mfa,aborted.signal,transport),{name:"AbortError"});
+ assert.equal(calls,1);
+});
+
+test("saved sign-in cannot be unlocked after its retirement marker is written",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const wrapped="secret-service-v1:"+"a".repeat(32);
+ store.setItem(CLOUD_SESSION_KEY,wrapped);
+ const signal=new AbortController().signal;
+ await assert.rejects(unlockCloudSessionRecord(store,async()=>{
+   store.setItem("snapvere.cloud.session.retired.v1",wrapped);
+   return "c".repeat(64);
+ },signal),/Protected session changed or invalid/);
+});
+
+test("cancelled Cloud catalog, upload and download never report completion",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const cancelled=new AbortController();cancelled.abort();
+ let calls=0;
+ await assert.rejects(listCloudMedia(token,cancelled.signal,async()=>{calls++;throw Error("unexpected");}),{name:"AbortError"});
+ assert.equal(calls,0);
+ const catalog=new AbortController();
+ await assert.rejects(listCloudMedia(token,catalog.signal,async()=>{
+   catalog.abort();
+   return new Response(JSON.stringify({files:[]}),{headers:{"Content-Type":"application/json"}});
+ }),{name:"AbortError"});
+ const upload=new AbortController(),progress=[];
+ await assert.rejects(syncCloudCapture(token,{name:"capture.png",size:1,sha256,read:async()=>new ArrayBuffer(1)},upload.signal,v=>progress.push(v),async()=>{
+   upload.abort();
+   return new Response(JSON.stringify({id,offset:1,complete:true,sha256}),{headers:{"Content-Type":"application/json"}});
+ }),{name:"AbortError"});
+ assert.deepEqual(progress,[]);
+ const download=new AbortController(),written=[];
+ await assert.rejects(downloadCloudMedia(token,{id,name:"capture.png",size:1,sha256,format:"png"},download.signal,async()=>download.abort(),v=>written.push(v),async()=>new Response(new Uint8Array([1]),{headers:{"Content-Length":"1"}})),{name:"AbortError"});
+ assert.deepEqual(written,[]);
+});
+
+test("Interrupted response body resumes from committed upload offset",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const bytes=new Uint8Array(262147),signal=new AbortController().signal;
+ let offset=0,complete=false,interrupted=false;
+ const calls=[],waits=[],progress=[];
+ const transport=async(url,options)=>{
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="sync_chunk"){
+   assert.equal(Number(options.headers["X-Sync-Offset"]),offset);
+   offset+=options.body.byteLength;
+   if(!interrupted){
+    interrupted=true;
+    const body=new ReadableStream({start(controller){controller.error(new TypeError("response body interrupted"));}});
+    return new Response(body,{headers:{"Content-Type":"application/json"}});
+   }
+  }
+  if(action==="sync_finish")complete=true;
+  return new Response(JSON.stringify({id,offset,complete,sha256}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await resumeCloudCapture(token,{name:"capture.png",size:bytes.length,sha256,read:async start=>bytes.slice(start,start+262144).buffer},signal,offset=>progress.push(offset),transport,async ms=>{waits.push(ms);}),id);
+ assert.deepEqual(calls,["sync_begin","sync_chunk","sync_begin","sync_chunk","sync_finish"]);
+ assert.deepEqual(waits,[1000]);
+ assert.deepEqual(progress,[0,262144,262147]);
+});
+test("Invalid Cloud status encoding is permanent, not a transport retry",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),signal=new AbortController().signal;
+ let calls=0;
+ await assert.rejects(resumeCloudCapture(token,{name:"capture.png",size:1,sha256,read:async()=>new ArrayBuffer(1)},signal,()=>{},async()=>{
+  calls++;
+  return new Response(new Uint8Array([0xff]),{headers:{"Content-Type":"application/json"}});
+ },async()=>{throw Error("Unexpected retry");}),{name:"TypeError"});
+ assert.equal(calls,1);
 });

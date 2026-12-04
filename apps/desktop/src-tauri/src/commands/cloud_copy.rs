@@ -33,8 +33,11 @@ pub(super) fn start(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     ids: Vec<String>,
+    epoch: u64,
 ) -> Result<Option<String>, String> {
-    let epoch = AUTHORITY_EPOCH.load(Ordering::Acquire);
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended before confirmation".into());
+    }
     if ids.len() > MAX_ITEMS {
         return Err("Cloud selection exceeds limit".into());
     }
@@ -82,6 +85,9 @@ pub(super) fn start(
             .collect();
         names.push(name);
     }
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended before confirmation".into());
+    }
     let selected = app
         .dialog()
         .file()
@@ -91,6 +97,9 @@ pub(super) fn start(
     let Some(selected) = selected else {
         return Ok(None);
     };
+    if authority_epoch() != epoch {
+        return Err("Cloud authorization ended during confirmation".into());
+    }
     let folder = selected.into_path().map_err(estr)?;
     let directory = crate::pinned_directory::PinnedDirectory::open(&folder)?;
     let language = get_app_language(window.clone(), app.clone())?;
@@ -135,9 +144,9 @@ pub struct CloudCopyUpload {
 
 pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCopyUpload, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
-    let expected = {
+    let (expected, epoch) = {
         let slot = lock(&SESSION);
-        approved(
+        let expected = approved(
             slot.as_ref()
                 .ok_or("Cloud copy authorization unavailable")?,
             session,
@@ -145,7 +154,8 @@ pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCo
         .allowed
         .get(id)
         .cloned()
-        .ok_or("Media was not approved")?
+        .ok_or("Media was not approved")?;
+        (expected, authority_epoch())
     };
     let state = app.state::<AppState>();
     let shot = lock(&state.db)
@@ -165,11 +175,12 @@ pub(super) fn upload(app: &AppHandle, session: &str, id: &str) -> Result<CloudCo
         .map(str::to_owned)
         .ok_or("Unsupported Cloud media filename")?;
     let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
-    let info = gallery_helpers::begin_confirmed_share(path, source)?;
+    let info = gallery_helpers::begin_confirmed_share(path, source, Some(epoch))?;
     let valid =
         info.sha256 == expected && lock(&state.db).check_media_digest(id, &info.sha256).is_ok();
     let mut slot = lock(&SESSION);
     if !valid
+        || authority_epoch() != epoch
         || slot
             .as_ref()
             .is_none_or(|value| approved(value, session).is_err())
@@ -272,6 +283,8 @@ pub(super) fn revoke_all() {
     if let Some(previous) = slot.take() {
         revoke(previous);
     }
+    // Standalone Cloud uploads need not belong to a copy session either.
+    gallery_helpers::revoke_cloud_share();
     // The standalone Cloud download shares the same native sink but need
     // not have a Cloud copy session. Revoke it under the same lock order.
     crate::update_download::cloud_abort_all();

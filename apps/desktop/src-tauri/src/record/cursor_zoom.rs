@@ -130,6 +130,52 @@ mod tests {
         assert_eq!(source.last(), Some(&255));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn native_windows_mp4_roundtrip_contains_zoomed_pixels() {
+        use super::super::mp4::{decode_mp4_preview, MfSession, Mp4Encoder};
+
+        let dir = tempfile::tempdir().unwrap();
+        let _session = MfSession::start().expect("Media Foundation runtime");
+        let (width, height) = (128_u32, 96_u32);
+        let mut source = vec![255_u8; (width * height * 4) as usize];
+        for y in 0..height / 2 {
+            for x in 0..width / 2 {
+                let index = ((y * width + x) * 4) as usize;
+                source[index..index + 4].copy_from_slice(&[0, 0, 0, 255]);
+            }
+        }
+        let mut zoomed = vec![0; source.len()];
+        zoom2x(&source, &mut zoomed, width, height, (0, 0)).unwrap();
+
+        // Use the production encoder and source reader, not a canvas preview.
+        // Compare both saved files after finalization. H.264 is lossy.
+        for (name, pixels, expected_light_corner) in [
+            ("original.mp4", &source, true),
+            ("zoomed.mp4", &zoomed, false),
+        ] {
+            let path = dir.path().join(name);
+            let mut encoder = Mp4Encoder::new(&path, width, height, 30, 100, None).unwrap();
+            for frame in 0..30_i64 {
+                let pts = frame * 10_000_000 / 30;
+                let end = (frame + 1) * 10_000_000 / 30;
+                encoder.write(pixels, pts, end - pts).unwrap();
+            }
+            encoder.finish().unwrap();
+            drop(encoder);
+            let encoded = std::fs::read(path).unwrap();
+            let decoded = decode_mp4_preview(&encoded).unwrap();
+            assert_eq!(decoded.dimensions(), (width, height));
+            assert!(decoded.get_pixel(8, 8).0[..3].iter().all(|&v| v < 40));
+            let corner = &decoded.get_pixel(width - 9, height - 9).0[..3];
+            if expected_light_corner {
+                assert!(corner.iter().all(|&v| v > 210));
+            } else {
+                assert!(corner.iter().all(|&v| v < 40));
+            }
+        }
+    }
+
     #[test]
     fn cursor_zoom_clamps_edges_and_preserves_output_dimensions() {
         let source: Vec<u8> = (0..16).flat_map(|i| [i, i, i, 255]).collect();
