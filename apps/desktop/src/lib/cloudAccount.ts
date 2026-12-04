@@ -17,7 +17,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|"device_profile_update"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa"|"device_profile_update"|"device_email_change_start"|"device_email_change_finish"|CloudSecurityAction,token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -213,6 +213,16 @@ export async function updateCloudDisplayName(token:string,displayName:string,pas
   if(!validCloudSecret(token)||!validCloudDisplayName(displayName)||!validCloudPassword(password)||mfa!==""&&!validMfaCode(mfa))throw new Error("Invalid profile proof");
   const result=await cloudAccountRequest("device_profile_update",token,{displayName,password,mfa},signal,transport);
   if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Profile change not confirmed");
+}
+export async function startCloudEmailChange(token:string,email:string,password:string,mfa:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!validCloudSecret(token)||!email||email.length>254||!validCloudPassword(password)||mfa!==""&&!validMfaCode(mfa))throw new Error("Invalid email change proof");
+  const result=await cloudAccountRequest("device_email_change_start",token,{email,password,mfa},signal,transport);
+  if(result.sent!==true||Object.keys(result).length!==1)throw new Error("Email delivery not confirmed");
+}
+export async function finishCloudEmailChange(token:string,oldCode:string,newCode:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!validCloudSecret(token)||!validCloudSecret(oldCode)||!validCloudSecret(newCode)||oldCode===newCode)throw new Error("Invalid email change proof");
+  const result=await cloudAccountRequest("device_email_change_finish",token,{oldCode,newCode},signal,transport);
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Email change not confirmed");
 }
 export async function cloudAccountId(token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
   return (await cloudAccountStatus(token,signal,transport)).account;

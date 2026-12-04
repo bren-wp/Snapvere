@@ -3,6 +3,7 @@ import {useState} from "react";
 import {cloudAccountProfile,updateCloudDisplayName,validCloudDisplayName,validCloudPassword,validMfaCode,type CloudAccountProfile} from "../../lib/cloudAccount";
 import type {CloudAccountSection} from "../../lib/cloudAuthCopy";
 import type {Language} from "../../lib/i18n";
+import CloudEmailChange from "./CloudEmailChange";
 import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 const profileCopy:Record<Language,readonly [string,string]>={en:["Display name","Save profile"],hr:["Ime za prikaz","Spremi profil"],de:["Anzeigename","Profil speichern"],es:["Nombre visible","Guardar perfil"],fr:["Nom affiché","Enregistrer le profil"],it:["Nome visualizzato","Salva profilo"],pt:["Nome de apresentação","Guardar perfil"],nl:["Weergavenaam","Profiel opslaan"],pl:["Nazwa wyświetlana","Zapisz profil"],cs:["Zobrazované jméno","Uložit profil"],sk:["Zobrazované meno","Uložiť profil"],sl:["Prikazno ime","Shrani profil"]};
 const labels:Record<Language,readonly [string,string,string,string,string,string,string,string,string,string,string,string,string,string]>={
@@ -19,7 +20,7 @@ const labels:Record<Language,readonly [string,string,string,string,string,string
  sk:["Obnoviť údaje účtu","E-mail","Neoverené","Overené dňa","Využité úložisko","Limit úložiska","Nahrávanie povolené","Prepojené predplatné","Dvojfaktorové overenie","Obnovenie účtu","Prijatá verzia pravidiel","Prijaté dňa","Bez zaznamenaného prijatia","Áno / Nie"],
  sl:["Osveži podatke računa","E-pošta","Ni potrjena","Potrjeno dne","Porabljena shramba","Omejitev shrambe","Nalaganje dovoljeno","Povezana naročnina","Dvofaktorsko preverjanje","Obnovitev računa","Sprejeta različica pravilnika","Sprejeto dne","Ni zapisa o sprejetju","Da / Ne"]
 };
-export default function CloudAccountOverview({language,mode,token,accountId,deviceSession,disabled,execute}:{language:Language;mode:CloudAccountSection;token:string;accountId:string;deviceSession:boolean;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>}){
+export default function CloudAccountOverview({language,mode,token,accountId,deviceSession,disabled,execute,onSessionInvalidated}:{language:Language;mode:CloudAccountSection;token:string;accountId:string;deviceSession:boolean;disabled:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;onSessionInvalidated:()=>void}){
  const [load,email,unverified,verified,used,quota,uploads,subscription,mfa,recovery,policy,accepted,noConsent,booleanCopy]=labels[language];
  const [profile,setProfile]=useState<CloudAccountProfile|null>(null);
  const [name,setName]=useState(""),[password,setPassword]=useState(""),[factor,setFactor]=useState("");
@@ -60,5 +61,6 @@ export default function CloudAccountOverview({language,mode,token,accountId,devi
       <button className="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50" disabled={!validCloudDisplayName(name.trim())||name.trim()===profile.displayName||!validCloudPassword(password)||profile.mfaEnabled&&!validMfaCode(factor.trim())}>{saveLabel}</button>
      </fieldset>
    </form>}
+   {mode==="profile"&&deviceSession&&profile?.email&&<CloudEmailChange key={profile.email} language={language} token={token} email={profile.email} mfaEnabled={profile.mfaEnabled} disabled={disabled} execute={execute} onSessionInvalidated={onSessionInvalidated}/>}
  </section>;
 }

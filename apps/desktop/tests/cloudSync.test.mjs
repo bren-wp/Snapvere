@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName,startCloudEmailChange,finishCloudEmailChange} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -460,4 +460,19 @@ test("Display name updates are bounded, reauthenticated and reject unsafe charac
    assert.match(url,/action=device_profile_update$/);assert.equal(options.headers.Authorization,"Bearer "+token);assert.deepEqual(JSON.parse(options.body),{displayName:"Željka Test",password:"valid test password",mfa:"123456"});
    return new Response(JSON.stringify({updated:true}),{headers:{"Content-Type":"application/json"}});
  });
+});
+
+test("Email changes require two distinct mailbox proofs and never return a primary credential",async()=>{
+ const token="a".repeat(64),signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ await startCloudEmailChange(token,"next@example.invalid","valid test password","123456",signal,async(url,options)=>{
+   assert.match(url,/device_email_change_start$/);assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.deepEqual(JSON.parse(options.body),{email:"next@example.invalid",password:"valid test password",mfa:"123456"});return response({sent:true});
+ });
+ const oldCode="b".repeat(64),newCode="c".repeat(64);
+ await finishCloudEmailChange(token,oldCode,newCode,signal,async(url,options)=>{
+   assert.match(url,/device_email_change_finish$/);assert.deepEqual(JSON.parse(options.body),{oldCode,newCode});return response({updated:true});
+ });
+ await assert.rejects(finishCloudEmailChange(token,oldCode,oldCode,signal),/Invalid email change proof/);
+ await assert.rejects(finishCloudEmailChange(token,oldCode,newCode,signal,async()=>response({updated:true,token})),/Email change not confirmed/);
 });
