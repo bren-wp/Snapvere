@@ -340,3 +340,9 @@ Existing DXGI/Media Foundation, GIF and optional Wayland/PipeWire/GStreamer path
 
 ## Phase 3/10 — media manager continuation (PR #80)
 Native PNG/JPEG picker/drop now uses an anonymous private snapshot, streaming SHA-256 exact copy, seekable decode, and the existing journaled UUID registration. PNG cap 1 GiB, JPEG remains 200 MiB, decoded safety limits retained. Disk preflight 2x input + 64 MiB; no source mutation. GIF/WebP/MP4 remain bounded. Added native regressions for original bytes and corrupt PNG. Full acceptance, large actual mixed-library profiling, and complete option matrix remain open; see docs/AUDIT-2026-12-04-media-manager-phase3.md. Earlier phase gates unchanged.
+
+### Phase 4/10 — Editor implementation checkpoint
+
+- Image editor: explicit source-bound editable project snapshots, custom colors, distinct pixelation/redaction labels and no-clobber Save As implemented. Validate browser canvas project round-trip, native filesystem collision and flattened export in CI before acceptance.
+- Remaining: native project database and recovery/portable project format, object transforms and grouping, image transforms and effects, actual Windows/Linux video decoding/edit/render pipeline with bounded streaming, cancellation and codec/license review, real exported-media pixel/frame/audio acceptance. Existing player review controls are not a completed native video editor.
+- All Phase 1–3 gates remain mandatory; no production release claimed.

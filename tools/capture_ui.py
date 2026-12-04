@@ -838,7 +838,7 @@ with sync_playwright() as p:
     tools = editor.get_by_role("group", name="Annotation tools")
     assert tools.get_by_role("button").count() == 11
     for name in ("Select", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
-                 "Pen", "Marker", "Blur / redact", "Opaque redaction", "Text"):
+                 "Pen", "Marker", "Pixelation (not secure redaction)", "Opaque redaction", "Text"):
         assert tools.get_by_role("button", name=name, exact=True).is_visible()
     assert editor.get_by_role("complementary", name="Layers").is_visible()
     assert editor.get_by_role("group", name="Annotation colors").get_by_role("button").count() == 7
@@ -847,6 +847,33 @@ with sync_playwright() as p:
         "Editor overflows horizontally"
     )
     english_screenshot(editor, path=str(OUTPUT / "editor.png"))
+    # Exercise the actual canvas, not just mocked draw calls. The project keeps
+    # annotations editable but does not embed the original or a preview.
+    canvas = editor.locator("canvas")
+    box = canvas.bounding_box()
+    assert box is not None
+    tools.get_by_role("button", name="Opaque redaction").click()
+    editor.mouse.move(box["x"] + box["width"] * .20, box["y"] + box["height"] * .20)
+    editor.mouse.down()
+    editor.mouse.move(box["x"] + box["width"] * .45, box["y"] + box["height"] * .45, steps=4)
+    editor.mouse.up()
+    pixel = """() => {
+      const c = document.querySelector('canvas');
+      return Array.from(c.getContext('2d').getImageData(Math.floor(c.width*.3), Math.floor(c.height*.3), 1, 1).data);
+    }"""
+    editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
+    editor.get_by_role("button", name="Save project").click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    editor.reload(wait_until="networkidle")
+    editor.get_by_role("button", name="Open project").wait_for()
+    editor.wait_for_function("() => !Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Open project')?.disabled && document.querySelector('canvas')?.width >= 900")
+    editor.get_by_role("button", name="Open project").click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert editor.evaluate(pixel) == [0, 0, 0, 255], "Reopened project lost opaque redaction"
+    editor.keyboard.press("Control+z")
+    editor.keyboard.press("Control+y")
+    editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
+    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.')).forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},

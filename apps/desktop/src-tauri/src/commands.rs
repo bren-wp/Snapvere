@@ -1556,20 +1556,9 @@ pub async fn save_image_as(
         let img = decode_editor_png(&base64_png)?;
         let out = capture::encode(&img, selected_format, quality).map_err(estr)?;
 
-        // Complete the image beside its destination before replacing it. Failed
-        // writes leave any previously exported image intact.
-        let parent = target.parent().ok_or("Invalid export destination")?;
-        let staged = parent.join(format!(".snapvere-export-{}.tmp", Uuid::new_v4()));
-        write_new_capture(&staged, &out)?;
-        if let Err(error) = fs::rename(&staged, &target) {
-            if let Err(cleanup) = fs::remove_file(&staged) {
-                log(&format!(
-                    "failed to remove staged export {}: {cleanup}",
-                    staged.display()
-                ));
-            }
-            return Err(format!("Could not finalize exported image: {error}"));
-        }
+        // A Save As target may be the original or another user's existing file.
+        // Publish only a new file, using the same no-clobber primitive as batch export.
+        pro_batch::publish_exclusively(&target, |writer| writer.write_all(&out).map_err(estr))?;
         Ok(true)
     })
     .await

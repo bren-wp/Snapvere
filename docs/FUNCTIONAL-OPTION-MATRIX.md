@@ -279,3 +279,14 @@ Isolated local benchmark (Python/Pillow/FFmpeg and SQLite 3.46.1, temporary test
 | Paginated duplicate results | MediaActionsDialog, advanceDuplicateProgress | duplicateProgress.test.mjs | Cumulative counts and unavailable warnings persist; bounded current-page list; CI pending |
 
 No duplicate deletion, schema migration or new dependency. Cursor is scope-bound, not an authenticated one-use token. Full-library duplicate group browsing, background scanning, physical native acceptance and recovery UI remain open.
+
+### Phase 4/10 — Non-destructive image project and export repair
+
+| Option | Handler | Evidence | Acceptance |
+|---|---|---|---|
+| Save / Open project | Editor.handleProject, editorProject.ts | editorProject.test.mjs, capture_ui.py canvas save/reload/open regression | Version 1 explicit local webview persistence, bound to path and decoded original pixels; CI pending |
+| Color picker | Editor native color input | rendered editor preview; full native interaction pending | Implemented custom annotation color |
+| Pixelation / opaque redaction | Editor, renderEditorLayers | editorLayers.test.mjs, capture_ui.py actual opaque pixel test | Separate labels; zero-area mask not committed; native export acceptance pending |
+| Save As | commands::save_image_as, pro_batch::publish_exclusively | existing staged_inode_has_no_name_and_collision_never_replaces_user_data / source_overwrite_is_rejected_and_only_whitelisted_media_exports | No overwrite, including original path; native CI pending |
+
+Project snapshots store bounded editable layer JSON only (one explicitly saved snapshot per source in local webview storage). No image bytes, thumbnails, or server sync. This is not a portable native project database or a backup; a moved/modified source, webview data reset, quota or incompatible pixel decode can prevent reopening. No encryption or cross-window transaction claim. Full native video editing, image transforms, handles/grouping, native project store and actual exported-media acceptance remain open. No new dependencies or data migration.
