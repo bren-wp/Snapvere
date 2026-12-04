@@ -7,6 +7,7 @@
 #include <wchar.h>
 #include <stdint.h>
 #include "update_version.h"
+#include "windows_update_process.h"
 
 #define PATH_CAP 32768
 #define PAYLOAD_ID 201
@@ -122,22 +123,8 @@ static BOOL installation(uint64_t *old, uint64_t *target) {
 
 /* Fail closed on process inventory failure; never terminate another process. */
 static BOOL app_running(void) {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
-    PROCESSENTRY32W entry = {0};
-    BOOL running = TRUE;
-    if (snapshot == INVALID_HANDLE_VALUE) return TRUE;
-    entry.dwSize = sizeof(entry);
-    if (Process32FirstW(snapshot,&entry)) {
-        running = FALSE;
-        do {
-            if (_wcsicmp(entry.szExeFile,L"snapvere.exe")==0) {
-                running = TRUE;
-                break;
-            }
-        } while (Process32NextW(snapshot,&entry));
-    }
-    CloseHandle(snapshot);
-    return running;
+    return snapvere_app_running(CreateToolhelp32Snapshot, Process32FirstW,
+        Process32NextW, GetLastError, CloseHandle);
 }
 
 static BOOL extract_payload(void) {

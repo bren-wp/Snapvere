@@ -93,6 +93,8 @@ jobs:
           name: Snapvere-structural-clone-review
           path: audit-evidence/*.json
           if-no-files-found: error
+      - name: Enforce PHP Cloud entrypoint and browser asset reachability
+        run: python tools/check_cloud_modules.py
       - name: Enforce production-only TypeScript module reachability
         working-directory: apps/desktop
         run: node ../../tools/check_dead_code.mjs
@@ -257,6 +259,9 @@ jobs:
       - name: Install locked dependencies without lifecycle hooks
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run frontend unit tests on Windows before packaging
+        working-directory: apps/desktop
+        run: npm run lint && npm run test:unit
       - name: Build frontend for Tauri
         working-directory: apps/desktop
         run: npm run build

@@ -16,8 +16,15 @@ PATTERNS = {
     "React HTML injection": re.compile(r"\bdangerouslySetInnerHTML\b"),
     "document.write": re.compile(r"\bdocument\.write\s*\("),
 }
+DEPLOY = ROOT / "deploy"
+assert DEPLOY.is_dir(), "Missing shared-host deployment sources"
+cloud_scripts = set((DEPLOY / "snpv.re/cloud").glob("*.js"))
+assert {p.name for p in cloud_scripts} >= {"cloud.js", "forgot.js", "register.js", "shared.js"}, (
+    "Cloud browser security scan coverage dropped"
+)
 count = 0
-for base, extensions in ((SITE, {".js", ".mjs"}), (APP, {".ts", ".tsx"}), (ROOT / "snpv.re", {".js", ".mjs"})):
+for base, extensions in ((SITE, {".js", ".mjs"}), (APP, {".ts", ".tsx", ".js", ".mjs"}),
+                         (ROOT / "snpv.re", {".js", ".mjs"}), (DEPLOY, {".js", ".mjs"})):
     # Include the actual shared browser protocol imported into the desktop.
     # Server modules are scanned too; none should use DOM injection or eval.
     for path in sorted(base.rglob("*")):

@@ -1,0 +1,64 @@
+// Snapvere by Brendigo - deterministic native updater inventory regression.
+#define WIN32_LEAN_AND_MEAN
+#include "windows_update_process.h"
+#include <stdio.h>
+
+enum Scenario { SNAPSHOT_FAILED, FIRST_FAILED, NEXT_FAILED, ABSENT,
+    FOUND_FIRST, FOUND_LATER, CLOSE_FAILED };
+static enum Scenario scenario;
+static unsigned close_calls, next_calls;
+static HANDLE handle(void) { return (HANDLE)(INT_PTR)42; }
+
+static HANDLE WINAPI fake_snapshot(DWORD flags, DWORD pid) {
+    if (flags != TH32CS_SNAPPROCESS || pid != 0 || scenario == SNAPSHOT_FAILED)
+        return INVALID_HANDLE_VALUE;
+    return handle();
+}
+static BOOL WINAPI fake_first(HANDLE h, LPPROCESSENTRY32W entry) {
+    if (h != handle() || entry->dwSize != sizeof(*entry) || scenario == FIRST_FAILED)
+        return FALSE;
+    wcscpy_s(entry->szExeFile, MAX_PATH,
+        scenario == FOUND_FIRST ? L"SNAPVERE.EXE" : L"other.exe");
+    return TRUE;
+}
+static BOOL WINAPI fake_next(HANDLE h, LPPROCESSENTRY32W entry) {
+    if (h != handle()) return FALSE;
+    ++next_calls;
+    if (scenario == FOUND_LATER && next_calls == 1) {
+        wcscpy_s(entry->szExeFile, MAX_PATH, L"snapvere.exe");
+        return TRUE;
+    }
+    return FALSE;
+}
+static DWORD WINAPI fake_error(void) {
+    return scenario == NEXT_FAILED ? ERROR_ACCESS_DENIED : ERROR_NO_MORE_FILES;
+}
+static BOOL WINAPI fake_close(HANDLE h) {
+    ++close_calls;
+    return h == handle() && scenario != CLOSE_FAILED;
+}
+
+int main(void) {
+    const struct { enum Scenario value; BOOL expected; unsigned closes, nexts; } cases[] = {
+        {SNAPSHOT_FAILED, TRUE, 0, 0},
+        {FIRST_FAILED, TRUE, 1, 0},
+        {NEXT_FAILED, TRUE, 1, 1},
+        {ABSENT, FALSE, 1, 1},
+        {FOUND_FIRST, TRUE, 1, 0},
+        {FOUND_LATER, TRUE, 1, 1},
+        {CLOSE_FAILED, TRUE, 1, 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        scenario = cases[i].value;
+        close_calls = next_calls = 0;
+        BOOL result = snapvere_app_running(fake_snapshot, fake_first, fake_next,
+            fake_error, fake_close);
+        if (result != cases[i].expected || close_calls != cases[i].closes ||
+            next_calls != cases[i].nexts) {
+            fprintf(stderr, "Process inventory case %zu failed\n", i);
+            return 1;
+        }
+    }
+    puts("Windows updater process inventory: 7/7 cases passed");
+    return 0;
+}
