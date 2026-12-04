@@ -75,7 +75,12 @@ pub(super) fn run(
     // MF sesija mora živjeti dulje od enkodera (Drop redoslijed je obrnut od deklaracije).
     #[cfg(windows)]
     let _mf = if matches!(opts.format, RecordFormat::Mp4) {
-        Some(mp4::MfSession::start()?)
+        let session = mp4::MfSession::start()?;
+        match mp4::hardware_h264_candidates() {
+            Ok(count) => log(&format!("Registered hardware H.264 candidates: {count}")),
+            Err(error) => log(&format!("Hardware H.264 inventory unavailable: {error}")),
+        }
+        Some(session)
     } else {
         None
     };

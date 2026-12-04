@@ -298,9 +298,20 @@ impl DxgiGrabber {
             return Err("Invalid DXGI mapped frame layout".into());
         }
 
-        for y in 0..h {
-            let src_row = std::slice::from_raw_parts(base.add(y * pitch), row_bytes);
-            self.buf[y * dst_pitch..y * dst_pitch + row_bytes].copy_from_slice(src_row);
+        // A tightly packed staging texture needs one checked copy. Padded
+        // GPU rows retain the existing row-wise path; never expose padding.
+        if pitch == row_bytes {
+            let bytes = row_bytes * h;
+            if self.buf.len() != bytes {
+                return Err("Invalid DXGI destination frame length".into());
+            }
+            self.buf
+                .copy_from_slice(std::slice::from_raw_parts(base, bytes));
+        } else {
+            for y in 0..h {
+                let src_row = std::slice::from_raw_parts(base.add(y * pitch), row_bytes);
+                self.buf[y * dst_pitch..y * dst_pitch + row_bytes].copy_from_slice(src_row);
+            }
         }
 
         Ok(())
