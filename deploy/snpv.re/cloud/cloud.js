@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 "use strict";
-let token = "", busy = false, generation = 0;
+let token = "", busy = false, generation = 0, deviceSession = false;
 const el = id => document.getElementById(id);
 const status = message => { el("status").textContent = message; };
 const bytes = value => new Intl.NumberFormat("en", {maximumFractionDigits:2}).format(value / 1048576) + " MiB";
@@ -36,7 +36,10 @@ async function refresh(expected = generation) {
   el("account-status").textContent = "Account " + account.account + " · " +
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
-  el("recovery-settings").hidden = !account.managed;
+  deviceSession=account.deviceSession===true;
+  el("auth-options").hidden=true;
+  el("rotate-panel").hidden=deviceSession||!account.managed;
+  el("recovery-settings").hidden = deviceSession||!account.managed;
   el("recovery-state").textContent = account.recoveryEnabled ? "Recovery code configured." : "No recovery code configured.";
   el("recovery-previous").hidden = !account.recoveryEnabled;
   el("recovery-previous-label").hidden = !account.recoveryEnabled;
@@ -46,7 +49,7 @@ async function refresh(expected = generation) {
   el("mfa-begin").hidden=account.mfaEnabled || !account.mfaAvailable;
   el("mfa-disable").hidden=!account.mfaEnabled;
   if(account.mfaEnabled)clearMfaSetup();
-  el("identity-settings").hidden = !account.managed;
+  el("identity-settings").hidden = deviceSession||!account.managed;
   el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
   el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
   el("identity-verify").hidden = account.emailVerified || !account.emailPending;
@@ -102,7 +105,8 @@ async function refresh(expected = generation) {
       if (!confirm("Delete this cloud file? Your local files are not changed.")) return;
       void run(async () => { await request("delete", {method:"DELETE"}, file.id); await refresh(); status("Cloud file deleted."); });
     });
-    row.append(name, details, download, remove);
+    row.append(name, details, download);
+    if (!account.deviceSession) row.append(remove);
     if (!account.deviceSession) {
       const trashButton=document.createElement("button"); trashButton.textContent="Move to Trash";
       trashButton.addEventListener("click",()=>void run(async()=>{
@@ -130,12 +134,13 @@ el("login").addEventListener("submit", event => {
     try { await refresh(); status("Connected."); } catch (error) { token = ""; throw error; }
   });
 });
-el("disconnect").addEventListener("click", () => {
-  if (busy) { status("Complete the active operation before disconnecting."); return; }
+el("disconnect").addEventListener("click", () => void run(async()=>{
+  if(deviceSession) await request("session_logout",{method:"POST"});
+  deviceSession=false;el("auth-options").hidden=false;resetDeviceLogin();
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
   clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
-});
+}));
 el("account-export").addEventListener("click",()=>void run(async()=>{
   const data=await (await request("account_export")).json();
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -308,3 +313,17 @@ el("mfa-disable").addEventListener("submit",event=>{
     await mfaRequest("mfa_disable",{password,mfa});await refresh();status("Two-factor authentication disabled. Previous device sessions revoked.");
   });
 });
+
+let pendingDevice=null;
+function resetDeviceLogin(){pendingDevice=null;el("device-login").reset();el("device-mfa").reset();el("device-login").hidden=false;el("device-mfa").hidden=true;}
+async function publicCloudRequest(action,body){const response=await fetch("api.php?action="+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("Sign-in could not be completed. Check your credentials or try again later.");return response.json();}
+async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){try{await request("session_logout",{method:"POST"});}catch{}token="";deviceSession=false;el("auth-options").hidden=false;el("library").hidden=true;resetDeviceLogin();throw error;}}
+el("device-login").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ const email=el("device-email").value,password=el("device-password").value,next=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
+ el("device-password").value="";
+ const data=await publicCloudRequest("email_device_login",{email,password,token:next});
+ if(data.mfaRequired===true&&/^[a-f0-9]{64}$/.test(data.challenge)){pendingDevice={email,token:next,challenge:data.challenge};el("device-login").hidden=true;el("device-mfa").hidden=false;el("device-code").focus();status("Enter your verification code.");return;}
+ if(data.updated!==true)throw Error("Sign-in was not confirmed.");await finishDeviceLogin(next);
+});});
+el("device-mfa").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{if(!pendingDevice)throw Error("Start sign-in again.");const code=el("device-code").value.trim();el("device-code").value="";const data=await publicCloudRequest("email_device_mfa",{...pendingDevice,mfa:code});if(data.updated!==true)throw Error("Sign-in was not confirmed.");await finishDeviceLogin(pendingDevice.token);});});
+el("device-cancel").addEventListener("click",()=>{if(busy)return;resetDeviceLogin();status("Sign-in cancelled.");});

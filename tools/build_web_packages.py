@@ -75,6 +75,7 @@ def build(release, out, assets_dir=None):
         share_files.update({"viewer.html":ROOT/"snpv.re/index.html",
                             "share.css":ROOT/"snpv.re/share.css",
                             "share.js":ROOT/"snpv.re/share.js",
+                            "share-history.js":ROOT/"snpv.re/share-history.js",
                             "direct.html":ROOT/"snpv.re/direct.html",
                             "direct.mjs":ROOT/"snpv.re/direct.mjs",
                             "direct.css":ROOT/"snpv.re/direct.css",

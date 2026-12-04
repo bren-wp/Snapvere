@@ -33,6 +33,7 @@ const assets = new Map([
  ["/fonts/inter-latin.woff2",[join(site,"fonts/inter-latin.woff2"),"font/woff2"]],
  ["/favicon.svg",[join(site,"favicon.svg"),"image/svg+xml"]],
  ["/share.css",[join(here,"share.css"),"text/css"]],
+ ["/share-history.js",[join(here,"share-history.js"),"text/javascript"]],
  ["/share.js",[join(here,"share.js"),"text/javascript"]],
  ["/direct",[join(here,"direct.html"),"text/html; charset=utf-8"]],
  ["/direct.mjs",[join(here,"direct.mjs"),"text/javascript"]],

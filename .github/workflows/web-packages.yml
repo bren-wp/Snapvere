@@ -57,11 +57,13 @@ jobs:
           python tools/test_cloud.py
           python tools/test_email_recovery.py
           php tools/test_cloud_billing.php
-          node --test snpv.re/direct.test.mjs
+          node --test snpv.re/direct.test.mjs snpv.re/share-history.test.mjs
 
           python tools/test_update_site.py
           python tools/check_website.py
           node --check deploy/snpv.re/cloud/register.js
+          node --check deploy/snpv.re/cloud/cloud.js
+          node --check snpv.re/share.js
           unzip -t web-packages/snapvere.com-English.zip
           python tools/test_official_package.py web-packages/snapvere.com-English.zip "$RUNNER_TEMP/snapvere-release.json"
           unzip -t web-packages/snpv.re-English.zip
