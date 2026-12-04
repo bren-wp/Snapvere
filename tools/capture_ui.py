@@ -442,7 +442,7 @@ with sync_playwright() as p:
     cloud.get_by_label("Password", exact=True).fill("isolated preview password")
     cloud.get_by_role("button", name="Sign in", exact=True).click()
     cloud.get_by_role("heading", name="Two-factor authentication", exact=True).wait_for()
-    cloud.get_by_label("Verification code", exact=True).wait_for()
+    cloud.get_by_label("Authenticator or recovery code", exact=True).wait_for()
     assert cloud.get_by_label("Password", exact=True).count() == 0
     assert cloud.get_by_label("Account ID", exact=True).count() == 0
     assert len(sent_login) == 1
@@ -450,7 +450,7 @@ with sync_playwright() as p:
     cloud.wait_for(state="hidden")
     sign_in.click()
     cloud.get_by_label("Password", exact=True).wait_for()
-    assert cloud.get_by_label("Verification code", exact=True).count() == 0
+    assert cloud.get_by_label("Authenticator or recovery code", exact=True).count() == 0
     cloud.get_by_role("button", name="Close", exact=True).click()
     cloud.wait_for(state="hidden")
     page.unroute("https://snpv.re/cloud/api.php?action=email_device_login")
