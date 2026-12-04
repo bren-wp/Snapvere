@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import {useEffect,useState} from "react";
 import {cloudRememberTitle,cloudMfaTitle,cloudLegacyLoginTitle,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
-import CloudPasswordRecovery from "./CloudPasswordRecovery";
+import CloudPasswordRecovery, {LegacyCloudPasswordRecovery} from "./CloudPasswordRecovery";
 import CloudRegistration from "./CloudRegistration";
 import CloudBillingPanel from "./CloudBillingPanel";
 import CloudDevicesPanel from "./CloudDevicesPanel";
@@ -93,7 +93,8 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <button className={button} disabled={!validMfaCode(mfa.trim())}>{signIn}</button>
     </form>}
     {(mode==="register"||mode==="verify")&&<CloudRegistration mode={mode} onModeChange={onModeChange} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
-    {mode==="recovery"&&<CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
+    {(mode==="recovery"||mode==="reset"||mode==="reset-mfa")&&<CloudPasswordRecovery mode={mode} onModeChange={onModeChange} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
+    {mode==="legacy-reset"&&<LegacyCloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
     {mode==="legacy"&&<section aria-label={activate}><h3 className="font-medium">{activate}</h3>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{
        const invite=invitation.trim(),fresh=next;setInvitation("");

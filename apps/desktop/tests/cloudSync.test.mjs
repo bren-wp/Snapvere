@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -349,4 +349,20 @@ test("modern registration is bound to the exact server policy and opaque registr
  await assert.rejects(cloudRegistrationPolicy(signal,async()=>response({...policy,digest:"invalid"})),/Invalid registration policy/);
  await assert.rejects(cloudRegistrationStart(email,password,policy,signal,async()=>response({sent:true,registration:"invalid"})),/not confirmed/);
  await assert.rejects(cloudRegistrationFinish(email,password,policy,registration,code,code,signal,async()=>{throw new Error("Must not call transport");}),/Invalid registration proof/);
+});
+
+test("email recovery sends no account ID and requests MFA only from a verified reset response",async()=>{
+ const email="reset@example.invalid",password="new test recovery password",code="a".repeat(64),token="b".repeat(64),challenge="c".repeat(64),signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ await cloudEmailResetRequest(email,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_request"));assert.deepEqual(JSON.parse(options.body),{email});return response({sent:true});
+ });
+ assert.deepEqual(await cloudEmailResetFinish(email,code,password,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_finish"));assert.deepEqual(JSON.parse(options.body),{email,code,password,token});return response({mfaRequired:true,challenge});
+ }),{kind:"mfa",challenge});
+ await cloudEmailResetMfa(email,challenge,token,"123456",signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_mfa"));assert.deepEqual(JSON.parse(options.body),{email,challenge,token,mfa:"123456"});return response({updated:true});
+ });
+ await assert.rejects(cloudEmailResetFinish(email,code,password,code,signal,async()=>response({updated:true})),/Invalid recovery proof/);
+ await assert.rejects(cloudEmailResetFinish(email,code,password,token,signal,async()=>response({mfaRequired:true,challenge:"invalid"})),/Invalid recovery response/);
 });

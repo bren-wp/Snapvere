@@ -766,6 +766,48 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"8f"*32})
         assert json.loads(call("account",token="8f"*32))["deviceSession"]
         call("session_logout","POST","8f"*32)
+        # Email-only reset never exposes account identifiers. The verified
+        # mailbox and code authorize the change, with MFA if configured.
+        unknown_reset=identity_request("email_password_reset_request",{"email":"missing-reset@example.invalid"})
+        assert json.loads(unknown_reset)["sent"]
+        assert not list(storage.glob("test-mail-*.json"))
+        assert identity_request("email_password_reset_request",{"email":modern["email"]})==unknown_reset
+        modern_reset_mail,=storage.glob("test-mail-*.json")
+        modern_reset_code=json.loads(modern_reset_mail.read_text())["code"]
+        modern_reset_mail.unlink()
+        modern_reset={"email":modern["email"],"code":modern_reset_code,"password":"new modern reset password","token":"93"*32}
+        identity_request("email_password_reset_finish",dict(modern_reset,code="a"*64),expected=401)
+        identity_request("email_password_reset_finish",modern_reset)
+        call("list",token="90"*32,expected=401)
+        assert json.loads(call("account",token=modern_reset["token"]))["account"]==draft
+        identity_request("email_password_reset_finish",modern_reset,expected=401)
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"95"*32},expected=401)
+        identity_request("email_device_login",{"email":modern["email"],"password":modern_reset["password"],"token":"95"*32})
+        call("session_logout","POST","95"*32)
+        # Existing MFA account requires a second, separately bound challenge.
+        identity_request("email_password_reset_request",{"email":signup["email"]})
+        mfa_reset_mail,=storage.glob("test-mail-*.json")
+        mfa_reset_code=json.loads(mfa_reset_mail.read_text())["code"]
+        mfa_reset_mail.unlink()
+        mfa_reset={"email":signup["email"],"code":mfa_reset_code,"password":"new MFA reset password","token":"94"*32}
+        proof=json.loads(identity_request("email_password_reset_finish",mfa_reset))
+        assert proof["mfaRequired"] and "updated" not in proof and "account" not in proof
+        assert proof["challenge"] not in state_path.read_text() and mfa_reset["password"] not in state_path.read_text()
+        assert json.loads(call("account",token=registered))["account"]==signup["account"]
+        call("list",token=mfa_reset["token"],expected=401)
+        reset_factor={"email":signup["email"],"challenge":proof["challenge"],"token":mfa_reset["token"],"mfa":setup["codes"][1]}
+        identity_request("email_password_reset_mfa",dict(reset_factor,token="96"*32),expected=401)
+        identity_request("email_password_reset_mfa",dict(reset_factor,mfa="00000000000000000000000000000000"),expected=401)
+        identity_request("email_password_reset_mfa",reset_factor)
+        call("list",token=registered,expected=401)
+        assert json.loads(call("account",token=mfa_reset["token"]))["mfaEnabled"]
+        identity_request("email_password_reset_mfa",reset_factor,expected=401)
+        assert "emailResetChallenge" not in json.loads(state_path.read_text())
+        after_reset_login={"email":signup["email"],"password":mfa_reset["password"],"token":"96"*32}
+        post_reset_challenge=json.loads(identity_request("email_device_login",after_reset_login))
+        identity_request("email_device_mfa",{"email":signup["email"],"challenge":post_reset_challenge["challenge"],"token":"96"*32,"mfa":setup["codes"][2]})
+        call("session_logout","POST","96"*32)
     finally:
         server.terminate()
         server.wait(timeout=5)

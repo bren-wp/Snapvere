@@ -16,7 +16,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish"|"email_password_reset_request"|"email_password_reset_finish"|"email_password_reset_mfa",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -91,6 +91,25 @@ export async function cloudRegistrationFinish(email:string,password:string,polic
   if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Registration not confirmed");
 }
 
+export async function cloudEmailResetRequest(email:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!email||email.length>254)throw new Error("Invalid recovery request");
+  const result=await cloudAccountRequest("email_password_reset_request","",{email},signal,transport);
+  if(result.sent!==true||Object.keys(result).length!==1)throw new Error("Recovery not confirmed");
+}
+export async function cloudEmailResetFinish(email:string,code:string,password:string,token:string,signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudEmailLoginResult>{
+  if(!email||email.length>254||!validCloudSecret(code)||!validCloudSecret(token)||code===token||!validRegistrationPassword(password))
+    throw new Error("Invalid recovery proof");
+  const result=await cloudAccountRequest("email_password_reset_finish","",{email,code,password,token},signal,transport);
+  if(result.updated===true&&Object.keys(result).length===1)return {kind:"signed-in"};
+  if(result.mfaRequired===true&&typeof result.challenge==="string"&&validCloudSecret(result.challenge)&&Object.keys(result).length===2)
+    return {kind:"mfa",challenge:result.challenge};
+  throw new Error("Invalid recovery response");
+}
+export async function cloudEmailResetMfa(email:string,challenge:string,token:string,mfa:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!email||email.length>254||!validCloudSecret(challenge)||!validCloudSecret(token)||!validMfaCode(mfa))throw new Error("Invalid recovery challenge");
+  const result=await cloudAccountRequest("email_password_reset_mfa","",{email,challenge,token,mfa},signal,transport);
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Recovery not confirmed");
+}
 export async function cloudLinkChange(token:string,id:string,create:boolean,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string|null>{
   if(!validCloudSecret(token)||!validCloudAccount(id))throw new Error("Invalid media authorization");
   signal.throwIfAborted();

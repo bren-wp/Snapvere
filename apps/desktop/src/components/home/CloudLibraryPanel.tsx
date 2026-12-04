@@ -6,7 +6,7 @@ import type {Language} from "../../lib/i18n";
 import type {Screenshot} from "../../lib/types";
 import CloudCopySession from "./CloudCopySession";
 import CloudAccountPanel from "./CloudAccountPanel";
-import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudRememberFailure,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
+import {cloudAccountTitles,cloudAccountRecoveryTitle,cloudRegistrationTitle,cloudPasswordRecoveryTitle,cloudLegacyLoginTitle,cloudLegacyResetTitle,cloudRememberFailure,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
 import {cloudAccountStatus,cloudAccountChange,cloudLinkChange} from "../../lib/cloudAccount";
 import CloudMediaLinkPanel from "./CloudMediaLinkPanel";
 import CloudSessionMemory from "./CloudSessionMemory";
@@ -65,6 +65,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
       setMessage("");
       if(mode==="mfa")onModeChange("login");
       if(mode==="verify")onModeChange("register");
+      if(mode==="reset"||mode==="reset-mfa")onModeChange("recovery");
     }
   },[open,connected,mode,onModeChange]);
   useEffect(() => { onConnectedChange?.(connected); }, [connected, onConnectedChange]);
@@ -104,15 +105,15 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     : view==="login" ? [["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)]]
     : view==="register" ? [["login",signInTitle],["recovery",cloudPasswordRecoveryTitle(language)]]
     : view==="recovery" ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
-    : view==="legacy" ? [["login",signInTitle],["legacy-login",cloudLegacyLoginTitle(language)]]
-    : view==="legacy-login" ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
+    : view==="legacy" ? [["login",signInTitle],["legacy-login",cloudLegacyLoginTitle(language)],["legacy-reset",cloudLegacyResetTitle(language)]]
+    : (view==="legacy-login"||view==="legacy-reset") ? [["login",signInTitle],["legacy",cloudAccountRecoveryTitle(language)]]
     : [["login",signInTitle]];
   return <section className="snapvere-account-dialog-body" aria-busy={busy||syncRunning}>
     <nav className="snapvere-account-tabs" aria-label={accountTitle}>
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view==="verify"?"register":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved}/>}
     {((view==="login"&&open)||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}

@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import type {Language} from "./i18n";
-export type CloudWorkspaceMode="cloud"|"login"|"register"|"account"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify";
+export type CloudWorkspaceMode="cloud"|"login"|"register"|"account"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify"|"reset"|"reset-mfa"|"legacy-reset";
 const copy:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
  en:["Account","Sign in","Create account","Forgot password?","Account recovery","Two-factor authentication","Sign in with account ID","Remember me","Signed in, but this device could not be remembered."],
  hr:["Račun","Prijava","Izradi račun","Zaboravljena lozinka?","Oporavak računa","Dvofaktorska autentifikacija","Prijava pomoću ID-a računa","Zapamti me","Prijava je uspjela, ali uređaj nije moguće zapamtiti."],
@@ -26,3 +26,20 @@ export const cloudRememberFailure=(language:Language)=>copy[language][8];
 
 const verificationTitles:Record<Language,string>={en:"Verify email",hr:"Potvrdi e-mail",de:"E-Mail bestätigen",es:"Verificar correo",fr:"Vérifier l’e-mail",it:"Verifica email",pt:"Verificar e-mail",nl:"E-mail verifiëren",pl:"Zweryfikuj e-mail",cs:"Ověřit e-mail",sk:"Overiť e-mail",sl:"Potrdi e-pošto"};
 export const cloudVerifyTitle=(language:Language)=>verificationTitles[language];
+
+const resetTitles:Record<Language,readonly [string,string]>={
+ en:["Reset password","Reset with account ID"],
+ hr:["Resetiraj lozinku","Resetiranje pomoću ID-a računa"],
+ de:["Passwort zurücksetzen","Mit Konto-ID zurücksetzen"],
+ es:["Restablecer contraseña","Restablecer con ID de cuenta"],
+ fr:["Réinitialiser le mot de passe","Réinitialiser avec l’ID du compte"],
+ it:["Reimposta password","Reimposta con ID account"],
+ pt:["Repor palavra-passe","Repor com ID da conta"],
+ nl:["Wachtwoord herstellen","Herstellen met account-ID"],
+ pl:["Zresetuj hasło","Resetuj za pomocą ID konta"],
+ cs:["Obnovit heslo","Obnovit pomocí ID účtu"],
+ sk:["Obnoviť heslo","Obnoviť pomocou ID účtu"],
+ sl:["Ponastavi geslo","Ponastavi z ID-jem računa"]
+};
+export const cloudResetTitle=(language:Language)=>resetTitles[language][0];
+export const cloudLegacyResetTitle=(language:Language)=>resetTitles[language][1];

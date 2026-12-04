@@ -332,6 +332,7 @@ with sync_playwright() as p:
     english_screenshot(page, path=str(OUTPUT / "auth-registration.png"))
     cloud.get_by_role("button", name="Forgot password?", exact=True).click()
     cloud.get_by_role("button", name="Request code", exact=True).wait_for()
+    assert cloud.get_by_label("Account ID", exact=True).count() == 0
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
     cloud.get_by_role("button", name="Account recovery", exact=True).click()
     cloud.get_by_role("region", name="Access token", exact=True).get_by_label("Access token", exact=True).wait_for()
@@ -404,6 +405,28 @@ with sync_playwright() as p:
     cloud.wait_for(state="hidden")
     page.unroute("https://snpv.re/cloud/api.php?action=registration_policy")
     page.unroute("https://snpv.re/cloud/api.php?action=email_registration_start")
+    page.route("https://snpv.re/cloud/api.php?action=email_password_reset_request",lambda route:route.fulfill(status=200,json={"sent":True}))
+    def reset_response(route):
+        assert set(route.request.post_data_json)=={"email","code","password","token"}
+        route.fulfill(status=200,json={"mfaRequired":True,"challenge":"e"*64})
+    page.route("https://snpv.re/cloud/api.php?action=email_password_reset_finish",reset_response)
+    sign_in.click()
+    cloud.get_by_role("button",name="Forgot password?",exact=True).click()
+    cloud.get_by_label("Verified email",exact=True).fill("preview@example.invalid")
+    cloud.get_by_role("button",name="Request code",exact=True).click()
+    cloud.get_by_role("heading",name="Reset password",exact=True).wait_for()
+    cloud.get_by_label("Recovery code from email",exact=True).fill("f"*64)
+    cloud.get_by_label("New password",exact=True).fill("isolated reset password")
+    cloud.get_by_label("Confirm password",exact=True).fill("isolated reset password")
+    cloud.get_by_role("button",name="Reset password",exact=True).click()
+    cloud.get_by_role("heading",name="Two-factor authentication",exact=True).wait_for()
+    cloud.get_by_label("Verification code",exact=True).wait_for()
+    assert cloud.get_by_label("New password",exact=True).count()==0
+    assert cloud.get_by_label("Account ID",exact=True).count()==0
+    page.keyboard.press("Escape")
+    cloud.wait_for(state="hidden")
+    page.unroute("https://snpv.re/cloud/api.php?action=email_password_reset_request")
+    page.unroute("https://snpv.re/cloud/api.php?action=email_password_reset_finish")
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3

@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 // Reset only an already verified mailbox. Request responses do not confirm
 // account existence or delivery. Account lock serializes reset/rotation.
-function cloud_reset_account(string $root,array $body): ?array {
+function cloud_reset_account(string $root,array $body,bool $modern=false): ?array {
     $id=$body['account'] ?? '';
     $email=cloud_identity_email($body['email'] ?? null);
+    if ($modern) {
+        $index=cloud_email_index_required($root);
+        cloud_email_rate($index,$email,'reset');
+        return cloud_email_account($root,$index,$email);
+    }
     if (!is_string($id) || !cloud_id($id)) cloud_reply(400,['error'=>'Invalid account ID']);
     $dir=$root.'/account-'.$id;
     if (is_link($dir) || !is_dir($dir) || (fileperms($dir)&0077)!==0) return null;
@@ -20,10 +25,10 @@ function cloud_reset_account(string $root,array $body): ?array {
         || !hash_equals($identity['email'],$email)) return null;
     return ['id'=>$id,'dir'=>$dir,'state'=>$state,'lock'=>$lock];
 }
-function cloud_password_reset_request(string $root): never {
+function cloud_password_reset_request(string $root,bool $modern=false): never {
     $from=cloud_identity_mail_config();
     if ($from===null) cloud_reply(503,['error'=>'Email recovery unavailable']);
-    $context=cloud_reset_account($root,cloud_identity_body());
+    $context=cloud_reset_account($root,cloud_identity_body(),$modern);
     if ($context===null) cloud_reply(200,['sent'=>true]);
     $state=$context['state'];
     $now=time();
@@ -34,6 +39,7 @@ function cloud_password_reset_request(string $root): never {
     // Do not invalidate an outstanding code during cooldown or quota exhaustion.
     if ($budget['last']>$now-60 || $budget['count']>=3) cloud_reply(200,['sent'=>true]);
     $code=bin2hex(random_bytes(32));
+    unset($state['emailResetChallenge']);
     $state['passwordReset']=['hash'=>hash('sha256',$code),'expires'=>$now+900,'attempts'=>0];
     $state['resetMailBudget']=['start'=>$budget['start'],'last'=>$now,'count'=>$budget['count']+1];
     cloud_write_access($context['dir'],$state);
@@ -43,12 +49,12 @@ function cloud_password_reset_request(string $root): never {
     }
     cloud_reply(200,['sent'=>true]);
 }
-function cloud_password_reset_finish(string $root): never {
+function cloud_password_reset_finish(string $root,bool $modern=false): never {
     $body=cloud_identity_body();
     $code=cloud_recovery_secret($body['code'] ?? null);
     $next=cloud_recovery_secret($body['token'] ?? null);
-    $password=cloud_identity_password($body['password'] ?? null);
-    $context=cloud_reset_account($root,$body);
+    $password=$modern?cloud_registration_password($body['password'] ?? null):cloud_identity_password($body['password'] ?? null);
+    $context=cloud_reset_account($root,$body,$modern);
     if ($context===null) cloud_reply(401,['error'=>'Recovery failed']);
     $state=$context['state'];
     $pending=$state['passwordReset'] ?? null;
@@ -60,25 +66,68 @@ function cloud_password_reset_finish(string $root): never {
         cloud_write_access($context['dir'],$state);
         cloud_reply(401,['error'=>'Recovery failed']);
     }
-    $path=$root.'/token-'.$next.'.json';
-    if (hash_equals($state['hash'],$next) || hash_equals($code,$next)
-        || (isset($state['recoveryHash']) && hash_equals($state['recoveryHash'],$next))
-        || file_exists($path) || is_link($path)) cloud_reply(409,['error'=>'Use a fresh independent access token']);
+    cloud_password_reset_token_available($root,$state,$code,$next);
+    if ($modern&&cloud_mfa_record($state)!==null) {
+        $challenge=bin2hex(random_bytes(32));
+        $hash=password_hash($password,PASSWORD_DEFAULT);
+        if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
+        $state['emailResetChallenge']=['hash'=>hash('sha256',$challenge),'tokenHash'=>$next,
+            'codeHash'=>$code,'binding'=>cloud_email_binding($state),'passwordHash'=>$hash,
+            'expires'=>min(time()+300,$pending['expires']),'attempts'=>0];
+        cloud_write_access($context['dir'],$state);
+        cloud_reply(200,['mfaRequired'=>true,'challenge'=>$challenge]);
+    }
     $verified=cloud_mfa_factor($context['id'],$state,$body['mfa'] ?? null,time());
     if ($verified===null) {
         $state['passwordReset']['attempts']++;
         cloud_write_access($context['dir'],$state);
         cloud_reply(401,['error'=>'Recovery failed']);
     }
-    $state=$verified;
     $hash=password_hash($password,PASSWORD_DEFAULT);
     if (!is_string($hash)) throw new RuntimeException('Password hashing failed');
-    cloud_write_json($path,['account'=>$context['id'],'quota'=>$state['quota'],'kind'=>'managed']);
-    $state['hash']=$next;
-    $state['identity']['passwordHash']=$hash;
-    // Preserve independent saved-code recovery, media and billing; revoke
-    // all previous bearer credentials and consume the email challenge.
-    unset($state['passwordReset'],$state['identityPending'],$state['identityLoginBudget'],$state['sessions']);
+    cloud_password_reset_publish($root,$context,$verified,$next,$hash);
+}
+function cloud_password_reset_token_available(string $root,array $state,string $code,string $token): void {
+    if (hash_equals($code,$token)) cloud_reply(409,['error'=>'Use a fresh independent access token']);
+    cloud_email_token_available($root,$state,$token);
+}
+function cloud_password_reset_publish(string $root,array $context,array $state,string $token,string $passwordHash): never {
+    cloud_write_json($root.'/token-'.$token.'.json',['account'=>$context['id'],'quota'=>$state['quota'],'kind'=>'managed']);
+    $state['hash']=$token;
+    $state['identity']['passwordHash']=$passwordHash;
+    // Preserve independent recovery, consent, media and billing; consume
+    // both reset proofs and revoke all prior primary and device credentials.
+    unset($state['passwordReset'],$state['identityPending'],$state['identityLoginBudget'],$state['sessions'],
+        $state['emailResetChallenge'],$state['emailLoginChallenge'],$state['registrationReceipt']);
     cloud_write_access($context['dir'],$state);
     cloud_reply(200,['updated'=>true]);
+}
+function cloud_password_reset_mfa(string $root): never {
+    $body=cloud_identity_body();
+    $challenge=cloud_recovery_secret($body['challenge'] ?? null);
+    $next=cloud_recovery_secret($body['token'] ?? null);
+    $context=cloud_reset_account($root,$body,true);
+    if ($context===null) cloud_reply(401,['error'=>'Recovery failed']);
+    $state=$context['state'];
+    $pending=$state['passwordReset'] ?? null;
+    $proof=$state['emailResetChallenge'] ?? null;
+    if (!is_array($pending)||!is_int($pending['expires'] ?? null)||$pending['expires']<time()
+        ||!is_int($pending['attempts'] ?? null)||$pending['attempts']>=5||!is_string($pending['hash'] ?? null)
+        ||!is_array($proof)||!is_int($proof['expires'] ?? null)||$proof['expires']<time()
+        ||!is_int($proof['attempts'] ?? null)||$proof['attempts']>=5||$proof['attempts']<0
+        ||!is_string($proof['hash'] ?? null)||!hash_equals($proof['hash'],$challenge)
+        ||!is_string($proof['tokenHash'] ?? null)||!hash_equals($proof['tokenHash'],$next)
+        ||!is_string($proof['codeHash'] ?? null)||!hash_equals($pending['hash'],$proof['codeHash'])
+        ||!is_string($proof['binding'] ?? null)||!hash_equals($proof['binding'],cloud_email_binding($state))
+        ||!is_string($proof['passwordHash'] ?? null)||!password_get_info($proof['passwordHash'])['algo']
+        ||cloud_mfa_record($state)===null) cloud_reply(401,['error'=>'Recovery failed']);
+    cloud_password_reset_token_available($root,$state,$pending['hash'],$next);
+    $verified=cloud_mfa_factor($context['id'],$state,$body['mfa'] ?? null,time());
+    if ($verified===null) {
+        $state['passwordReset']['attempts']++;
+        $state['emailResetChallenge']['attempts']++;
+        cloud_write_access($context['dir'],$state);
+        cloud_reply(401,['error'=>'Recovery failed']);
+    }
+    cloud_password_reset_publish($root,$context,$verified,$next,$proof['passwordHash']);
 }

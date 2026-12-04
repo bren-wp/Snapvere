@@ -51,6 +51,12 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_identity_login($root,$action==='device_login');
     }
+    if (in_array($action,['email_password_reset_request','email_password_reset_finish','email_password_reset_mfa'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_password_reset_request') cloud_password_reset_request($root,true);
+        if ($action==='email_password_reset_finish') cloud_password_reset_finish($root,true);
+        cloud_password_reset_mfa($root);
+    }
     if (in_array($action,['password_reset_request','password_reset_finish'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($action==='password_reset_request') cloud_password_reset_request($root);
