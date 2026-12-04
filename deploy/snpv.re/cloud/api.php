@@ -36,7 +36,7 @@ try {
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
-    if (in_array($action,['identity_verify','registration_finish','email_registration_finish'],true) && $method==='POST')
+    if (in_array($action,['identity_verify','registration_finish','email_registration_finish','device_email_change_start','device_email_change_finish'],true) && $method==='POST')
         $identityIndexLock=cloud_email_index_lock($root);
     if (in_array($action,['email_device_login','email_device_mfa'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
@@ -114,6 +114,11 @@ try {
             'uploadAllowed'=>cloud_upload_allowed($next),'billingAvailable'=>$billing!==null,
             'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next)
         ]);
+    }
+    if (in_array($action,['device_email_change_start','device_email_change_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        cloud_device_email_change($root,$auth,$access,$current,$action==='device_email_change_finish');
     }
     if ($action==='device_profile_update') {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);

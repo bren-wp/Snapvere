@@ -98,7 +98,7 @@ function cloud_password_reset_publish(string $root,array $context,array $state,s
     // Preserve independent recovery, consent, media and billing; consume
     // both reset proofs and revoke all prior primary and device credentials.
     unset($state['passwordReset'],$state['identityPending'],$state['identityLoginBudget'],$state['sessions'],
-        $state['emailResetChallenge'],$state['emailLoginChallenge'],$state['registrationReceipt']);
+        $state['emailResetChallenge'],$state['emailLoginChallenge'],$state['registrationReceipt'],$state['emailChangePending']);
     cloud_write_access($context['dir'],$state);
     cloud_reply(200,['updated'=>true]);
 }

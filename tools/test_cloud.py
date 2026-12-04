@@ -878,6 +878,41 @@ with tempfile.TemporaryDirectory() as directory:
         assert not json.loads(call("account",token=modern_reset["token"]))["mfaEnabled"]
         assert json.loads(call("account_profile",token=modern_reset["token"]))["displayName"]=="Željka Test"
         assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        # Both mailboxes must prove possession, on the same fresh device.
+        change_a=os.urandom(32).hex()
+        change_b=os.urandom(32).hex()
+        old_email=modern["email"]
+        new_email="changed-modern@example.invalid"
+        for bearer in (change_a,change_b):
+            identity_request("email_device_login",{"email":old_email,"password":password,"token":bearer})
+        change={"email":new_email,"password":password,"mfa":""}
+        identity_request("device_email_change_start",change,modern_reset["token"],403)
+        identity_request("device_email_change_start",dict(change,password="incorrect test password"),change_a,401)
+        identity_request("device_email_change_start",change,change_a)
+        mails={}
+        for path in storage.glob("test-mail-*.json"):
+            record=json.loads(path.read_text())
+            mails[record["email"]]=record["code"]
+            path.unlink()
+        assert set(mails)=={old_email,new_email}
+        record_path=storage/("account-"+draft)/"access.json"
+        assert all(code not in record_path.read_text() for code in mails.values())
+        assert json.loads(call("account_profile",token=change_a))["email"]==old_email
+        proof={"oldCode":mails[old_email],"newCode":mails[new_email]}
+        identity_request("device_email_change_finish",proof,change_b,401)
+        identity_request("device_email_change_finish",dict(proof,newCode="0"*64),change_a,401)
+        identity_request("device_email_change_finish",proof,change_a)
+        for bearer in (change_a,change_b):
+            call("list",token=bearer,expected=401)
+        identity_request("device_email_change_finish",proof,change_a,401)
+        identity_request("email_device_login",{"email":old_email,"password":password,"token":os.urandom(32).hex()},expected=401)
+        fresh=os.urandom(32).hex()
+        identity_request("email_device_login",{"email":new_email,"password":password,"token":fresh})
+        profile=json.loads(call("account_profile",token=fresh))
+        assert profile["email"]==new_email and profile["displayName"]=="Željka Test" and profile["recoveryEnabled"]
+        assert json.loads(record_path.read_text())["registrationConsent"]==consent
+        call("session_logout","POST",fresh)
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
     finally:
         server.terminate()
         server.wait(timeout=5)

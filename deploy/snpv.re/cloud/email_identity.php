@@ -267,6 +267,87 @@ function cloud_email_device_mfa(string $root): never {
     unset($verified['emailLoginChallenge']);
     cloud_session_issue($root,$context['dir'],$context['id'],$verified,$token);
 }
+// Caller holds the root identity lock before the account lock. Require
+// possession of both mailboxes plus fresh password/MFA and the same device.
+// The old mailbox remains authoritative until the new claim is durable.
+function cloud_device_email_change(string $root,array $auth,array $state,array $current,bool $finish): never {
+    $index=cloud_email_index_required($root);
+    $old=$state['identity']['email'] ?? null;
+    if (!cloud_identity_mailbox($old)||cloud_email_index_record($index,$old)!==['account'=>$auth['account']])
+        cloud_reply(409,['error'=>'Email change unavailable']);
+    $body=cloud_identity_body();
+    $directory=$auth['directory'];
+    $now=time();
+    if (!$finish) {
+        $email=cloud_identity_email($body['email'] ?? null);
+        if (hash_equals(cloud_email_key($old),cloud_email_key($email)))
+            cloud_reply(400,['error'=>'Choose a different email address']);
+        $from=cloud_identity_mail_config();
+        if ($from===null) cloud_reply(503,['error'=>'Email verification unavailable']);
+        $budget=$state['emailChangeBudget'] ?? ['start'=>$now,'count'=>0,'last'=>0];
+        if (!is_array($budget)||!is_int($budget['start'] ?? null)||!is_int($budget['count'] ?? null)
+            ||!is_int($budget['last'] ?? null)||$budget['count']<0||$budget['start']>$now||$budget['last']>$now)
+            throw new RuntimeException('Invalid email change budget');
+        if ($budget['last']>$now-60) cloud_reply(429,['error'=>'Try again later']);
+        if ($budget['start']<=$now-3600) $budget=['start'=>$now,'count'=>0,'last'=>0];
+        if ($budget['count']>=5) cloud_reply(429,['error'=>'Try again later']);
+        $state=cloud_mfa_budget($directory,$state);
+        if (!cloud_mfa_password($state,$body['password'] ?? null)
+            ||($next=cloud_mfa_factor($auth['account'],$state,$body['mfa'] ?? null,$now))===null)
+            cloud_reply(401,['error'=>'Security authorization failed']);
+        // Bound repeated authenticated attempts toward arbitrary recipients.
+        cloud_email_rate($index,$email,'change');
+        $oldCode=bin2hex(random_bytes(32));
+        $newCode=bin2hex(random_bytes(32));
+        $next['emailChangePending']=['email'=>$email,'oldEmail'=>$old,'owner'=>$current['id'],
+            'binding'=>cloud_email_binding($next),'oldHash'=>hash('sha256',$oldCode),
+            'newHash'=>hash('sha256',$newCode),'expires'=>$now+900,'attempts'=>0];
+        $next['emailChangeBudget']=['start'=>$budget['start'],'count'=>$budget['count']+1,'last'=>$now];
+        unset($next['mfaBudget'],$next['kind']);
+        cloud_write_access($directory,$next);
+        if (!cloud_identity_deliver($root,$auth['account'],$old,$oldCode,$from,'current email change verification')
+            ||!cloud_identity_deliver($root,$auth['account'],$email,$newCode,$from,'new email change verification')) {
+            unset($next['emailChangePending']);
+            cloud_write_access($directory,$next);
+            cloud_reply(503,['error'=>'Email delivery unavailable']);
+        }
+        cloud_reply(200,['sent'=>true]);
+    }
+    $pending=$state['emailChangePending'] ?? null;
+    if (!is_array($pending)||($pending['owner'] ?? null)!==$current['id']
+        ||($pending['oldEmail'] ?? null)!==$old||!cloud_identity_mailbox($pending['email'] ?? null)
+        ||!is_int($pending['expires'] ?? null)||$pending['expires']<$now
+        ||!is_int($pending['attempts'] ?? null)||$pending['attempts']<0||$pending['attempts']>=5
+        ||!is_string($pending['binding'] ?? null)||!hash_equals($pending['binding'],cloud_email_binding($state))
+        ||!is_string($pending['oldHash'] ?? null)||!is_string($pending['newHash'] ?? null))
+        cloud_reply(401,['error'=>'Email verification failed']);
+    $oldProof=cloud_recovery_secret($body['oldCode'] ?? null);
+    $newProof=cloud_recovery_secret($body['newCode'] ?? null);
+    if (!hash_equals($pending['oldHash'],$oldProof)||!hash_equals($pending['newHash'],$newProof)) {
+        $state['emailChangePending']['attempts']++;
+        unset($state['kind']);
+        cloud_write_access($directory,$state);
+        cloud_reply(401,['error'=>'Email verification failed']);
+    }
+    $email=$pending['email'];
+    // A prior interrupted claim of the same mailbox for this same account
+    // can resume. Another account or quarantined duplicate cannot be merged.
+    cloud_email_index_claim($root,$email,$auth['account']);
+    $state['identity']['email']=$email;
+    $state['identity']['verifiedAt']=$now;
+    // The existing independent primary/recovery credentials remain valid.
+    // All device sessions and old email/password-reset proofs are revoked.
+    unset($state['kind'],$state['sessions'],$state['emailChangePending'],$state['passwordReset'],
+        $state['emailResetChallenge'],$state['emailLoginChallenge'],$state['identityPending'],
+        $state['registrationReceipt'],$state['mfaPending']);
+    cloud_write_access($directory,$state);
+    // If interrupted here, the old index entry is stale and cannot authorize
+    // access: cloud_email_account revalidates the authoritative mailbox.
+    // The audit reports the orphan for supervised reconciliation.
+    $oldPath=cloud_email_index_record_path($index,$old);
+    if (!unlink($oldPath)) throw new RuntimeException('Old email claim cleanup requires review');
+    cloud_reply(200,['updated'=>true]);
+}
 if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) {
     require __DIR__.'/core.php';
     require __DIR__.'/accounts.php';
