@@ -3,7 +3,7 @@
 **Product:** SNAPVERE  
 **Publisher / maintainer:** BRENDIGO · https://brendigo.com  
 **Official product domain:** https://snapvere.com  
-**Current published desktop package:** v0.2.36 (unsigned preview; v0.2.37 candidate)  
+**Latest published desktop package:** v1.0.8 (2026-12-03); **development candidate:** v1.0.9 (PR #81). Published status is not evidence of physical acceptance or signing.  
 **Current source implementation:** Tauri 2 + Rust + React/TypeScript; this is not the separate WinUI implementation presently displayed on the public domain.
 
 This document describes the **current codebase**, not an aspirational feature list. Availability must be checked against actual source, native tests and Windows release artifacts.

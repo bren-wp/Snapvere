@@ -2,6 +2,8 @@
 [package]
 name = "snapvere"
 version = "1.0.9"
+license-file = "../../../LICENSE"
+publish = false
 description = "Snapvere — brzi, privatni screenshot i screen-recording alat"
 authors = ["Brendigo <https://brendigo.com>"]
 edition = "2021"

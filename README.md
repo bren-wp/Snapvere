@@ -69,7 +69,9 @@ Enjoy a consistent design, flexible preferences and a choice of 12 interface lan
 
 Snapvere brings together capture, annotation, recording and organization in one free application. Your captures remain local unless you choose to share or export them. Windows 10 and 11 (64-bit) and Linux x86_64 are the current desktop targets; features and system requirements vary by platform.
 
-The source is available under the [MIT license](LICENSE). Existing open-source rights remain intact.
+**Proprietary commercial software — All rights reserved.** Official application downloads and lawful local use are free under the [commercial EULA](legal/SNAPVERE-COMMERCIAL-EULA.txt). The [proprietary source license](LICENSE) prohibits unauthorized copying, reuse, redistribution, rebranding and AI-assisted equivalents to the extent permitted by law. Earlier MIT grants and independent third-party licenses remain intact.
+
+**Release status:** latest published desktop release: v1.0.8; development candidate: v1.0.9. Download the published application from the [official website](https://snapvere.com/download/). See the [documentation index](docs/README.md) for technical references and historical verification.
 
 ---
 

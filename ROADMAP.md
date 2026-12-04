@@ -1,6 +1,8 @@
 # Snapvere — product roadmap and release acceptance
 
-Baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets. PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`; seven post-merge workflows reported success. The next development cycle targets v1.0.6 only after acceptance. Physical device and package installation coverage remains separately tracked.
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 
 ## Product contract
 
@@ -346,3 +348,17 @@ Native PNG/JPEG picker/drop now uses an anonymous private snapshot, streaming SH
 - Image editor: explicit source-bound editable project snapshots, custom colors, distinct pixelation/redaction labels and no-clobber Save As implemented. Validate browser canvas project round-trip, native filesystem collision and flattened export in CI before acceptance.
 - Remaining: native project database and recovery/portable project format, object transforms and grouping, image transforms and effects, actual Windows/Linux video decoding/edit/render pipeline with bounded streaming, cancellation and codec/license review, real exported-media pixel/frame/audio acceptance. Existing player review controls are not a completed native video editor.
 - All Phase 1–3 gates remain mandatory; no production release claimed.
+
+## 2026-12-04 — PR #81 public distribution remediation
+
+- Exact prior failure: [frontend job 145212329960](https://github.com/bren-wp/Snapvere/actions/runs/47382000291/job/145212329960), `check_public_distribution.py` rejected the absolute license href in download/index.html.
+- Canonical root-relative license navigation restored in all three download templates; existing assertion retained and extended to the Tauri and legacy routes. Sitemap includes canonical download and legacy routes (the Tauri alias has the current download canonical).
+- Existing CSP headers and hashes unchanged; no inline script changed. Earlier MIT grants and third-party rights preserved. Release candidate 1.0.9 requires successful exact-HEAD and post-merge CI; latest published release remains 1.0.8 at inspection. No physical QA or package publication claimed.
+
+### Follow-up: hosted billing authorization guard
+
+Exact HEAD 0634720, quality run [47385050881](https://github.com/bren-wp/Snapvere/actions/runs/47385050881), frontend job [145225213784](https://github.com/bren-wp/Snapvere/actions/runs/47385050881/job/145225213784) failed at the single-opener assertion after license navigation verification advanced. Source review confirms distinct existing device and primary billing flows; the PHP device endpoint requires fresh password and MFA proof under the account lock before contacting Stripe. Both paths now converge on one cancellation-checked opener; the guard explicitly requires the scoped device proof route and fresh primary status verification. Added regression cases for invalid proof and pre/during-request cancellation. No broader window capability or third-party URL allowance, no server deployment, no change to capture or recording behavior. Exact new CI remains pending.
+
+### Follow-up: native IPC authorization matrix parity
+
+Quality run [47386269669](https://github.com/bren-wp/Snapvere/actions/runs/47386269669), frontend job [145231347132](https://github.com/bren-wp/Snapvere/actions/runs/47386269669/job/145231347132), reached the Tauri capability gate after the distribution and CSP checks. Registry drift named three existing commands: cloud_session_vault_available, forget_cloud_vault_record and revoke_cloud_copy_authority. All three already enforce the exact home window label before native work. Added their explicit home-only matrix entries, preserving the complete-registry equality assertion and caller checks. Static registry/guard parity verified for 101 registered commands; full Python/CI execution still required. No runtime permission, source entitlement, storage schema, or media behavior change.

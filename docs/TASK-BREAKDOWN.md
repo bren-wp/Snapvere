@@ -5,6 +5,8 @@
 
 This file replaces the outdated initial-project scaffolding task list. It documents engineering verification rather than claiming future features are complete.
 
+Latest published desktop release: **v1.0.8** (eight assets); current development candidate: **v1.0.9** (PR #81, exact-revision CI required). The earlier evidence below is revision-specific.
+
 ## Verified in source / CI
 
 | Area | Status | Evidence / verification |
@@ -15,12 +17,12 @@ This file replaces the outdated initial-project scaffolding task list. It docume
 | Home, Settings, Editor, website previews | Implemented | Playwright-generated images in `docs/screenshots` |
 | Screenshot frozen-frame binary transfer | Implemented | Tauri IPC, header/pixel validation and PNG memory fallback |
 | Black-overlay error handling | Implemented | Cancel and report failure rather than display an empty canvas |
-| Windows package build | v0.2.36 published; v0.2.37 candidate | Native build workflow; six Windows and four Linux packages, SBOM, notice and checksum manifest and physical Windows QA still required |
+| Desktop package build | v1.0.8 published; v1.0.9 candidate | Three Windows x64 binaries, two Linux x86_64 packages, SBOM, version manifest and checksums; physical QA and signing require separate evidence |
 | Recording subsystem and HUD | Implemented | Rust/React source, release tests; live Windows device QA still required |
 
-## Current release evidence
+## Historical release evidence
 
-Main commit `3c6846255422d314f48c13a7c269fd5644df7d1f`: [quality](https://github.com/bren-wp/Snapvere/actions/runs/45723826076), [visual](https://github.com/bren-wp/Snapvere/actions/runs/45723826041) and [release](https://github.com/bren-wp/Snapvere/actions/runs/45723825969) passed. These are automated checks, not physical-device certification. The published v0.2.36 preview is newer than this historical baseline; the v0.2.37 candidate requires fresh exact-revision CI. See [audit register](AUDIT-2026-11-26.md).
+Main commit `3c6846255422d314f48c13a7c269fd5644df7d1f`: [quality](https://github.com/bren-wp/Snapvere/actions/runs/45723826076), [visual](https://github.com/bren-wp/Snapvere/actions/runs/45723826041) and [release](https://github.com/bren-wp/Snapvere/actions/runs/45723825969) passed. These are automated checks, not physical-device certification. The cited results are historical; see the documentation index for current release status and require fresh exact-revision CI. See [audit register](AUDIT-2026-11-26.md).
 
 ## Acceptance tests still requiring real Windows hardware
 

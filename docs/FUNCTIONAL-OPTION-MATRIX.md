@@ -1,4 +1,8 @@
-# Snapvere — functional option matrix (initial source review)
+# Snapvere — functional option matrix
+
+Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+
+The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 
 Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-03 04:28 UTC. All seven post-merge workflows passed; PR #76 native suites passed 224 Windows and 211 Linux tests, with 2 and 1 ignored respectively. Status denotes source presence, not native acceptance. Existing post-merge workflow success is not proof of every option. This is a partial matrix, not the complete application audit.
 
@@ -35,7 +39,7 @@ Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-
 | Hosted media links | Opt-in 24-hour revocable capability for existing managed Cloud original; desktop link create/copy/revoke; account entitlement, exact digest and suspension checks; public download and bounded image/video preview | New HTTP and client transport tests pending | live deployment, large video preview, cross-device physical acceptance, retention cleanup |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
-| Release | v1.0.5 published with eight assets; v1.0.6 candidate | Pending | exact-commit acceptance and verified downloads |
+| Release | v1.0.8 published with eight assets; v1.0.9 candidate | Exact-revision acceptance pending | exact-commit acceptance and verified downloads |
 
 An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it passed on Windows and Linux in run 47016832982 (revision f5b8691). This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.
 
@@ -290,3 +294,21 @@ No duplicate deletion, schema migration or new dependency. Cursor is scope-bound
 | Save As | commands::save_image_as, pro_batch::publish_exclusively | existing staged_inode_has_no_name_and_collision_never_replaces_user_data / source_overwrite_is_rejected_and_only_whitelisted_media_exports | No overwrite, including original path; native CI pending |
 
 Project snapshots store bounded editable layer JSON only (one explicitly saved snapshot per source in local webview storage). No image bytes, thumbnails, or server sync. This is not a portable native project database or a backup; a moved/modified source, webview data reset, quota or incompatible pixel decode can prevent reopening. No encryption or cross-window transaction claim. Full native video editing, image transforms, handles/grouping, native project store and actual exported-media acceptance remain open. No new dependencies or data migration.
+
+## 2026-12-04 — PR #81 public distribution remediation
+
+- Exact prior failure: [frontend job 145212329960](https://github.com/bren-wp/Snapvere/actions/runs/47382000291/job/145212329960), `check_public_distribution.py` rejected the absolute license href in download/index.html.
+- Canonical root-relative license navigation restored in all three download templates; existing assertion retained and extended to the Tauri and legacy routes. Sitemap includes canonical download and legacy routes (the Tauri alias has the current download canonical).
+- Existing CSP headers and hashes unchanged; no inline script changed. Earlier MIT grants and third-party rights preserved. Release candidate 1.0.9 requires successful exact-HEAD and post-merge CI; latest published release remains 1.0.8 at inspection. No physical QA or package publication claimed.
+
+### Follow-up: hosted billing authorization guard
+
+Exact HEAD 0634720, quality run [47385050881](https://github.com/bren-wp/Snapvere/actions/runs/47385050881), frontend job [145225213784](https://github.com/bren-wp/Snapvere/actions/runs/47385050881/job/145225213784) failed at the single-opener assertion after license navigation verification advanced. Source review confirms distinct existing device and primary billing flows; the PHP device endpoint requires fresh password and MFA proof under the account lock before contacting Stripe. Both paths now converge on one cancellation-checked opener; the guard explicitly requires the scoped device proof route and fresh primary status verification. Added regression cases for invalid proof and pre/during-request cancellation. No broader window capability or third-party URL allowance, no server deployment, no change to capture or recording behavior. Exact new CI remains pending.
+
+### Follow-up: native IPC authorization matrix parity
+
+Quality run [47386269669](https://github.com/bren-wp/Snapvere/actions/runs/47386269669), frontend job [145231347132](https://github.com/bren-wp/Snapvere/actions/runs/47386269669/job/145231347132), reached the Tauri capability gate after the distribution and CSP checks. Registry drift named three existing commands: cloud_session_vault_available, forget_cloud_vault_record and revoke_cloud_copy_authority. All three already enforce the exact home window label before native work. Added their explicit home-only matrix entries, preserving the complete-registry equality assertion and caller checks. Static registry/guard parity verified for 101 registered commands; full Python/CI execution still required. No runtime permission, source entitlement, storage schema, or media behavior change.
+
+### Follow-up: download and edition regression contracts
+
+Quality run [47388703510](https://github.com/bren-wp/Snapvere/actions/runs/47388703510), frontend job [145237660635](https://github.com/bren-wp/Snapvere/actions/runs/47388703510/job/145237660635), passed the IPC gate and failed three outdated distribution tests (missing supportedOS and old WinUI/Tauri page layout). Updated tests to exercise actual landing-page routing for Windows/Linux and reject unknown/prototype targets, assert script-free explicit download pages, and verify current/legacy channel separation plus the existing empty incremental catalog. Added streaming SHA-256 verification of the generated official deployment ZIP and actual package links on both current aliases. No download automation restored, no production CSP, updater, editor or media code changed. New CI acceptance required.

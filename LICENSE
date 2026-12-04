@@ -1,21 +1,54 @@
-MIT License
+Snapvere Proprietary Software License
+License identifier: LicenseRef-Brendigo-Snapvere-Proprietary-1.0
+Effective prospectively from the adoption of these terms, for proprietary
+first-party material that Brendigo is entitled to license.
+Copyright (c) 2026 Brendigo. All rights reserved.
 
-Copyright (c) 2026 Brendigo
+1. Scope and reservation of rights
+Snapvere is proprietary commercial software. Public availability of this
+repository is not an open-source license. Except for permissions granted
+by a separate written agreement, applicable independent licenses, GitHub's
+applicable terms, or mandatory law, no license to the proprietary source
+code, documentation, original artwork or protected branding is granted.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+2. Restricted activities
+Without prior written authorization from the relevant rights holder, no
+person may download or reproduce proprietary source for reuse, redistribute,
+publish, modify, create derivative products, rebrand, white-label, resell,
+sublicense, or remove or falsify copyright, attribution or branding notices.
+No permission is granted to impersonate Snapvere or Brendigo or imply their
+endorsement. These restrictions apply only to rights controlled by the
+licensor and do not limit independent licenses or mandatory legal rights.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+3. Automated and AI-assisted use
+The same restrictions apply whether activities are manual or performed
+through AI assistants, agents, code generators, crawlers or other automation.
+No permission is granted to extract proprietary material for unauthorized
+training, reproduction, adaptation, rebranding, redistribution or creation
+of competing copies. Automated access does not confer additional rights.
+This notice is a statement of licensing scope, not a technical access control.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+4. Official application use
+Official binary distributions may be downloaded, installed and used under
+the applicable commercial end-user license agreement. Free local desktop
+features remain free for lawful personal, educational and internal business
+use. Optional hosted services may have separate terms. Users retain their
+rights in their own media and data.
+
+5. Existing rights and third-party material
+This license does not revoke or narrow rights previously granted under MIT
+or any other independent license. Previously MIT-licensed material remains
+available under that grant. See legal/HISTORICAL-MIT.txt for the prior notice.
+Third-party components, dependencies, fonts and other assets retain their
+respective licenses and required notices. If a separate license or mandatory
+law permits an activity, these terms do not prohibit it. Nothing limits
+non-waivable consumer, interoperability, statutory backup or other rights.
+
+6. Warranty and liability
+To the extent permitted by applicable law, proprietary materials are
+provided without additional warranties. Mandatory statutory protections and
+non-excludable liability remain unaffected.
+
+7. Authorization
+For written licensing, redistribution or white-label authorization, contact
+the publisher through https://brendigo.com or https://snapvere.com.

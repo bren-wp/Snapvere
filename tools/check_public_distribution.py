@@ -22,6 +22,23 @@ rtf = eula.read_text(encoding="ascii")
 assert rtf.startswith("{\\rtf1") and rtf.rstrip().endswith("}")
 source = (ROOT / "legal/SNAPVERE-COMMERCIAL-EULA.txt").read_text(encoding="utf-8")
 assert "MIT" in source and "commercial" in source.lower()
+
+# Proprietary first-party terms must not erase historic or third-party rights.
+source_license = (ROOT / "LICENSE").read_text(encoding="utf-8")
+assert source_license.startswith("Snapvere Proprietary Software License\n")
+for clause in ("All rights reserved", "AI-assisted", "rebrand", "mandatory law",
+               "Previously MIT-licensed material", "Third-party components"):
+    assert clause.lower() in source_license.lower(), clause
+assert "MIT License" in (ROOT / "legal/HISTORICAL-MIT.txt").read_text(encoding="utf-8")
+assert not (ROOT / "legal/BSP-LICENSE-DRAFT.md").exists()
+assert json.loads((APP / "package.json").read_text(encoding="utf-8"))["license"] == "UNLICENSED"
+assert json.loads((APP / "package-lock.json").read_text(encoding="utf-8"))["packages"][""]["license"] == "UNLICENSED"
+# These RTF documents contain plain ASCII paragraphs. Require exact text parity.
+rtf_paragraphs = [line.strip().removesuffix("\\par") for line in rtf.splitlines()[1:]]
+assert [line for line in rtf_paragraphs if line and line != "}"] == [
+    line.strip() for line in source.splitlines() if line.strip()
+], "Installer and text EULA disagree"
+
 for clause in ("COMMERCIAL END-USER LICENSE AGREEMENT", "MIT", "commercial", "Brendigo"):
     assert clause.lower() in rtf.lower(), f"Missing EULA clause: {clause}"
 
@@ -30,7 +47,8 @@ for clause in ("Commercial license agreement", "Permitted use",
                "Existing MIT and third-party licenses", "Warranties and liability"):
     assert clause.lower() in page.lower(), f"Missing published license clause: {clause}"
 assert "/license/" in (SITE / "sitemap.xml").read_text(encoding="utf-8")
-for name in ("index.html", "download/index.html", "privacy/index.html"):
+for name in ("index.html", "download/index.html", "download/tauri/index.html",
+             "download/legacy/index.html", "privacy/index.html"):
     assert 'href="/license/"' in (SITE / name).read_text(encoding="utf-8"), name
 settings_source = (APP / "src/windows/Settings.tsx").read_text(encoding="utf-8")
 assert "https://snapvere.com/license/" in settings_source
@@ -118,11 +136,25 @@ for source in app_src.rglob("*.tsx"):
     if source == app_src / "components/home/CloudBillingPanel.tsx":
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("await openUrl(") == 1, source
-        # A fresh primary-account verification must precede every hosted
-        # payment launch, including a device session's separate billing token.
-        assert ('const verified=await readCloudBilling(credential,accountId,signal);\n'
-                '      if(!verified.billingAvailable)throw new Error("Billing unavailable");\n'
-                '      const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);') in value
+        # Device sessions must supply fresh password/MFA proof to the scoped
+        # billing endpoint. Primary sessions must re-read and validate account
+        # status. Both paths converge on the sole cancellation-checked opener.
+        assert """      let url:string;
+      let verified:BillingStatus|null=null;
+      if(deviceSession){
+        url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);
+      }else{
+        verified=await readCloudBilling(token,accountId,signal);
+        if(!verified.billingAvailable)throw new Error("Billing unavailable");
+        url=await cloudBillingLink(token,verified.hasSubscription,signal);
+      }
+      signal.throwIfAborted();
+      await openUrl(url);
+      if(verified&&!signal.aborted)setStatus(verified);""" in value, "Hosted payment authorization or cancellation boundary changed"
+        assert value.count("openUrl(") == 1, "Only the authorized hosted payment launch may open URLs"
+        billing_source = (APP / "src/lib/cloudBilling.ts").read_text(encoding="utf-8")
+        assert 'if(action.startsWith("device_")&&(!proof||!validCloudPassword(proof.password)||proof.mfa!==""&&!validMfaCode(proof.mfa)))throw new Error("Invalid billing proof");' in billing_source
+        assert 'return hostedUrl(await request(portal?"device_billing_portal":"device_billing_checkout",token,signal,transport,proof),portal);' in billing_source
     else:
         assert '@tauri-apps/plugin-opener' not in value, source
 for source in app_src.rglob("*"):
