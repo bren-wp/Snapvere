@@ -138,7 +138,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   const blocked=busy||disabled||syncRunning;
   const view=connected?(isCloudAccountSection(mode)?mode:"account"):(isCloudAccountSection(mode)?"login":mode);
   const navigate=(next:CloudWorkspaceMode)=>{if(!blocked){setMessage("");setInput("");onModeChange(next);}};
-  const destinations:readonly [CloudWorkspaceMode,string][]=connected
+  const destinations:readonly (readonly [CloudWorkspaceMode,string])[]=connected
     ? cloudCenterSections(language)
     : view==="login" ? [["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)]]
     : view==="register" ? [["login",signInTitle],["recovery",cloudPasswordRecoveryTitle(language)]]
