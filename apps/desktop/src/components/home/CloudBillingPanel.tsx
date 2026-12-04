@@ -70,13 +70,18 @@ export default function CloudBillingPanel({language,disabled,token,accountId,dev
    </>}
    {!status.billingAvailable&&<p role="status">{unavailable}</p>}
    {status.billingAvailable&&<><p>{browser}</p><button type="button" className={button} disabled={disabled||!authorized} onClick={()=>void execute(async signal=>{
+      let url:string;
+      let verified:BillingStatus|null=null;
       if(deviceSession){
-        const url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);signal.throwIfAborted();await openUrl(url);
+        url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);
       }else{
-        const verified=await readCloudBilling(token,accountId,signal);
+        verified=await readCloudBilling(token,accountId,signal);
         if(!verified.billingAvailable)throw new Error("Billing unavailable");
-        const url=await cloudBillingLink(token,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);setStatus(verified);
+        url=await cloudBillingLink(token,verified.hasSubscription,signal);
       }
+      signal.throwIfAborted();
+      await openUrl(url);
+      if(verified&&!signal.aborted)setStatus(verified);
    })}>{status.hasSubscription?manage:subscribe}</button></>}
   </div>}
  </details>;

@@ -452,6 +452,19 @@ test("Device billing is explicitly scoped and requires proof, not primary creden
  await assert.rejects(deviceBillingLink(token,true,proof,signal,async()=>response({url:"https://example.invalid/"})),/Invalid hosted payment URL/);
 });
 
+test("Device payment launch rejects missing fresh proof and cancelled authorization",async()=>{
+ const token="c".repeat(64),proof={password:"valid test password",mfa:"123456"};
+ let requests=0;
+ const transport=async()=>{requests++;return new Response(JSON.stringify({url:"https://checkout.stripe.com/c/pay/fixture"}),{headers:{"Content-Type":"application/json"}});};
+ const cancelled=new AbortController();cancelled.abort();
+ await assert.rejects(deviceBillingLink(token,false,proof,cancelled.signal,transport));
+ await assert.rejects(deviceBillingLink(token,false,{password:"short",mfa:""},new AbortController().signal,transport),/Invalid billing proof/);
+ assert.equal(requests,0);
+ const during=new AbortController();
+ await assert.rejects(deviceBillingLink(token,false,proof,during.signal,async()=>{during.abort();return transport();}));
+ assert.equal(requests,1);
+});
+
 test("Display name updates are bounded, reauthenticated and reject unsafe characters",async()=>{
  const token="c".repeat(64),signal=new AbortController().signal;
  assert.ok(validCloudDisplayName("Željka Test"));assert.ok(validCloudDisplayName(""));assert.ok(validCloudDisplayName("李 小明"));

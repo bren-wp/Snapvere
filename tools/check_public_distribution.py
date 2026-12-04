@@ -136,11 +136,25 @@ for source in app_src.rglob("*.tsx"):
     if source == app_src / "components/home/CloudBillingPanel.tsx":
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("await openUrl(") == 1, source
-        # A fresh primary-account verification must precede every hosted
-        # payment launch, including a device session's separate billing token.
-        assert ('const verified=await readCloudBilling(credential,accountId,signal);\n'
-                '      if(!verified.billingAvailable)throw new Error("Billing unavailable");\n'
-                '      const url=await cloudBillingLink(credential,verified.hasSubscription,signal);signal.throwIfAborted();await openUrl(url);') in value
+        # Device sessions must supply fresh password/MFA proof to the scoped
+        # billing endpoint. Primary sessions must re-read and validate account
+        # status. Both paths converge on the sole cancellation-checked opener.
+        assert """      let url:string;
+      let verified:BillingStatus|null=null;
+      if(deviceSession){
+        url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);
+      }else{
+        verified=await readCloudBilling(token,accountId,signal);
+        if(!verified.billingAvailable)throw new Error("Billing unavailable");
+        url=await cloudBillingLink(token,verified.hasSubscription,signal);
+      }
+      signal.throwIfAborted();
+      await openUrl(url);
+      if(verified&&!signal.aborted)setStatus(verified);""" in value, "Hosted payment authorization or cancellation boundary changed"
+        assert value.count("openUrl(") == 1, "Only the authorized hosted payment launch may open URLs"
+        billing_source = (APP / "src/lib/cloudBilling.ts").read_text(encoding="utf-8")
+        assert 'if(action.startsWith("device_")&&(!proof||!validCloudPassword(proof.password)||proof.mfa!==""&&!validMfaCode(proof.mfa)))throw new Error("Invalid billing proof");' in billing_source
+        assert 'return hostedUrl(await request(portal?"device_billing_portal":"device_billing_checkout",token,signal,transport,proof),portal);' in billing_source
     else:
         assert '@tauri-apps/plugin-opener' not in value, source
 for source in app_src.rglob("*"):
