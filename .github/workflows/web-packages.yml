@@ -14,7 +14,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: snapvere-web-packages-${{ github.ref }}
+  # A skipped release-completion run must never cancel required push checks.
+  group: snapvere-web-packages-${{ github.event_name }}-${{ github.event.workflow_run.conclusion || 'direct' }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   package:

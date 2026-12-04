@@ -137,6 +137,8 @@ def main():
     print(f"Structural clone audit: {sum(report['scanned'].values())} files; "
           f"{report['candidate_count']} cross-file candidates; {len(report['parse_failures'])} parse failures")
     if report["parse_failures"]:
+        for failure in report["parse_failures"]:
+            print(f"{failure['path']}:{failure['line']}: {failure['error']}")
         raise SystemExit("Python AST parsing incomplete")
     print("Candidates require manual semantic review; no automatic deletion.")
 
