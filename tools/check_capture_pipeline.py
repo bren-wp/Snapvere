@@ -11,12 +11,14 @@ IPC = (ROOT / "apps/desktop/src/lib/ipc.ts").read_text(encoding="utf-8")
 assert "getFrozenRgba" in OVERLAY, "Overlay must request real in-memory framebuffer"
 assert "getFrozenFrame" in OVERLAY, "The memory PNG fallback must stay available"
 assert "putImageData" in OVERLAY and "new ImageData" in OVERLAY
-assert "await ipc.cancelCapture()" in OVERLAY, "Failed frame must cancel capture"
+assert "await ipc.cancelCapture(token)" in OVERLAY, "Failed frame must cancel capture"
 assert "Unable to display the desktop capture" in OVERLAY
 assert "convertFileSrc" not in OVERLAY, "Do not load the frozen desktop through asset://"
 assert 'dir.join("frozen.png")' not in BACKEND and "fs::write(&path, &png)" not in BACKEND, \
     "Frozen screenshot must not be persisted to disk"
 assert "get_frozen_rgba" in BACKEND and "get_frozen_frame" in BACKEND
+assert "frozen.frame(monitor_id, token)" in BACKEND, "Frozen reads must bind to the capture session"
+assert "ipc.finishRegionCapture(" in OVERLAY, "Unannotated region exports must use the native crop"
 assert "invoke<ArrayBuffer>" in IPC and "get_frozen_rgba" in IPC
 
 # Build names at runtime so the verification script does not itself contain

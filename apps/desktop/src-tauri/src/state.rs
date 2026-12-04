@@ -31,15 +31,30 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct FrozenFrames {
     pub frames: HashMap<u32, RgbaImage>,
+    token: Option<i64>,
 }
 
 impl FrozenFrames {
-    pub fn frame(&self, monitor_id: u32) -> Option<&RgbaImage> {
-        self.frames.get(&monitor_id)
+    pub fn begin(&mut self, token: i64) {
+        self.clear();
+        self.token = Some(token);
+    }
+
+    pub fn is_current(&self, token: i64) -> bool {
+        self.token == Some(token)
+    }
+
+    pub fn frame(&self, monitor_id: u32, token: i64) -> Option<&RgbaImage> {
+        if self.is_current(token) {
+            self.frames.get(&monitor_id)
+        } else {
+            None
+        }
     }
 
     pub fn clear(&mut self) {
         self.frames.clear();
+        self.token = None;
     }
 }
 
@@ -75,10 +90,17 @@ mod frozen_frame_tests {
     #[test]
     fn monitor_mismatch_never_returns_another_screen() {
         let mut frozen = FrozenFrames::default();
+        frozen.begin(1);
         frozen.frames.insert(7, RgbaImage::new(1, 1));
-        assert!(frozen.frame(7).is_some());
-        assert!(frozen.frame(8).is_none());
+        assert!(frozen.frame(7, 1).is_some());
+        assert!(frozen.frame(8, 1).is_none());
+        frozen.begin(2);
+        frozen.frames.insert(7, RgbaImage::new(2, 1));
+        assert!(frozen.frame(7, 1).is_none());
+        assert!(frozen.frame(7, 2).is_some());
+        assert!(!frozen.is_current(1));
         frozen.clear();
-        assert!(frozen.frame(7).is_none());
+        assert!(frozen.frame(7, 2).is_none());
+        assert!(!frozen.is_current(2));
     }
 }

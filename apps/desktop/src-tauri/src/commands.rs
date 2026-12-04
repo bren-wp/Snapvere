@@ -34,7 +34,7 @@ use image_export::{decode_editor_png, validate_export_path, MAX_EDITOR_PIXELS};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use base64::Engine;
 use chrono::Utc;
@@ -408,6 +408,7 @@ pub fn set_overlay_audio_preference(
 /// Capture je "u letu" — sprječava da drugi pritisak hotkeya krene prije nego prvi
 /// završi. Bez ovoga se overlay zna repozicionirati usred učitavanja framea.
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
+static CAPTURE_TOKEN: AtomicI64 = AtomicI64::new(1);
 
 /// Način rada overlaya: obična snimka zaslona ili odabir područja za snimanje videa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1126,19 +1127,19 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
 fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), String> {
     let (cx, cy) = cursor_pos(app);
     let t = std::time::Instant::now();
-    let token = Utc::now().timestamp_millis();
+    let token = CAPTURE_TOKEN.fetch_add(1, Ordering::Relaxed);
 
     // Recording uses a transparent overlay and the live desktop.
     // Screenshots retain only a memory image until the selection is finished.
     let info = if mode == CaptureMode::Record {
         let info = capture::monitor_at(cx, cy).map_err(estr)?;
-        lock(&app.state::<AppState>().frozen).clear();
+        lock(&app.state::<AppState>().frozen).begin(token);
         info
     } else {
         let (info, img) = capture::capture_at(cx, cy).map_err(estr)?;
         let state = app.state::<AppState>();
         let mut frozen = lock(&state.frozen);
-        frozen.clear();
+        frozen.begin(token);
         frozen.frames.insert(info.id, img);
         info
     };
@@ -1209,8 +1210,16 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
 
 /// Otkrij overlay koji je frontend prikazao cloakan (vidi `set_cloaked`).
 #[tauri::command]
-pub fn reveal_overlay(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
+pub fn reveal_overlay(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    state: State<AppState>,
+    token: i64,
+) -> Result<(), String> {
     require_window_label(window.label(), &["overlay"])?;
+    if !lock(&state.frozen).is_current(token) {
+        return Err("Capture session expired".into());
+    }
     if let Some(win) = app.get_webview_window("overlay") {
         set_cloaked(&win, false);
     }
@@ -1223,11 +1232,12 @@ pub fn get_frozen_frame(
     window: tauri::WebviewWindow,
     state: State<AppState>,
     monitor_id: u32,
+    token: i64,
 ) -> Result<String, String> {
     require_window_label(window.label(), &["overlay"])?;
     let frozen = lock(&state.frozen);
     let frame = frozen
-        .frame(monitor_id)
+        .frame(monitor_id, token)
         .ok_or_else(|| format!("No frozen frame for monitor {monitor_id}"))?;
     capture::to_png_data_url(frame).map_err(estr)
 }
@@ -1239,11 +1249,12 @@ pub fn get_frozen_rgba(
     window: tauri::WebviewWindow,
     state: State<AppState>,
     monitor_id: u32,
+    token: i64,
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["overlay"])?;
     let frozen = lock(&state.frozen);
     // Never expose pixels from a different monitor on an identity mismatch.
-    let Some(frame) = frozen.frame(monitor_id) else {
+    let Some(frame) = frozen.frame(monitor_id, token) else {
         return Ok(Response::new(Vec::new()));
     };
     Ok(Response::new(frame_to_rgba_packet(frame)))
@@ -1262,58 +1273,69 @@ fn frame_to_rgba_packet(frame: &image::RgbaImage) -> Vec<u8> {
 
 /// Završi capture regije odabranom akcijom. Vraća zapis ako je nešto spremljeno.
 #[tauri::command]
-pub fn finish_region_capture(
+pub async fn finish_region_capture(
     window: tauri::WebviewWindow,
     app: AppHandle,
-    state: State<AppState>,
     region: Region,
     action: CaptureAction,
     format: ImageFormat,
     quality: u8,
+    token: i64,
 ) -> Result<Option<Screenshot>, String> {
     require_window_label(window.label(), &["overlay"])?;
-    // Always close the overlay and release frozen frames, even on invalid
-    // selections or when the capture frame has already disappeared.
-    let cropped = {
-        let frozen = lock(&state.frozen);
-        match frozen.frame(region.monitor_id) {
-            Some(frame) => capture::crop(frame, &region).map_err(estr),
-            None => Err("frozen frame missing".to_string()),
-        }
-    };
-    hide_overlays(&app);
-    lock(&state.frozen).clear();
-    let cropped = cropped?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let cropped = {
+            let frozen = lock(&state.frozen);
+            let frame = frozen
+                .frame(region.monitor_id, token)
+                .ok_or("Capture session expired")?;
+            // Selection must match exact physical pixels. Do not silently
+            // clamp a stale or malformed rectangle into a different crop.
+            if region.x < 0
+                || region.y < 0
+                || region.width == 0
+                || region.height == 0
+                || i64::from(region.x) + i64::from(region.width) > i64::from(frame.width())
+                || i64::from(region.y) + i64::from(region.height) > i64::from(frame.height())
+            {
+                return Err("Invalid physical screenshot selection".into());
+            }
+            capture::crop(frame, &region).map_err(estr)?
+        };
 
-    match action {
-        CaptureAction::Copy => {
-            copy_rgba_to_clipboard(&app, &cropped)?;
-            Ok(None)
-        }
-        CaptureAction::Save => {
-            let shot = save_to_gallery(
+        // Preserve the frozen frame on I/O failure for a retry. The overlay
+        // closes only the matching session after successful save or copy.
+        match action {
+            CaptureAction::Copy => {
+                copy_rgba_to_clipboard(&app, &cropped)?;
+                Ok(None)
+            }
+            CaptureAction::Save => save_to_gallery(
                 &app,
                 &state,
                 &cropped,
                 CaptureSource::Region,
                 format,
                 quality,
-            )?;
-            Ok(Some(shot))
+            )
+            .map(Some),
+            CaptureAction::Edit => {
+                let shot = save_to_gallery(
+                    &app,
+                    &state,
+                    &cropped,
+                    CaptureSource::Region,
+                    ImageFormat::Png,
+                    100,
+                )?;
+                open_editor_window(&app, &shot.file_path)?;
+                Ok(Some(shot))
+            }
         }
-        CaptureAction::Edit => {
-            let shot = save_to_gallery(
-                &app,
-                &state,
-                &cropped,
-                CaptureSource::Region,
-                ImageFormat::Png,
-                100,
-            )?;
-            open_editor_window(&app, &shot.file_path)?;
-            Ok(Some(shot))
-        }
-    }
+    })
+    .await
+    .map_err(|error| format!("Capture task: {error}"))?
 }
 
 /// Odustani od capture-a: sakrij overlay, oslobodi frozen frameove.
@@ -1322,10 +1344,17 @@ pub fn cancel_capture(
     window: tauri::WebviewWindow,
     app: AppHandle,
     state: State<AppState>,
+    token: i64,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["overlay"])?;
+    {
+        let mut frozen = lock(&state.frozen);
+        if !frozen.is_current(token) {
+            return Ok(());
+        }
+        frozen.clear();
+    }
     hide_overlays(&app);
-    lock(&state.frozen).clear();
     Ok(())
 }
 

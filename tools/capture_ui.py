@@ -75,6 +75,7 @@ TAURI_PREVIEW = r"""
     previewEmitCapture(payload) {
       const callback = callbacks.get(eventCallbacks.get("snapvere:capture"));
       if (!callback) throw new Error("Native screenshot event listener not registered");
+      window.__SNAPVERE_TEST_CAPTURE_TOKEN = payload.token;
       callback({ event: "snapvere:capture", id: 1, payload });
     },
     async invoke(command, args) {
@@ -186,8 +187,19 @@ TAURI_PREVIEW = r"""
         attempts.push(structuredClone(args));
         return null;
       }
-      if (command === "get_frozen_rgba") return previewRgbaPacket();
-      if (command === "get_frozen_frame") return window.__SNAPVERE_PREVIEW_FRAME_URL;
+      if (["get_frozen_rgba", "get_frozen_frame", "reveal_overlay", "finish_region_capture", "cancel_capture"].includes(command)) {
+        if (args.token !== window.__SNAPVERE_TEST_CAPTURE_TOKEN) throw new Error("Stale capture session");
+        if (command === "get_frozen_rgba") return previewRgbaPacket();
+        if (command === "get_frozen_frame") return window.__SNAPVERE_PREVIEW_FRAME_URL;
+        if (command === "finish_region_capture") {
+          (window.__SNAPVERE_TEST_NATIVE_REGION ||= []).push(structuredClone(args));
+          if (args.action === "copy") return null;
+          return {id:"native-region-fixture", name:"Region capture", filePath:"/preview/region.png",
+            thumbPath:null, format:args.format, width:args.region.width, height:args.region.height,
+            sizeBytes:1024, source:"region", createdAt:1747300800000, isUploaded:false, tags:[]};
+        }
+        return null;
+      }
       if (command === "import_clipboard_image") {
         throw new Error("Simulated empty clipboard — no OS clipboard is accessed in CI");
       }

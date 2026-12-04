@@ -102,7 +102,7 @@ export default function Overlay() {
     if (!context) throw new Error("Could not initialize capture canvas");
 
     try {
-      const packet = await ipc.getFrozenRgba(monitorId);
+      const packet = await ipc.getFrozenRgba(monitorId, token);
       if (latestToken.current !== token) return;
       const bytes = new Uint8Array(packet);
       if (bytes.byteLength < 8) throw new Error("Capture pixels are missing");
@@ -126,7 +126,7 @@ export default function Overlay() {
       // A PNG data URL comes directly from Rust memory: no filesystem or
       // asset-protocol permissions are needed, and the canvas is CORS-clean.
       console.warn("Raw capture transfer unavailable; using in-memory PNG", rgbaError);
-      const dataUrl = await ipc.getFrozenFrame(monitorId);
+      const dataUrl = await ipc.getFrozenFrame(monitorId, token);
       if (latestToken.current !== token) return;
       const image = new Image();
       image.src = dataUrl;
@@ -215,7 +215,7 @@ export default function Overlay() {
             console.error("Could not display frozen desktop frame", error);
             const message = t("Unable to display the desktop capture. Please try again.");
             await emit("snapvere:toast", message).catch(() => undefined);
-            await ipc.cancelCapture().catch(() => undefined);
+            await ipc.cancelCapture(token).catch(() => undefined);
           }
           return;
         }
@@ -229,7 +229,7 @@ export default function Overlay() {
       await sleep(REVEAL_DELAY_MS);
       // Drugi PrintScreen / Esc u tih ~70 ms već je sakrio prozor — ne fokusiraj ga natrag.
       if (latestToken.current !== token || !(await w.isVisible())) return;
-      await ipc.revealOverlay();
+      await ipc.revealOverlay(token);
       await w.setAlwaysOnTop(true);
       await w.setFocus();
     });
@@ -363,7 +363,7 @@ export default function Overlay() {
       if (e.key === "Escape") {
         if (actionLock.current || recordingLock.current) return;
         if (textEdit) { setTextEdit(null); setTextValue(""); }
-        else void ipc.cancelCapture();
+        else void ipc.cancelCapture(latestToken.current);
         return;
       }
       // Premium precision control: nudge a capture area 1 px (Shift: 10 px).
@@ -514,7 +514,7 @@ export default function Overlay() {
   };
 
   const closeSoon = (token: number) => setTimeout(() => {
-    if (latestToken.current === token) void ipc.cancelCapture();
+    if (latestToken.current === token) void ipc.cancelCapture(token);
   }, 650);
 
   // ── snimanje ekrana ──
@@ -579,23 +579,37 @@ export default function Overlay() {
 
   const finish = useCallback(
     async (action: "copy" | "save") => {
-      if (!sel || !frozenRef.current || actionLock.current) return;
+      if (!sel || !frozenRef.current || !imgReady || actionLock.current) return;
       const token = latestToken.current;
       actionLock.current = true;
       setActionBusy(action);
       setToast(null);
       let succeeded = false;
       try {
-        const b64 = exportPng();
-        if (action === "copy") {
-          await ipc.copyBase64ToClipboard(b64);
-          if (latestToken.current === token) setToast(t("Copied to clipboard"));
+        const frame = frozenRef.current;
+        if (!frame) throw new Error("Missing screenshot frame");
+        if (annotations.length === 0 && !draft.current && !textEdit) {
+          const crop = physicalSelection(sel, viewport(), frame);
+          if (!crop) throw new Error("Invalid screenshot selection");
+          const preferences = action === "save" ? await readCapturePreferences() : { format: "png" as const, quality: 100 };
+          if (latestToken.current !== token) return;
+          const { x, y, width, height } = crop;
+          const saved = await ipc.finishRegionCapture(
+            { monitorId: monId, x, y, width, height }, action,
+            preferences.format, preferences.quality, token,
+          );
+          if (action === "save" && !saved) throw new Error("Screenshot was not registered");
+        } else {
+          const b64 = exportPng();
+          if (action === "copy") {
+            await ipc.copyBase64ToClipboard(b64);
+          } else {
+            const { format, quality } = await readCapturePreferences();
+            if (latestToken.current !== token) return;
+            await ipc.saveEditedImage(b64, format, quality);
+          }
         }
-        else {
-          const { format, quality } = await readCapturePreferences();
-          await ipc.saveEditedImage(b64, format, quality);
-          if (latestToken.current === token) setToast(t("Saved to gallery"));
-        }
+        if (latestToken.current === token) setToast(t(action === "copy" ? "Copied to clipboard" : "Saved to gallery"));
         succeeded = true;
         closeSoon(token);
       } catch (err) {
@@ -610,7 +624,7 @@ export default function Overlay() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sel, annotations, imgReady],
+    [sel, annotations, imgReady, monId, textEdit],
   );
 
   const saveAs = async () => {
@@ -622,6 +636,7 @@ export default function Overlay() {
     let succeeded = false;
     try {
       const preferences = await readCapturePreferences();
+      if (latestToken.current !== token) return;
       // The Rust backend shows the OS picker and selects the encoder based
       // on the extension chosen there; never forward a webview-provided path.
       const saved = await ipc.saveImageAs(exportPng(), preferences.format, preferences.quality);
@@ -927,7 +942,7 @@ export default function Overlay() {
             <button title={`${t("Save to gallery")} (Ctrl+S)`} aria-label={t("Save to gallery")} onClick={() => finish("save")} disabled={actionBusy !== null} aria-busy={actionBusy === "save"} className="lg-btn snapvere-overlay-save">
               {actionBusy === "save" ? <span className="snapvere-action-spinner" aria-hidden="true" /> : <Download size={16} />}
             </button>
-            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null || starting} className="lg-btn">
+            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture(latestToken.current)} disabled={actionBusy !== null || starting} className="lg-btn">
               <X size={16} />
             </button>
           </div>
@@ -984,7 +999,7 @@ export default function Overlay() {
               {sysAudio && !gifFormat ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </button>
             <span className="lg-sep" />
-            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture()} disabled={actionBusy !== null} className="lg-btn">
+            <button title={`${t("Cancel")} (Esc)`} aria-label={t("Cancel")} onClick={() => ipc.cancelCapture(latestToken.current)} disabled={actionBusy !== null} className="lg-btn">
               <X size={16} />
             </button>
           </div>

@@ -70,25 +70,27 @@ export const ipc = {
   listMonitors: () => invoke<MonitorInfo[]>("list_monitors"),
   beginRegionCapture: (mode: "shot" | "record" = "shot") =>
     invoke<void>("begin_region_capture", { mode }),
-  getFrozenFrame: (monitorId: number) =>
-    invoke<string>("get_frozen_frame", { monitorId }),
-  getFrozenRgba: (monitorId: number) =>
-    invoke<ArrayBuffer>("get_frozen_rgba", { monitorId }),
+  getFrozenFrame: (monitorId: number, token: number) =>
+    invoke<string>("get_frozen_frame", { monitorId, token }),
+  getFrozenRgba: (monitorId: number, token: number) =>
+    invoke<ArrayBuffer>("get_frozen_rgba", { monitorId, token }),
   finishRegionCapture: (
     region: Region,
     action: CaptureAction,
     format: ImageFormat,
     quality: number,
+    token: number,
   ) =>
     invoke<Screenshot | null>("finish_region_capture", {
       region,
       action,
       format,
       quality,
+      token,
     }),
-  cancelCapture: () => invoke<void>("cancel_capture"),
+  cancelCapture: (token: number) => invoke<void>("cancel_capture", { token }),
   /** Overlay se prikazuje cloakan (DWM) — otkrij ga kad je novi frame iscrtan. */
-  revealOverlay: () => invoke<void>("reveal_overlay"),
+  revealOverlay: (token: number) => invoke<void>("reveal_overlay", { token }),
   captureFullscreen: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], monitorId?: number, allMonitorIds?: number[]) =>
     invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId, allMonitorIds, expectedMonitors }),
 
