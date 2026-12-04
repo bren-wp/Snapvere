@@ -417,3 +417,26 @@ test("account, library, editor and navigation candidate catalogs match their sou
     assert.equal(values[15].split(" / ").length,2);
   }
 });
+
+test("backup and update candidate catalogs cover source labels and messages",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-backup-update-candidates.json",import.meta.url),"utf8"));
+  const backup=readFileSync(new URL("../src/components/home/CloudCopySession.tsx",import.meta.url),"utf8");
+  const update=readFileSync(new URL("../src/components/UpdateNotice.tsx",import.meta.url),"utf8");
+  const parse=(source,pattern)=>JSON.parse(source.match(pattern)[1]);
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    backup:parse(backup,/\n  en:(\[[^\n]*\]),/),
+    selection:parse(backup,/\n en:(\[[^\n]*\]),\n/),
+    outside:parse(backup,/\n en:(\[[^\]]*\]),hr:/),
+    notice:[...update.match(/const en: TextSet = \{([\s\S]*?)\};/)[1].matchAll(/:\s*"([^"]*)"/g)].map(x=>x[1]),
+    unavailable:parse(update.slice(update.indexOf("const unavailableCopy")),/"en":\s*(\[[\s\S]*?\]),/),
+    download:parse(update.slice(update.indexOf("const downloadCopy")),/"en":\s*(\[[\s\S]*?\]),/),
+    install:parse(update,/\n  en:(\[[^\n]*\]),/)
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,Object.values(draft.groups).flat().length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
