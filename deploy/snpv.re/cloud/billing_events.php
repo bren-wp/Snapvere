@@ -70,7 +70,7 @@ function cloud_billing_receipt_commit(string $directory,string $event,bool $live
 // The private receipt retains a hash, not the Stripe event ID. A scheduled
 // worker can reconcile the current subscription without replaying payloads
 // or creating any new payment session. Caller holds the account lock.
-function cloud_billing_recover_account(array $config,string $directory,string $account,array $access,callable $reconcile='cloud_billing_reconcile'): array {
+function cloud_billing_recover_account(array $config,string $directory,string $account,array $access,callable $reconcile): array {
     $state=cloud_billing_state($access);
     $mode=$config['live'];
     $result=['completed'=>0,'pending'=>0];
@@ -140,7 +140,7 @@ if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) 
                 $access=cloud_read_access($dir);
                 if ($access===null) continue;
                 $report['accounts']++;
-                $result=cloud_billing_recover_account($config,$dir,$match[1],$access);
+                $result=cloud_billing_recover_account($config,$dir,$match[1],$access,'cloud_billing_reconcile');
                 $report['completed']+=$result['completed'];
                 $report['pending']+=$result['pending'];
             } catch (Throwable $error) {
