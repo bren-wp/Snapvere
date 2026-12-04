@@ -959,10 +959,12 @@ with tempfile.TemporaryDirectory() as directory:
         two=os.urandom(32).hex()
         for bearer in (one,two):
             identity_request("email_device_login",{"email":new_email,"password":password,"token":bearer})
-        identity_request("email_password_reset_request",{"email":new_email})
-        reset_mail,=storage.glob("test-mail-*.json")
-        pending_code=json.loads(reset_mail.read_text())["code"]
-        reset_mail.unlink()
+        # Simulate the persisted pending reset rather than bypassing the
+        # real mailbox delivery cooldown in a timing-dependent test.
+        pending_code=os.urandom(32).hex()
+        pending_state=json.loads(record_path.read_text())
+        pending_state["passwordReset"]={"hash":hashlib.sha256(pending_code.encode()).hexdigest(),"expires":int(time.time())+900,"attempts":0}
+        private_record(record_path,pending_state)
         change_password={"password":password,"newPassword":"A new distinct Cloud password!","mfa":""}
         identity_request("device_password_change",change_password,modern_reset["token"],403)
         identity_request("device_password_change",dict(change_password,newPassword="short"),one,400)
