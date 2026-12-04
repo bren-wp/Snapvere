@@ -293,7 +293,9 @@ jobs:
           Copy-Item $exe (Join-Path $out 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $out 'Snapvere-Setup.exe')
           Copy-Item $msi[0].FullName (Join-Path $out 'Snapvere-Setup.msi')
-          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi')
+          $version = (Get-Content 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
+          & tools/build_windows_update.ps1 -Setup (Join-Path $out 'Snapvere-Setup.exe') -Output (Join-Path $out 'Snapvere-Update.exe') -Version $version
+          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi','Snapvere-Update.exe')
           foreach ($name in $all) {
             $file = Join-Path $out $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {

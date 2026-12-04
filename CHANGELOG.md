@@ -2,6 +2,8 @@
 
 ## v1.0.10 — Development candidate (PR #82; not published)
 
+- Add a dedicated, current-user NSIS manual upgrade package and require it in the version-specific release inventory.
+
 - Add optional local Linux OCR, explicit searchable OCR indexing, model discovery and native text export.
 - Harden web short-link lifecycle and preserve explicit sharing boundaries.
 - Add MP4 target rates up to 480 FPS, accepted-frame and source-delivery counters, adaptive high-rate pacing and independent decoder regression coverage.

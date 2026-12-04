@@ -69,6 +69,10 @@ def verify_official_archive(directory):
              "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage"}
     with zipfile.ZipFile(directory / "snapvere.com-English.zip") as archive:
         prefix = "files/current/"
+        # The independent exact release metadata gate is test_official_package.py.
+        # This archive test also accepts the new version-specific manual updater.
+        if prefix + "Snapvere-Update.exe" in archive.namelist():
+            names.add("Snapvere-Update.exe")
         expected = {prefix + name for name in names} | {prefix + "SHA256SUMS.txt"}
         assert {name for name in archive.namelist() if name.startswith(prefix)} == expected
         checksums = {}

@@ -13,7 +13,7 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from generate_update_manifest import PACKAGE_NAMES, SEMVER
+from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
 from prepare_update_site import prepare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ def release_catalog(release):
     assets = release.get("assets", [])
     # Old published releases have a separate package inventory. Never
     # require those historical packages for the unified 1.0.2+ release.
-    package_names = set(PACKAGE_NAMES)
+    package_names = set(package_names_for_version(tag[1:]))
     if tuple(map(int, tag[1:].split("."))) < (1, 0, 2):
         package_names |= {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
     expected = package_names | EXTRA
@@ -104,10 +104,11 @@ def build_official(release, assets_dir, staging, out):
         "Snapvere-Portable.exe": ("Windows", "Portable app"),
         "Snapvere-Setup.exe": ("Windows", "Installer"),
         "Snapvere-Setup.msi": ("Windows", "MSI installer"),
+        "Snapvere-Update.exe": ("Windows", "Update existing NSIS installation"),
         "Snapvere-Linux-amd64.deb": ("Linux preview", "Debian package"),
         "Snapvere-Linux-x86_64.AppImage": ("Linux preview", "AppImage"),
     }
-    for name in PACKAGE_NAMES:
+    for name in package_names_for_version(catalog["version"]):
         source, info = assets_dir / name, metadata[name]
         if source.is_symlink() or not source.is_file() or source.stat().st_size != info["size"]:
             raise ValueError("Missing or incorrect release package: " + name)

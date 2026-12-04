@@ -20,11 +20,11 @@ for workflow in (ROOT / ".github/workflows").glob("*.yml"):
 release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 match = re.search(r"\$requiredAssets = @\(\s*(.*?)\s*\)", release, re.S)
 expected = {
-    "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi",
+    "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi", "Snapvere-Update.exe",
     "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage",
     "Snapvere-SBOM.cdx.json", "Snapvere-update-stable.json", "SHA256SUMS.txt",
 }
 names = re.findall(r"'([^']+)'", match.group(1)) if match else []
 if len(names) != len(expected) or set(names) != expected:
-    raise SystemExit("Desktop release inventory must contain exactly 8 required assets")
-print("Desktop-only source scope and 8-asset release inventory verified")
+    raise SystemExit("Desktop release inventory must contain exactly 9 required assets")
+print("Desktop-only source scope and 9-asset release inventory verified")

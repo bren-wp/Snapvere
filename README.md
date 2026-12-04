@@ -73,7 +73,7 @@ Keep your local workspace independent of your account. Sign in only when you cho
 | Windows 10 / 11 (64-bit) | [Windows downloads](https://snapvere.com/download/) |
 | Linux x86_64 | [Linux downloads](https://snapvere.com/download/) |
 
-Get the currently published version from the [official download page](https://snapvere.com/download/) or [GitHub Releases](https://github.com/bren-wp/Snapvere/releases). System requirements and available features vary by platform.
+Get the currently published version from the [official download page](https://snapvere.com/download/) or [GitHub Releases](https://github.com/bren-wp/Snapvere/releases). System requirements and available features vary by platform. From v1.0.10, the dedicated Windows Update package is intended for existing current-user NSIS installations; check the release notes for availability and compatibility.
 
 ## Free local use. Your captures remain yours.
 

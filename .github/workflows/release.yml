@@ -326,6 +326,7 @@ jobs:
           Copy-Item $exe (Join-Path $dist 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $dist 'Snapvere-Setup.exe')
           Copy-Item $msi[0].FullName (Join-Path $dist 'Snapvere-Setup.msi')
+          & tools/build_windows_update.ps1 -Setup (Join-Path $dist 'Snapvere-Setup.exe') -Output (Join-Path $dist 'Snapvere-Update.exe') -Version "${{ steps.version.outputs.value }}"
       - name: Download already verified Linux preview packages from this commit
         uses: actions/download-artifact@v4
         with:
@@ -336,7 +337,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $dist = Join-Path $PWD "dist-installers"
-          $windowsNames = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi')
+          $windowsNames = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi','Snapvere-Update.exe')
           foreach ($name in $windowsNames) {
             $file = Join-Path $dist $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {
@@ -371,7 +372,7 @@ jobs:
           if ($feed.product -ne 'snapvere-tauri-windows' -or
               $feed.version -ne "${{ steps.version.outputs.value }}" -or
               $feed.download_url -ne 'https://snapvere.com/download/tauri/' -or
-              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 5) {
+              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 6) {
             throw 'Invalid release version manifest; refusing publication'
           }
           $expected = $windowsNames + $linuxNames
@@ -390,7 +391,7 @@ jobs:
           $hashes | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
           $expectedFiles = @($checksumTargets) + @('SHA256SUMS.txt')
           $actualFiles = @(Get-ChildItem -LiteralPath $dist -File | ForEach-Object { $_.Name })
-          if ($actualFiles.Count -ne 8 -or $expectedFiles.Count -ne 8 -or
+          if ($actualFiles.Count -ne 9 -or $expectedFiles.Count -ne 9 -or
               @(Compare-Object -ReferenceObject $expectedFiles -DifferenceObject $actualFiles -CaseSensitive).Count -ne 0) {
             throw 'Unexpected desktop release staging inventory; refusing upload'
           }
@@ -428,6 +429,7 @@ jobs:
             - **Snapvere-Portable.exe** — run directly; no installer or administrator access required (Windows WebView2 runtime is required)
             - **Snapvere-Setup.exe** — NSIS installer
             - **Snapvere-Setup.msi** — MSI installer
+            - **Snapvere-Update.exe** — manual full-payload upgrade for an older current-user NSIS installation; close Snapvere first. Not a signed delta package.
             - **Snapvere-Linux-amd64.deb** — Linux amd64 preview; install on compatible Debian/Ubuntu distributions
             - **Snapvere-Linux-x86_64.AppImage** — Linux x86_64 preview AppImage (requires compatible system libraries)
             - **Capture Studio** — all recording profiles, smart selection, batch export and advanced media tools are included without payment or activation.
@@ -495,6 +497,7 @@ jobs:
             'Snapvere-Portable.exe',
             'Snapvere-Setup.exe',
             'Snapvere-Setup.msi',
+            'Snapvere-Update.exe',
             'Snapvere-Linux-amd64.deb',
             'Snapvere-Linux-x86_64.AppImage',
             'Snapvere-SBOM.cdx.json',

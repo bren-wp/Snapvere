@@ -2,7 +2,7 @@
 # Snapvere by Brendigo
 """Generate the informational release catalog for the official update server.
 
-With --packages-dir, include all five exact package sizes and SHA-256 digests.
+With --packages-dir, include exact version-specific package sizes and SHA-256 digests.
 Without packages, generate a legacy version-only rehearsal notice.
 Neither form is a signed updater payload or proof of deployment.
 """
@@ -25,6 +25,15 @@ PACKAGE_NAMES = tuple(
 )
 
 
+MANUAL_UPDATE_NAME = "Snapvere-Update.exe"
+
+
+def package_names_for_version(version):
+    if not SEMVER.fullmatch(version):
+        raise ValueError("Invalid release version")
+    return PACKAGE_NAMES + ((MANUAL_UPDATE_NAME,) if tuple(map(int, version.split("."))) >= (1, 0, 10) else ())
+
+
 def write_manifest(version: str, target: Path, packages_dir: Path | None = None) -> None:
     match = SEMVER.fullmatch(version)
     if not match or any(int(part) > 999999 for part in match.groups()):
@@ -37,7 +46,7 @@ def write_manifest(version: str, target: Path, packages_dir: Path | None = None)
     }
     if packages_dir is not None:
         packages = []
-        for name in PACKAGE_NAMES:
+        for name in package_names_for_version(version):
             path = packages_dir / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size < 1000000:
                 raise ValueError(f"Missing or invalid package: {name}")
