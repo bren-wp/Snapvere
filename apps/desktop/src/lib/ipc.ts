@@ -96,13 +96,14 @@ export const ipc = {
 
   // ── snimanje ekrana ──
   startRecording: (
+    token: number,
     region: Region | null,
     monitorId?: number,
     options?: Partial<RecordOptions>,
     logicalSelection?: LogicalRecordingSelection,
     cursorZoom?: boolean,
   ) =>
-    invoke<RecordStatus>("start_recording", { region, monitorId, options, logicalSelection, cursorZoom }),
+    invoke<RecordStatus>("start_recording", { token, region, monitorId, options, logicalSelection, cursorZoom }),
   stopRecording: (sessionId: string) => invoke<void>("stop_recording", { sessionId }),
   cancelRecording: (sessionId: string) => invoke<void>("cancel_recording", { sessionId }),
   pauseRecording: (paused: boolean, sessionId: string) =>

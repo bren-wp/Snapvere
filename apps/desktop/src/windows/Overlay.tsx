@@ -571,7 +571,7 @@ export default function Overlay() {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
         } : undefined;
-        await ipc.startRecording(region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
+        await ipc.startRecording(token, region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
         // Backend sakriva overlay i diže HUD; ovdje nema više posla.
       } catch (err) {
         console.error(err);

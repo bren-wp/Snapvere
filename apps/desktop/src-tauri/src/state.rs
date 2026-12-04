@@ -34,6 +34,7 @@ pub struct FrozenFrames {
     token: Option<i64>,
     recording_setup: bool,
     revealed: bool,
+    recording_start_claimed: bool,
 }
 
 impl FrozenFrames {
@@ -57,6 +58,24 @@ impl FrozenFrames {
         }
         self.revealed = true;
         true
+    }
+
+    pub fn recording_start_in_progress(&self) -> bool {
+        self.recording_start_claimed
+    }
+
+    pub fn claim_recording_start(&mut self, token: i64) -> bool {
+        if !self.is_recording_setup(token) || !self.revealed || self.recording_start_claimed {
+            return false;
+        }
+        self.recording_start_claimed = true;
+        true
+    }
+
+    fn release_recording_start(&mut self, token: i64) {
+        if self.is_current(token) {
+            self.recording_start_claimed = false;
+        }
     }
 
     pub fn awaiting_recording_reveal(&self, token: i64) -> bool {
@@ -88,6 +107,31 @@ impl FrozenFrames {
         self.token = None;
         self.recording_setup = false;
         self.revealed = false;
+        self.recording_start_claimed = false;
+    }
+}
+
+/// Keep a recording setup claim only during native initialization. Failure
+/// releases it for retry; dropping a stale claim never modifies a newer token.
+pub struct RecordingSetupClaim<'a> {
+    frozen: &'a Mutex<FrozenFrames>,
+    token: i64,
+}
+
+impl<'a> RecordingSetupClaim<'a> {
+    pub fn acquire(frozen: &'a Mutex<FrozenFrames>, token: i64) -> Result<Self, String> {
+        if !lock(frozen).claim_recording_start(token) {
+            return Err(
+                "Recording setup is not ready or has expired. Open Record screen again.".into(),
+            );
+        }
+        Ok(Self { frozen, token })
+    }
+}
+
+impl Drop for RecordingSetupClaim<'_> {
+    fn drop(&mut self) {
+        lock(self.frozen).release_recording_start(self.token);
     }
 }
 
@@ -134,6 +178,32 @@ mod frozen_frame_tests {
         assert!(!frozen.is_current(2));
         frozen.begin(3);
         assert!(!frozen.expire_recording_reveal(3));
+    }
+
+    #[test]
+    fn recording_start_requires_current_revealed_recording_setup_and_releases_on_drop() {
+        let frozen = Mutex::new(FrozenFrames::default());
+        assert!(RecordingSetupClaim::acquire(&frozen, 1).is_err());
+        lock(&frozen).begin(1);
+        assert!(lock(&frozen).acknowledge_reveal(1));
+        assert!(RecordingSetupClaim::acquire(&frozen, 1).is_err());
+        lock(&frozen).begin_recording_setup(2);
+        assert!(RecordingSetupClaim::acquire(&frozen, 2).is_err());
+        assert!(lock(&frozen).acknowledge_reveal(2));
+        assert!(RecordingSetupClaim::acquire(&frozen, 1).is_err());
+        let claim = RecordingSetupClaim::acquire(&frozen, 2).unwrap();
+        assert!(lock(&frozen).recording_start_in_progress());
+        assert!(RecordingSetupClaim::acquire(&frozen, 2).is_err());
+        drop(claim);
+        assert!(!lock(&frozen).recording_start_in_progress());
+        let old = RecordingSetupClaim::acquire(&frozen, 2).unwrap();
+        lock(&frozen).begin_recording_setup(3);
+        assert!(lock(&frozen).acknowledge_reveal(3));
+        let current = RecordingSetupClaim::acquire(&frozen, 3).unwrap();
+        drop(old);
+        assert!(lock(&frozen).recording_start_in_progress());
+        drop(current);
+        assert!(!lock(&frozen).recording_start_in_progress());
     }
 
     #[test]

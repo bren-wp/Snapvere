@@ -232,6 +232,7 @@ TAURI_PREVIEW = r"""
         return {recordMic:false, recordSystemAudio:false, recordFormat:"mp4"};
       }
       if (command === "start_recording" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+        if (args.token !== window.__SNAPVERE_TEST_CAPTURE_TOKEN) throw new Error("Stale recording setup");
         const attempts = window.__SNAPVERE_TEST_RECORD_STARTS ||= [];
         attempts.push(structuredClone(args));
         if (attempts.length === 1) throw new Error("Native encoder startup failed (fixture)");
@@ -1343,7 +1344,7 @@ with sync_playwright() as p:
     recording.wait_for_function("() => window.__SNAPVERE_TEST_RECORD_STARTS?.length === 2")
     attempts = recording.evaluate("window.__SNAPVERE_TEST_RECORD_STARTS")
     assert [a["monitorId"] for a in attempts] == [22, 11]
-    assert all(a["cursorZoom"] is True and a["region"] is None for a in attempts)
+    assert all(a["token"] == 9001 and a["cursorZoom"] is True and a["region"] is None for a in attempts)
     record_setup.close()
 
     # Synthetic DPR layout sweep: a browser device-scale factor is NOT Windows

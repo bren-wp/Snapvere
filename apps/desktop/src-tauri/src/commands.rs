@@ -1053,7 +1053,9 @@ pub fn begin_region_capture(
 
 /// Zajednička ulazna točka za hotkey, tray i frontend.
 pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
-    if record::is_active(app) {
+    if record::is_active(app)
+        || lock(&app.state::<AppState>().frozen).recording_start_in_progress()
+    {
         let _ = app.emit("snapvere:toast", "A recording is already in progress.");
         return;
     }
@@ -1061,8 +1063,14 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
     // ekran (uključujući sam overlay) — beskorisno i sporo.
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
+            let state = app.state::<AppState>();
+            let mut frozen = lock(&state.frozen);
+            if frozen.recording_start_in_progress() {
+                return;
+            }
+            frozen.clear();
+            drop(frozen);
             let _ = win.hide();
-            lock(&app.state::<AppState>().frozen).clear();
             return;
         }
     }
@@ -1383,6 +1391,9 @@ pub fn cancel_capture(
         let mut frozen = lock(&state.frozen);
         if !frozen.is_current(token) {
             return Ok(());
+        }
+        if frozen.recording_start_in_progress() {
+            return Err("Recording initialization is in progress.".into());
         }
         let recording_setup = frozen.is_recording_setup(token);
         frozen.clear();
@@ -1710,6 +1721,7 @@ pub async fn drag_gallery_media(
 pub async fn start_recording(
     window: tauri::WebviewWindow,
     app: AppHandle,
+    token: i64,
     region: Option<Region>,
     monitor_id: Option<u32>,
     options: Option<RecordOptions>,
@@ -1718,6 +1730,11 @@ pub async fn start_recording(
 ) -> Result<RecordStatus, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        if !window.is_visible().map_err(estr)? {
+            return Err("Recording setup is not visible.".into());
+        }
+        let state = app.state::<AppState>();
+        let _claim = crate::state::RecordingSetupClaim::acquire(&state.frozen, token)?;
         let opts = options.unwrap_or_else(|| record_options(&app));
         let result = start_recording_inner(
             &app,
