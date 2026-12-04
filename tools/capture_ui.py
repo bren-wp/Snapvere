@@ -229,6 +229,9 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_overlay_recording_preferences") {
+        if (new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+          await new Promise(resolve => { window.__SNAPVERE_TEST_RELEASE_RECORD_PREFS = resolve; });
+        }
         return {recordMic:false, recordSystemAudio:false, recordFormat:"mp4"};
       }
       if (command === "start_recording" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
@@ -1334,6 +1337,9 @@ with sync_playwright() as p:
     start = recording.locator(".snapvere-record-setup").get_by_role(
         "button", name="Record the whole screen", exact=True
     )
+    recording.wait_for_function("() => typeof window.__SNAPVERE_TEST_RELEASE_RECORD_PREFS === 'function'")
+    assert start.is_disabled(), "Recording enabled before native preference snapshot"
+    recording.evaluate("() => window.__SNAPVERE_TEST_RELEASE_RECORD_PREFS()")
     start.click()
     alert = recording.get_by_role("alert")
     alert.wait_for()

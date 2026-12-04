@@ -70,3 +70,13 @@ test("accepted FPS uses measured active time, not the requested target", () => {
   assert.equal(acceptedFrameRate({frames: -1, elapsedMs: 2000}), null);
   assert.equal(acceptedFrameRate({frames: 10, elapsedMs: Infinity}), null);
 });
+
+test("recording setup waits for confirmed preferences and blocks overlapping audio writes",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const source=readFileSync(new URL("../src/windows/Overlay.tsx",import.meta.url),"utf8");
+  assert.match(source,/await audioWrite.current\?\.catch\(\(\) => undefined\);/);
+  assert.match(source,/if \(recordingLock.current \|\| !preferencesReady.current \|\| audioWrite.current\) return;/);
+  assert.match(source,/await request;\s*if \(latestToken.current !== token\) return;\s*if \(key === "recordMic"\) setMic\(v\)/);
+  assert.match(source,/preferencesReady.current = false;\s*setRecordPreferencesReady\(false\);\s*setRecordingError/);
+  assert.equal((source.match(/disabled=\{starting \|\| !recordPreferencesReady \|\| audioBusy\}/g)||[]).length,3);
+});

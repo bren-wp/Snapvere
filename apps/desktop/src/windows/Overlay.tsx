@@ -53,6 +53,10 @@ export default function Overlay() {
   const [cursorZoom, setCursorZoom] = useState(false);
   const [zoomSupported, setZoomSupported] = useState(false);
   const recordingLock = useRef(false);
+  const preferencesReady = useRef(false);
+  const audioWrite = useRef<Promise<void> | null>(null);
+  const [recordPreferencesReady, setRecordPreferencesReady] = useState(false);
+  const [audioBusy, setAudioBusy] = useState(false);
   // Zvuk se bira po snimci, a izbor se pamti u settings.json (isti ključevi kao u Settings).
   const [mic, setMic] = useState(false);
   const [sysAudio, setSysAudio] = useState(false);
@@ -155,6 +159,9 @@ export default function Overlay() {
       setMode(e.payload.mode === "record" ? "record" : "shot");
       setMonId(e.payload.id);
       recordingLock.current = false;
+      preferencesReady.current = false;
+      setRecordPreferencesReady(false);
+      setAudioBusy(false);
       setStarting(false);
       setRecordingError(null);
       setMonitors([]);
@@ -193,14 +200,23 @@ export default function Overlay() {
         void ipc.getPlatformCapabilities().then(platform => {
           if (latestToken.current === token) setZoomSupported(platform.os === "windows");
         }).catch(() => { if (latestToken.current === token) setZoomSupported(false); });
-        void ipc.getOverlayRecordingPreferences()
-          .then((settings) => {
+        // A previous overlay's write must settle before reading the new
+        // session's effective audio preferences.
+        void (async () => {
+          try {
+            await audioWrite.current?.catch(() => undefined);
+            if (latestToken.current !== token) return;
+            const settings = await ipc.getOverlayRecordingPreferences();
             if (latestToken.current !== token) return;
             setMic(settings.recordMic);
             setSysAudio(settings.recordSystemAudio);
             setGifFormat(settings.recordFormat === "gif");
-          })
-          .catch(() => undefined);
+            preferencesReady.current = true;
+            setRecordPreferencesReady(true);
+          } catch (error) {
+            if (latestToken.current === token) setRecordingError(String(error));
+          }
+        })();
         const c = frozenRef.current;
         if (c) {
           c.width = 1;
@@ -546,18 +562,33 @@ export default function Overlay() {
   };
 
   const setAudio = useCallback(async (key: "recordMic" | "recordSystemAudio", v: boolean) => {
-    if (key === "recordMic") setMic(v);
-    else setSysAudio(v);
+    if (!preferencesReady.current || audioWrite.current || recordingLock.current || gifFormat) return;
+    const token = latestToken.current;
+    const request = ipc.setOverlayAudioPreference(key, v);
+    audioWrite.current = request;
+    setAudioBusy(true);
     try {
-      await ipc.setOverlayAudioPreference(key, v);
-    } catch (e) {
-      console.error(e);
+      await request;
+      if (latestToken.current !== token) return;
+      if (key === "recordMic") setMic(v);
+      else setSysAudio(v);
+    } catch (error) {
+      if (latestToken.current === token) {
+        // A failed native save may have changed the in-memory store.
+        // Require a new setup snapshot instead of recording with unknown audio.
+        preferencesReady.current = false;
+        setRecordPreferencesReady(false);
+        setRecordingError(String(error));
+      }
+    } finally {
+      if (audioWrite.current === request) audioWrite.current = null;
+      if (latestToken.current === token) setAudioBusy(false);
     }
-  }, []);
+  }, [gifFormat]);
 
   const beginRecording = useCallback(
     async (fullScreen: boolean) => {
-      if (recordingLock.current) return;
+      if (recordingLock.current || !preferencesReady.current || audioWrite.current) return;
       if (!fullScreen && !sel) return;
       recordingLock.current = true;
       const token = latestToken.current;
@@ -760,7 +791,7 @@ export default function Overlay() {
               {monitors.map((m, index) => <option key={m.id} value={m.id}>{setup.monitor} {index + 1} · {m.name} · {m.width} × {m.height}</option>)}
             </select>
             <button type="button" className="snapvere-btn-primary rounded-lg px-3 py-2 text-sm text-white"
-              disabled={starting} onClick={() => void beginRecording(true)}>{t(starting ? "Starting…" : "Record the whole screen")}</button>
+              disabled={starting || !recordPreferencesReady || audioBusy} onClick={() => void beginRecording(true)}>{t(starting ? "Starting…" : "Record the whole screen")}</button>
             {zoomSupported && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={cursorZoom} disabled={starting} onChange={event => setCursorZoom(event.target.checked)} />
               {setup.zoom}
@@ -977,7 +1008,7 @@ export default function Overlay() {
             <button
               title={`${t("Start recording")} (Enter)`} aria-label={t("Start recording")}
               onClick={() => beginRecording(false)}
-              disabled={starting}
+              disabled={starting || !recordPreferencesReady || audioBusy}
               className="flex items-center gap-2 rounded-full bg-danger px-4 py-1.5 text-sm font-medium text-white transition hover:brightness-110 active:scale-95 disabled:opacity-50"
             >
               <span className="h-2.5 w-2.5 rounded-full bg-white" />
@@ -987,7 +1018,7 @@ export default function Overlay() {
             <button
               title={t("Record the whole screen")} aria-label={t("Record the whole screen")}
               onClick={() => beginRecording(true)}
-              disabled={starting}
+              disabled={starting || !recordPreferencesReady || audioBusy}
               className="lg-btn"
             >
               <MonitorIcon size={16} />
@@ -1001,7 +1032,7 @@ export default function Overlay() {
               title={t(gifFormat ? "GIF has no audio" : mic ? "Microphone: on" : "Microphone: off")}
               aria-label={t(gifFormat ? "GIF has no audio" : mic ? "Microphone: on" : "Microphone: off")}
               onClick={() => void setAudio("recordMic", !mic)}
-              disabled={gifFormat}
+              disabled={gifFormat || starting || !recordPreferencesReady || audioBusy}
               className={`lg-btn ${mic && !gifFormat ? "is-active" : ""}`}
             >
               {mic && !gifFormat ? <Mic size={16} /> : <MicOff size={16} />}
@@ -1010,7 +1041,7 @@ export default function Overlay() {
               title={t(gifFormat ? "GIF has no audio" : sysAudio ? "System audio: on" : "System audio: off")}
               aria-label={t(gifFormat ? "GIF has no audio" : sysAudio ? "System audio: on" : "System audio: off")}
               onClick={() => void setAudio("recordSystemAudio", !sysAudio)}
-              disabled={gifFormat}
+              disabled={gifFormat || starting || !recordPreferencesReady || audioBusy}
               className={`lg-btn ${sysAudio && !gifFormat ? "is-active" : ""}`}
             >
               {sysAudio && !gifFormat ? <Volume2 size={16} /> : <VolumeX size={16} />}
