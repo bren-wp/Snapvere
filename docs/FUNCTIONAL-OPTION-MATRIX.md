@@ -1,6 +1,6 @@
 # Snapvere — functional option matrix
 
-Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.9** (2026-12-04 19:12 UTC, eight assets, verified main `37bb211`). Current development candidate: **v1.0.10** (PR #82), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
 
 The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 
@@ -39,7 +39,7 @@ Baseline: v1.0.5 (`6c4f34583cb3753517d8ec93746e0454ce439121`), released 2026-12-
 | Hosted media links | Opt-in 24-hour revocable capability for existing managed Cloud original; desktop link create/copy/revoke; account entitlement, exact digest and suspension checks; public download and bounded image/video preview | New HTTP and client transport tests pending | live deployment, large video preview, cross-device physical acceptance, retention cleanup |
 | Localization | quality.yml checks 12 locales; target 24 | Partial | complete translations and native screenshots |
 | Full source and clone audit | quality.yml audit scripts | Open for revision | actual CI artifacts and manual findings |
-| Release | v1.0.8 published with eight assets; v1.0.9 candidate | Exact-revision acceptance pending | exact-commit acceptance and verified downloads |
+| Release | v1.0.9 published with eight assets; v1.0.10 candidate | Exact-revision acceptance pending | exact-commit acceptance and verified downloads |
 
 An executed local SQLite 3.46.1 SQL prototype generated 10,000 physical PNG files, checked all IDs and actual file sizes through keyset pages, passed search/rename/tag update/delete/VACUUM, SHA-256 candidate priority and persistent naming checks (3.114 seconds). The new native Rust test creates 10,000 physical PNG files and validates real database pagination and file sizes; it passed on Windows and Linux in run 47016832982 (revision f5b8691). This is not a full native gallery UI, mixed media or hardware acceptance. Full source review and new package verification remain open.
 
@@ -336,3 +336,7 @@ Added backend freshness classification (DXGI copied desktop frame versus cached 
 ### Adaptive high-rate pacing and independent decoder gate
 
 For MP4 targets above 60 FPS the worker evaluates one-second windows of accepted-frame work and missed schedule slots. It reduces cadence by 25% on overload, never below 60, and recovers by 10% with headroom, never above the requested rate. Pause resets the measurement window. Requested, scheduled and encoder-accepted rates remain distinct in the HUD; previous missed counts are retained. The negotiated encoder rate and nominal sample duration are unchanged; actual presentation timestamps still use active time. Added controller regression tests and independent FFprobe/FFmpeg acceptance of the existing native Linux 12-frame 64x48 10 FPS H.264 fixture (exact frame count, monotonic relative PTS, decoded length, ordered blue marker). No physical high-FPS, variable cadence decoder acceptance, hardware capability discovery, zero-copy or burst acceptance claimed. Exact CI required. No dependency or release-main change.
+
+### v1.0.10 candidate and contiguous CPU crop optimization
+
+Quality run 47406389567, frontend job 145299061142, passed public distribution, dependency provenance, IPC contract (108 handlers) and caller boundary checks, then correctly rejected the already-published v1.0.9 tag. GitHub release v1.0.9 is published (ID 469601721, eight assets), target main 37bb21184b6082291203f41df26cfd818271124e. No v1.0.10 tag found at preparation. Synchronized six application version fields only; unrelated locked dependencies remain unchanged. Added a checked contiguous full-width BGRA copy path and exact-byte/truncated-input regression. It reduces row-wise copy overhead but is still CPU copying, not GPU zero-copy. No measured performance improvement, hardware discovery, physical 240/480 FPS or burst engine claimed. Existing independent 10 FPS native decoder gate and adaptive scheduler still require exact CI confirmation. Historical screenshots remain v1.0.9 provenance; no relabeling as v1.0.10.

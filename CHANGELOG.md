@@ -1,6 +1,14 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.9 — Development candidate (unreleased at documentation baseline)
+## v1.0.10 — Development candidate (PR #82; not published)
+
+- Add optional local Linux OCR, explicit searchable OCR indexing, model discovery and native text export.
+- Harden web short-link lifecycle and preserve explicit sharing boundaries.
+- Add MP4 target rates up to 480 FPS, accepted-frame and source-delivery counters, adaptive high-rate pacing and independent decoder regression coverage.
+- Optimize contiguous full-width BGRA crops without changing partial-frame handling or privacy mask ordering.
+- Align all six package and lockfile version fields to 1.0.10 after the verified v1.0.9 publication. Exact CI and native hardware acceptance pending.
+
+## v1.0.9 — Published 2026-12-04 (eight verified distribution assets)
 
 - Correct stale public-site CSP hash in PR #81.
 - Restore root-relative license navigation across all download templates, extend the distribution regression guard, and list canonical download routes in the sitemap.
@@ -8,7 +16,7 @@
 - Synchronize the three existing home-only Cloud vault and revocation IPC commands with the mandatory authorization matrix.
 - Update download regression coverage for explicit selection, legacy isolation and verified current deployment package hashes.
 - Adopt prospective proprietary source terms, align commercial installer and website notices, and preserve earlier MIT and third-party rights.
-- Align current version references and consolidate documentation navigation. No new release or test completion is implied by these edits.
+- Align current version references and consolidate documentation navigation.
 
 ## v1.0.8 — Media integrity (published 2026-12-03)
 

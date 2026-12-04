@@ -113,6 +113,17 @@ pub(super) fn crop_bgra(
         dst[..total_bytes].fill(0);
         return;
     };
+    // Full-width, in-bounds rows are contiguous in a tightly packed BGRA frame.
+    // Preserve the row-wise fail-closed fallback for malformed source buffers.
+    if x == 0 && w == sw && y.checked_add(h).is_some_and(|end| end <= sh) {
+        if let Some(bytes) = y
+            .checked_mul(source_stride)
+            .and_then(|start| src.get(start..start.checked_add(total_bytes)?))
+        {
+            dst[..total_bytes].copy_from_slice(bytes);
+            return;
+        }
+    }
     // Clip each row independently: never copy trailing bytes from the next
     // source scanline when a region overlaps the monitor's right edge.
     let copy_bytes = sw.saturating_sub(x).min(w) * 4;
@@ -344,6 +355,20 @@ mod regression_tests {
         );
         assert!(validate_source_geometry((480, 640), &target, crop).is_err());
         assert!(validate_source_geometry((640, 480), &target, (1, 0, 639, 480)).is_err());
+    }
+
+    #[test]
+    fn contiguous_full_width_crop_preserves_exact_bytes_and_bounds() {
+        let source: Vec<u8> = (0..64).collect();
+        let mut output = [0xff; 64];
+        crop_bgra(&source, 4, 4, 0, 0, 4, 4, &mut output);
+        assert_eq!(output.as_slice(), source.as_slice());
+        let mut region = [0xff; 32];
+        crop_bgra(&source, 4, 4, 0, 1, 4, 2, &mut region);
+        assert_eq!(region.as_slice(), &source[16..48]);
+        crop_bgra(&source[..20], 4, 4, 0, 0, 4, 2, &mut region);
+        assert_eq!(&region[..16], &source[..16]);
+        assert_eq!(&region[16..], &[0; 16]);
     }
 
     #[test]
