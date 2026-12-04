@@ -29,8 +29,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api repos/bren-wp/Snapvere/releases/latest > "$RUNNER_TEMP/snapvere-release.json"
-      - name: Build both domain-root packages
-        run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --out web-packages
+      - name: Retrieve published desktop packages for first-party distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/snapvere-release.json")
+          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Setup.msi' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage'
+      - name: Build all three domain-root packages
+        run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --assets-dir "$RUNNER_TEMP/snapvere-assets" --out web-packages
       - name: Require actual APCu backend for PHP signaling acceptance
         run: |
           if ! php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'; then
@@ -54,6 +60,10 @@ jobs:
           node --test snpv.re/direct.test.mjs
 
           python tools/test_update_site.py
+          python tools/check_website.py
+          node --check deploy/snpv.re/cloud/register.js
+          unzip -t web-packages/snapvere.com-English.zip
+          python tools/test_official_package.py web-packages/snapvere.com-English.zip "$RUNNER_TEMP/snapvere-release.json"
           unzip -t web-packages/snpv.re-English.zip
           unzip -t web-packages/update.snapvere.com-English.zip
           python tools/test_web_packages.py web-packages

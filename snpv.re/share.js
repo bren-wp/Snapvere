@@ -48,10 +48,11 @@ if(shortPath){
   }catch{shortStatus.textContent="This short link is invalid, expired or no longer available.";}
  })();
 }
+function normalizeDestination(value){const input=value.trim();return /^[a-z][a-z0-9+.-]*:/i.test(input)?input:"https://"+input;}
 shortForm.addEventListener("submit",async e=>{
  e.preventDefault();const button=shortForm.querySelector("button");button.disabled=true;
  try{
-  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value,ttl:Number(document.getElementById("short-ttl").value)})});
+  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:normalizeDestination(document.getElementById("destination").value),ttl:Number(document.getElementById("short-ttl").value)})});
   if(!response.ok)throw Error(response.status===429?"Hourly limit reached. Try again later.":"Enter a valid public HTTP or HTTPS URL.");
   const receipt=await response.json(),url=new URL(receipt.url);
   if(url.origin!=="https://snpv.re"||!/^\/l\/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(url.pathname)||!tokenRE.test(receipt.revocation)||!Number.isSafeInteger(receipt.expiresAt))throw Error("Could not create link.");

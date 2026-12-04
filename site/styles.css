@@ -2293,3 +2293,24 @@ body { background: var(--brand-bg); }
 .snapvere-license__section { margin-top: 34px; }
 .snapvere-license__section p { white-space: pre-line; }
 .snapvere-license__more { margin-top: 40px; }
+
+/* Unified Snapvere service layout */
+.ecosystem-header{border-bottom:1px solid var(--brand-border);background:var(--brand-surface)}
+.ecosystem-header-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
+.ecosystem-nav,.ecosystem-footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;font-size:.88rem}
+.ecosystem-nav a,.ecosystem-footer a{color:var(--brand-muted);font-weight:600;text-decoration:none}
+.ecosystem-nav a:hover,.ecosystem-footer a:hover{color:var(--brand-text)}
+.ecosystem-footer{border-top:1px solid var(--brand-border);padding-top:24px;padding-bottom:30px}
+.ecosystem-footer span{margin-right:auto;color:var(--brand-muted)}
+.ecosystem-grid,.ecosystem-release-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0}
+.ecosystem-release-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ecosystem-card{border:1px solid var(--brand-border);border-radius:var(--brand-card-radius);background:var(--brand-surface);padding:24px;min-width:0;overflow-wrap:anywhere;margin-bottom:12px}
+.ecosystem-card h3{font-size:clamp(1.3rem,3vw,2rem);line-height:1.2;margin:.4em 0}
+.ecosystem-card p,.ecosystem-muted{color:var(--brand-muted)}
+.ecosystem-card .btn{margin-top:12px;white-space:normal}
+.ecosystem-main{padding-top:clamp(28px,6vw,72px);padding-bottom:48px}
+.ecosystem-main h1{margin-bottom:20px}
+.ecosystem-main details{margin:16px 0}
+.ecosystem-main code{overflow-wrap:anywhere;white-space:normal}
+.ecosystem-nav a:focus-visible,.ecosystem-footer a:focus-visible{outline:2px solid var(--brand-accent-hi);outline-offset:4px}
+@media(max-width:720px){.ecosystem-grid,.ecosystem-release-grid{grid-template-columns:1fr}.ecosystem-header-inner{gap:12px}.ecosystem-nav{gap:10px 14px}.ecosystem-card{padding:18px}}

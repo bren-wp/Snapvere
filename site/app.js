@@ -29,7 +29,7 @@ function wireDownloads() {
     const target = el.dataset.os;
 
     if (ready(target)) {
-      el.setAttribute("href", target === "linux" ? "/download/tauri/" : `/download/?os=${target}`);
+      el.setAttribute("href", `/download/?os=${target}`);
     } else {
       // Unreleased platform: show only a local message.
       el.addEventListener("click", (e) => {
@@ -56,7 +56,7 @@ function wireDownloads() {
 
   const hint = document.getElementById("os-hint");
   if (hint) {
-    const v = CFG.version ? `v${CFG.version} · ` : "";
+    const v = "";
     if (os && ready(os)) {
       hint.textContent = `Detected: ${OS_LABEL[os]} · ${v}free, no account`;
     } else {
