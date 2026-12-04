@@ -32,12 +32,43 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct FrozenFrames {
     pub frames: HashMap<u32, RgbaImage>,
     token: Option<i64>,
+    recording_setup: bool,
+    revealed: bool,
 }
 
 impl FrozenFrames {
     pub fn begin(&mut self, token: i64) {
         self.clear();
         self.token = Some(token);
+    }
+
+    pub fn begin_recording_setup(&mut self, token: i64) {
+        self.begin(token);
+        self.recording_setup = true;
+    }
+
+    pub fn is_recording_setup(&self, token: i64) -> bool {
+        self.is_current(token) && self.recording_setup
+    }
+
+    pub fn acknowledge_reveal(&mut self, token: i64) -> bool {
+        if !self.is_current(token) {
+            return false;
+        }
+        self.revealed = true;
+        true
+    }
+
+    pub fn awaiting_recording_reveal(&self, token: i64) -> bool {
+        self.is_recording_setup(token) && !self.revealed
+    }
+
+    pub fn expire_recording_reveal(&mut self, token: i64) -> bool {
+        if !self.awaiting_recording_reveal(token) {
+            return false;
+        }
+        self.clear();
+        true
     }
 
     pub fn is_current(&self, token: i64) -> bool {
@@ -55,6 +86,8 @@ impl FrozenFrames {
     pub fn clear(&mut self) {
         self.frames.clear();
         self.token = None;
+        self.recording_setup = false;
+        self.revealed = false;
     }
 }
 
@@ -86,6 +119,22 @@ impl AppState {
 #[cfg(test)]
 mod frozen_frame_tests {
     use super::*;
+
+    #[test]
+    fn recording_overlay_timeout_cannot_expire_revealed_or_newer_sessions() {
+        let mut frozen = FrozenFrames::default();
+        frozen.begin_recording_setup(1);
+        assert!(frozen.awaiting_recording_reveal(1));
+        assert!(frozen.acknowledge_reveal(1));
+        assert!(!frozen.expire_recording_reveal(1));
+        frozen.begin_recording_setup(2);
+        assert!(!frozen.acknowledge_reveal(1));
+        assert!(!frozen.expire_recording_reveal(1));
+        assert!(frozen.expire_recording_reveal(2));
+        assert!(!frozen.is_current(2));
+        frozen.begin(3);
+        assert!(!frozen.expire_recording_reveal(3));
+    }
 
     #[test]
     fn monitor_mismatch_never_returns_another_screen() {

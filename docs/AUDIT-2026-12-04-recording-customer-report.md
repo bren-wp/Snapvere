@@ -1,0 +1,6 @@
+# Snapvere — recording customer report
+
+
+### Customer report: recording fails silently, display selection and cursor zoom
+
+Published v1.0.9 and PR #82 already contain a numbered monitor selector in the recording overlay, explicit monitor ID validation (no silent fallback if a selected monitor disappears), and Windows 2× cursor-follow zoom applied to the authorized crop before encoding. The user report is consistent with the previously unacknowledged overlay event/presentation path; exact customer machine cause remains unknown. Added native eight-second token-scoped reveal acknowledgement, error propagation from Windows DWM cloaking, bounded recovery of Home on timeout, explicit recording setup Cancel returning to Home, and handling for a missing recording toolbar: request normal session stop (preserve accepted media), show Home and emit a visible error. Frontend rejects missing display list, guards stale preference responses, and reports overlay presentation exceptions. Added Rust state regression for acknowledged, expired, newer and screenshot tokens. Existing monitor/zoom implementation retained, not newly claimed as verified on customer's machine. No customer logs or installed hardware access; exact CI and physical multi-monitor recording/playback are pending. No new dependencies, permissions, branding or data migration.

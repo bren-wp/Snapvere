@@ -811,24 +811,27 @@ fn exclude_from_capture(_win: &tauri::WebviewWindow) {}
 /// s drugog monitora), crninu ili, ovisno o driveru, šarene smetnje. Zato se overlay
 /// prikazuje cloakan i otkriva tek kad Chromium iscrta novi frame (`reveal_overlay`).
 #[cfg(windows)]
-fn set_cloaked(win: &tauri::WebviewWindow, cloaked: bool) {
+fn set_cloaked(win: &tauri::WebviewWindow, cloaked: bool) -> Result<(), String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
-    let Ok(handle) = win.hwnd() else { return };
+    let handle = win.hwnd().map_err(estr)?;
     let hwnd = HWND(handle.0 as _);
     let value: i32 = cloaked.into(); // Win32 BOOL
-    let _ = unsafe {
+    unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_CLOAK,
             &value as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
         )
-    };
+    }
+    .map_err(|error| format!("Capture window visibility: {error}"))
 }
 
 #[cfg(not(windows))]
-fn set_cloaked(_win: &tauri::WebviewWindow, _cloaked: bool) {}
+fn set_cloaked(_win: &tauri::WebviewWindow, _cloaked: bool) -> Result<(), String> {
+    Ok(())
+}
 
 /// Digni prozor na vrh topmost sloja BEZ aktivacije.
 ///
@@ -1092,7 +1095,6 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                 std::thread::sleep(std::time::Duration::from_millis(180));
             }
             let result = logging::guard("region capture", || region_capture_blocking(&app, mode));
-            CAPTURE_BUSY.store(false, Ordering::SeqCst);
             if let Err(e) = result {
                 // An OS capture failure should not leave the product silently
                 // hidden in the tray, especially during the first PrintScreen.
@@ -1108,6 +1110,7 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                     let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
                 }
             }
+            CAPTURE_BUSY.store(false, Ordering::SeqCst);
         });
 
     if spawned.is_err() {
@@ -1134,7 +1137,7 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
     // Screenshots retain only a memory image until the selection is finished.
     let info = if mode == CaptureMode::Record {
         let info = capture::monitor_at(cx, cy).map_err(estr)?;
-        lock(&app.state::<AppState>().frozen).begin(token);
+        lock(&app.state::<AppState>().frozen).begin_recording_setup(token);
         info
     } else {
         let (info, img) = capture::capture_at(cx, cy).map_err(estr)?;
@@ -1152,7 +1155,7 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         let win = app
             .get_webview_window("overlay")
             .ok_or_else(|| "Overlay window unavailable".to_string())?;
-        set_cloaked(&win, true);
+        set_cloaked(&win, true)?;
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         let geometry = if mode == CaptureMode::Record && record::wayland::active() {
             let output = record::wayland::output_for_monitor(&info.name)?;
@@ -1199,6 +1202,27 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         lock(&app.state::<AppState>().frozen).clear();
         return Err(error);
     }
+    // An event emitted to a WebView is not proof that its listener ran.
+    // Keep the existing capture worker alive for a bounded, token-scoped
+    // acknowledgement so a missing renderer cannot silently hide the app.
+    if mode == CaptureMode::Record {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let state = app.state::<AppState>();
+        loop {
+            let expired = {
+                let mut frozen = lock(&state.frozen);
+                if !frozen.awaiting_recording_reveal(token) {
+                    break;
+                }
+                std::time::Instant::now() >= deadline && frozen.expire_recording_reveal(token)
+            };
+            if expired {
+                hide_overlays(app);
+                return Err("Recording setup did not become visible. Please try again.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
     log(&format!(
         "capture {}x{} za {:?}, mode {}",
         info.width,
@@ -1221,8 +1245,15 @@ pub fn reveal_overlay(
     if !lock(&state.frozen).is_current(token) {
         return Err("Capture session expired".into());
     }
-    if let Some(win) = app.get_webview_window("overlay") {
-        set_cloaked(&win, false);
+    let win = app
+        .get_webview_window("overlay")
+        .ok_or("Capture overlay is unavailable")?;
+    if !win.is_visible().map_err(estr)? {
+        return Err("Capture overlay is not visible".into());
+    }
+    set_cloaked(&win, false)?;
+    if !lock(&state.frozen).acknowledge_reveal(token) {
+        return Err("Capture session expired".into());
     }
     Ok(())
 }
@@ -1348,14 +1379,19 @@ pub fn cancel_capture(
     token: i64,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["overlay"])?;
-    {
+    let recording_setup = {
         let mut frozen = lock(&state.frozen);
         if !frozen.is_current(token) {
             return Ok(());
         }
+        let recording_setup = frozen.is_recording_setup(token);
         frozen.clear();
-    }
+        recording_setup
+    };
     hide_overlays(&app);
+    if recording_setup {
+        show_home_native(app)?;
+    }
     Ok(())
 }
 
@@ -1799,16 +1835,18 @@ fn start_recording_inner(
         ));
     }
 
-    // HUD je udobnost, ne uvjet. Snimanje već teče — ako se traka ne da otvoriti
-    // (npr. transparentni prozor nije podržan), stat ćemo hotkeyem ili preko traya.
+    // Never leave an invisible recording running without a usable stop control.
+    // Stop normally to preserve any accepted frames and recovery journal.
     if let Err(e) = show_rec_hud(app, &target) {
-        log(&format!(
-            "HUD snimanja se nije otvorio: {e} — snimanje ipak radi"
-        ));
-        let _ = app.emit(
-            "snapvere:toast",
-            "Recording started. Press the recording shortcut again to stop.",
-        );
+        let mut message = format!("Recording controls could not open: {e}");
+        if let Some(session_id) = status.session_id.as_deref() {
+            if let Err(error) = record::stop_for_session(app, session_id) {
+                message.push_str(&format!("; stop request failed: {error}"));
+            }
+        }
+        let _ = show_home_native(app.clone());
+        let _ = app.emit("snapvere:recording-error", &message);
+        return Err(message);
     }
     Ok(status)
 }
