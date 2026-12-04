@@ -181,7 +181,9 @@ mod tests {
         let first = display(1, 0, 0, 100, 100);
         assert!(Layout::new(&[first.clone()], &[2]).is_err());
         assert!(Layout::new(&[first.clone(), display(2, 50, 0, 100, 100)], &[1, 2]).is_err());
-        assert!(Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err());
+        assert!(
+            Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err()
+        );
         assert!(Layout::new(&[first.clone(), first], &[1, 1]).is_err());
     }
 

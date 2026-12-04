@@ -216,7 +216,25 @@ TAURI_PREVIEW = r"""
           }))
         };
       }
-      if (command === "list_monitors") return [];
+      if (command === "list_monitors") {
+        if (!new URL(window.location.href).searchParams.has("previewMultiDisplay")) return [];
+        return [
+          {id: 11, name: "Left display", x: -1280, y: 0, width: 1280, height: 720, scale: 1, isPrimary: false},
+          {id: 22, name: "Main display", x: 0, y: 0, width: 1920, height: 1080, scale: 1.5, isPrimary: true}
+        ];
+      }
+      if (command === "capture_fullscreen" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+        (window.__SNAPVERE_TEST_FULLSCREEN ||= []).push({
+          monitorId: args.monitorId ?? null, allMonitorIds: args.allMonitorIds ?? null
+        });
+        if (args.monitorId !== 22 && JSON.stringify(args.allMonitorIds) !== "[11,22]") {
+          throw new Error("Unapproved monitor fixture selection");
+        }
+        return {id: "display-fixture", name: "Display capture", filePath: "/preview/display.png",
+          thumbPath: null, format: "png", width: args.allMonitorIds ? 3200 : 1920,
+          height: 1080, sizeBytes: 12345, source: "fullscreen", createdAt: 1747300800000, isUploaded: false, tags: []};
+      }
+      if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
       if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
         ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : ["PrintScreen", "Ctrl+Shift+R"];
       if (command === "update_hotkey" && window.location.search.includes("previewPrintScreenTaken")) {
@@ -293,6 +311,25 @@ with sync_playwright() as p:
     page = app.new_page()
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
     page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    # Exercise the actual Home renderer against explicit native IPC contracts.
+    # This fixture does not establish real multiple-display capture or DPI behavior.
+    displays = app.new_page()
+    displays.goto("http://127.0.0.1:1420/?previewMultiDisplay=1", wait_until="networkidle")
+    display_button = displays.get_by_role("button", name="Full screen", exact=True)
+    display_button.click()
+    chooser = displays.get_by_role("group", name="Full screen", exact=True)
+    chooser.get_by_role("button", name="All displays", exact=True).wait_for()
+    chooser.get_by_role("button", name="Cancel", exact=True).click()
+    assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN || []") == []
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
+    assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN") == [{"monitorId": 22, "allMonitorIds": None}]
+    display_button.click()
+    chooser.get_by_role("button", name="All displays", exact=True).click()
+    displays.wait_for_function("window.__SNAPVERE_TEST_FULLSCREEN?.length === 2")
+    assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")[1] == {"monitorId": None, "allMonitorIds": [11, 22]}
+    displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
     # No account network calls may occur merely by opening or switching surfaces.
     header_account = page.locator(".snapvere-home-account")

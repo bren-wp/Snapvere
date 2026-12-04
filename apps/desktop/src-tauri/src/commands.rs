@@ -1340,7 +1340,9 @@ pub async fn capture_fullscreen(
     all_monitor_ids: Option<Vec<u32>>,
 ) -> Result<Screenshot, String> {
     require_window_label(window.label(), &["home"])?;
-    if all_monitor_ids.as_ref().is_some_and(|ids| ids.len() < 2 || ids.len() > 16)
+    if all_monitor_ids
+        .as_ref()
+        .is_some_and(|ids| ids.len() < 2 || ids.len() > 16)
         || (monitor_id.is_some() && all_monitor_ids.is_some())
     {
         return Err("Invalid display selection".into());
