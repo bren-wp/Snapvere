@@ -228,3 +228,15 @@ test("raw translation entries never report fallback as completed localization", 
   for (const code of ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"])
     assert.equal(normalizeLanguage(code), "en", "Unfinished locale must not enter production picker");
 });
+
+test("candidate core translations cover all 12 target locales without enabling them", () => {
+  const draft = JSON.parse(readFileSync(new URL("../../../tools/localization-core-candidates.json", import.meta.url), "utf8"));
+  assert.equal(draft.status, "draft-not-enabled");
+  const expected = ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"];
+  assert.deepEqual(Object.keys(draft.locales), expected);
+  for (const code of expected) {
+    assert.equal(normalizeLanguage(code), "en");
+    assert.deepEqual(Object.keys(draft.locales[code]), [...CORE_STRINGS]);
+    for (const key of CORE_STRINGS) assert.ok(draft.locales[code][key]?.trim(), code + ": " + key);
+  }
+});
