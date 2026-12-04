@@ -31,7 +31,7 @@ test("settings keep explicitly chosen values within supported ranges", () => {
   assert.deepEqual(
     [out.theme, out.format, out.recordFormat, out.quality, out.recordQuality, out.recordFps,
       out.recordMaxSeconds, out.recordMic, out.recordCursor, out.saveFolder],
-    ["light", "webp", "gif", 50, 66, 60, 7200, true, false, "D:/Videos/Snapvere"],
+    ["light", "webp", "gif", 50, 66, 50, 7200, true, false, "D:/Videos/Snapvere"],
   );
 });
 
@@ -47,4 +47,13 @@ test("recording duration defaults to manual stop and preserves a saved timer", (
   assert.equal(DEFAULTS.recordMaxSeconds, 0);
   assert.equal(normalizeSettings({ recordMaxSeconds: 0 }).recordMaxSeconds, 0);
   assert.equal(normalizeSettings({ recordMaxSeconds: 1800 }).recordMaxSeconds, 1800);
+});
+
+test("high frame rate targets survive settings reload; GIF is limited separately", () => {
+  for (const fps of [90, 120, 144, 165, 180, 240, 300, 360, 480]) {
+    assert.equal(normalizeSettings({ recordFormat: "mp4", recordFps: fps }).recordFps, fps);
+    assert.equal(normalizeSettings({ recordFormat: "gif", recordFps: fps }).recordFps, 50);
+  }
+  assert.equal(normalizeSettings({ recordFps: 481 }).recordFps, DEFAULTS.recordFps);
+  assert.equal(normalizeSettings({ recordFps: Infinity }).recordFps, DEFAULTS.recordFps);
 });

@@ -20,6 +20,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SNAPVERE_UPDATE_PUBLIC_KEY_HEX: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
+  SNAPVERE_UPDATE_KEY_PIN: ${{ vars.SNAPVERE_UPDATE_KEY_PIN }}
+  VITE_SNAPVERE_UPDATE_PUBLIC_KEY: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
 jobs:
   frontend:
     name: Frontend and brand verification
@@ -293,7 +297,9 @@ jobs:
           Copy-Item $exe (Join-Path $out 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $out 'Snapvere-Setup.exe')
           Copy-Item $msi[0].FullName (Join-Path $out 'Snapvere-Setup.msi')
-          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi')
+          $version = (Get-Content 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
+          & tools/build_windows_update.ps1 -Setup (Join-Path $out 'Snapvere-Setup.exe') -Output (Join-Path $out 'Snapvere-Update.exe') -Version $version
+          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi','Snapvere-Update.exe')
           foreach ($name in $all) {
             $file = Join-Path $out $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {
@@ -412,7 +418,7 @@ jobs:
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
-            sway dbus-daemon gnome-keyring libsecret-1-0 \
+            sway dbus-daemon gnome-keyring libsecret-1-0 libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
       - name: Verify required GBM development linker library
         run: |
@@ -444,6 +450,8 @@ jobs:
           cargo test --locked
           cargo test --locked --example delta_stage
           cargo test --locked --example gallery_snapshot
+      - name: Exercise actual offline OCR C ABI and cancellation
+        run: python tools/native/test_ocr.py
       - name: Exercise actual Linux Secret Service in an isolated session
         working-directory: apps/desktop/src-tauri
         shell: bash
@@ -490,6 +498,10 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = h264
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
+          python ../../../tools/native/verify_recording_frames.py "$SNAPVERE_TEST_MP4_PATH"
+          export SNAPVERE_HIGH_RATE_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/snapvere-high-rate.XXXXXX")"
+          cargo test --locked --features linux-native-media native_high_rate_encoder_probe -- --ignored --nocapture
+          python ../../../tools/native/verify_high_rate_probe.py "$SNAPVERE_HIGH_RATE_PROBE_DIR"
       - name: Native headless wlroots mixed-DPI geometry
         shell: bash
         run: bash tools/native/test_wayland_outputs.sh

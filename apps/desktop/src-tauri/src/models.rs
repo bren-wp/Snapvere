@@ -326,6 +326,17 @@ pub struct RecordStatus {
     /// Trajanje snimljenog materijala u milisekundama (pauza se ne broji).
     pub elapsed_ms: u64,
     pub frames: u64,
+    #[serde(default)]
+    pub target_fps: u32,
+    #[serde(default)]
+    pub scheduled_fps: u32,
+    /// Accepted frames sourced from a new backend delivery, not pixel uniqueness.
+    #[serde(default)]
+    pub fresh_source_frames: u64,
+    #[serde(default)]
+    pub reused_source_frames: u64,
+    #[serde(default)]
+    pub unknown_source_frames: u64,
     /// Scheduled capture opportunities missed, not encoder-reported drops.
     #[serde(default)]
     pub missed_frame_slots: u64,
@@ -351,6 +362,11 @@ impl RecordStatus {
             phase: RecordPhase::Idle,
             elapsed_ms: 0,
             frames: 0,
+            target_fps: 0,
+            scheduled_fps: 0,
+            fresh_source_frames: 0,
+            reused_source_frames: 0,
+            unknown_source_frames: 0,
             missed_frame_slots: 0,
             audio_peak_permille: None,
             format: RecordFormat::default(),

@@ -97,6 +97,11 @@ mod tests {
             cancel: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(0),
             frames: AtomicU64::new(0),
+            target_fps: 24,
+            scheduled_fps: AtomicU64::new(24),
+            fresh_source_frames: AtomicU64::new(0),
+            reused_source_frames: AtomicU64::new(0),
+            unknown_source_frames: AtomicU64::new(0),
             missed_frame_slots: AtomicU64::new(0),
             audio_peak_permille: AtomicU64::new(0),
             size_bytes: AtomicU64::new(0),
@@ -113,6 +118,21 @@ mod tests {
             system_audio: AtomicBool::new(false),
             output_owned: AtomicBool::new(false),
         }
+    }
+
+    #[test]
+    fn accepted_source_counters_distinguish_reuse_and_unknown_freshness() {
+        let ctl = recorder();
+        for fresh in [Some(true), Some(false), None, Some(true)] {
+            ctl.count_accepted_source(fresh);
+            ctl.frames.fetch_add(1, Ordering::Relaxed);
+        }
+        let status = ctl.status();
+        assert_eq!(status.frames, 4);
+        assert_eq!(status.fresh_source_frames, 2);
+        assert_eq!(status.reused_source_frames, 1);
+        assert_eq!(status.unknown_source_frames, 1);
+        assert_eq!(status.target_fps, 24);
     }
 
     #[test]

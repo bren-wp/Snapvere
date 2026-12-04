@@ -27,6 +27,31 @@ def prepare(manifest:Path,out:Path,patches:Path|None=None)->None:
     for name in ("styles.css","favicon.svg","fonts/inter-latin.woff2"):
         target=out/name; target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/"site"/name,target)
     (out/"stable.json").write_bytes(raw)
+def prepare_installer(envelope, artifact, version, out, public_hex, pin):
+    from signed_installer_catalog import verify
+    data = verify(envelope, artifact, version, public_hex, pin)
+    # First create the existing fail-closed deployment layout. Only then add
+    # the independently authenticated installer and public verification key.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="snapvere-site-") as work:
+        empty = Path(work) / "empty.json"
+        empty.write_text(json.dumps({"product":"snapvere-installed-delta-v1",
+            "channel":"stable","version":version,"packages":[]}), encoding="utf-8")
+        prepare(empty, out)
+    entry = data["packages"][0]
+    target = out / "patches" / version / entry["from"] / entry["name"]
+    target.parent.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(artifact, target)
+    verify(envelope, target, version, public_hex, pin)
+    catalog = out / "catalog.php"
+    source = catalog.read_text(encoding="utf-8")
+    marker = "const UPDATE_PUBLIC_KEY_HEX = '';"
+    if source.count(marker) != 1:
+        raise ValueError("Unexpected update key provisioning marker")
+    catalog.write_text(source.replace(marker, "const UPDATE_PUBLIC_KEY_HEX = '" + public_hex + "';"), encoding="utf-8")
+    (out / "stable.json").write_text(json.dumps(envelope, separators=(",", ":")) + "\n", encoding="ascii")
+
+
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--manifest",type=Path,required=True)

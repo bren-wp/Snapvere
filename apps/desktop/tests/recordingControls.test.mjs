@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesRecordingSession, runRecordingAction } from "../src/lib/recordingControls.ts";
+import { acceptedFrameRate, matchesRecordingSession, runRecordingAction } from "../src/lib/recordingControls.ts";
 
 test("a failed stop action releases the lock so a user can retry", async () => {
   const lock = { current: false };
@@ -61,4 +61,12 @@ test("terminal HUD events require the latest nonempty recording session", () => 
   assert.equal(matchesRecordingSession(null, "old"), false);
   assert.equal(matchesRecordingSession("", ""), false);
   assert.equal(matchesRecordingSession("new", "new"), true);
+});
+
+test("accepted FPS uses measured active time, not the requested target", () => {
+  assert.equal(acceptedFrameRate({frames: 360, elapsedMs: 2000, targetFps: 480}), 180);
+  assert.equal(acceptedFrameRate({frames: 0, elapsedMs: 2000}), 0);
+  assert.equal(acceptedFrameRate({frames: 10, elapsedMs: 100}), null);
+  assert.equal(acceptedFrameRate({frames: -1, elapsedMs: 2000}), null);
+  assert.equal(acceptedFrameRate({frames: 10, elapsedMs: Infinity}), null);
 });

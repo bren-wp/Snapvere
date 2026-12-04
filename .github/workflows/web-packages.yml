@@ -17,6 +17,10 @@ concurrency:
   # A skipped release-completion run must never cancel required push checks.
   group: snapvere-web-packages-${{ github.event_name }}-${{ github.event.workflow_run.conclusion || 'direct' }}-${{ github.ref }}
   cancel-in-progress: true
+env:
+  SNAPVERE_UPDATE_PUBLIC_KEY_HEX: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
+  SNAPVERE_UPDATE_KEY_PIN: ${{ vars.SNAPVERE_UPDATE_KEY_PIN }}
+  VITE_SNAPVERE_UPDATE_PUBLIC_KEY: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
 jobs:
   package:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
@@ -35,7 +39,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/snapvere-release.json")
-          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Setup.msi' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage'
+          args=(--pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Setup.msi' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage')
+          if python -c 'import json,sys; v=json.load(open(sys.argv[1]))["tag_name"]; sys.exit(0 if tuple(map(int,v[1:].split("."))) >= (1,0,10) else 1)' "$RUNNER_TEMP/snapvere-release.json"; then
+            args+=(--pattern 'Snapvere-Update.exe' --pattern 'Snapvere-update-stable.json')
+          fi
+          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" "${args[@]}"
       - name: Build all three domain-root packages
         run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --assets-dir "$RUNNER_TEMP/snapvere-assets" --out web-packages
       - name: Require actual APCu backend for PHP signaling acceptance
@@ -61,6 +69,7 @@ jobs:
           node --test snpv.re/direct.test.mjs snpv.re/share-history.test.mjs
 
           python tools/test_update_site.py
+          python tools/test_signed_installer_catalog.py
           python tools/check_website.py
           node --check deploy/snpv.re/cloud/register.js
           node --check deploy/snpv.re/cloud/forgot.js

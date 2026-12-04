@@ -1,6 +1,12 @@
 // Snapvere by Brendigo
 import type { ImageFormat, RecordFormat } from "../../lib/types";
 
+export const MP4_FRAME_RATES = [15, 24, 30, 50, 60, 90, 120, 144, 165, 180, 240, 300, 360, 480] as const;
+export const GIF_FRAME_RATES = [15, 24, 30, 50] as const;
+export function frameRateOptions(format: RecordFormat): readonly number[] {
+  return format === "gif" ? GIF_FRAME_RATES : MP4_FRAME_RATES;
+}
+
 export interface AppSettings {
   theme: "dark" | "light";
   hotkey: string;
@@ -51,7 +57,8 @@ export function normalizeSettings(input: unknown): AppSettings {
   if (value.recordFormat === "mp4" || value.recordFormat === "gif") next.recordFormat = value.recordFormat;
   if (typeof value.quality === "number" && Number.isFinite(value.quality)) next.quality = Math.round(Math.max(50, Math.min(100, value.quality)));
   if (typeof value.recordQuality === "number" && Number.isFinite(value.recordQuality)) next.recordQuality = Math.round(Math.max(30, Math.min(100, value.recordQuality)));
-  if ([15, 24, 30, 60].includes(value.recordFps as number)) next.recordFps = value.recordFps as number;
+  if (frameRateOptions("mp4").includes(value.recordFps as number)) next.recordFps = value.recordFps as number;
+  if (next.recordFormat === "gif" && next.recordFps > 50) next.recordFps = 50;
   if ([0, 300, 1800, 7200].includes(value.recordMaxSeconds as number)) next.recordMaxSeconds = value.recordMaxSeconds as number;
   for (const key of ["recordCursor", "recordMic", "recordSystemAudio"] as const) {
     if (typeof value[key] === "boolean") next[key] = value[key];

@@ -18,7 +18,7 @@ import ProRecordingProfiles from "../components/ProRecordingProfiles";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
-import { DEFAULTS, normalizeSettings, type AppSettings } from "./settings/preferences";
+import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
 import NamingSettings from "./settings/NamingSettings";
 import { version as appVersion } from "../../package.json";
@@ -201,6 +201,12 @@ export default function Settings() {
       set("recordFormat", "gif");
     }
   }, [linuxGifOnly, store, s.recordFormat]);
+
+  useEffect(() => {
+    if (store && (linuxGifOnly || s.recordFormat === "gif") && s.recordFps > 50) {
+      set("recordFps", 50);
+    }
+  }, [linuxGifOnly, store, s.recordFormat, s.recordFps]);
 
   const applyTheme = (theme: "dark" | "light") => {
     if (!store) {
@@ -451,16 +457,16 @@ export default function Settings() {
               />
             </Row>
             <Row label={t("Frame rate")} hint={t("Higher frame rates provide smoother video.")}>
-              <Segmented
-                value={String(s.recordFps)}
-                options={[
-                  { v: "15", l: "15" },
-                  { v: "24", l: "24" },
-                  { v: "30", l: "30" },
-                  { v: "60", l: "60" },
-                ]}
-                onChange={(v) => set("recordFps", Number(v))}
-              />
+              <select
+                aria-label={t("Frame rate")}
+                className="snapvere-dialog-input w-32"
+                value={String(linuxGifOnly || s.recordFormat === "gif" ? Math.min(s.recordFps, 50) : s.recordFps)}
+                onChange={(event) => set("recordFps", Number(event.target.value))}
+              >
+                {frameRateOptions(linuxGifOnly ? "gif" : s.recordFormat).map(fps => (
+                  <option key={fps} value={fps}>{fps} FPS</option>
+                ))}
+              </select>
             </Row>
             <Row
               label={`${t("Quality")} (${s.recordQuality})`}

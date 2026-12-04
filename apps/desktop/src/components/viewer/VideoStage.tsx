@@ -29,6 +29,9 @@ export default function VideoStage({
   const { t, language } = useLanguage();
   const ref = useRef<HTMLVideoElement>(null);
   const [streamToken, setStreamToken] = useState<string | null>(null);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const fallback = useRef<{ token: string; started: boolean; url: string | null } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
   const [time, setTime] = useState(0);
@@ -44,17 +47,55 @@ export default function VideoStage({
   useEffect(() => {
     let active = true;
     let token: string | null = null;
+    setStreamToken(null);
+    setSourceUrl(null);
+    setFailed(null);
+    setTime(0);
+    setDuration(0);
+    setPlaying(false);
+    setEnded(false);
+    setReview(null);
+    setLoop(false);
     void ipc.openVideoStream(shot.id).then(value => {
       if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error("Invalid stream session");
       if (!active) { void ipc.closeVideoStream(value).catch(() => undefined); return; }
       token = value;
+      fallback.current = { token: value, started: false, url: null };
       setStreamToken(value);
-    }).catch(() => { if (active) setFailed(""); });
+      setSourceUrl(convertFileSrc(value, "snapvere-media"));
+    }).catch(error => { if (active) setFailed(String(error)); });
     return () => {
       active = false;
+      if (fallback.current?.token === token) {
+        if (fallback.current?.url) URL.revokeObjectURL(fallback.current.url);
+        fallback.current = null;
+      }
       if (token) void ipc.closeVideoStream(token).catch(() => undefined);
     };
-  }, [shot.id]);
+  }, [shot.id, attempt]);
+
+  const recoverPlayback = useCallback((detail: string) => {
+    const current = fallback.current;
+    if (!current) { setFailed(detail); return; }
+    if (current.started) {
+      // Ignore a second error from the old URL while the fallback is loading.
+      if (current.url) setFailed(detail);
+      return;
+    }
+    current.started = true;
+    setSourceUrl(null);
+    setPlaying(false);
+    void ipc.readBufferedVideo(current.token).then(bytes => {
+      if (fallback.current !== current) return;
+      if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 32 * 1024 * 1024) {
+        throw new Error("Invalid buffered video response");
+      }
+      current.url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+      setSourceUrl(current.url);
+    }).catch(error => {
+      if (fallback.current === current) setFailed(detail + "\n" + String(error));
+    });
+  }, []);
 
   useEffect(() => onPlayingChange(playing), [playing, onPlayingChange]);
   useEffect(() => () => onPlayingChange(false), [onPlayingChange]);
@@ -69,11 +110,11 @@ export default function VideoStage({
     } catch {
       /* bez pohrane — samo se ne zapamti */
     }
-  }, [volume, muted, streamToken]);
+  }, [volume, muted, streamToken, sourceUrl]);
 
   useEffect(() => {
     if (ref.current) ref.current.playbackRate = speed;
-  }, [speed, streamToken]);
+  }, [speed, streamToken, sourceUrl]);
 
   const syncTime = useCallback((v: HTMLVideoElement) => {
     const target = STUDIO_ENABLED && !v.paused && !v.seeking
@@ -102,9 +143,16 @@ export default function VideoStage({
   const toggle = useCallback(() => {
     const v = ref.current;
     if (!v) return;
-    if (v.paused || v.ended) void v.play().catch(() => {});
-    else v.pause();
-  }, []);
+    if (v.paused || v.ended) {
+      const current = fallback.current;
+      void v.play().catch(error => {
+        if (fallback.current !== current || ref.current !== v) return;
+        // A replaced source or user pause may legitimately abort play().
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        recoverPlayback(String(error));
+      });
+    } else v.pause();
+  }, [recoverPlayback]);
 
   const seekTo = useCallback((t: number) => {
     const v = ref.current;
@@ -133,8 +181,8 @@ export default function VideoStage({
     return () => window.removeEventListener("keydown", onKey);
   }, [toggle, seekTo]);
 
-  if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} />;
-  if (!streamToken) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;
+  if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} onRetry={() => setAttempt(value => value + 1)} />;
+  if (!streamToken || !sourceUrl) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;
 
   const silent = muted || volume === 0;
 
@@ -142,7 +190,8 @@ export default function VideoStage({
     <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${STUDIO_ENABLED ? "pb-40" : "pb-24"}`}>
       <video
         ref={ref}
-        src={convertFileSrc(streamToken, "snapvere-media")}
+        key={sourceUrl}
+        src={sourceUrl}
         poster={shot.thumbPath ? convertFileSrc(shot.thumbPath) : undefined}
         autoPlay
         playsInline
@@ -170,7 +219,7 @@ export default function VideoStage({
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onError={(e) => {
           const err = e.currentTarget.error;
-          setFailed(err ? `MediaError ${err.code}${err.message ? `: ${err.message}` : ""}` : "");
+          recoverPlayback(err ? `MediaError ${err.code}${err.message ? `: ${err.message}` : ""}` : "Video playback failed");
         }}
       />
 

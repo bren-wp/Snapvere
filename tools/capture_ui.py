@@ -228,6 +228,16 @@ TAURI_PREVIEW = r"""
           }))
         };
       }
+      if (command === "get_overlay_recording_preferences") {
+        return {recordMic:false, recordSystemAudio:false, recordFormat:"mp4"};
+      }
+      if (command === "start_recording" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+        if (args.token !== window.__SNAPVERE_TEST_CAPTURE_TOKEN) throw new Error("Stale recording setup");
+        const attempts = window.__SNAPVERE_TEST_RECORD_STARTS ||= [];
+        attempts.push(structuredClone(args));
+        if (attempts.length === 1) throw new Error("Native encoder startup failed (fixture)");
+        return {sessionId:"preview-recording-session",phase:"recording",frames:0,elapsedMs:0};
+      }
       if (command === "list_monitors") {
         if (!new URL(window.location.href).searchParams.has("previewMultiDisplay")) return [];
         return [
@@ -1301,6 +1311,41 @@ with sync_playwright() as p:
         raise RuntimeError("Capture overlay rendered black or empty pixels instead of the desktop")
     english_screenshot(capture_page, path=str(OUTPUT / "capture-overlay.png"))
     selection.close()
+
+    # Exercise the actual recording setup component against explicit native
+    # IPC fixtures. This is not a physical dual-monitor or encoder test.
+    record_setup = browser.new_context(
+        viewport={"width": 1440, "height": 900}, device_scale_factor=1,
+        color_scheme="dark", locale="en-GB",
+    )
+    record_setup.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
+    recording = record_setup.new_page()
+    recording.goto("http://127.0.0.1:1420/?previewMultiDisplay=1#overlay", wait_until="networkidle")
+    recording.wait_for_function("() => window.__TAURI_INTERNALS__?.previewListenerReady()")
+    recording.evaluate("""() => window.__TAURI_INTERNALS__.previewEmitCapture({
+        token: 9001, id: 11, mode: "record",
+        x: -1280, y: 0, width: 1280, height: 720
+    })""")
+    monitor = recording.locator("#record-monitor")
+    monitor.locator("option[value='22']").wait_for(state="attached")
+    zoom = recording.get_by_role("checkbox", name="2× follow-cursor zoom", exact=True)
+    zoom.check()
+    monitor.select_option("22")
+    start = recording.locator(".snapvere-record-setup").get_by_role(
+        "button", name="Record the whole screen", exact=True
+    )
+    start.click()
+    alert = recording.get_by_role("alert")
+    alert.wait_for()
+    assert "Native encoder startup failed (fixture)" in alert.text_content()
+    assert start.is_enabled()
+    monitor.select_option("11")
+    start.click()
+    recording.wait_for_function("() => window.__SNAPVERE_TEST_RECORD_STARTS?.length === 2")
+    attempts = recording.evaluate("window.__SNAPVERE_TEST_RECORD_STARTS")
+    assert [a["monitorId"] for a in attempts] == [22, 11]
+    assert all(a["token"] == 9001 and a["cursorZoom"] is True and a["region"] is None for a in attempts)
+    record_setup.close()
 
     # Synthetic DPR layout sweep: a browser device-scale factor is NOT Windows
     # per-monitor DPI awareness or native WebView2 hardware QA. It does catch

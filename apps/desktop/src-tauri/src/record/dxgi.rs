@@ -76,6 +76,7 @@ pub struct DxgiGrabber {
     /// Kad se ekran ne mijenja DXGI ne isporuči novi frame — vraćamo ovaj.
     buf: Vec<u8>,
     have_frame: bool,
+    fresh_frame: bool,
     pub width: u32,
     pub height: u32,
 }
@@ -147,6 +148,7 @@ impl DxgiGrabber {
                         staging: None,
                         buf: super::pixels::allocate_bgra(width, height)?,
                         have_frame: false,
+                        fresh_frame: false,
                         width,
                         height,
                     };
@@ -165,9 +167,14 @@ impl DxgiGrabber {
         self.have_frame
     }
 
+    pub(super) fn fresh_frame(&self) -> bool {
+        self.fresh_frame
+    }
+
     /// Sljedeći frame kao BGRA (gusto pakiran). Kad se ekran nije promijenio unutar
     /// `timeout_ms`, vraća zadnji poznati frame — snimka time ostaje kontinuirana.
     pub fn grab(&mut self, timeout_ms: u32) -> Result<&[u8], String> {
+        self.fresh_frame = false;
         unsafe {
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut resource: Option<IDXGIResource> = None;
@@ -205,6 +212,7 @@ impl DxgiGrabber {
                     }
                     if has_pixels {
                         self.have_frame = true;
+                        self.fresh_frame = true;
                     }
                 }
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
@@ -290,9 +298,20 @@ impl DxgiGrabber {
             return Err("Invalid DXGI mapped frame layout".into());
         }
 
-        for y in 0..h {
-            let src_row = std::slice::from_raw_parts(base.add(y * pitch), row_bytes);
-            self.buf[y * dst_pitch..y * dst_pitch + row_bytes].copy_from_slice(src_row);
+        // A tightly packed staging texture needs one checked copy. Padded
+        // GPU rows retain the existing row-wise path; never expose padding.
+        if pitch == row_bytes {
+            let bytes = row_bytes * h;
+            if self.buf.len() != bytes {
+                return Err("Invalid DXGI destination frame length".into());
+            }
+            self.buf
+                .copy_from_slice(std::slice::from_raw_parts(base, bytes));
+        } else {
+            for y in 0..h {
+                let src_row = std::slice::from_raw_parts(base.add(y * pitch), row_bytes);
+                self.buf[y * dst_pitch..y * dst_pitch + row_bytes].copy_from_slice(src_row);
+            }
         }
 
         Ok(())

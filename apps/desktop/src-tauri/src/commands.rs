@@ -17,6 +17,7 @@ mod media_duplicates;
 mod media_import;
 mod media_index;
 mod media_recovery;
+mod ocr;
 mod pro_batch;
 mod record_windows;
 mod visual_similarity;
@@ -810,24 +811,27 @@ fn exclude_from_capture(_win: &tauri::WebviewWindow) {}
 /// s drugog monitora), crninu ili, ovisno o driveru, šarene smetnje. Zato se overlay
 /// prikazuje cloakan i otkriva tek kad Chromium iscrta novi frame (`reveal_overlay`).
 #[cfg(windows)]
-fn set_cloaked(win: &tauri::WebviewWindow, cloaked: bool) {
+fn set_cloaked(win: &tauri::WebviewWindow, cloaked: bool) -> Result<(), String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
-    let Ok(handle) = win.hwnd() else { return };
+    let handle = win.hwnd().map_err(estr)?;
     let hwnd = HWND(handle.0 as _);
     let value: i32 = cloaked.into(); // Win32 BOOL
-    let _ = unsafe {
+    unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_CLOAK,
             &value as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
         )
-    };
+    }
+    .map_err(|error| format!("Capture window visibility: {error}"))
 }
 
 #[cfg(not(windows))]
-fn set_cloaked(_win: &tauri::WebviewWindow, _cloaked: bool) {}
+fn set_cloaked(_win: &tauri::WebviewWindow, _cloaked: bool) -> Result<(), String> {
+    Ok(())
+}
 
 /// Digni prozor na vrh topmost sloja BEZ aktivacije.
 ///
@@ -1049,7 +1053,8 @@ pub fn begin_region_capture(
 
 /// Zajednička ulazna točka za hotkey, tray i frontend.
 pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
-    if record::is_active(app) {
+    if record::is_active(app) || lock(&app.state::<AppState>().frozen).recording_start_in_progress()
+    {
         let _ = app.emit("snapvere:toast", "A recording is already in progress.");
         return;
     }
@@ -1057,8 +1062,14 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
     // ekran (uključujući sam overlay) — beskorisno i sporo.
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
+            let state = app.state::<AppState>();
+            let mut frozen = lock(&state.frozen);
+            if frozen.recording_start_in_progress() {
+                return;
+            }
+            frozen.clear();
+            drop(frozen);
             let _ = win.hide();
-            lock(&app.state::<AppState>().frozen).clear();
             return;
         }
     }
@@ -1091,7 +1102,6 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                 std::thread::sleep(std::time::Duration::from_millis(180));
             }
             let result = logging::guard("region capture", || region_capture_blocking(&app, mode));
-            CAPTURE_BUSY.store(false, Ordering::SeqCst);
             if let Err(e) = result {
                 // An OS capture failure should not leave the product silently
                 // hidden in the tray, especially during the first PrintScreen.
@@ -1107,6 +1117,7 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
                     let _ = app.emit("snapvere:toast", capture_failure_toast(&e));
                 }
             }
+            CAPTURE_BUSY.store(false, Ordering::SeqCst);
         });
 
     if spawned.is_err() {
@@ -1133,7 +1144,7 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
     // Screenshots retain only a memory image until the selection is finished.
     let info = if mode == CaptureMode::Record {
         let info = capture::monitor_at(cx, cy).map_err(estr)?;
-        lock(&app.state::<AppState>().frozen).begin(token);
+        lock(&app.state::<AppState>().frozen).begin_recording_setup(token);
         info
     } else {
         let (info, img) = capture::capture_at(cx, cy).map_err(estr)?;
@@ -1151,7 +1162,7 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         let win = app
             .get_webview_window("overlay")
             .ok_or_else(|| "Overlay window unavailable".to_string())?;
-        set_cloaked(&win, true);
+        set_cloaked(&win, true)?;
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         let geometry = if mode == CaptureMode::Record && record::wayland::active() {
             let output = record::wayland::output_for_monitor(&info.name)?;
@@ -1198,6 +1209,27 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         lock(&app.state::<AppState>().frozen).clear();
         return Err(error);
     }
+    // An event emitted to a WebView is not proof that its listener ran.
+    // Keep the existing capture worker alive for a bounded, token-scoped
+    // acknowledgement so a missing renderer cannot silently hide the app.
+    if mode == CaptureMode::Record {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let state = app.state::<AppState>();
+        loop {
+            let expired = {
+                let mut frozen = lock(&state.frozen);
+                if !frozen.awaiting_recording_reveal(token) {
+                    break;
+                }
+                std::time::Instant::now() >= deadline && frozen.expire_recording_reveal(token)
+            };
+            if expired {
+                hide_overlays(app);
+                return Err("Recording setup did not become visible. Please try again.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
     log(&format!(
         "capture {}x{} za {:?}, mode {}",
         info.width,
@@ -1220,8 +1252,15 @@ pub fn reveal_overlay(
     if !lock(&state.frozen).is_current(token) {
         return Err("Capture session expired".into());
     }
-    if let Some(win) = app.get_webview_window("overlay") {
-        set_cloaked(&win, false);
+    let win = app
+        .get_webview_window("overlay")
+        .ok_or("Capture overlay is unavailable")?;
+    if !win.is_visible().map_err(estr)? {
+        return Err("Capture overlay is not visible".into());
+    }
+    set_cloaked(&win, false)?;
+    if !lock(&state.frozen).acknowledge_reveal(token) {
+        return Err("Capture session expired".into());
     }
     Ok(())
 }
@@ -1347,14 +1386,22 @@ pub fn cancel_capture(
     token: i64,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["overlay"])?;
-    {
+    let recording_setup = {
         let mut frozen = lock(&state.frozen);
         if !frozen.is_current(token) {
             return Ok(());
         }
+        if frozen.recording_start_in_progress() {
+            return Err("Recording initialization is in progress.".into());
+        }
+        let recording_setup = frozen.is_recording_setup(token);
         frozen.clear();
-    }
+        recording_setup
+    };
     hide_overlays(&app);
+    if recording_setup {
+        show_home_native(app)?;
+    }
     Ok(())
 }
 
@@ -1673,6 +1720,7 @@ pub async fn drag_gallery_media(
 pub async fn start_recording(
     window: tauri::WebviewWindow,
     app: AppHandle,
+    token: i64,
     region: Option<Region>,
     monitor_id: Option<u32>,
     options: Option<RecordOptions>,
@@ -1681,6 +1729,11 @@ pub async fn start_recording(
 ) -> Result<RecordStatus, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        if !window.is_visible().map_err(estr)? {
+            return Err("Recording setup is not visible.".into());
+        }
+        let state = app.state::<AppState>();
+        let _claim = crate::state::RecordingSetupClaim::acquire(&state.frozen, token)?;
         let opts = options.unwrap_or_else(|| record_options(&app));
         let result = start_recording_inner(
             &app,
@@ -1798,16 +1851,18 @@ fn start_recording_inner(
         ));
     }
 
-    // HUD je udobnost, ne uvjet. Snimanje već teče — ako se traka ne da otvoriti
-    // (npr. transparentni prozor nije podržan), stat ćemo hotkeyem ili preko traya.
+    // Never leave an invisible recording running without a usable stop control.
+    // Stop normally to preserve any accepted frames and recovery journal.
     if let Err(e) = show_rec_hud(app, &target) {
-        log(&format!(
-            "HUD snimanja se nije otvorio: {e} — snimanje ipak radi"
-        ));
-        let _ = app.emit(
-            "snapvere:toast",
-            "Recording started. Press the recording shortcut again to stop.",
-        );
+        let mut message = format!("Recording controls could not open: {e}");
+        if let Some(session_id) = status.session_id.as_deref() {
+            if let Err(error) = record::stop_for_session(app, session_id) {
+                message.push_str(&format!("; stop request failed: {error}"));
+            }
+        }
+        let _ = show_home_native(app.clone());
+        let _ = app.emit("snapvere:recording-error", &message);
+        return Err(message);
     }
     Ok(status)
 }
@@ -1815,7 +1870,7 @@ fn start_recording_inner(
 /// Clamp before narrowing: a corrupt u64 setting must never wrap to a
 /// misleading small frame rate on Windows or Linux.
 fn normalize_record_fps(raw: u64) -> u32 {
-    raw.clamp(5, 60) as u32
+    raw.clamp(5, u64::from(record::MAX_MP4_FPS)) as u32
 }
 
 #[cfg(test)]
@@ -1824,7 +1879,9 @@ fn extreme_persisted_fps_never_wraps() {
     assert_eq!(normalize_record_fps(0), 5);
     assert_eq!(normalize_record_fps(24), 24);
     assert_eq!(normalize_record_fps(60), 60);
-    assert_eq!(normalize_record_fps(u64::MAX), 60);
+    assert_eq!(normalize_record_fps(240), 240);
+    assert_eq!(normalize_record_fps(480), 480);
+    assert_eq!(normalize_record_fps(u64::MAX), 480);
 }
 
 /// Opcije snimanja iz Settings store-a; svaka greška → razumni default.
@@ -2416,6 +2473,111 @@ pub async fn move_gallery_media(
     .map_err(estr)?
 }
 
+#[tauri::command]
+pub fn ocr_available(window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(ocr::available())
+}
+
+#[tauri::command]
+pub async fn ocr_models(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(ocr::models)
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn export_ocr_text(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    text: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    if text.len() > 256 * 1024 {
+        return Err("OCR text exceeds export limit".into());
+    }
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        use tauri_plugin_dialog::DialogExt;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Export Snapvere OCR text")
+            .set_file_name("Snapvere OCR.txt")
+            .add_filter("Text file", &["txt"])
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(false);
+        };
+        let path = selected.into_path().map_err(estr)?;
+        ocr::validate_text_export_path(&path)?;
+        pro_batch::publish_exclusively(&path, |writer| {
+            writer.write_all(text.as_bytes()).map_err(estr)
+        })?;
+        Ok(true)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn recognize_gallery_ocr(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    language: String,
+    region: Option<ocr::OcrRegion>,
+    persist: bool,
+    operation_id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ocr::recognize(&app, &id, &language, region, persist, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn read_gallery_ocr(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || ocr::read(&app, &id))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn clear_gallery_ocr(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let _guard = image_export::SaveAsGuard::acquire()?;
+    lock(&state.db).clear_ocr(&id).map_err(estr)
+}
+
+#[tauri::command]
+pub fn copy_ocr_text(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    text: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if text.len() > 256 * 1024 {
+        return Err("OCR text exceeds clipboard limit".into());
+    }
+    app.clipboard().write_text(text).map_err(estr)
+}
+
 /// Izračunaj SHA-256 iz verificirane lokalne datoteke, bez slanja sadržaja.
 #[tauri::command]
 pub async fn verify_gallery_media(
@@ -2673,6 +2835,22 @@ pub async fn open_video_stream(
         }
         let (_, file) = media_path(&app, &id)?;
         crate::streaming::video::open(file, shot.size_bytes)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn read_buffered_video(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<Response, String> {
+    require_window_label(window.label(), &["home"])?;
+    if token.len() != 36 {
+        return Err("Invalid video stream".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::streaming::video::buffered_playback(&token).map(Response::new)
     })
     .await
     .map_err(estr)?
@@ -3254,8 +3432,21 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
+    let installer =
+        crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
+        if installer {
+            #[cfg(windows)]
+            return crate::update_download::begin_installer(
+                &app.path().app_data_dir().map_err(estr)?,
+                &version,
+                size,
+                &sha256,
+            )
+            .map(Some);
+            #[cfg(not(windows))]
+            return Err("Windows installer update unavailable".into());
+        }
         use tauri_plugin_dialog::DialogExt;
 
         let _guard = image_export::SaveAsGuard::acquire()?;
@@ -3306,6 +3497,64 @@ pub async fn finish_update_download(
 pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
     require_window_label(window.label(), &["settings"])?;
     crate::update_download::abort(&token)
+}
+
+/// Launch only a previously authenticated and hash-verified native installer.
+/// The renderer supplies an opaque session token, never a path or arguments.
+#[tauri::command]
+pub async fn install_update(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    token: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["settings"])?;
+    #[cfg(not(windows))]
+    {
+        let _ = (app, token);
+        Err("Windows installer update unavailable".into())
+    }
+    #[cfg(windows)]
+    {
+        if !installed_update_eligible(&app) {
+            return Err("Installed update package unavailable".into());
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let _batch = batch_control::begin(&uuid::Uuid::new_v4().to_string())?;
+            let idle = || {
+                !record::is_active(&app)
+                    && !record::is_starting()
+                    && !CAPTURE_BUSY.load(Ordering::Acquire)
+                    && !lock(&app.state::<AppState>().frozen).recording_start_in_progress()
+                    && !["overlay", "editor"].iter().any(|label| {
+                        app.get_webview_window(label)
+                            .is_some_and(|win| win.is_visible().unwrap_or(true))
+                    })
+            };
+            if !idle() {
+                return Err("Finish recording, capture and editing before updating".into());
+            }
+            let version = crate::update_download::installer_version(&token)?;
+            let language = get_app_language(window.clone(), app.clone())?;
+            let labels = crate::tray_locale::update_install_labels(&language);
+            let title = format!("{} {}", labels[0], version);
+            if !crate::native_consent::confirm(
+                &app, &window, &title, labels[1], labels[2], labels[3],
+            )? {
+                return Ok(false);
+            }
+            if !idle() {
+                return Err("Finish recording, capture and editing before updating".into());
+            }
+            crate::update_download::launch_installer(&token)?;
+            // The updater waits for the existing process to exit and never kills it.
+            // Tauri's existing shutdown guard remains authoritative for recordings.
+            app.exit(0);
+            Ok(true)
+        })
+        .await
+        .map_err(estr)?
+    }
 }
 
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */

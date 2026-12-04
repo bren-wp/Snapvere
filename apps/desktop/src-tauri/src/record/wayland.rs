@@ -112,6 +112,7 @@ pub(super) struct PortalSource {
     width: u32,
     height: u32,
     seen: bool,
+    fresh_frame: bool,
     output: OutputGeometry,
     checked: Instant,
 }
@@ -141,6 +142,7 @@ impl PortalSource {
             width: target.monitor_w,
             height: target.monitor_h,
             seen: false,
+            fresh_frame: false,
             output,
             checked: Instant::now(),
         };
@@ -172,6 +174,7 @@ impl PortalSource {
                 timeout_ms,
             )
         };
+        self.fresh_frame = status == 1;
         match status {
             1 => self.seen = true,
             0 => {}
@@ -197,6 +200,10 @@ impl PortalSource {
 
     pub(super) fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    pub(super) fn fresh_frame(&self) -> bool {
+        self.fresh_frame
     }
 
     pub(super) fn has_frame(&self) -> bool {

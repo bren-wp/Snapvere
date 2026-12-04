@@ -56,7 +56,7 @@ impl LinuxMp4 {
         {
             return Err("Linux MP4 requires even dimensions from 16×16 to 3840×2160".into());
         }
-        if !(5..=60).contains(&fps) {
+        if !(5..=super::MAX_MP4_FPS).contains(&fps) {
             return Err("Invalid Linux MP4 frame rate".into());
         }
         let parent = path.parent().ok_or("Missing recording directory")?;
@@ -224,6 +224,47 @@ mod tests {
         if let Some(fixture) = std::env::var_os("SNAPVERE_TEST_MP4_PATH") {
             std::fs::copy(&path, fixture).unwrap();
         }
+    }
+
+    // This diagnostic probes an actual native encoder, not screen capture speed.
+    // The ordinary 10 FPS regression remains mandatory even if high rates fail.
+    #[test]
+    #[ignore = "explicit high-rate encoder capability probe"]
+    fn native_high_rate_encoder_probe() {
+        let dir = std::env::var_os("SNAPVERE_HIGH_RATE_PROBE_DIR")
+            .map(std::path::PathBuf::from)
+            .expect("Provide an empty private probe directory");
+        assert!(dir.is_dir());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let mut outcomes = Vec::new();
+        for fps in [240_u32, 480] {
+            let path = dir.join(format!("native-{fps}.mp4"));
+            let result = (|| -> Result<(), String> {
+                let mut encoder = LinuxMp4::new(&path, 64, 48, fps, 80, false)?;
+                let mut frame = vec![0_u8; 64 * 48 * 4];
+                for tick in 0..12_i64 {
+                    for pixel in frame.as_chunks_mut::<4>().0 {
+                        *pixel = [tick as u8 * 16, 80, 200, 255];
+                    }
+                    let pts = tick * 10_000_000 / i64::from(fps);
+                    let end = (tick + 1) * 10_000_000 / i64::from(fps);
+                    encoder.write(&frame, pts, end - pts)?;
+                }
+                encoder.finish()
+            })();
+            match result {
+                Ok(()) => {
+                    assert!(path.is_file());
+                    outcomes.push(format!("{fps},encoded"));
+                }
+                Err(error) => {
+                    assert!(!path.exists(), "Failed probe published an output");
+                    eprintln!("Native high-rate probe {fps} FPS did not complete: {error}");
+                    outcomes.push(format!("{fps},unavailable"));
+                }
+            }
+        }
+        std::fs::write(dir.join("outcomes.csv"), outcomes.join("\n") + "\n").unwrap();
     }
 
     #[test]

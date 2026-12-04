@@ -10,7 +10,7 @@ function linkIdentity(value){
  throw Error("Enter a valid Snapvere link.");
 }
 async function requestLink(path,options={}){
- return fetch(path,{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(30000),...options});
+ return fetch(path,{cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(30000),...options});
 }
 
 const form=document.getElementById("open-link"),status=document.getElementById("status");
@@ -28,7 +28,16 @@ async function display(){const token=location.pathname.slice(1);if(!tokenRE.test
 void display();
 
 const shortCard=document.getElementById("short-card"),shortForm=document.getElementById("shorten-link"),shortStatus=document.getElementById("short-status"),shortResult=document.getElementById("short-result"),shortUrl=document.getElementById("short-url");
-let shortReceipt=null;
+let shortReceipt=null,shortCreating=false,shortRevoking=false;
+function validatedShortReceipt(value,now=Date.now()){
+ if(!value||typeof value.url!=="string"||typeof value.revocation!=="string"||!tokenRE.test(value.revocation)||!Number.isSafeInteger(value.expiresAt)||value.expiresAt<=now||value.expiresAt>now+604800000)throw Error("Could not create link.");
+ const url=new URL(value.url);
+ if(url.origin!=="https://snpv.re"||url.username||url.password||url.search||url.hash||url.href!==value.url||!url.pathname.startsWith("/l/")||!shortRE.test(url.pathname.slice(3)))throw Error("Could not create link.");
+ return {url:url.href,revocation:value.revocation,expiresAt:value.expiresAt};
+}
+function clearCurrentReceipt(url){
+ if(shortReceipt?.url===url){shortReceipt=null;shortResult.hidden=true;shortUrl.removeAttribute("href");shortUrl.textContent="";document.getElementById("short-expiry").textContent="";}
+}
 const shortPath=/^\/l\/([A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.exec(location.pathname);
 if(tokenRE.test(location.pathname.slice(1))){shortCard.hidden=true;document.getElementById("manage-card").hidden=true;}
 document.getElementById("copy-media").addEventListener("click",async()=>{
@@ -50,28 +59,34 @@ if(shortPath){
 }
 function normalizeDestination(value){const input=value.trim();return /^[a-z][a-z0-9+.-]*:/i.test(input)?input:"https://"+input;}
 shortForm.addEventListener("submit",async e=>{
- e.preventDefault();const button=shortForm.querySelector("button");button.disabled=true;
+ e.preventDefault();if(shortCreating)return;shortCreating=true;const button=shortForm.querySelector("button");button.disabled=true;
  try{
   const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:normalizeDestination(document.getElementById("destination").value),ttl:Number(document.getElementById("short-ttl").value)})});
   if(!response.ok)throw Error(response.status===429?"Hourly limit reached. Try again later.":"Enter a valid public HTTP or HTTPS URL.");
-  const receipt=await response.json(),url=new URL(receipt.url);
-  if(url.origin!=="https://snpv.re"||!/^\/l\/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(url.pathname)||!tokenRE.test(receipt.revocation)||!Number.isSafeInteger(receipt.expiresAt))throw Error("Could not create link.");
-  shortReceipt=receipt;if(rememberLinks.checked){const saved=shareHistory.remember(receipt);renderHistory();if(!saved)shortStatus.textContent="Link created, but browser history is unavailable.";}shortUrl.href=url.href;shortUrl.textContent=url.href;shortResult.hidden=false;
+  const receipt=validatedShortReceipt(await response.json());
+  shortReceipt=receipt;
+  let historySaved=true;
+  if(rememberLinks.checked){historySaved=shareHistory.remember(receipt);renderHistory();}
+  shortUrl.href=receipt.url;shortUrl.textContent=receipt.url;shortResult.hidden=false;
   document.getElementById("short-expiry").textContent="Available until "+new Date(receipt.expiresAt).toLocaleString();
-  shortStatus.textContent="Link created. Keep the private revoke code separately if you want to revoke it later.";
- }catch(error){shortStatus.textContent=error.message;}finally{button.disabled=false;}
+  shortStatus.textContent=historySaved?"Link created. Keep the private revoke code separately if you want to revoke it later.":"Link created, but browser history is unavailable. Copy the link and private revoke code now.";
+ }catch(error){shortStatus.textContent=error.message;}finally{shortCreating=false;button.disabled=false;}
 });
 document.getElementById("short-copy").addEventListener("click",async()=>{
  if(!shortReceipt)return;
  try{await navigator.clipboard.writeText(shortReceipt.url);shortStatus.textContent="Link copied.";}catch{shortStatus.textContent="Select the link to copy it.";}
 });
 document.getElementById("short-revoke").addEventListener("click",async()=>{
- if(!shortReceipt||!window.confirm("Revoke this link? Recipients will no longer be able to open it."))return;
+ const receipt=shortReceipt;
+ if(!receipt||shortRevoking||!window.confirm("Revoke this link? Recipients will no longer be able to open it."))return;
+ shortRevoking=true;const button=document.getElementById("short-revoke");button.disabled=true;
  try{
-  const id=new URL(shortReceipt.url).pathname.slice(3);
-  const response=await requestLink("/api/v1/links/"+id,{method:"DELETE",headers:{Authorization:"Bearer "+shortReceipt.revocation}});
-  if(!response.ok)throw Error();shareHistory.remove(shortReceipt.url);renderHistory();shortReceipt=null;shortResult.hidden=true;shortStatus.textContent="Link revoked.";
- }catch{shortStatus.textContent="Could not revoke link. Try again.";}
+  const response=await requestLink(linkIdentity(receipt.url).endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}});
+  if(response.status!==204)throw Error();
+  shareHistory.remove(receipt.url);clearCurrentReceipt(receipt.url);renderHistory();
+  if(!shortReceipt)shortStatus.textContent="Link revoked.";
+ }catch{if(shortReceipt?.url===receipt.url)shortStatus.textContent="Could not revoke link. Try again.";}
+ finally{shortRevoking=false;button.disabled=false;}
 });
 
 document.getElementById("short-save-code").addEventListener("click",async()=>{
@@ -89,7 +104,7 @@ manageForm.addEventListener("submit",async e=>{
   button.disabled=true;
   const response=await requestLink(link.endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+secret}});
   if(response.status!==204)throw Error(response.status===404?"Link unavailable or revoke code incorrect.":"Could not revoke link. Try again.");
-  shareHistory.remove("https://snpv.re"+link.path);renderHistory();code.value="";manageStatus.textContent="Link revoked.";
+  shareHistory.remove("https://snpv.re"+link.path);clearCurrentReceipt("https://snpv.re"+link.path);renderHistory();code.value="";manageStatus.textContent="Link revoked.";
  }catch(error){manageStatus.textContent=error.message;}finally{button.disabled=false;}
 });
 
@@ -106,7 +121,7 @@ function renderHistory(){
   const copy=document.createElement("button");copy.type="button";copy.className="btn btn--ghost";copy.textContent="Copy";
   copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(receipt.url);shortStatus.textContent="Link copied.";}catch{shortStatus.textContent="Select the link and copy it manually.";}});
   const revoke=document.createElement("button");revoke.type="button";revoke.className="btn btn--ghost";revoke.textContent="Revoke";
-  revoke.addEventListener("click",async()=>{if(!confirm("Revoke this link?"))return;revoke.disabled=true;try{const result=await requestLink(linkIdentity(receipt.url).endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}});if(result.status!==204)throw Error();shareHistory.remove(receipt.url);if(shortReceipt?.url===receipt.url){shortReceipt=null;shortResult.hidden=true;}renderHistory();shortStatus.textContent="Link revoked.";}catch{shortStatus.textContent="Could not revoke link. It may have expired or already been revoked.";}finally{revoke.disabled=false;}});
+  revoke.addEventListener("click",async()=>{if(!confirm("Revoke this link?"))return;revoke.disabled=true;try{const result=await requestLink(linkIdentity(receipt.url).endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}});if(result.status!==204)throw Error();shareHistory.remove(receipt.url);clearCurrentReceipt(receipt.url);renderHistory();shortStatus.textContent="Link revoked.";}catch{shortStatus.textContent="Could not revoke link. It may have expired or already been revoked.";}finally{revoke.disabled=false;}});
   row.append(link,date,copy,revoke);historyItems.append(row);
  }
 }

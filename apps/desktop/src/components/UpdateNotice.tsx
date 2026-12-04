@@ -193,6 +193,20 @@ const downloadCopy:Record<string,readonly [string,string,string,string]>={
   ]
 };
 
+const installCopy:Record<Language,readonly [string,string,string]> = {
+  en:["Install update","Verified update ready to install.","Starting update…"],
+  hr:["Instaliraj ažuriranje","Provjereno ažuriranje spremno je za instalaciju.","Pokretanje ažuriranja…"],
+  de:["Update installieren","Verifiziertes Update bereit.","Update wird gestartet…"],
+  es:["Instalar actualización","Actualización verificada lista.","Iniciando actualización…"],
+  fr:["Installer la mise à jour","Mise à jour vérifiée prête.","Démarrage de la mise à jour…"],
+  it:["Installa aggiornamento","Aggiornamento verificato pronto.","Avvio aggiornamento…"],
+  pt:["Instalar atualização","Atualização verificada pronta.","A iniciar atualização…"],
+  nl:["Update installeren","Geverifieerde update gereed.","Update starten…"],
+  pl:["Zainstaluj aktualizację","Zweryfikowana aktualizacja jest gotowa.","Uruchamianie aktualizacji…"],
+  cs:["Nainstalovat aktualizaci","Ověřená aktualizace je připravena.","Spouštění aktualizace…"],
+  sk:["Nainštalovať aktualizáciu","Overená aktualizácia je pripravená.","Spúšťanie aktualizácie…"],
+  sl:["Namesti posodobitev","Preverjena posodobitev je pripravljena.","Zagon posodobitve…"],
+};
 const AUTO_KEY = "snapvere-auto-update-check";
 const DISMISS_KEY = "snapvere-dismissed-update-version";
 
@@ -208,10 +222,12 @@ export default function UpdateNotice({
   const w = words[language] ?? en;
   const [noPackage,official]=unavailableCopy[language]??unavailableCopy.en;
   const [saving,saved,failed,cancelDownload]=downloadCopy[language]??downloadCopy.en;
+  const [installLabel,readyLabel,installingLabel]=installCopy[language]??installCopy.en;
   const downloadController=useRef<AbortController|null>(null);
-  const [downloadState,setDownloadState]=useState<"idle"|"saving"|"saved"|"failed">("idle");
+  const readyToken=useRef<string|null>(null);
+  const [downloadState,setDownloadState]=useState<"idle"|"saving"|"saved"|"ready"|"installing"|"failed">("idle");
   const [downloadProgress,setDownloadProgress]=useState(0);
-  useEffect(()=>()=>downloadController.current?.abort(),[]);
+  useEffect(()=>()=>{ downloadController.current?.abort(); if(readyToken.current)void ipc.abortUpdateDownload(readyToken.current).catch(()=>{}); },[]);
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [state, setState] = useState<"idle" | "checking" | "current" | "error">("idle");
   const [selectedPackage, setSelectedPackage] = useState("");
@@ -251,7 +267,7 @@ export default function UpdateNotice({
       setState("idle");
       return;
     }
-    if(downloadController.current)return;
+    if(downloadController.current||readyToken.current)return;
     lastAttemptAt.current = Date.now();
     controller.current?.abort();
     const active = new AbortController();
@@ -357,7 +373,7 @@ export default function UpdateNotice({
   };
 
   async function download(){
-    if(!available||!installed||downloadController.current)return;
+    if(!available||!installed||downloadController.current||readyToken.current)return;
     const target=updateTarget(platformOs,true);
     const chosen=available.packages?.find(item=>item.name===selectedPackage);
     if(!target||!chosen)return;
@@ -365,10 +381,11 @@ export default function UpdateNotice({
     setDownloadProgress(0);setDownloadState("saving");
     const timeout=setTimeout(()=>active.abort(),30*60_000);
     let token:string|null=null;
+    let keep=false;
     try{
       const latest=await checkForUpdates(installedVersion,active.signal,target);
       const entry=latest?.packages?.find(item=>item.name===chosen.name);
-      if(!latest||latest.version!==available.version||!entry||entry.sha256!==chosen.sha256||entry.size!==chosen.size)throw new Error("Update changed");
+      if(!latest||latest.version!==available.version||!entry||entry.kind!==chosen.kind||entry.from!==chosen.from||entry.sha256!==chosen.sha256||entry.size!==chosen.size)throw new Error("Update changed");
       if(!latest.signedCatalog)throw new Error("Signed catalog unavailable");
       token=await ipc.beginUpdateDownload(latest.signedCatalog,latest.version,entry.name,entry.size,entry.sha256);
       if(token===null){setDownloadState("idle");return;}
@@ -378,9 +395,31 @@ export default function UpdateNotice({
         finish:()=>ipc.finishUpdateDownload(session),
         abort:()=>ipc.abortUpdateDownload(session),
       },(received,total)=>setDownloadProgress(received/total));
-      setDownloadState("saved");
+      if(entry.kind==="installer"){
+        active.signal.throwIfAborted();
+        keep=true;readyToken.current=session;setDownloadState("ready");
+      }else setDownloadState("saved");
     }catch{setDownloadState("failed");}
-    finally{if(token)await ipc.abortUpdateDownload(token).catch(()=>{});clearTimeout(timeout);downloadController.current=null;}
+    finally{if(token&&!keep)await ipc.abortUpdateDownload(token).catch(()=>{});clearTimeout(timeout);downloadController.current=null;}
+  }
+
+  async function install(){
+    const token=readyToken.current;
+    if(!token||downloadState!=="ready")return;
+    setDownloadState("installing");
+    try{
+      if(await ipc.installUpdate(token)){readyToken.current=null;}
+      else setDownloadState("ready");
+    }catch{
+      readyToken.current=null;await ipc.abortUpdateDownload(token).catch(()=>{});
+      setDownloadState("failed");
+    }
+  }
+
+  function cancelReady(){
+    const token=readyToken.current;readyToken.current=null;
+    if(token)void ipc.abortUpdateDownload(token).catch(()=>{});
+    setDownloadState("idle");
   }
 
   // Only an explicitly supported native platform may use the release catalog.
@@ -403,18 +442,19 @@ export default function UpdateNotice({
             {available.notes && <p className="mt-1 line-clamp-2 text-xs text-muted">{available.notes}</p>}
           </div>
           {mode === "settings" && Boolean(available.packages?.length) && (
-            <select disabled={downloadState==="saving"} aria-label={w.download} value={selectedPackage} onChange={event => setSelectedPackage(event.target.value)}
+            <select disabled={downloadState==="saving"||downloadState==="ready"||downloadState==="installing"} aria-label={w.download} value={selectedPackage} onChange={event => setSelectedPackage(event.target.value)}
               className="max-w-full rounded-lg border border-border bg-elevated px-2 py-2 text-xs">
               {available.packages?.map(item => <option key={item.name} value={item.name}>{item.name} · {(item.size / 1048576).toFixed(1)} MiB</option>)}
             </select>
           )}
-          <button type="button" disabled={downloadState==="saving"} onClick={() => {
+          <button type="button" disabled={downloadState==="saving"||downloadState==="installing"} onClick={() => {
               if (mode === "home") void onAction();
+              else if(downloadState==="ready")void install();
               else if(installed&&selectedPackage)void download();
               else void onAction(OFFICIAL_DOWNLOAD_URL);
             }}
             className="rounded-lg bg-accent px-3 py-2 font-semibold text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
-            {mode === "home" ? w.settings : installed&&selectedPackage?w.download:official}
+            {mode === "home" ? w.settings : downloadState==="ready"?installLabel:downloadState==="installing"?installingLabel:installed&&selectedPackage?w.download:official}
           </button>
           <button type="button" onClick={dismiss}
             className="rounded-lg px-2 py-2 text-muted hover:text-text"
@@ -424,10 +464,10 @@ export default function UpdateNotice({
         <p className="text-muted">{state === "checking" ? w.checking : state === "error" ? w.unreachable : state === "idle" ? w.disabled : w.upToDate}</p>
       )}
       {mode === "settings" && available&&!selectedPackage&&<p className="mt-2 text-xs text-muted">{noPackage}</p>}
-      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="saved"?saved:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}</div>}
+      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="saved"?saved:downloadState==="ready"?readyLabel:downloadState==="installing"?installingLabel:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}{downloadState==="ready"&&<button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={cancelReady}>{w.close}</button>}</div>}
       {mode === "settings" && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
-          <button type="button" disabled={state === "checking"||downloadState==="saving"} onClick={() => void check()}
+          <button type="button" disabled={state === "checking"||downloadState==="saving"||downloadState==="ready"||downloadState==="installing"} onClick={() => void check()}
             className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
             {w.check}
           </button>

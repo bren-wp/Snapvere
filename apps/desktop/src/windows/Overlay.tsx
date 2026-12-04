@@ -185,6 +185,7 @@ export default function Overlay() {
         // pa nema ni screenshota ni učitavanja — overlay se pojavi odmah.
         document.body.classList.add("rec-live");
         void ipc.listMonitors().then(items => {
+          if (!Array.isArray(items) || items.length === 0) throw new Error("No displays available");
           if (latestToken.current === token) setMonitors(items);
         }).catch(error => {
           if (latestToken.current === token) setRecordingError(String(error));
@@ -194,6 +195,7 @@ export default function Overlay() {
         }).catch(() => { if (latestToken.current === token) setZoomSupported(false); });
         void ipc.getOverlayRecordingPreferences()
           .then((settings) => {
+            if (latestToken.current !== token) return;
             setMic(settings.recordMic);
             setSysAudio(settings.recordSystemAudio);
             setGifFormat(settings.recordFormat === "gif");
@@ -224,14 +226,21 @@ export default function Overlay() {
       // Rust je prozor cloakao: show() pusti Chromium da iscrta NOVI frame dok ga DWM
       // još ne prikazuje. Bez toga bi ekran ~50 ms pokazivao staru sliku (često s drugog
       // monitora), crninu ili šarene smetnje — tek onda otkrivamo prozor.
-      await w.show();
-      await painted();
-      await sleep(REVEAL_DELAY_MS);
-      // Drugi PrintScreen / Esc u tih ~70 ms već je sakrio prozor — ne fokusiraj ga natrag.
-      if (latestToken.current !== token || !(await w.isVisible())) return;
-      await ipc.revealOverlay(token);
-      await w.setAlwaysOnTop(true);
-      await w.setFocus();
+      try {
+        await w.show();
+        await painted();
+        await sleep(REVEAL_DELAY_MS);
+        if (latestToken.current !== token || !(await w.isVisible())) return;
+        await ipc.revealOverlay(token);
+        await w.setAlwaysOnTop(true);
+        await w.setFocus();
+      } catch (error) {
+        if (latestToken.current !== token) return;
+        console.error("Could not present capture overlay", error);
+        const event = e.payload.mode === "record" ? "snapvere:recording-error" : "snapvere:toast";
+        await emit(event, String(error)).catch(() => undefined);
+        await ipc.cancelCapture(token).catch(() => undefined);
+      }
     });
     return () => {
       void un.then((f) => f());
@@ -544,6 +553,7 @@ export default function Overlay() {
   const beginRecording = useCallback(
     async (fullScreen: boolean) => {
       if (recordingLock.current) return;
+      if (!fullScreen && !sel) return;
       recordingLock.current = true;
       const token = latestToken.current;
       setStarting(true);
@@ -561,7 +571,7 @@ export default function Overlay() {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
         } : undefined;
-        await ipc.startRecording(region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
+        await ipc.startRecording(token, region, fullScreen ? fullMonitor : monId, undefined, logical, cursorZoom && zoomSupported);
         // Backend sakriva overlay i diže HUD; ovdje nema više posla.
       } catch (err) {
         console.error(err);
@@ -750,6 +760,8 @@ export default function Overlay() {
               <input type="checkbox" checked={cursorZoom} disabled={starting} onChange={event => setCursorZoom(event.target.checked)} />
               {setup.zoom}
             </label>}
+            <button type="button" className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm"
+              disabled={starting} onClick={() => void ipc.cancelCapture(latestToken.current)}>{t("Cancel")}</button>
           </div>
           <p className="mt-1 text-center text-xs text-muted">{setup.regionHint}</p>
         </div>
