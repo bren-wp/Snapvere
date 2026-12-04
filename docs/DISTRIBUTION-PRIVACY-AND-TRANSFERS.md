@@ -2,15 +2,15 @@
 
 Latest published desktop release: **v1.0.8** (2026-12-03 23:13 UTC, eight assets). Current development candidate: **v1.0.9** (PR #81); not published at this documentation baseline. Exact-revision CI, package verification and physical acceptance remain separate gates.
 
-Published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt and Snapvere-update-stable.json. The historical table below describes prior verification boundaries, not a new acceptance result.
+Published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt and Snapvere-update-stable.json. The table below distinguishes published packages from unverified runtime acceptance.
 
 ## Native releases and architectures
 
 | Target | Release artifact | Actual status |
 |---|---|---|
-| Windows x86_64 (64-bit) | Portable EXE, NSIS Setup EXE, WiX MSI | CI-built in v0.2.35; real-device QA/signing incomplete |
-| Linux x86_64 Debian/Ubuntu | DEB | CI-built v0.2.35; runtime QA incomplete |
-| Linux x86_64 multiple distributions | AppImage | CI-built v0.2.35; glibc/WebKitGTK/Wayland constraints |
+| Windows x86_64 (64-bit) | Portable EXE, NSIS Setup EXE, WiX MSI | Published in v1.0.8; real-device QA/signing not established by publication |
+| Linux x86_64 Debian/Ubuntu | DEB | Published in v1.0.8; runtime QA remains separately tracked |
+| Linux x86_64 multiple distributions | AppImage | Published in v1.0.8; glibc/WebKitGTK/Wayland constraints |
 | Linux x86_64 Fedora/RPM family | RPM | **QA-only experimental build**; no published support yet |
 | Windows x86 (32-bit) | none | Not compiled; needs target-specific build/test and dependencies |
 | Windows ARM64 | none | Not compiled; needs ARM64 native build/test and signing |

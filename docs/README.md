@@ -43,6 +43,8 @@ Older dated AUDIT, SECURITY, VISUAL, CROP, RECORDING and platform QA reports rem
 
 ## Historical archive
 
+- [Superseded Free/Pro competitor planning](https://github.com/bren-wp/Snapvere/blob/df5806914d8df0ea548aa9a3d0c27b5f02babefb/docs/COMPETITIVE-PARITY-LIGHTSHOT-PRO.md) — archived; current requirements are in the roadmap and functional option matrix.
+
 The following superseded version-specific reports were removed from the current tree to keep the documentation focused. Their full contents remain available at the pinned historical revision. Current audit and acceptance documents retain outstanding gates; archiving does not mark findings resolved.
 
 - [AUDIT-v0.2.14-P1-integrity-ipc.md](https://github.com/bren-wp/Snapvere/blob/11a88c8278f60dea53edba53b3a21283998ff9ad/docs/AUDIT-v0.2.14-P1-integrity-ipc.md)

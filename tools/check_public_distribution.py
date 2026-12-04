@@ -22,6 +22,23 @@ rtf = eula.read_text(encoding="ascii")
 assert rtf.startswith("{\\rtf1") and rtf.rstrip().endswith("}")
 source = (ROOT / "legal/SNAPVERE-COMMERCIAL-EULA.txt").read_text(encoding="utf-8")
 assert "MIT" in source and "commercial" in source.lower()
+
+# Proprietary first-party terms must not erase historic or third-party rights.
+source_license = (ROOT / "LICENSE").read_text(encoding="utf-8")
+assert source_license.startswith("Snapvere Proprietary Software License\n")
+for clause in ("All rights reserved", "AI-assisted", "rebrand", "mandatory law",
+               "Previously MIT-licensed material", "Third-party components"):
+    assert clause.lower() in source_license.lower(), clause
+assert "MIT License" in (ROOT / "legal/HISTORICAL-MIT.txt").read_text(encoding="utf-8")
+assert not (ROOT / "legal/BSP-LICENSE-DRAFT.md").exists()
+assert json.loads((APP / "package.json").read_text(encoding="utf-8"))["license"] == "UNLICENSED"
+assert json.loads((APP / "package-lock.json").read_text(encoding="utf-8"))["packages"][""]["license"] == "UNLICENSED"
+# These RTF documents contain plain ASCII paragraphs. Require exact text parity.
+rtf_paragraphs = [line.strip().removesuffix("\\par") for line in rtf.splitlines()[1:]]
+assert [line for line in rtf_paragraphs if line and line != "}"] == [
+    line.strip() for line in source.splitlines() if line.strip()
+], "Installer and text EULA disagree"
+
 for clause in ("COMMERCIAL END-USER LICENSE AGREEMENT", "MIT", "commercial", "Brendigo"):
     assert clause.lower() in rtf.lower(), f"Missing EULA clause: {clause}"
 
