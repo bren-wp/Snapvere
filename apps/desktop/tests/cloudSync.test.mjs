@@ -547,3 +547,37 @@ test("cancelled Cloud catalog, upload and download never report completion",asyn
  await assert.rejects(downloadCloudMedia(token,{id,name:"capture.png",size:1,sha256,format:"png"},download.signal,async()=>download.abort(),v=>written.push(v),async()=>new Response(new Uint8Array([1]),{headers:{"Content-Length":"1"}})),{name:"AbortError"});
  assert.deepEqual(written,[]);
 });
+
+test("Interrupted response body resumes from committed upload offset",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),id="b".repeat(32);
+ const bytes=new Uint8Array(262147),signal=new AbortController().signal;
+ let offset=0,complete=false,interrupted=false;
+ const calls=[],waits=[],progress=[];
+ const transport=async(url,options)=>{
+  const action=new URL(url).searchParams.get("action");calls.push(action);
+  if(action==="sync_chunk"){
+   assert.equal(Number(options.headers["X-Sync-Offset"]),offset);
+   offset+=options.body.byteLength;
+   if(!interrupted){
+    interrupted=true;
+    const body=new ReadableStream({start(controller){controller.error(new TypeError("response body interrupted"));}});
+    return new Response(body,{headers:{"Content-Type":"application/json"}});
+   }
+  }
+  if(action==="sync_finish")complete=true;
+  return new Response(JSON.stringify({id,offset,complete,sha256}),{headers:{"Content-Type":"application/json"}});
+ };
+ assert.equal(await resumeCloudCapture(token,{name:"capture.png",size:bytes.length,sha256,read:async start=>bytes.slice(start,start+262144).buffer},signal,offset=>progress.push(offset),transport,async ms=>{waits.push(ms);}),id);
+ assert.deepEqual(calls,["sync_begin","sync_chunk","sync_begin","sync_chunk","sync_finish"]);
+ assert.deepEqual(waits,[1000]);
+ assert.deepEqual(progress,[0,262144,262147]);
+});
+test("Invalid Cloud status encoding is permanent, not a transport retry",async()=>{
+ const token="c".repeat(64),sha256="a".repeat(64),signal=new AbortController().signal;
+ let calls=0;
+ await assert.rejects(resumeCloudCapture(token,{name:"capture.png",size:1,sha256,read:async()=>new ArrayBuffer(1)},signal,()=>{},async()=>{
+  calls++;
+  return new Response(new Uint8Array([0xff]),{headers:{"Content-Type":"application/json"}});
+ },async()=>{throw Error("Unexpected retry");}),{name:"TypeError"});
+ assert.equal(calls,1);
+});

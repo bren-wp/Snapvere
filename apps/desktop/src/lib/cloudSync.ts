@@ -8,7 +8,7 @@ type Status = {id:string; offset:number; complete:boolean; sha256:string};
 type Transport = typeof fetch;
 
 class CloudRetryableError extends Error {}
-async function statusResponse(response:Response, source:Source):Promise<Status> {
+async function statusResponse(response:Response, source:Source, signal:AbortSignal, timeout:AbortSignal):Promise<Status> {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("application/json")) {
     await response.body?.cancel().catch(()=>{});
     if([408,429,500,502,503,504].includes(response.status))throw new CloudRetryableError("Cloud temporarily unavailable");
@@ -18,12 +18,25 @@ async function statusResponse(response:Response, source:Source):Promise<Status> 
   let length=0;
   try {
     for (;;) {
-      const part=await reader.read();
+      signal.throwIfAborted();
+      let part:ReadableStreamReadResult<Uint8Array>;
+      try {
+        part=await reader.read();
+      } catch(error) {
+        signal.throwIfAborted();
+        if(error instanceof TypeError||timeout.aborted)throw new CloudRetryableError("Cloud response interrupted");
+        throw error;
+      }
+      signal.throwIfAborted();
+      if(timeout.aborted)throw new CloudRetryableError("Cloud response timed out");
       if(part.done)break;
       if(part.value.byteLength>buffer.length-length){await reader.cancel();throw new Error("Cloud response too large");}
       buffer.set(part.value,length);length+=part.value.byteLength;
     }
-  } finally {reader.releaseLock();}
+  } finally {
+    await reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
   const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length))) as Status;
   if (!value || !/^[0-9a-f]{32}$/.test(value.id) || value.sha256!==source.sha256
       || !Number.isSafeInteger(value.offset) || value.offset<0 || value.offset>source.size
@@ -54,7 +67,7 @@ export async function syncCloudCapture(token:string,source:Source,signal:AbortSi
       if(error instanceof TypeError||timeout.aborted)throw new CloudRetryableError("Cloud connection interrupted");
       throw error;
     }
-    const status=await statusResponse(response,source);
+    const status=await statusResponse(response,source,signal,timeout);
     signal.throwIfAborted();
     return status;
   }
