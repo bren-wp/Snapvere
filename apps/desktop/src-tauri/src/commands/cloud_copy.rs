@@ -272,6 +272,35 @@ pub(super) fn revoke_all() {
     if let Some(previous) = slot.take() {
         revoke(previous);
     }
+    // The standalone Cloud download shares the same native sink but need
+    // not have a Cloud copy session. Revoke it under the same lock order.
+    crate::update_download::cloud_abort_all();
+}
+
+pub(super) fn authority_epoch() -> u64 {
+    AUTHORITY_EPOCH.load(Ordering::Acquire)
+}
+
+pub(super) fn with_authority_epoch<T>(
+    epoch: u64,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_authority_epoch_in(&SESSION, &AUTHORITY_EPOCH, epoch, operation)
+}
+
+fn with_authority_epoch_in<T>(
+    sessions: &Mutex<Option<Session>>,
+    authority: &AtomicU64,
+    epoch: u64,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    // Lock order: Cloud session -> Cloud sink. A revoked picker can never
+    // publish a sink after logout, even if its native dialog was still open.
+    let _slot = lock(sessions);
+    if authority.load(Ordering::Acquire) != epoch {
+        return Err("Cloud authorization ended during confirmation".into());
+    }
+    operation()
 }
 
 pub(super) fn stop(token: &str) {
@@ -286,6 +315,25 @@ pub(super) fn stop(token: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_picker_cannot_publish_after_native_authority_changes() {
+        let sessions = Mutex::new(None);
+        let epoch = AtomicU64::new(1);
+        assert_eq!(
+            with_authority_epoch_in(&sessions, &epoch, 1, || Ok(42)),
+            Ok(42)
+        );
+        epoch.fetch_add(1, Ordering::AcqRel);
+        assert!(with_authority_epoch_in::<()>(&sessions, &epoch, 1, || {
+            panic!("Revoked picker must not execute")
+        })
+        .is_err());
+        assert_eq!(
+            with_authority_epoch_in(&sessions, &epoch, 2, || Ok(43)),
+            Ok(43)
+        );
+    }
 
     #[test]
     fn expired_or_wrong_copy_capability_is_rejected() {
