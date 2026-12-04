@@ -10,7 +10,7 @@ use std::io::Cursor;
 use anyhow::{anyhow, Result};
 use base64::Engine;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
-use image::{imageops::FilterType, DynamicImage, ImageEncoder, RgbaImage};
+use image::{imageops::FilterType, ImageEncoder, Rgb, RgbImage, RgbaImage};
 use xcap::Monitor;
 
 use crate::models::{ImageFormat, MonitorInfo, Region};
@@ -145,7 +145,11 @@ fn capture_checked(monitor: &Monitor, before: &MonitorInfo) -> Result<RgbaImage>
     let image = monitor
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
-    let after = monitor_info(monitor)?;
+    // Re-enumerate the platform; the original Monitor can cache geometry.
+    let after = list_monitors()?
+        .into_iter()
+        .find(|candidate| candidate.id == before.id)
+        .ok_or_else(|| anyhow!("Selected monitor disappeared during capture"))?;
     validate_capture_geometry(before, &after, image.dimensions())?;
     Ok(image)
 }
@@ -189,7 +193,11 @@ pub fn encode(img: &RgbaImage, format: ImageFormat, quality: u8) -> Result<Vec<u
             Ok(buf.into_inner())
         }
         ImageFormat::Jpg => {
-            let rgb = DynamicImage::ImageRgba8(img.clone()).to_rgb8();
+            // Allocate only the RGB destination, not an extra full RGBA clone.
+            let rgb = RgbImage::from_fn(img.width(), img.height(), |x, y| {
+                let [r, g, b, _] = img.get_pixel(x, y).0;
+                Rgb([r, g, b])
+            });
             let mut buf = Cursor::new(Vec::new());
             let enc =
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality.clamp(1, 100));

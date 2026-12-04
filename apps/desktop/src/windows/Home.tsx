@@ -51,6 +51,7 @@ import type { BatchExportReport, MonitorInfo, RecordDone, Screenshot } from "../
 import WindowFrame from "../components/WindowFrame";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
+import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -375,7 +376,7 @@ export default function Home() {
   useEffect(() => {
     const subs = [
       listen<RecordDone>("snapvere:rec-done", (e) => {
-        const { error, cancelled, screenshot } = e.payload;
+        const { error, cancelled, screenshot, stoppedForDisk } = e.payload;
         if (error) {
           console.error("Recording error stored locally", error);
           setRecordingError(error);
@@ -383,7 +384,7 @@ export default function Home() {
         else if (!cancelled) {
           if (screenshot) {
             noteSaved(screenshot);
-            setToast(t("Recording saved"));
+            setToast(stoppedForDisk ? recordingDiskCopy[language] : t("Recording saved"));
           } else {
             setRecordingError(t("Recording failed. Open Diagnostics for details."));
           }
