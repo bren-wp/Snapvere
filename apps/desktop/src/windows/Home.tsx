@@ -73,24 +73,11 @@ import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
 import { quarantineCopy } from "../lib/quarantineCopy";
+import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
 type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery";
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
-const sidebarCopy = {
-  en: ["Collapse navigation", "Expand navigation"],
-  hr: ["Sažmi navigaciju", "Proširi navigaciju"],
-  de: ["Navigation einklappen", "Navigation ausklappen"],
-  es: ["Contraer navegación", "Expandir navegación"],
-  fr: ["Réduire la navigation", "Développer la navigation"],
-  it: ["Comprimi navigazione", "Espandi navigazione"],
-  pt: ["Recolher navegação", "Expandir navegação"],
-  nl: ["Navigatie inklappen", "Navigatie uitklappen"],
-  pl: ["Zwiń nawigację", "Rozwiń nawigację"],
-  cs: ["Sbalit navigaci", "Rozbalit navigaci"],
-  sk: ["Zbaliť navigáciu", "Rozbaliť navigáciu"],
-  sl: ["Strni navigacijo", "Razširi navigacijo"],
-} as const;
 const PAGE_SIZE = 120;
 
 export default function Home() {

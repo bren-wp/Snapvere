@@ -57,3 +57,11 @@ test("high frame rate targets survive settings reload; GIF is limited separately
   assert.equal(normalizeSettings({ recordFps: 481 }).recordFps, DEFAULTS.recordFps);
   assert.equal(normalizeSettings({ recordFps: Infinity }).recordFps, DEFAULTS.recordFps);
 });
+
+test("recording duration selector has one manual-stop option and settings sections are delegated", async () => {
+  const {readFileSync}=await import("node:fs");
+  const source=readFileSync(new URL("../src/windows/Settings.tsx",import.meta.url),"utf8");
+  assert.equal([...source.matchAll(/\{ v: "0", l: t\("(?:Never|Until stopped)"\) \}/g)].length,1);
+  assert.match(source,/<PrivacySettings /);
+  assert.match(source,/<AboutSettings /);
+});

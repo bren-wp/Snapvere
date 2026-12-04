@@ -23,7 +23,7 @@ import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
-import type { Language } from "../lib/i18n";
+import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { commitLayers, emptyLayerHistory, hitLayer, moveLayers, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
 import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
@@ -45,21 +45,6 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "text", icon: Type, label: "Text" },
 ];
 
-// English first, with labels for every currently shipped locale.
-const LAYER_COPY: Record<Language, readonly [string, string, string, string, string, string]> = {
-  en: ["Layers", "Opaque redaction", "Visible", "Opacity", "Move up", "Move down"],
-  hr: ["Slojevi", "Neprozirna redakcija", "Vidljivo", "Neprozirnost", "Pomakni gore", "Pomakni dolje"],
-  de: ["Ebenen", "Deckende Schwärzung", "Sichtbar", "Deckkraft", "Nach oben", "Nach unten"],
-  es: ["Capas", "Censura opaca", "Visible", "Opacidad", "Subir", "Bajar"],
-  fr: ["Calques", "Masquage opaque", "Visible", "Opacité", "Monter", "Descendre"],
-  it: ["Livelli", "Oscuramento opaco", "Visibile", "Opacità", "Sposta su", "Sposta giù"],
-  pt: ["Camadas", "Ocultação opaca", "Visível", "Opacidade", "Subir", "Descer"],
-  nl: ["Lagen", "Dekkende redactie", "Zichtbaar", "Dekking", "Omhoog", "Omlaag"],
-  pl: ["Warstwy", "Nieprzezroczyste maskowanie", "Widoczna", "Krycie", "Przesuń w górę", "Przesuń w dół"],
-  cs: ["Vrstvy", "Neprůhledné zakrytí", "Viditelná", "Krytí", "Posunout nahoru", "Posunout dolů"],
-  sk: ["Vrstvy", "Nepriehľadné zakrytie", "Viditeľná", "Krytie", "Posunúť hore", "Posunúť dole"],
-  sl: ["Plasti", "Neprosojno zakrivanje", "Vidno", "Motnost", "Premakni gor", "Premakni dol"],
-};
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
 
 let counter = 0;

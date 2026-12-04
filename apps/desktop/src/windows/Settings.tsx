@@ -5,9 +5,7 @@ import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { emit, listen } from "@tauri-apps/api/event";
-import UpdateNotice from "../components/UpdateNotice";
 import { ipc } from "../lib/ipc";
 import { LANGUAGES, type Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -15,13 +13,14 @@ import { printScreenCopy } from "../lib/printScreenHelp";
 import type { ImageFormat, RecordFormat, PlatformCapabilities, LinuxAudioSnapshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import ProRecordingProfiles from "../components/ProRecordingProfiles";
-import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
+import { STUDIO_ENABLED } from "../lib/edition";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
 import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
 import NamingSettings from "./settings/NamingSettings";
-import { version as appVersion } from "../../package.json";
+import PrivacySettings from "./settings/PrivacySettings";
+import AboutSettings from "./settings/AboutSettings";
 
 type Tab =
   | "general"
@@ -583,7 +582,6 @@ export default function Settings() {
                   { v: "1800", l: `30 ${t("min")}` },
                   { v: "7200", l: `2 ${t("h")}` },
                   { v: "0", l: t("Until stopped") },
-                  { v: "0", l: t("Never") },
                 ]}
                 onChange={(v) => set("recordMaxSeconds", Number(v))}
               />
@@ -619,94 +617,8 @@ export default function Settings() {
           </Section>
         )}
 
-        {tab === "privacy" && (
-          <Section title={t("Privacy")}>
-            <div className="rounded-2xl border border-accent/25 bg-accent/5 p-5">
-              <h2 className="text-base font-semibold">{t("Your captures stay on your computer")}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                {t("Screenshots, recordings, and settings stay on your device. No account or upload is required.")}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button type="button" onClick={async () => {
-                  try { await ipc.openCaptureFolder(); }
-                  catch (error) { setNotice(`${t("Cannot open capture folder:")} ${String(error)}`); }
-                }} className="rounded-xl border border-border bg-elevated px-4 py-2 text-sm font-medium hover:border-accent focus-visible:ring-2 focus-visible:ring-accent">
-                  {t("Open capture folder")}
-                </button>
-                <button type="button" onClick={async () => {
-                  try { await ipc.openDataFolder(); }
-                  catch (error) { setNotice(`${t("Cannot open data folder:")} ${String(error)}`); }
-                }} className="rounded-xl border border-border bg-elevated px-4 py-2 text-sm font-medium hover:border-accent focus-visible:ring-2 focus-visible:ring-accent">
-                  {t("Open data folder")}
-                </button>
-              </div>
-            </div>
-            <p className="mt-4 text-xs leading-relaxed text-muted">
-              {t("Review and delete captures in the gallery. Closing Snapvere does not delete files.")}
-            </p>
-          </Section>
-        )}
-
-        {tab === "about" && (
-          <Section title={t("About")}>
-            <p className="text-sm text-muted">{APP_NAME} · {t("Version")} {appVersion}</p>
-            <p className="mt-2 text-sm text-muted">
-              {t("Screen capture and recording by Brendigo.")}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-3 text-sm">
-              <span className="font-medium text-muted">{t("Developer")}: Brendigo</span>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://snapvere.com/").catch((error) => setNotice(String(error)))}
-                className="font-medium text-accent underline-offset-4 hover:underline focus-visible:underline"
-                aria-label={t("Open Snapvere website")}
-              >
-                {t("Official website")}: snapvere.com
-              </button>
-            </div>
-            <div className="mt-4">
-              {linuxGifOnly && <p className="mb-2 text-sm text-muted">
-                {t("On Linux, silent GIF recording is available. MP4, audio and recorded cursor are not supported.")}
-              </p>}
-              <UpdateNotice mode="settings" onAction={(url) => {
-                if (url) void openUrl(url).catch(() => setNotice(t("Could not open the page.")));
-              }} />
-            </div>
-            <div className="mt-5 rounded-xl border border-border/60 bg-elevated/20 p-4">
-              <div className="text-sm font-medium">{t("Commercial license agreement")}</div>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                {t("Commercial use is permitted. Open-source licenses remain valid. No account or activation key is needed.")}
-              </p>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://snapvere.com/license/").catch((error) => setNotice(`${t("Cannot open license:")} ${String(error)}`))}
-                className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                {t("Read license terms")}
-              </button>
-            </div>
-            <div className="mt-6 rounded-xl border border-border/60 p-4">
-              <div className="mb-1 text-sm font-medium">{t("Diagnostics")}</div>
-              <p className="mb-3 text-xs text-muted">
-                {t("Check the log to investigate recording and application errors.")}
-              </p>
-              <button
-                onClick={async () => {
-                  try {
-                    const path = await ipc.logFilePath();
-                    if (path) await openPath(path);
-                  } catch (error) {
-                    console.error("Cannot open diagnostics log", error);
-                    setNotice(String(error));
-                  }
-                }}
-                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-elevated"
-              >
-                {t("Open log file")}
-              </button>
-            </div>
-          </Section>
-        )}
+        {tab === "privacy" && <PrivacySettings setNotice={setNotice} />}
+        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} />}
       </div>
       </div>
     </WindowFrame>
