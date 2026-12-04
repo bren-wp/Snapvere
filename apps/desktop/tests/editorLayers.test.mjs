@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { commitLayers, emptyLayerHistory, moveLayers, redoLayers, undoLayers, reorderLayer, opaqueMaskBounds, renderEditorLayers } from "../src/lib/editorLayers.ts";
+import { commitLayers, emptyLayerHistory, finishLayerPointer, moveLayers, redoLayers, undoLayers, reorderLayer, opaqueMaskBounds, renderEditorLayers } from "../src/lib/editorLayers.ts";
 const layer = (id, tool = "rect") => ({ id, tool, color: "#f00", size: 2, points: [{x: 1, y: 1}, {x: 4, y: 4}] });
 test("history reverses movement and layer order without mutating original objects", () => {
   const original = [layer("a"), layer("b")];
@@ -27,4 +27,24 @@ test("opaque masking runs after all ordinary layers and ignores transparency or 
     fillRect(...rect){calls.push([rect,this.globalAlpha,this.fillStyle,this.globalCompositeOperation]);} };
   renderEditorLayers(ctx, {}, [{...layer("mask","redact"), hidden:true,opacity:0},layer("top")]);
   assert.deepEqual(calls, ["base","stroke",[[1,1,3,3],1,"#000","source-over"]]);
+});
+
+test("final pointer position is included in opaque masks and freehand paths", () => {
+  const mask=layer("mask","redact");
+  const next=finishLayerPointer(mask,{x:6.8,y:7.1});
+  assert.deepEqual(next.points,[{x:1,y:1},{x:6.8,y:7.1}]);
+  assert.deepEqual(opaqueMaskBounds(next.points[0],next.points[1],8,8),{x:1,y:1,width:6,height:7});
+  assert.deepEqual(mask.points,[{x:1,y:1},{x:4,y:4}]);
+  const pen={...layer("pen","pen"),points:Array.from({length:10000},(_,i)=>({x:i,y:i}))};
+  const finished=finishLayerPointer(pen,{x:10001,y:10001});
+  assert.equal(finished.points.length,10000);
+  assert.deepEqual(finished.points.at(-1),{x:10001,y:10001});
+  assert.equal(finishLayerPointer(pen,{x:NaN,y:1}),pen);
+});
+test("degenerate fractional masks and no-op moves do not create misleading edits",()=>{
+  assert.equal(opaqueMaskBounds({x:1.5,y:1},{x:1.5,y:5},8,8),null);
+  assert.equal(opaqueMaskBounds({x:1,y:2.5},{x:5,y:2.5},8,8),null);
+  const original=[layer("mask","redact"),{...layer("hidden"),hidden:true}];
+  assert.equal(moveLayers(original,new Set(["mask","hidden"]),5,5),original);
+  assert.equal(moveLayers(original,new Set(["missing"]),5,5),original);
 });

@@ -507,23 +507,19 @@ export default function Home() {
       if (!await ipc.deleteScreenshot(s.id)) return false;
       setRecentSaved(previous => previous?.id === s.id ? null : previous);
       setProSelected((prev) => { const next = new Set(prev); next.delete(s.id); return next; });
-      const currentlyLoaded = loadedItems.current;
-      if (currentlyLoaded.some((item) => item.id === s.id)) {
-        // In-flight pages may still contain the deleted row. The keyset
-        // boundary itself remains valid even when that row is deleted.
-        galleryRequest.current += 1;
-        invalidatePaging();
-        const remaining = currentlyLoaded.filter((item) => item.id !== s.id);
-        loadedItems.current = remaining;
-        setItems(remaining);
-        setLoading(false);
-      }
+      // Even a row outside the visible page may be in an outstanding SQL
+      // response. Supersede every pending request after confirmed deletion,
+      // and reload the current criteria rather than the old visible filter.
+      const remaining = loadedItems.current.filter((item) => item.id !== s.id);
+      loadedItems.current = remaining;
+      setItems(remaining);
+      await load();
       return true;
     } catch (e) {
       setToast(`${t("Could not delete capture:")} ${String(e)}`);
       return false;
     }
-  }, [t, invalidatePaging]);
+  }, [t, load]);
 
   const copyPath = useCallback(async (s: Screenshot) => {
     try {

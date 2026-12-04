@@ -25,6 +25,7 @@ export function redoLayers(history: LayerHistory): LayerHistory {
 
 export function moveLayers(layers: EditorLayer[], ids: ReadonlySet<string>, dx: number, dy: number): EditorLayer[] {
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return layers;
+  if (!layers.some(layer => ids.has(layer.id) && layer.tool !== "redact" && !layer.hidden)) return layers;
   return layers.map(layer => ids.has(layer.id) && layer.tool !== "redact" && !layer.hidden
     ? { ...layer, points: layer.points.map(point => ({ x: point.x + dx, y: point.y + dy })) }
     : layer);
@@ -59,9 +60,22 @@ export function hitLayer(layers: EditorLayer[], point: Point): string | undefine
   return undefined;
 }
 
+/** Include the final pointer position without exceeding the project point limit. */
+export function finishLayerPointer(layer: EditorLayer, point: Point): EditorLayer {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !layer.points.length) return layer;
+  const last = layer.points[layer.points.length - 1];
+  if (last.x === point.x && last.y === point.y) return layer;
+  if (layer.tool === "pen" || layer.tool === "marker") {
+    return { ...layer, points: [...layer.points.slice(0, 9999), point] };
+  }
+  if (layer.points.length !== 2) return layer;
+  return { ...layer, points: [layer.points[0], point] };
+}
+
 /** Integer outward rounding covers every selected pixel. Mask is always opaque and last. */
 export function opaqueMaskBounds(first: Point, last: Point, width: number, height: number) {
-  if (![first.x, first.y, last.x, last.y, width, height].every(Number.isFinite)) return null;
+  if (![first.x, first.y, last.x, last.y, width, height].every(Number.isFinite) ||
+      first.x === last.x || first.y === last.y || width <= 0 || height <= 0) return null;
   const x = Math.max(0, Math.floor(Math.min(first.x, last.x)));
   const y = Math.max(0, Math.floor(Math.min(first.y, last.y)));
   const right = Math.min(width, Math.ceil(Math.max(first.x, last.x)));

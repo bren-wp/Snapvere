@@ -257,3 +257,13 @@ test("favorite marker is separate from user-facing tags and favorite filter pers
   selection.setFilter("favorites");
   assert.equal(selection.snapshot().filter, "favorites");
 });
+
+test("confirmed deletion refreshes current gallery even for a row outside the visible page", async()=>{
+  const {readFileSync}=await import("node:fs");
+  const home=readFileSync(new URL("../src/windows/Home.tsx",import.meta.url),"utf8");
+  const deletion=home.slice(home.indexOf("  const onDelete ="),home.indexOf("  const copyPath"));
+  assert.match(deletion,/if \(!await ipc.deleteScreenshot\(s.id\)\) return false;/);
+  assert.match(deletion,/loadedItems.current.filter\(\(item\) => item.id !== s.id\)/);
+  assert.match(deletion,/setItems\(remaining\);\s*await load\(\);/);
+  assert.doesNotMatch(deletion,/currentlyLoaded.some/);
+});

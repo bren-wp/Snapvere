@@ -24,7 +24,7 @@ import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
-import { commitLayers, emptyLayerHistory, hitLayer, moveLayers, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
+import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
 import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
@@ -191,9 +191,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     redraw();
   };
 
-  const onUp = () => {
+  const onUp = (e: React.MouseEvent) => {
     if (drag.current) {
-      const next = drag.current.preview;
+      const p = toCanvas(e);
+      const next = moveLayers(annotations, drag.current.ids, p.x - drag.current.start.x, p.y - drag.current.start.y);
       drag.current = null;
       updateLayers(() => next);
       redraw();
@@ -201,13 +202,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     }
     if (!drawing.current || !draft.current) return;
     drawing.current = false;
-    const d = draft.current;
+    const d = finishLayerPointer(draft.current, toCanvas(e));
     draft.current = null;
     commit(d);
   };
 
   const commit = (a: EditorLayer) => {
-    if (a.tool === "redact" && (a.points.length !== 2 || a.points[0].x === a.points[1].x || a.points[0].y === a.points[1].y)) {
+    if (a.tool === "redact" && (a.points.length !== 2 || !canvasRef.current ||
+      !opaqueMaskBounds(a.points[0], a.points[1], canvasRef.current.width, canvasRef.current.height))) {
       redraw();
       return;
     }
