@@ -61,6 +61,57 @@ function cloud_email_index_claim(string $root,string $email,string $account): vo
     if ($existing===null)
         cloud_email_atomic_json(cloud_email_index_record_path($index,$email),['account'=>$account]);
 }
+// CLI-only maintenance audit. The caller must quiesce older writers. Use
+// keyed mailbox digests in memory; emit aggregate counts, never identifiers,
+// actual mailbox addresses, password hashes, HMAC keys or paths.
+function cloud_email_index_audit(string $root,bool $verify): array {
+    $rootLock=cloud_email_index_lock($root);
+    $index=cloud_email_index($root);
+    if ($verify&&$index===null) throw new RuntimeException('Identity index unavailable');
+    $key=$index['key'] ?? random_bytes(32);
+    $expected=[]; $verified=0; $unverified=0; $stages=0;
+    foreach (new DirectoryIterator($root) as $entry) {
+        if (preg_match('/\Aemail-index-stage-[0-9a-f]{32}\z/D',$entry->getFilename())) {
+            $stages++; continue;
+        }
+        if (!preg_match('/\Aaccount-([0-9a-f]{32})\z/D',$entry->getFilename(),$match)) continue;
+        if ($entry->isLink()||!$entry->isDir()||(fileperms($entry->getPathname())&0077)!==0)
+            throw new RuntimeException('Invalid account during index audit');
+        $accountLock=cloud_lock($entry->getPathname());
+        try {
+            $state=cloud_read_access($entry->getPathname());
+            $identity=$state['identity'] ?? null;
+            if ($identity===null) { $unverified++; continue; }
+            if (!is_array($identity)||!cloud_identity_mailbox($identity['email'] ?? null)
+                ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1
+                ||!is_string($identity['passwordHash'] ?? null)||!password_get_info($identity['passwordHash'])['algo'])
+                throw new RuntimeException('Invalid verified identity during audit');
+            $name='email-'.hash_hmac('sha256','email:'.cloud_email_key($identity['email']),$key).'.json';
+            $expected[$name]=isset($expected[$name])?['conflict'=>true]:['account'=>$match[1]];
+            $verified++;
+        } finally { fclose($accountLock); }
+    }
+    $conflicts=count(array_filter($expected,fn(array $record)=>isset($record['conflict'])));
+    $missing=0; $mismatched=0; $orphans=0; $malformed=0;
+    if ($verify) {
+        foreach ($expected as $name=>$value) {
+            $path=$index['dir'].'/'.$name;
+            if (!file_exists($path)&&!is_link($path)) { $missing++; continue; }
+            if (is_link($path)||!is_file($path)||(fileperms($path)&0077)!==0) { $malformed++; continue; }
+            try { if (cloud_json_file($path)!==$value) $mismatched++; }
+            catch (Throwable $error) { $malformed++; }
+        }
+        foreach (new DirectoryIterator($index['dir']) as $entry) {
+            if (preg_match('/\Aemail-[0-9a-f]{64}\.json\z/D',$entry->getFilename())
+                && !isset($expected[$entry->getFilename()])) $orphans++;
+        }
+    }
+    fclose($rootLock);
+    return ['verifiedAccounts'=>$verified,'unverifiedAccounts'=>$unverified,'distinctMailboxes'=>count($expected),
+        'conflictingMailboxes'=>$conflicts,'indexPresent'=>$index!==null,'unfinishedStages'=>$stages,
+        'missingRecords'=>$missing,'mismatchedRecords'=>$mismatched,'orphanRecords'=>$orphans,'malformedRecords'=>$malformed,
+        'consistent'=>$verify&&$missing===0&&$mismatched===0&&$orphans===0&&$malformed===0&&$stages===0];
+}
 function cloud_email_index_migrate(string $root): array {
     $lock=cloud_email_index_lock($root);
     if (cloud_email_index($root)!==null) throw new RuntimeException('Index already exists');
@@ -221,8 +272,11 @@ if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) 
     require __DIR__.'/accounts.php';
     require __DIR__.'/identity.php';
     try {
-        if (($argv[1] ?? '')!=='migrate') throw new RuntimeException('Use migrate');
-        echo json_encode(cloud_email_index_migrate(cloud_root()),JSON_THROW_ON_ERROR).PHP_EOL;
+        $command=$argv[1] ?? '';
+        if (!in_array($command,['preflight','migrate','verify'],true)) throw new RuntimeException('Unsupported operation');
+        $result=$command==='migrate'?cloud_email_index_migrate(cloud_root()):cloud_email_index_audit(cloud_root(),$command==='verify');
+        echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
+        if ($command==='verify'&&!$result['consistent']) exit(2);
     } catch (Throwable $error) {
         fwrite(STDERR,"Identity migration failed; preserve private state for operator review.\n");
         exit(1);

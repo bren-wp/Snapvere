@@ -655,7 +655,20 @@ with tempfile.TemporaryDirectory() as directory:
             (duplicate_dir/"access.json").chmod(0o600)
         email_login={"email":email.upper(),"password":reset_payload["password"],"token":"81"*32}
         identity_request("email_device_login",email_login,expected=503)
-        migrated=json.loads(subprocess.check_output(["php",str(ROOT/"cloud/email_identity.php"),"migrate"],env=env,text=True))
+        migration_cli=["php",str(ROOT/"cloud/email_identity.php")]
+        before_files={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in storage.glob("account-*/access.json")}
+        preflight=json.loads(subprocess.check_output(migration_cli+["preflight"],env=env,text=True))
+        assert not preflight["indexPresent"] and preflight["conflictingMailboxes"]==1
+        migrated=json.loads(subprocess.check_output(migration_cli+["migrate"],env=env,text=True))
+        assert all(hashlib.sha256(p.read_bytes()).hexdigest()==digest for p,digest in before_files.items())
+        verified=json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))
+        assert verified["consistent"] and verified["conflictingMailboxes"]==1 and verified["verifiedAccounts"]==migrated["verifiedAccounts"]
+        orphan=storage/"email-index-v1"/("email-"+"0"*64+".json")
+        orphan.write_text(json.dumps({"account":"0"*32}));orphan.chmod(0o600)
+        invalid=subprocess.run(migration_cli+["verify"],env=env,text=True,capture_output=True)
+        assert invalid.returncode==2 and json.loads(invalid.stdout)["orphanRecords"]==1 and orphan.exists()
+        orphan.unlink()
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
         assert migrated["verifiedAccounts"]>=5 and migrated["conflictingMailboxes"]==1
         assert subprocess.run(["php",str(ROOT/"cloud/email_identity.php"),"migrate"],env=env,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
