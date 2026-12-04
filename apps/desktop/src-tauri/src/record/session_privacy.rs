@@ -34,6 +34,11 @@ impl Ctl {
         } else if discard {
             return Err("Discard requires a recording session".into());
         }
+        // Preserve the phase at the stop request: PHASE_FINISHING alone
+        // cannot tell the worker whether queued WASAPI samples are private.
+        if self.phase.load(Ordering::Acquire) == PHASE_PAUSED {
+            self.finish_while_paused.store(true, Ordering::Release);
+        }
         if discard {
             self.cancel.store(true, Ordering::SeqCst);
         }
@@ -113,6 +118,7 @@ mod tests {
             encoded_blur_revision: AtomicU64::new(0),
             preview: None,
             pause_ack: AtomicBool::new(false),
+            finish_while_paused: AtomicBool::new(false),
             started: Instant::now(),
             mic: AtomicBool::new(false),
             system_audio: AtomicBool::new(false),
@@ -207,6 +213,22 @@ mod tests {
         assert!(!ctl.cancel.load(Ordering::Acquire));
         assert!(ctl.request_finish(Some("new-session"), true).is_err());
         assert!(!ctl.cancel.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn paused_stop_preserves_audio_privacy_even_before_worker_acknowledgement() {
+        let ctl = recorder();
+        ctl.phase.store(PHASE_PAUSED, Ordering::Release);
+        assert!(!ctl.pause_ack.load(Ordering::Acquire));
+        ctl.request_finish(Some("new-session"), false).unwrap();
+        assert_eq!(ctl.phase.load(Ordering::Acquire), PHASE_FINISHING);
+        assert!(ctl.finish_while_paused.load(Ordering::Acquire));
+        ctl.request_finish(None, false).unwrap();
+        assert!(ctl.finish_while_paused.load(Ordering::Acquire));
+
+        let active = recorder();
+        active.request_finish(Some("new-session"), false).unwrap();
+        assert!(!active.finish_while_paused.load(Ordering::Acquire));
     }
 
     #[test]

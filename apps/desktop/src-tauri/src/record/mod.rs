@@ -129,6 +129,7 @@ pub struct Ctl {
     encoded_blur_revision: AtomicU64,
     preview: Option<Mutex<preview::Preview>>,
     pause_ack: AtomicBool,
+    finish_while_paused: AtomicBool,
     /// Trenutak pokretanja — hotkey ne smije zaustaviti tek pokrenuto snimanje.
     started: Instant,
     /// Što se od zvuka STVARNO snima (postavlja recorder nakon otvaranja izvora).
@@ -400,6 +401,7 @@ pub fn start(
         encoded_blur_revision: AtomicU64::new(0),
         preview,
         pause_ack: AtomicBool::new(false),
+        finish_while_paused: AtomicBool::new(false),
         started: Instant::now(),
         mic: AtomicBool::new(false),
         system_audio: AtomicBool::new(false),

@@ -218,11 +218,13 @@ pub(super) fn run(
     let mut audio_window_peak = 0_u16;
 
     loop {
-        if ctl.cancel.load(Ordering::Relaxed) {
+        if ctl.cancel.load(Ordering::Acquire) {
             cancelled = true;
             break;
         }
-        if ctl.stop.load(Ordering::Relaxed) {
+        if ctl.stop.load(Ordering::Acquire) {
+            // Discard publishes cancel before stop; recheck after acquiring stop.
+            cancelled = ctl.cancel.load(Ordering::Acquire);
             break;
         }
         // Check even while paused. A low-capacity stop goes through the normal
@@ -533,6 +535,10 @@ pub(super) fn run(
     // Release the screen source and portal consent before potentially slow
     // encoder finalization, even on cancellation or device loss.
     drop(source);
+    #[cfg(windows)]
+    let paused_at_finish = pause_started.is_some()
+        || ctl.phase.load(Ordering::Acquire) == PHASE_PAUSED
+        || ctl.finish_while_paused.load(Ordering::Acquire);
     ctl.phase.store(PHASE_FINISHING, Ordering::SeqCst);
     let _ = app.emit("snapvere:rec-state", ctl.status());
     #[cfg(windows)]
@@ -542,7 +548,10 @@ pub(super) fn run(
                 recording_error = Some(format!("Requested WASAPI audio failed: {e}"));
             }
         }
-        if !cancelled && recording_error.is_none() {
+        // WASAPI continues collecting during pause. Never pull that queue
+        // into the file when stopping from a paused state. The unflushed
+        // audio latency tail is intentionally omitted rather than replaced.
+        if !cancelled && !paused_at_finish && recording_error.is_none() {
             // Treat even the final audio write as a recording failure.
             let end = ((last_time_100ns.max(0) as f64 / 1e7) * audio::RATE as f64) as i64;
             if let Err(e) = write_audio_until(&mut encoder, m, &mut audio_written, end) {
