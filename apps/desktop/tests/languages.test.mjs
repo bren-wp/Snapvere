@@ -333,6 +333,17 @@ test("native confirmation candidate groups preserve exact English source and rem
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-native-dialog-candidates.json",import.meta.url),"utf8"));
   const source=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
   assert.equal(draft.status,"draft-not-enabled");
+  const body=fn=>{
+    const start=source.indexOf("fn "+fn+"("),end=source.indexOf("\n}",start);
+    assert.ok(start>=0&&end>start);
+    return source.slice(start,end);
+  };
+  const single=fn=>JSON.parse(body(fn).match(/_ => ("[^"\n]*"),/)[1]);
+  const tuple=fn=>JSON.parse("["+body(fn).match(/_ => \(([^\n]*)\),/)[1]+"]");
+  assert.deepEqual(draft.groups.quarantine,[single("quarantine_warning"),single("quarantine_restore_title"),single("quarantine_restore_action")]);
+  assert.deepEqual(draft.groups.batch,tuple("batch_deletion_labels"));
+  assert.deepEqual(draft.groups.cloudSharing,tuple("cloud_sharing_labels"));
+  assert.deepEqual(draft.groups.cloudCopy,tuple("cloud_copy_labels"));
   for(const [group,fn] of Object.entries({deletion:"deletion_labels",sharing:"sharing_labels",vault:"vault_unlock_labels",update:"update_install_labels"})){
     const start=source.indexOf("fn "+fn+"(");
     const end=source.indexOf("\n}",start);
