@@ -1,78 +1,68 @@
 // Snapvere by Brendigo
-//! Native potvrde ne prihvaćaju odluku iz webviewa. Windows koristi
-//! originalnu ikonu ugrađenu u izvršnu datoteku; Linux zadržava sistemski dijalog.
+//! Native confirmation is independent of renderer decisions.
+//! Windows uses a custom branded Win32 modal; Linux uses the OS dialog.
 
 use tauri::{AppHandle, WebviewWindow};
 
 #[cfg(windows)]
 pub(crate) fn confirm(
-    _app: &AppHandle,
+    app: &AppHandle,
     window: &WebviewWindow,
     title: &str,
     message: &str,
     accept: &str,
     cancel: &str,
 ) -> Result<bool, String> {
-    use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{HINSTANCE, HWND};
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON,
-        TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TDF_USE_HICON_MAIN,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::LoadIconW;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use tauri_plugin_store::StoreExt;
+    use windows::core::HSTRING;
 
-    const ACCEPT_BUTTON: i32 = 1001;
-    const CANCEL_BUTTON: i32 = 1002;
-    // Identifikator ikone koju tauri-build ugrađuje u Windows izvršnu datoteku.
-    const APP_ICON: usize = 32512;
-
+    static CONSENT: Mutex<()> = Mutex::new(());
+    let _guard = CONSENT
+        .try_lock()
+        .map_err(|_| "Another confirmation is already open")?;
     let parent = window.hwnd().map_err(|error| error.to_string())?;
+    let dark = app
+        .store("settings.json")
+        .ok()
+        .and_then(|store| store.get("theme"))
+        .and_then(|value| value.as_str().map(|theme| theme != "light"))
+        .unwrap_or(true);
     let caption = HSTRING::from(format!("Snapvere by Brendigo — {title}"));
-    let footer = HSTRING::from("Snapvere by Brendigo");
     let heading = HSTRING::from(title);
-    let body = HSTRING::from(message);
+    let body = HSTRING::from(message.replace("\r\n", "\n").replace('\n', "\r\n"));
     let yes = HSTRING::from(accept);
     let no = HSTRING::from(cancel);
-    let buttons = [
-        TASKDIALOG_BUTTON {
-            nButtonID: ACCEPT_BUTTON,
-            pszButtonText: PCWSTR(yes.as_ptr()),
-        },
-        TASKDIALOG_BUTTON {
-            nButtonID: CANCEL_BUTTON,
-            pszButtonText: PCWSTR(no.as_ptr()),
-        },
-    ];
 
-    // SAFETY: HWND pripada postojećem Snapvere prozoru. Svi UTF-16 nizovi
-    // i niz gumba žive do povratka sinkronog native poziva. Ikona je
-    // dijeljeni resurs procesa i ne smije se ručno osloboditi.
-    unsafe {
-        let module = GetModuleHandleW(PCWSTR::null()).map_err(|error| error.to_string())?;
-        let icon = LoadIconW(Some(HINSTANCE(module.0)), PCWSTR(APP_ICON as *const u16))
-            .map_err(|error| error.to_string())?;
-        let config = TASKDIALOGCONFIG {
-            cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
-            hwndParent: HWND(parent.0),
-            dwFlags: TDF_ALLOW_DIALOG_CANCELLATION
-                | TDF_POSITION_RELATIVE_TO_WINDOW
-                | TDF_USE_HICON_MAIN,
-            pszWindowTitle: PCWSTR(caption.as_ptr()),
-            Anonymous1: TASKDIALOGCONFIG_0 { hMainIcon: icon },
-            pszMainInstruction: PCWSTR(heading.as_ptr()),
-            pszContent: PCWSTR(body.as_ptr()),
-            pszFooter: PCWSTR(footer.as_ptr()),
-            cButtons: buttons.len() as u32,
-            pButtons: buttons.as_ptr(),
-            nDefaultButton: CANCEL_BUTTON,
-            ..Default::default()
-        };
-        let mut selected = CANCEL_BUTTON;
-        TaskDialogIndirect(&config, Some(&mut selected), None, None)
-            .map_err(|error| error.to_string())?;
-        // Escape, zatvaranje, nepoznati rezultat i greške nisu pristanak.
-        Ok(selected == ACCEPT_BUTTON)
+    extern "C" {
+        fn snapvere_confirm(
+            parent: *mut c_void,
+            caption: *const u16,
+            title: *const u16,
+            message: *const u16,
+            accept: *const u16,
+            cancel: *const u16,
+            dark: i32,
+        ) -> i32;
+    }
+
+    // SAFETY: HWND belongs to the validated Tauri owner. All UTF-16 strings
+    // outlive the synchronous Win32 modal. No renderer callback can approve.
+    let result = unsafe {
+        snapvere_confirm(
+            parent.0,
+            caption.as_ptr(),
+            heading.as_ptr(),
+            body.as_ptr(),
+            yes.as_ptr(),
+            no.as_ptr(),
+            i32::from(dark),
+        )
+    };
+    match result {
+        0 | 1 => Ok(result == 1),
+        _ => Err("Native Snapvere confirmation could not open".into()),
     }
 }
 

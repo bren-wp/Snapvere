@@ -243,9 +243,16 @@ assert vault_source.index("if !confirmed") < vault_source.index("crate::credenti
 
 # The common native implementation must remain outside the renderer.
 native_consent = (root.parent / "src/native_consent.rs").read_text(encoding="utf-8")
-assert "TaskDialogIndirect(" in native_consent and "LoadIconW(" in native_consent
-assert "nDefaultButton: CANCEL_BUTTON" in native_consent
-assert "Ok(selected == ACCEPT_BUTTON)" in native_consent
+native_dialog = (root.parent / "native/windows_consent.c").read_text(encoding="utf-8")
+assert "DialogBoxIndirectParamW(" in native_dialog and "MAKEINTRESOURCEW(APP_ICON)" in native_dialog
+assert "SendMessageW(dialog, DM_SETDEFID, IDCANCEL, 0);" in native_dialog
+assert "SetFocus(c->no);" in native_dialog
+assert "LOWORD(w) == ACCEPT_BUTTON && HIWORD(w) == BN_CLICKED" in native_dialog
+assert "(HWND)l == c->yes && GetFocus() == c->yes" in native_dialog
+assert native_dialog.count("EndDialog(dialog,1);") == 1
+assert "case WM_CLOSE:" in native_dialog and "EndDialog(dialog,0);" in native_dialog
+assert "0 | 1 => Ok(result == 1)" in native_consent
+assert ".try_lock()" in native_consent
 assert ".blocking_show()" in native_consent
 restore_source = commands.split("pub async fn restore_latest_quarantined_capture(", 1)[1].split("#[tauri::command]", 1)[0]
 assert restore_source.index("crate::native_consent::confirm(") < restore_source.index("if !confirmed") < restore_source.index("crate::gallery_delete::restore_quarantined(")

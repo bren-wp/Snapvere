@@ -1,5 +1,15 @@
 // Snapvere by Brendigo
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=native/windows_consent.c");
+        cc::Build::new()
+            .file("native/windows_consent.c")
+            .warnings_into_errors(true)
+            .compile("snapvere_windows_consent");
+        println!("cargo:rustc-link-lib=user32");
+        println!("cargo:rustc-link-lib=gdi32");
+        println!("cargo:rustc-link-lib=dwmapi");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rerun-if-changed=native/linux_cloud_keyring.c");
         println!("cargo:rerun-if-changed=native/linux_ocr.c");
