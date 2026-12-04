@@ -69,13 +69,15 @@ pub struct MediaIndexPage {
     pub next: Option<MediaIndexCursor>,
 }
 
-/// Continuation bound to a gallery revision and current reference bytes.
+/// Continuation bound to a gallery revision, reference identity, bytes and comparison mode.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DuplicateScanCursor {
     pub offset: u32,
     pub revision: String,
     pub reference_digest: String,
+    pub reference_id: String,
+    pub comparison: String,
 }
 
 /// Bounded, read-only duplicate scan. Counts apply to the current batch.

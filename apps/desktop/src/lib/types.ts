@@ -56,6 +56,8 @@ export interface DuplicateScanCursor {
   offset: number;
   revision: string;
   referenceDigest: string;
+  referenceId: string;
+  comparison: "exact" | "visual";
 }
 
 export interface DuplicateReport {
