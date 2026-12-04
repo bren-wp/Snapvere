@@ -219,7 +219,7 @@ try {
     if ($action === 'link_create' && $method === 'POST') cloud_link_create($root,$auth,$access,$id);
     if ($action === 'link_revoke' && $method === 'DELETE') cloud_link_revoke($root,$auth,$id);
     if ($action === 'account_export' && $method === 'GET') cloud_account_export($auth,$access);
-    if ($action === 'trash_list' && $method === 'GET') cloud_reply(200,['files'=>cloud_trash_records($directory)]);
+    if ($action === 'trash_list' && $method === 'GET') cloud_reply(200,cloud_catalog_page(cloud_trash_records($directory)));
     if ($action === 'trash_move' && $method === 'POST') cloud_trash_move($root,$auth,$id);
     if ($action === 'trash_restore' && $method === 'POST') cloud_trash_restore($directory,$id);
     if ($action === 'list' && $method === 'GET') cloud_list($directory, $quota);

@@ -92,6 +92,18 @@ with tempfile.TemporaryDirectory() as directory:
         item = json.loads(call("upload", "PUT", first, PNG, expected=201))
         assert item["sha256"] == hashlib.sha256(PNG).hexdigest()
         assert json.loads(call("list", token=first))["used"] == len(PNG)
+        # Bounded catalog, stable ties, global search and account isolation.
+        other = json.loads(call("upload", "PUT", first, PNG, expected=201, name="second.png"))
+        page = json.loads(call("list&limit=1&sort=name", token=first))
+        assert page["total"] == 2 and page["nextOffset"] == 1 and page["files"][0]["id"] == item["id"]
+        page = json.loads(call("list&limit=1&offset=1&sort=name", token=first))
+        assert page["files"][0]["id"] == other["id"] and page["nextOffset"] is None
+        page = json.loads(call("list&limit=1&q=SECOND", token=first))
+        assert page["total"] == 1 and page["files"][0]["id"] == other["id"]
+        assert json.loads(call("list&limit=1", token=second))["total"] == 0
+        for invalid in ("limit=0", "limit=101", "limit[]=1", "limit=1&offset=-1", "limit=1&sort=unknown", "q=abc"):
+            call("list&"+invalid, token=first, expected=400)
+        call("delete", "DELETE", first, id=other["id"])
         assert call("download", token=first, id=item["id"]) == PNG
         blob, = storage.glob("account-*/" + item["id"] + ".blob")
         corrupt = PNG[:-1] + bytes([PNG[-1] ^ 1])
@@ -111,6 +123,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("list", token=first))["used"] == len(PNG)
         assert json.loads(call("trash_list", token=first))["files"][0]["id"] == item["id"]
         assert json.loads(call("trash_list", token=second))["files"] == []
+        page = json.loads(call("trash_list&limit=1", token=first))
+        assert page["total"] == 1 and page["files"][0]["id"] == item["id"] and page["nextOffset"] is None
+        assert json.loads(call("trash_list&limit=1", token=second))["total"] == 0
         call("download", token=first, id=item["id"], expected=404)
         call("trash_restore", "POST", second, id=item["id"], expected=404)
         export = json.loads(call("account_export", token=first))

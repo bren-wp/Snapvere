@@ -144,6 +144,39 @@ function cloud_reconcile_deletions(string $directory): int {
     }
     return $pending;
 }
+// Optional bounded catalog projection for current clients. Legacy callers
+// retain their existing response contract until the native client migrates.
+function cloud_catalog_page(array $items): array {
+    $limit = $_GET['limit'] ?? null;
+    $offset = $_GET['offset'] ?? '0';
+    $query = $_GET['q'] ?? '';
+    $sort = $_GET['sort'] ?? 'created';
+    if ($limit === null && !array_key_exists('limit', $_GET)
+        && !array_key_exists('offset', $_GET) && !array_key_exists('q', $_GET)
+        && !array_key_exists('sort', $_GET)) return ['files'=>$items];
+    if (!is_string($limit) || !preg_match('/\A[1-9][0-9]{0,2}\z/D',$limit) || (int)$limit>100
+        || !is_string($offset) || !preg_match('/\A(?:0|[1-9][0-9]{0,3})\z/D',$offset) || (int)$offset>CLOUD_MAX_FILES
+        || !is_string($query) || strlen($query)>240 || preg_match('//u',$query)!==1
+        || preg_match('/[\x00-\x1f\x7f]/',$query)
+        || !in_array($sort,['created','name','size-desc','size-asc'],true))
+        cloud_reply(400,['error'=>'Invalid catalog page']);
+    if ($query !== '') {
+        $pattern = '/'.preg_quote($query,'/').'/iu';
+        $items = array_values(array_filter($items,fn(array $item)=>preg_match($pattern,$item['name'])===1));
+    }
+    usort($items,static function(array $a,array $b) use ($sort): int {
+        $order = match($sort) {
+            'name'=>strcasecmp($a['name'],$b['name']),
+            'size-desc'=>$b['size']<=>$a['size'],
+            'size-asc'=>$a['size']<=>$b['size'],
+            default=>($b['created'] ?? 0)<=>($a['created'] ?? 0),
+        };
+        return $order ?: strcmp($a['id'],$b['id']);
+    });
+    $total=count($items); $start=(int)$offset; $length=(int)$limit;
+    return ['files'=>array_slice($items,$start,$length),'total'=>$total,
+        'offset'=>$start,'limit'=>$length,'nextOffset'=>$start+$length<$total?$start+$length:null];
+}
 function cloud_list(string $directory, int $quota): never {
     $pending = cloud_reconcile_deletions($directory);
     $files = [];
@@ -153,7 +186,7 @@ function cloud_list(string $directory, int $quota): never {
         $files[] = cloud_meta($directory, $m[1]);
     }
     usort($files, fn(array $a, array $b) => ($b['created'] ?? 0) <=> ($a['created'] ?? 0));
-    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'files'=>$files, 'recoveryPending'=>$pending]);
+    cloud_reply(200, ['quota'=>$quota, 'used'=>cloud_usage($directory), 'recoveryPending'=>$pending]+cloud_catalog_page($files));
 }
 function cloud_upload(string $directory, int $quota): never {
     $length = $_SERVER['CONTENT_LENGTH'] ?? '';
