@@ -100,7 +100,7 @@ impl Layout {
         buffer.try_reserve_exact(self.bytes)?;
         buffer.resize(self.bytes, 0);
         // Empty desktop gaps are opaque black, including in JPEG exports.
-        for pixel in buffer.chunks_exact_mut(4) {
+        for pixel in buffer.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
         RgbaImage::from_raw(self.width, self.height, buffer)
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn rejects_overlap_stale_selection_and_unbounded_canvas() {
         let first = display(1, 0, 0, 100, 100);
-        assert!(Layout::new(&[first.clone()], &[2]).is_err());
+        assert!(Layout::new(std::slice::from_ref(&first), &[2]).is_err());
         assert!(Layout::new(&[first.clone(), display(2, 50, 0, 100, 100)], &[1, 2]).is_err());
         assert!(Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err());
         assert!(Layout::new(&[first.clone(), first], &[1, 1]).is_err());
