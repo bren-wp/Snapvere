@@ -25,6 +25,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('snapvere-update-build-' + [guid]:
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_manual_update.c') -Destination (Join-Path $work 'windows_manual_update.c')
+    Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_update_process.h') -Destination (Join-Path $work 'windows_update_process.h')
+    Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_update_process_test.c') -Destination (Join-Path $work 'windows_update_process_test.c')
     Copy-Item -LiteralPath (Join-Path $root 'apps/desktop/src-tauri/icons/icon.ico') -Destination (Join-Path $work 'icon.ico')
     Copy-Item -LiteralPath $setupPath -Destination (Join-Path $work 'payload.exe')
     if ((Get-FileHash -LiteralPath $setupPath).Hash -cne (Get-FileHash -LiteralPath (Join-Path $work 'payload.exe')).Hash) {
@@ -60,6 +62,10 @@ END
     @"
 @echo off
 call "$vcvars" >nul
+if errorlevel 1 exit /b 1
+cl /nologo /W4 /WX /O2 /DUNICODE /D_UNICODE windows_update_process_test.c /Fe:process-test.exe
+if errorlevel 1 exit /b 1
+process-test.exe
 if errorlevel 1 exit /b 1
 rc /nologo update.rc
 if errorlevel 1 exit /b 1
