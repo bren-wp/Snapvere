@@ -64,7 +64,39 @@ def extract(directory, name, target):
         assert not any(n.endswith("/key") or n == "key" for n in names)
         z.extractall(target)
 
+def verify_official_archive(directory):
+    names = {"Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi",
+             "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage"}
+    with zipfile.ZipFile(directory / "snapvere.com-English.zip") as archive:
+        prefix = "files/current/"
+        expected = {prefix + name for name in names} | {prefix + "SHA256SUMS.txt"}
+        assert {name for name in archive.namelist() if name.startswith(prefix)} == expected
+        checksums = {}
+        for line in archive.read(prefix + "SHA256SUMS.txt").decode("ascii").splitlines():
+            digest, name = line.split("  ", 1)
+            assert name in names and name not in checksums
+            checksums[name] = digest
+        assert set(checksums) == names
+        for name, digest in checksums.items():
+            with archive.open(prefix + name) as stream:
+                assert hashlib.file_digest(stream, "sha256").hexdigest() == digest
+        for path in ("download/index.html", "download/tauri/index.html"):
+            page = archive.read(path).decode("utf-8")
+            assert "CURRENT_RELEASE_START" not in page and "github.com" not in page
+            assert 'href="/files/current/SHA256SUMS.txt"' in page
+            for name in names:
+                assert page.count('href="/files/current/' + name + '" download') == 1
+                assert 'href="/files/' + name + '"' not in page
+        legacy = archive.read("download/legacy/index.html").decode("utf-8")
+        assert "/files/current/" not in legacy
+        for name in names:
+            if name.endswith((".exe", ".msi")):
+                assert 'href="/files/' + name + '"' in legacy
+                assert "files/" + name in archive.namelist()
+    print("Official deployment archive: verified current package hashes and legacy channel isolation")
+
 def main(directory):
+    verify_official_archive(directory)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         share = tmp / "share"
