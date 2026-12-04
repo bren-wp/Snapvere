@@ -92,7 +92,7 @@ function cloud_email_index_audit(string $root,bool $verify): array {
         } finally { fclose($accountLock); }
     }
     $conflicts=count(array_filter($expected,fn(array $record)=>isset($record['conflict'])));
-    $missing=0; $mismatched=0; $orphans=0; $malformed=0;
+    $missing=0; $mismatched=0; $orphans=0; $malformed=0; $changes=0;
     if ($verify) {
         foreach ($expected as $name=>$value) {
             $path=$index['dir'].'/'.$name;
@@ -102,6 +102,7 @@ function cloud_email_index_audit(string $root,bool $verify): array {
             catch (Throwable $error) { $malformed++; }
         }
         foreach (new DirectoryIterator($index['dir']) as $entry) {
+            if (preg_match('/\Aemail-change-[0-9a-f]{32}\.json\z/D',$entry->getFilename())) $changes++;
             if (preg_match('/\Aemail-[0-9a-f]{64}\.json\z/D',$entry->getFilename())
                 && !isset($expected[$entry->getFilename()])) $orphans++;
         }
@@ -110,7 +111,8 @@ function cloud_email_index_audit(string $root,bool $verify): array {
     return ['verifiedAccounts'=>$verified,'unverifiedAccounts'=>$unverified,'distinctMailboxes'=>count($expected),
         'conflictingMailboxes'=>$conflicts,'indexPresent'=>$index!==null,'unfinishedStages'=>$stages,
         'missingRecords'=>$missing,'mismatchedRecords'=>$mismatched,'orphanRecords'=>$orphans,'malformedRecords'=>$malformed,
-        'consistent'=>$verify&&$missing===0&&$mismatched===0&&$orphans===0&&$malformed===0&&$stages===0];
+        'pendingEmailChanges'=>$changes,
+        'consistent'=>$verify&&$missing===0&&$mismatched===0&&$orphans===0&&$malformed===0&&$stages===0&&$changes===0];
 }
 function cloud_email_index_migrate(string $root): array {
     $lock=cloud_email_index_lock($root);
@@ -267,6 +269,62 @@ function cloud_email_device_mfa(string $root): never {
     unset($verified['emailLoginChallenge']);
     cloud_session_issue($root,$context['dir'],$context['id'],$verified,$token);
 }
+// An immutable journal contains only private HMAC-derived basenames, not
+// email addresses or bearer material. It survives the account rename and
+// lets an operator reconcile either side of an interrupted index transition.
+function cloud_email_change_journal(array $index,string $account,string $old,string $new): string {
+    $path=$index['dir'].'/email-change-'.$account.'.json';
+    $record=['old'=>basename(cloud_email_index_record_path($index,$old)),
+        'new'=>basename(cloud_email_index_record_path($index,$new))];
+    if (file_exists($path)||is_link($path)) {
+        if (cloud_json_file($path)!==$record) throw new RuntimeException('Pending email change requires review');
+    } else cloud_email_atomic_json($path,$record);
+    return $path;
+}
+function cloud_email_change_reconcile_one(array $index,string $account,array $state,string $path): void {
+    $record=cloud_json_file($path);
+    $email=$state['identity']['email'] ?? null;
+    if (!cloud_identity_mailbox($email)||!is_int($state['identity']['verifiedAt'] ?? null)
+        ||$state['identity']['verifiedAt']<1||count($record)!==2
+        ||!is_string($record['old'] ?? null)||!is_string($record['new'] ?? null)
+        ||!preg_match('/\Aemail-[0-9a-f]{64}\.json\z/D',$record['old'])
+        ||!preg_match('/\Aemail-[0-9a-f]{64}\.json\z/D',$record['new'])
+        ||$record['old']===$record['new']) throw new RuntimeException('Invalid email change journal');
+    $active=basename(cloud_email_index_record_path($index,$email));
+    if ($active!==$record['old']&&$active!==$record['new'])
+        throw new RuntimeException('Email change journal does not match account');
+    if (cloud_email_index_record($index,$email)!==['account'=>$account])
+        throw new RuntimeException('Authoritative email claim unavailable');
+    $other=$index['dir'].'/'.($active===$record['old']?$record['new']:$record['old']);
+    // Never delete a conflict, other account's claim, or redirected file.
+    if (file_exists($other)||is_link($other)) {
+        if (cloud_json_file($other)!==['account'=>$account]||!unlink($other))
+            throw new RuntimeException('Email claim cleanup requires review');
+    }
+    if (!unlink($path)) throw new RuntimeException('Email change journal cleanup requires review');
+}
+function cloud_email_changes_reconcile(string $root): array {
+    $rootLock=cloud_email_index_lock($root);
+    $index=cloud_email_index($root);
+    if ($index===null) throw new RuntimeException('Identity index unavailable');
+    $reconciled=0; $unresolved=0;
+    foreach (new DirectoryIterator($index['dir']) as $entry) {
+        if (!preg_match('/\Aemail-change-([0-9a-f]{32})\.json\z/D',$entry->getFilename(),$match)) continue;
+        $dir=$root.'/account-'.$match[1];
+        try {
+            if (is_link($dir)||!is_dir($dir)||(fileperms($dir)&0077)!==0) throw new RuntimeException('Account unavailable');
+            $lock=cloud_lock($dir);
+            try {
+                $state=cloud_read_access($dir);
+                if ($state===null) throw new RuntimeException('Account unavailable');
+                cloud_email_change_reconcile_one($index,$match[1],$state,$entry->getPathname());
+                $reconciled++;
+            } finally { fclose($lock); }
+        } catch (Throwable $error) { $unresolved++; }
+    }
+    fclose($rootLock);
+    return ['reconciled'=>$reconciled,'unresolved'=>$unresolved];
+}
 // Caller holds the root identity lock before the account lock. Require
 // possession of both mailboxes plus fresh password/MFA and the same device.
 // The old mailbox remains authoritative until the new claim is durable.
@@ -332,6 +390,10 @@ function cloud_device_email_change(string $root,array $auth,array $state,array $
     $email=$pending['email'];
     // A prior interrupted claim of the same mailbox for this same account
     // can resume. Another account or quarantined duplicate cannot be merged.
+    $existing=cloud_email_index_record($index,$email);
+    if ($existing!==null&&$existing!==['account'=>$auth['account']])
+        cloud_reply(409,['error'=>'Email identity unavailable']);
+    $journal=cloud_email_change_journal($index,$auth['account'],$old,$email);
     cloud_email_index_claim($root,$email,$auth['account']);
     $state['identity']['email']=$email;
     $state['identity']['verifiedAt']=$now;
@@ -344,8 +406,7 @@ function cloud_device_email_change(string $root,array $auth,array $state,array $
     // If interrupted here, the old index entry is stale and cannot authorize
     // access: cloud_email_account revalidates the authoritative mailbox.
     // The audit reports the orphan for supervised reconciliation.
-    $oldPath=cloud_email_index_record_path($index,$old);
-    if (!unlink($oldPath)) throw new RuntimeException('Old email claim cleanup requires review');
+    cloud_email_change_reconcile_one($index,$auth['account'],$state,$journal);
     cloud_reply(200,['updated'=>true]);
 }
 if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) {
@@ -354,10 +415,14 @@ if (PHP_SAPI==='cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) 
     require __DIR__.'/identity.php';
     try {
         $command=$argv[1] ?? '';
-        if (!in_array($command,['preflight','migrate','verify'],true)) throw new RuntimeException('Unsupported operation');
-        $result=$command==='migrate'?cloud_email_index_migrate(cloud_root()):cloud_email_index_audit(cloud_root(),$command==='verify');
+        if (!in_array($command,['preflight','migrate','verify','reconcile-changes'],true)) throw new RuntimeException('Unsupported operation');
+        $result=match($command) {
+            'migrate'=>cloud_email_index_migrate(cloud_root()),
+            'reconcile-changes'=>cloud_email_changes_reconcile(cloud_root()),
+            default=>cloud_email_index_audit(cloud_root(),$command==='verify'),
+        };
         echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
-        if ($command==='verify'&&!$result['consistent']) exit(2);
+        if ($command==='verify'&&!$result['consistent']||$command==='reconcile-changes'&&$result['unresolved']!==0) exit(2);
     } catch (Throwable $error) {
         fwrite(STDERR,"Identity migration failed; preserve private state for operator review.\n");
         exit(1);

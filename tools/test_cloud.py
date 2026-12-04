@@ -901,7 +901,21 @@ with tempfile.TemporaryDirectory() as directory:
         proof={"oldCode":mails[old_email],"newCode":mails[new_email]}
         identity_request("device_email_change_finish",proof,change_b,401)
         identity_request("device_email_change_finish",dict(proof,newCode="0"*64),change_a,401)
+        # Reconstruct a crash after the reservation but before account commit.
+        import hmac
+        index_dir=storage/"email-index-v1"
+        key=bytes.fromhex(json.loads((index_dir/"key.json").read_text())["key"])
+        def index_name(mailbox):
+            return "email-"+hmac.new(key,("email:"+mailbox.lower()).encode(),hashlib.sha256).hexdigest()+".json"
+        journal=index_dir/("email-change-"+draft+".json")
+        change_record={"old":index_name(old_email),"new":index_name(new_email)}
+        def private_record(path,value):
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+        private_record(journal,change_record)
+        private_record(index_dir/change_record["new"],{"account":draft})
         identity_request("device_email_change_finish",proof,change_a)
+        assert not journal.exists() and not (index_dir/change_record["old"]).exists()
         for bearer in (change_a,change_b):
             call("list",token=bearer,expected=401)
         identity_request("device_email_change_finish",proof,change_a,401)
@@ -912,6 +926,17 @@ with tempfile.TemporaryDirectory() as directory:
         assert profile["email"]==new_email and profile["displayName"]=="Željka Test" and profile["recoveryEnabled"]
         assert json.loads(record_path.read_text())["registrationConsent"]==consent
         call("session_logout","POST",fresh)
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
+        # Reconstruct interrupted post-commit cleanup. The journal permits
+        # only removal of the obsolete, same-account HMAC index record.
+        before=record_path.read_bytes()
+        private_record(journal,change_record)
+        private_record(index_dir/change_record["old"],{"account":draft})
+        invalid=subprocess.run(migration_cli+["verify"],env=env,text=True,capture_output=True)
+        assert invalid.returncode==2 and json.loads(invalid.stdout)["pendingEmailChanges"]==1
+        assert json.loads(subprocess.check_output(migration_cli+["reconcile-changes"],env=env,text=True))=={"reconciled":1,"unresolved":0}
+        assert record_path.read_bytes()==before and not journal.exists()
+        assert not (index_dir/change_record["old"]).exists()
         assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
     finally:
         server.terminate()
