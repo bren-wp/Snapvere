@@ -81,7 +81,10 @@ fn valid_region(region: Option<OcrRegion>, width: u32, height: u32) -> Result<Oc
     if area.width == 0
         || area.height == 0
         || area.x.checked_add(area.width).is_none_or(|end| end > width)
-        || area.y.checked_add(area.height).is_none_or(|end| end > height)
+        || area
+            .y
+            .checked_add(area.height)
+            .is_none_or(|end| end > height)
     {
         return Err("OCR region is outside the source image".into());
     }

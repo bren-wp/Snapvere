@@ -40,10 +40,8 @@ impl Db {
     }
 
     pub(crate) fn clear_ocr(&self, id: &str) -> anyhow::Result<()> {
-        self.conn.execute(
-            "DELETE FROM media_ocr WHERE screenshot_id=?1",
-            params![id],
-        )?;
+        self.conn
+            .execute("DELETE FROM media_ocr WHERE screenshot_id=?1", params![id])?;
         Ok(())
     }
 }
