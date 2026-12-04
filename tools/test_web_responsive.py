@@ -8,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"docs/web-visual-audit"
@@ -53,8 +53,28 @@ with tempfile.TemporaryDirectory() as tmp:
                 for label,url in pages.items():
                     page=browser.new_page(viewport={"width":width,"height":900})
                     errors=[];page.on("pageerror",lambda error: errors.append(str(error)))
-                    page.goto(url,wait_until="networkidle")
-                    page.evaluate("document.fonts.ready")
+                    # A page may keep network connections active after its UI is ready.
+                    # Verify the actual document, font and application readiness instead.
+                    if label=="register":
+                        with page.expect_response(
+                            lambda response: response.url==links+"/cloud/api.php?action=registration_status",
+                            timeout=45000,
+                        ) as registration_response:
+                            response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
+                        # No cloud storage or live account configuration is provided here.
+                        # The real API must fail closed, and the UI must display that state.
+                        assert registration_response.value.status==503,(label,width,registration_response.value.status)
+                        expect(page.locator("#registration-status")).to_have_text(
+                            "New cloud accounts are not available at the moment. You can still use all desktop tools and short links for free.",
+                            timeout=15000,
+                        )
+                        expect(page.locator("#register-start")).to_be_hidden()
+                        expect(page.locator("#register-finish")).to_be_hidden()
+                    else:
+                        response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
+                    assert response is not None and response.ok,(label,width,response.status if response else None)
+                    expect(page.locator("h1")).to_be_visible(timeout=15000)
+                    page.wait_for_function("document.fonts.status === 'loaded'",timeout=15000)
                     page.wait_for_timeout(350)
                     size=page.evaluate("({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth})")
                     assert size["scroll"]<=size["width"]+1,(label,width,size)
