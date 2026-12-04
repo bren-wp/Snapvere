@@ -328,3 +328,22 @@ test("MFA challenge labels accept recovery codes and security setup guards cance
   assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="setup"\)/);
   assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="codes"\)/);
 });
+
+test("native confirmation candidate groups preserve exact English source and remain inactive",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-native-dialog-candidates.json",import.meta.url),"utf8"));
+  const source=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
+  assert.equal(draft.status,"draft-not-enabled");
+  for(const [group,fn] of Object.entries({deletion:"deletion_labels",sharing:"sharing_labels",vault:"vault_unlock_labels",update:"update_install_labels"})){
+    const start=source.indexOf("fn "+fn+"(");
+    const end=source.indexOf("\n}",start);
+    assert.ok(start>=0&&end>start);
+    const keys=JSON.parse(source.slice(start,end).match(/_ => (\[[\s\S]*?\]),/)[1].replace(/,\s*\]$/,"]"));
+    assert.deepEqual(draft.groups[group],keys);
+  }
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,Object.values(draft.groups).flat().length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
