@@ -240,3 +240,19 @@ test("candidate core translations cover all 12 target locales without enabling t
     for (const key of CORE_STRINGS) assert.ok(draft.locales[code][key]?.trim(), code + ": " + key);
   }
 });
+
+test("password change copy covers each active locale and the form remains a separate domain component", async () => {
+  const {cloudPasswordChangeCopy,cloudPasswordMismatch}=await import("../src/lib/cloudPasswordChangeCopy.ts");
+  for (const {code} of LANGUAGES) {
+    assert.equal(cloudPasswordChangeCopy[code].length,5);
+    assert.ok(cloudPasswordChangeCopy[code].every(value=>value.trim()));
+    assert.ok(cloudPasswordMismatch[code].trim());
+  }
+  const overview=readFileSync(new URL("../src/components/home/CloudAccountOverview.tsx",import.meta.url),"utf8");
+  const form=readFileSync(new URL("../src/components/home/CloudPasswordChange.tsx",import.meta.url),"utf8");
+  assert.match(overview,/<CloudPasswordChange /);
+  assert.doesNotMatch(overview,/changeCloudPassword\(/);
+  assert.match(form,/aria-invalid=/);
+  assert.match(form,/clear\(\);setOpen\(false\)/);
+  assert.match(form,/await changeCloudPassword\([\s\S]*?onSessionInvalidated\(\)/);
+});
