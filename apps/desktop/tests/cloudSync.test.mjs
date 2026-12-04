@@ -314,3 +314,14 @@ test("email login and server MFA challenge never require account ID or send the 
  assert.equal(validCloudPassword("é".repeat(37)),false);
  assert.equal(validCloudPassword("correct test password"),true);
 });
+
+// The packaged CSP and static HTML CSP are intersected by the WebView.
+// A second, narrower policy must not silently block approved HTTPS services.
+test("static and Tauri connect-src admit the same exact HTTPS origins",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const config=JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json",import.meta.url),"utf8"));
+ const origins=value=>value.match(/connect-src ([^;]+)/)[1].split(/\s+/).filter(item=>item.startsWith("https:")).sort();
+ assert.deepEqual(origins(html),["https://snpv.re","https://update.snapvere.com"]);
+ assert.deepEqual(origins(html),origins(config.app.security.csp));
+});

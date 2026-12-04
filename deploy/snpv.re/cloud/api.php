@@ -36,7 +36,7 @@ try {
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
-    if (in_array($action,['identity_verify','registration_finish'],true) && $method==='POST')
+    if (in_array($action,['identity_verify','registration_finish','email_registration_finish'],true) && $method==='POST')
         $identityIndexLock=cloud_email_index_lock($root);
     if (in_array($action,['email_device_login','email_device_mfa'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
@@ -55,6 +55,13 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($action==='password_reset_request') cloud_password_reset_request($root);
         cloud_password_reset_finish($root);
+    }
+    if ($action==='registration_policy' && $method==='POST')
+        cloud_reply(200,cloud_registration_policy_required($root));
+    if (in_array($action,['email_registration_start','email_registration_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_registration_start') cloud_registration_start_modern($root);
+        cloud_registration_finish($root,true);
     }
     if ($action==='registration_status' && $method==='GET')
         cloud_reply(200,['available'=>cloud_registration_quota()!==null]);

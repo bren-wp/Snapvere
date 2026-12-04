@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
     env["SNAPVERE_CLOUD_MFA_KEY"]="8f"*32
     env["SNAPVERE_CLOUD_PUBLIC_REGISTRATION"]="1"
     env["SNAPVERE_CLOUD_REGISTRATION_QUOTA"]="8192"
+    env["SNAPVERE_CLOUD_POLICY_VERSION"]="isolated-test-policy-v1"
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
@@ -710,6 +711,58 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(call("account",token="8b"*32))["account"]==fresh_signup["account"]
         call("session_logout","POST","8b"*32)
         assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # The new signup path is disabled until a real versioned policy is
+        # provisioned. The following legal text is an isolated test fixture.
+        identity_request("registration_policy",{},expected=503)
+        policy_path=storage/"registration-policy.json"
+        policy_path.write_text(json.dumps({"version":"isolated-test-policy-v1","terms":"Isolated test terms","privacy":"Isolated test privacy"}))
+        policy_path.chmod(0o600)
+        policy=json.loads(identity_request("registration_policy",{}))
+        assert policy["terms"]=="Isolated test terms" and policy["privacy"]=="Isolated test privacy"
+        modern={"email":"modern@example.invalid","password":"correct modern test password","policyVersion":policy["version"],
+            "policyDigest":policy["digest"],"accepted":"yes"}
+        identity_request("email_registration_start",dict(modern,accepted="no"),expected=409)
+        identity_request("email_registration_start",dict(modern,password="a"*20),expected=400)
+        identity_request("registration_start",{"account":"8c"*16,"email":"legacy-new@example.invalid"},expected=409)
+        draft=json.loads(identity_request("email_registration_start",modern))["registration"]
+        modern_mail,=storage.glob("test-mail-*.json")
+        modern_code=json.loads(modern_mail.read_text())["code"]
+        modern_mail.unlink()
+        assert json.loads(identity_request("email_registration_start",modern))["registration"]==draft
+        assert json.loads(identity_request("email_registration_start",dict(modern,password="another valid test password")))["registration"]!=draft
+        assert not list(storage.glob("test-mail-*.json"))
+        assert not (storage/("account-"+draft)).exists()
+        modern_finish=dict(modern,registration=draft,code=modern_code,token="8d"*32)
+        identity_request("registration_finish",{"account":draft,"email":modern["email"],"password":modern["password"],"code":modern_code,"token":"8d"*32},expected=401)
+        identity_request("email_registration_finish",dict(modern_finish,policyDigest="0"*64),expected=409)
+        # Simulate a verified interrupted stage whose original client lost
+        # its volatile token. A fresh token is bound only after exact proof.
+        modern_stage=storage/("registration-stage-"+draft)
+        modern_stage.mkdir(mode=0o700)
+        modern_pending=json.loads(signup_path.read_text())["pending"][draft]
+        old_token="8e"*32
+        old_hash=hashlib.sha256(old_token.encode()).hexdigest()
+        consent={"version":policy["version"],"digest":policy["digest"],"acceptedAt":modern_pending["acceptedAt"]}
+        modern_access={"hash":old_hash,"quota":8192,"expires":1,"suspended":False,
+            "identity":{"email":modern["email"],"passwordHash":modern_pending["passwordHash"],"verifiedAt":int(time.time())},
+            "registrationReceipt":{"codeHash":modern_pending["hash"],"expires":modern_pending["expires"]},
+            "registrationConsent":consent}
+        (modern_stage/"access.json").write_text(json.dumps(modern_access))
+        (modern_stage/"access.json").chmod(0o600)
+        old_lookup=storage/("token-"+old_hash+".json")
+        old_lookup.write_text(json.dumps({"account":draft,"quota":8192,"kind":"managed"}))
+        old_lookup.chmod(0o600)
+        identity_request("email_registration_finish",modern_finish,expected=201)
+        assert not modern_stage.exists()
+        assert json.loads(call("account",token=modern_finish["token"]))["account"]==draft
+        call("list",token=old_token,expected=401)
+        assert json.loads(identity_request("email_registration_finish",modern_finish))["updated"]
+        modern_record=json.loads((storage/("account-"+draft)/"access.json").read_text())
+        assert modern_record["registrationConsent"]==consent
+        assert modern["password"] not in json.dumps(modern_record) and modern_code not in json.dumps(modern_record)
+        identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"8f"*32})
+        assert json.loads(call("account",token="8f"*32))["deviceSession"]
+        call("session_logout","POST","8f"*32)
     finally:
         server.terminate()
         server.wait(timeout=5)
