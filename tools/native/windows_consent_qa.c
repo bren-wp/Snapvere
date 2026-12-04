@@ -1,3 +1,4 @@
+// Snapvere by Brendigo
 #include <windows.h>
 #include <stdio.h>
 int snapvere_confirm(HWND,const wchar_t*,const wchar_t*,const wchar_t*,const wchar_t*,const wchar_t*,int);
