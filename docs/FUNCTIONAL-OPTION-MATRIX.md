@@ -227,3 +227,43 @@ Existing DXGI/Media Foundation, GIF and optional Wayland/PipeWire/GStreamer path
 
 ## Phase 3/10 — media manager continuation (PR #80)
 Native PNG/JPEG picker/drop now uses an anonymous private snapshot, streaming SHA-256 exact copy, seekable decode, and the existing journaled UUID registration. PNG cap 1 GiB, JPEG remains 200 MiB, decoded safety limits retained. Disk preflight 2x input + 64 MiB; no source mutation. GIF/WebP/MP4 remain bounded. Added native regressions for original bytes and corrupt PNG. Full acceptance, large actual mixed-library profiling, and complete option matrix remain open; see docs/AUDIT-2026-12-04-media-manager-phase3.md. Earlier phase gates unchanged.
+
+### Phase 3 — per-option acceptance (current implementation, not release certification)
+
+| Option | Current handler / component | Test / evidence and outstanding acceptance |
+|---|---|---|
+| Grid view | Home.tsx gallery render | Existing; previous visual workflow 47246724370 passed, 10k native render untested |
+| List view | Home.tsx gallery render | Existing; full native layout acceptance pending |
+| Details view | MediaActionsDialog.tsx | Existing properties dialog; separate complete details view unverified |
+| Favorites | set_media_favorite | Existing; native metadata persistence acceptance pending |
+| Tags | add_tag, change_batch_media_tag | Existing; batch and persistence acceptance pending |
+| Smart collections | load_smart_collections, save_smart_collection | Existing; proSavedWorkspaces.test.mjs, latest CI pending |
+| Manual collections | create_manual_collection, change_manual_collection_members | Existing; native CRUD acceptance pending |
+| Saved searches | save_smart_collection / Home applyCollection | Existing shared saved-query path; distinct complete saved-search UX pending |
+| Search & filters | search_screenshots, gallery_page_sorted, search.sql | Existing; isolated 10k physical-file-derived SQLite and 100k metadata-only tests passed; exact Rust integration pending |
+| Sorting | gallery_page_sorted | Existing four sort orders; isolated newest/keyset test passed; all orders native pending |
+| Grouping | Home.tsx | Full grouping matrix not verified |
+| Multi-selection | Home toggleProItem, proSelection.ts | Existing; large-library keyboard and selection acceptance pending |
+| Context menus | MediaActionsDialog.tsx / Home | Existing action dialog; complete per-format context menu acceptance pending |
+| Properties | MediaActionsDialog.tsx, verify_gallery_media | Existing; full metadata, external mutation and unavailable states pending |
+| Open | open_media, gallery_helpers::media_path | Existing; external path changes and physical OS test pending |
+| Edit | Home/editor | Existing still-image editor; full format parity pending |
+| Rename | rename_gallery_media | Existing journal path; physical crash/collision acceptance pending |
+| Duplicate | duplicate_gallery_media, duplicate_gallery_batch | Existing streaming journal path; exact_stream_rejects_truncation_growth_and_tampering; latest CI pending |
+| Move | move_gallery_media, move_gallery_batch | Existing journal/cross-volume path; real volumes and crash acceptance pending |
+| Copy | copy_media_image, copy_media_path, drag_gallery_media | Existing clipboard/copy-only OS drag; independent batch Copy workflow pending |
+| Export | pro_export_batch | Existing; real large-output format acceptance pending |
+| Delete | delete_screenshot, delete_gallery_batch | Existing confirmation and journal; full recycle-bin UX pending |
+| Restore | restore_latest_quarantined_capture, list_move_recovery, export_move_recovery | Partial; latest quarantine/move recovery, complete recycle-bin UI and all platforms pending |
+| Drag & Drop | media_drag::import_drop, media_drag::start | Existing; native_drop_deduplicates_absolute_paths_and_limits_selection, physical acceptance pending |
+| Native picker | import_local_image, media_import::pick_image | Single-file picker existing; multi-file picker pending |
+| PNG/JPEG import | media_import::prepare_still, register_still | Updated e48f3e4; seekable_import_preserves_png_and_jpeg_original_bytes, seekable_import_rejects_truncated_png added, not run here |
+| GIF/WebP/MP4 import | media_import::decode_media | Existing bounded paths, large MP4 and Linux MP4 pending |
+| SHA-256 integrity | media_journal::digest_opened_file, verify_gallery_media | Existing; exact original-byte tests added; missing/moved/changed/corrupt state UI not complete |
+| Exact duplicate groups | index_media_library, find_exact_media_duplicates | Persistent candidate index and single-reference revalidation existing; full group browsing and recovery UI pending |
+| Visual similarity | find_similar_media, visual_index | Existing paged still-image fingerprint comparisons; whole-library group workflow pending |
+| Thumbnail rebuild | recover_gallery_preview | Existing bounded recovery; large seekable sources and automatic background repair pending |
+| Video seek | open_video_stream, streaming/video.rs | Existing bounded byte ranges; real large physical video and native playback pending |
+| Virtualization / performance | Home gallery paging, galleryPaging.ts | Keyset pagination existing; full virtualization, end-to-end memory/scroll/batch measurements pending |
+
+Isolated local benchmark (Python/Pillow/FFmpeg and SQLite 3.46.1, temporary test directory; no application database or user files touched): 10,000 separately encoded and decoded physical fixtures, 2,499 each PNG/JPEG/WebP/GIF plus four H.264 MP4 clips. Every SHA-256 distinct. Total encoded bytes 7,118,501; generation and decoding 14.144 s; SQLite inserts + commit 0.347 s; first 120 rows median 0.283 ms; trigram FTS query returning 100 matches median 0.739 ms; all 10k keyset rows visited exactly once in 0.029 s. Test re-created a subset of schema and equivalent SQL from db.rs/search.rs; not executed through Rusqlite or native app. Separate simplified 100,000 metadata-only rows: insert+commit 3.163 s, keyset traversal 0.193 s, FTS 100 matches median 0.778 ms. Tiny synthetic fixtures are valid distinct media, not a representative production/user library or endurance/physical decoder proof. No renderer scroll, RAM, batch export, crash/power-loss or native encoder/decoder performance measured. All earlier phase gates remain.
