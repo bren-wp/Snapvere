@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampRect, applyResize } from "../src/lib/selectionGeometry.ts";
+import { clampRect, applyResize, physicalSelection, physicalPixel } from "../src/lib/selectionGeometry.ts";
 
 test("selection clamps negative, oversized and nonfinite geometry", () => {
   assert.deepEqual(clampRect({x:-20,y:-10,w:200,h:90},{width:100,height:70}),
@@ -22,4 +22,32 @@ test("keyboard nudging clamps to viewport edges", () => {
   const source = {x:10,y:10,w:70,h:70};
   assert.deepEqual(clampRect({...source,x:110,y:110},{width:100,height:100}),
     {x:30,y:30,w:70,h:70});
+});
+
+test("fractional DPI crop rounds each edge and preserves independent axes", () => {
+  const viewport = {width: 800, height: 600}, frame = {width: 1001, height: 901};
+  const crop = physicalSelection({x: 1.2, y: 1.2, w: 1.2, h: 2}, viewport, frame);
+  assert.deepEqual(crop, {x: 2, y: 2, width: 1, height: 3, scaleX: 1001/800, scaleY: 901/600});
+  const first = physicalSelection({x:0,y:0,w:401.25,h:600},viewport,frame);
+  const second = physicalSelection({x:401.25,y:0,w:398.75,h:600},viewport,frame);
+  assert.equal(first.x + first.width, second.x);
+  assert.equal(first.width + second.width, frame.width);
+  assert.equal(second.height, frame.height);
+});
+
+test("physical crop rejects invalid geometry and clips without extending it", () => {
+  const viewport = {width:100,height:100}, frame = {width:125,height:150};
+  assert.deepEqual(physicalSelection({x:-10,y:-10,w:20,h:20},viewport,frame),
+    {x:0,y:0,width:13,height:15,scaleX:1.25,scaleY:1.5});
+  for (const rect of [{x:100,y:0,w:1,h:1},{x:0,y:0,w:0,h:1},{x:0,y:0,w:NaN,h:1},{x:0,y:0,w:.01,h:.01}])
+    assert.equal(physicalSelection(rect,viewport,frame),null);
+  assert.equal(physicalSelection({x:0,y:0,w:1,h:1},{width:0,height:100},frame),null);
+});
+
+test("eyedropper and magnifier select the containing physical pixel on both axes", () => {
+  const viewport = {width:800,height:600}, frame = {width:1001,height:901};
+  assert.deepEqual(physicalPixel(1.2,1.2,viewport,frame),{x:1,y:1});
+  assert.deepEqual(physicalPixel(800,600,viewport,frame),{x:1000,y:900});
+  assert.deepEqual(physicalPixel(-20,-2,viewport,frame),{x:0,y:0});
+  assert.equal(physicalPixel(NaN,0,viewport,frame),null);
 });

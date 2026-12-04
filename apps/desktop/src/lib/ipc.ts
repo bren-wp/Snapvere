@@ -70,27 +70,29 @@ export const ipc = {
   listMonitors: () => invoke<MonitorInfo[]>("list_monitors"),
   beginRegionCapture: (mode: "shot" | "record" = "shot") =>
     invoke<void>("begin_region_capture", { mode }),
-  getFrozenFrame: (monitorId: number) =>
-    invoke<string>("get_frozen_frame", { monitorId }),
-  getFrozenRgba: (monitorId: number) =>
-    invoke<ArrayBuffer>("get_frozen_rgba", { monitorId }),
+  getFrozenFrame: (monitorId: number, token: number) =>
+    invoke<string>("get_frozen_frame", { monitorId, token }),
+  getFrozenRgba: (monitorId: number, token: number) =>
+    invoke<ArrayBuffer>("get_frozen_rgba", { monitorId, token }),
   finishRegionCapture: (
     region: Region,
     action: CaptureAction,
     format: ImageFormat,
     quality: number,
+    token: number,
   ) =>
     invoke<Screenshot | null>("finish_region_capture", {
       region,
       action,
       format,
       quality,
+      token,
     }),
-  cancelCapture: () => invoke<void>("cancel_capture"),
+  cancelCapture: (token: number) => invoke<void>("cancel_capture", { token }),
   /** Overlay se prikazuje cloakan (DWM) — otkrij ga kad je novi frame iscrtan. */
-  revealOverlay: () => invoke<void>("reveal_overlay"),
-  captureFullscreen: (format: ImageFormat, quality: number, monitorId?: number) =>
-    invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId }),
+  revealOverlay: (token: number) => invoke<void>("reveal_overlay", { token }),
+  captureFullscreen: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], monitorId?: number, allMonitorIds?: number[]) =>
+    invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId, allMonitorIds, expectedMonitors }),
 
   // ── snimanje ekrana ──
   startRecording: (
@@ -181,6 +183,7 @@ export const ipc = {
   beginCloudCopySession: (ids:string[]) => invoke<string|null>("begin_cloud_copy_session", {ids}),
   beginCloudCopyUpload: (session:string,id:string) => invoke<{token:string;size:number;sha256:string;name:string}>("begin_cloud_copy_upload", {session,id}),
   beginCloudCopyDownload: (session:string,id:string,format:string,size:number,sha256:string) => invoke<string|null>("begin_cloud_copy_download", {session,id,format,size,sha256}),
+  revokeCloudCopyAuthority: () => invoke<void>("revoke_cloud_copy_authority"),
   stopCloudCopySession: (session:string) => invoke<void>("stop_cloud_copy_session", {session}),
   beginCloudDownload: (id:string, format:string, size:number, sha256:string) => invoke<string|null>("begin_cloud_download", {id,format,size,sha256}),
   writeCloudDownload: (token:string, offset:number, block:string) => invoke<void>("write_cloud_download", {token,offset,block}),
@@ -199,6 +202,8 @@ export const ipc = {
   beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
+  cloudSessionVaultAvailable: () => invoke<boolean>("cloud_session_vault_available"),
+  forgetCloudVaultRecord: (wrapped: string) => invoke<void>("forget_cloud_vault_record", { wrapped }),
   protectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", passphrase: string) =>
     invoke<string>("protect_vault_passphrase", { scope, passphrase }),
   unprotectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", wrapped: string) =>

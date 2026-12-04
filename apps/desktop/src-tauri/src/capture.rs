@@ -10,8 +10,10 @@ use std::io::Cursor;
 use anyhow::{anyhow, Result};
 use base64::Engine;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
-use image::{imageops::FilterType, DynamicImage, ImageEncoder, RgbaImage};
+use image::{imageops::FilterType, ImageEncoder, Rgb, RgbImage, RgbaImage};
 use xcap::Monitor;
+
+mod desktop_layout;
 
 use crate::models::{ImageFormat, MonitorInfo, Region};
 
@@ -109,14 +111,33 @@ pub fn capture_primary() -> Result<RgbaImage> {
 }
 
 /// Resolve the exact user-selected monitor. Never substitute the primary display.
-pub fn capture_monitor(id: u32) -> Result<RgbaImage> {
+pub fn capture_monitor(expected: &MonitorInfo) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
     for monitor in monitors {
-        if monitor.id()? == id {
-            return capture_checked(&monitor, &monitor_info(&monitor)?);
+        if monitor.id()? == expected.id {
+            let current = monitor_info(&monitor)?;
+            validate_capture_geometry(expected, &current, (current.width, current.height))?;
+            return capture_checked(&monitor, &current);
         }
     }
     Err(anyhow!("Selected monitor is no longer available"))
+}
+
+/// Capture the explicitly selected set of all displays. Never include a
+/// newly attached screen without another user selection.
+pub fn capture_all(expected: &[MonitorInfo]) -> Result<RgbaImage> {
+    let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
+    let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
+    let expected_ids: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
+    let layout = desktop_layout::Layout::new(&infos, &expected_ids)?;
+    desktop_layout::validate_topology(expected, &infos)?;
+    let mut image = layout.allocate()?;
+    for (monitor, info) in monitors.iter().zip(&infos) {
+        let frame = capture_checked(monitor, info)?;
+        layout.place(&mut image, info, &frame)?;
+    }
+    desktop_layout::validate_topology(&infos, &list_monitors()?)?;
+    Ok(image)
 }
 
 fn validate_capture_geometry(
@@ -126,6 +147,7 @@ fn validate_capture_geometry(
 ) -> Result<()> {
     anyhow::ensure!(
         before.id == after.id
+            && before.name == after.name
             && before.x == after.x
             && before.y == after.y
             && before.width == after.width
@@ -145,7 +167,11 @@ fn capture_checked(monitor: &Monitor, before: &MonitorInfo) -> Result<RgbaImage>
     let image = monitor
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
-    let after = monitor_info(monitor)?;
+    // Re-enumerate the platform; the original Monitor can cache geometry.
+    let after = list_monitors()?
+        .into_iter()
+        .find(|candidate| candidate.id == before.id)
+        .ok_or_else(|| anyhow!("Selected monitor disappeared during capture"))?;
     validate_capture_geometry(before, &after, image.dimensions())?;
     Ok(image)
 }
@@ -189,7 +215,11 @@ pub fn encode(img: &RgbaImage, format: ImageFormat, quality: u8) -> Result<Vec<u
             Ok(buf.into_inner())
         }
         ImageFormat::Jpg => {
-            let rgb = DynamicImage::ImageRgba8(img.clone()).to_rgb8();
+            // Allocate only the RGB destination, not an extra full RGBA clone.
+            let rgb = RgbImage::from_fn(img.width(), img.height(), |x, y| {
+                let [r, g, b, _] = img.get_pixel(x, y).0;
+                Rgb([r, g, b])
+            });
             let mut buf = Cursor::new(Vec::new());
             let enc =
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality.clamp(1, 100));
@@ -265,6 +295,9 @@ mod crop_tests {
         assert!(validate_capture_geometry(&before, &monitor(2, 0, 1.5), (1920, 1080)).is_err());
         assert!(validate_capture_geometry(&before, &monitor(2, -1920, 2.0), (1920, 1080)).is_err());
         assert!(validate_capture_geometry(&before, &before, (1280, 720)).is_err());
+        let mut renamed = before.clone();
+        renamed.name = "Replacement display".into();
+        assert!(validate_capture_geometry(&before, &renamed, (1920, 1080)).is_err());
     }
 
     fn region(x: i32, y: i32, w: u32, h: u32) -> Region {

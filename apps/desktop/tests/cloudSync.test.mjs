@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudSessionStatus,CloudSessionUnauthorized,cloudAccountProfile,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword,cloudEmailResetRequest,cloudEmailResetFinish,cloudEmailResetMfa,cloudSecurityChange,updateCloudDisplayName,validCloudDisplayName,startCloudEmailChange,finishCloudEmailChange} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -84,7 +84,7 @@ test("Account identifier is read from authenticated account status",async()=>{
  await assert.rejects(cloudAccountId(token,signal,async()=>new Response('{"account":"invalid"}',{headers:{"Content-Type":"application/json"}})),/Invalid account identity/);
 });
 
-import {CLOUD_SESSION_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession} from "../src/lib/cloudSessionMemory.ts";
+import {CLOUD_SESSION_KEY,CLOUD_SESSION_RETIRED_KEY,rememberCloudSession,unlockCloudSession,forgetCloudSession,forgetSavedCloudSession,readCloudWrapped} from "../src/lib/cloudSessionMemory.ts";
 test("Cloud device memory persists only a protected blob and refuses primary credentials",async()=>{
  const map=new Map(),store={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};
  const secret="a".repeat(64),blob="B".repeat(128),signal=new AbortController().signal;
@@ -160,21 +160,23 @@ test("Hosted share waits for verified upload and reports stored media even when 
 
 import {createCloudActiveSession} from "../src/lib/cloudActiveSession.ts";
 test("Active device session is scoped, memory-only and invalidates outstanding leases",()=>{
- const session=createCloudActiveSession(),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
+ let now=1000;const session=createCloudActiveSession(()=>now),a="a".repeat(32),b="b".repeat(32),token="c".repeat(64);
  const observed=[];const unsubscribe=session.subscribe(()=>observed.push(session.snapshot()));
  assert.equal(session.snapshot(),"");
- assert.throws(()=>session.publish(a,token,false),/Verified device/);
+ assert.throws(()=>session.publish(a,token,false,2000),/Verified device/);
  assert.throws(()=>session.lease(a),/unavailable/);
- session.publish(a,token,true);
+ session.publish(a,token,true,2000);
  assert.equal(session.snapshot(),a);
  const old=session.lease(a);
  assert.equal(old.token,token);
  assert.throws(()=>session.lease(b),/unavailable/);
- session.publish(b,"d".repeat(64),true);
+ session.publish(b,"d".repeat(64),true,2000);
  assert.equal(old.signal.aborted,true);
  assert.throws(()=>session.lease(a),/unavailable/);
  const current=session.lease(b);
- session.clear();assert.equal(current.signal.aborted,true);
+ now=2000;assert.equal(session.snapshot(),"");
+ assert.throws(()=>session.lease(b),/unavailable/);assert.equal(current.signal.aborted,true);
+ assert.throws(()=>session.publish(a,token,true,2000),/Verified device/);
  assert.deepEqual(observed,[a,b,""]);
  unsubscribe();
 });
@@ -213,7 +215,7 @@ test("Cloud retries are bounded, abortable, and do not retry permanent integrity
  assert.equal(calls,1);
 });
 
-import {readCloudBilling,refreshCloudBilling,cloudBillingLink} from "../src/lib/cloudBilling.ts";
+import {readCloudBilling,refreshCloudBilling,cloudBillingLink,readDeviceBilling,deviceBillingLink} from "../src/lib/cloudBilling.ts";
 test("Desktop billing uses primary account projection and strict hosted payment origin",async()=>{
  const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
  const data={account,deviceSession:false,quota:8192,expires:1,uploadAllowed:false,billingAvailable:true,hasSubscription:true,billingSummary:{checkedAt:1700000000,status:"active",cancelAtPeriodEnd:false,invoice:{status:"paid",currency:"eur",amountPaid:1200,amountDue:1200,created:1700000000}}};
@@ -287,4 +289,190 @@ test("Cloud account identity requires an explicit verified session type", async(
  for(const value of [{account},{account,deviceSession:"false"},{account,deviceSession:0}]){
    await assert.rejects(cloudAccountStatus(token,signal,response(value)),/Invalid account session type/);
  }
+});
+
+test("email login and server MFA challenge never require account ID or send the password twice",async()=>{
+ const email="test@example.invalid",password="correct test password",token="a".repeat(64),challenge="b".repeat(64);
+ const signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudEmailLogin(email,password,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_device_login"));
+   assert.deepEqual(JSON.parse(options.body),{email,password,token});
+   assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,"error");assert.equal(options.cache,"no-store");
+   return response({mfaRequired:true,challenge});
+ }),{kind:"mfa",challenge});
+ assert.deepEqual(await cloudEmailLogin(email,password,token,signal,async()=>response({updated:true})),{kind:"signed-in"});
+ await cloudEmailMfa(email,challenge,token,"123456",signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_device_mfa"));assert.deepEqual(JSON.parse(options.body),{email,challenge,token,mfa:"123456"});
+   assert.equal(options.headers.Authorization,undefined);
+   return response({updated:true});
+ });
+ for(const value of [{updated:true,challenge},{mfaRequired:true,challenge:"bad"},{mfaRequired:true,challenge,account:"c".repeat(32)},null,[]]){
+   await assert.rejects(cloudEmailLogin(email,password,token,signal,async()=>response(value)));
+ }
+ await assert.rejects(cloudEmailMfa(email,challenge,token,"12345",signal,async()=>{throw new Error("Must not call transport");}),/Invalid authentication challenge/);
+ await assert.rejects(cloudEmailMfa(email,challenge,token,"123456",signal,async()=>response({mfaRequired:true,challenge})),/not confirmed/);
+ assert.equal(validMfaCode("a".repeat(32)),true);
+ assert.equal(validCloudPassword("é".repeat(37)),false);
+ assert.equal(validCloudPassword("correct test password"),true);
+});
+
+// The packaged CSP and static HTML CSP are intersected by the WebView.
+// A second, narrower policy must not silently block approved HTTPS services.
+test("static and Tauri connect-src admit the same exact HTTPS origins",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const config=JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json",import.meta.url),"utf8"));
+ const origins=value=>value.match(/connect-src ([^;]+)/)[1].split(/\s+/).filter(item=>item.startsWith("https:")).sort();
+ assert.deepEqual(origins(html),["https://snpv.re","https://update.snapvere.com"]);
+ assert.deepEqual(origins(html),origins(config.app.security.csp));
+});
+
+test("modern registration is bound to the exact server policy and opaque registration ID",async()=>{
+ const email="registered@example.invalid",password="correct registration password",registration="a".repeat(32),code="b".repeat(64),token="c".repeat(64);
+ const signal=new AbortController().signal;
+ const policy={version:"test-policy-v1",digest:"d".repeat(64),terms:"Isolated test terms",privacy:"Isolated test privacy"};
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudRegistrationPolicy(signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=registration_policy"));assert.deepEqual(JSON.parse(options.body),{});return response(policy);
+ }),policy);
+ const base={email,password,policyVersion:policy.version,policyDigest:policy.digest,accepted:"yes"};
+ assert.equal(await cloudRegistrationStart(email,password,policy,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_registration_start"));assert.deepEqual(JSON.parse(options.body),base);return response({sent:true,registration});
+ }),registration);
+ await cloudRegistrationFinish(email,password,policy,registration,code,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_registration_finish"));assert.deepEqual(JSON.parse(options.body),{...base,registration,code,token});
+   assert.equal(options.headers.Authorization,undefined);return response({updated:true});
+ });
+ assert.equal(validRegistrationPassword("a".repeat(20)),false);
+ assert.equal(validRegistrationPassword("abc".repeat(7)),false);
+ assert.equal(validRegistrationPassword("short"),false);
+ assert.equal(validRegistrationPassword(password),true);
+ await assert.rejects(cloudRegistrationPolicy(signal,async()=>response({...policy,digest:"invalid"})),/Invalid registration policy/);
+ await assert.rejects(cloudRegistrationStart(email,password,policy,signal,async()=>response({sent:true,registration:"invalid"})),/not confirmed/);
+ await assert.rejects(cloudRegistrationFinish(email,password,policy,registration,code,code,signal,async()=>{throw new Error("Must not call transport");}),/Invalid registration proof/);
+});
+
+test("email recovery sends no account ID and requests MFA only from a verified reset response",async()=>{
+ const email="reset@example.invalid",password="new test recovery password",code="a".repeat(64),token="b".repeat(64),challenge="c".repeat(64),signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ await cloudEmailResetRequest(email,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_request"));assert.deepEqual(JSON.parse(options.body),{email});return response({sent:true});
+ });
+ assert.deepEqual(await cloudEmailResetFinish(email,code,password,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_finish"));assert.deepEqual(JSON.parse(options.body),{email,code,password,token});return response({mfaRequired:true,challenge});
+ }),{kind:"mfa",challenge});
+ await cloudEmailResetMfa(email,challenge,token,"123456",signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_password_reset_mfa"));assert.deepEqual(JSON.parse(options.body),{email,challenge,token,mfa:"123456"});return response({updated:true});
+ });
+ await assert.rejects(cloudEmailResetFinish(email,code,password,code,signal,async()=>response({updated:true})),/Invalid recovery proof/);
+ await assert.rejects(cloudEmailResetFinish(email,code,password,token,signal,async()=>response({mfaRequired:true,challenge:"invalid"})),/Invalid recovery response/);
+});
+
+
+test("Verified device expiry is required and server revocation is distinguishable from network failure",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const response=value=>async()=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const sessionExpires=Math.floor(Date.now()/1000)+3600;
+ assert.deepEqual(await cloudSessionStatus(token,signal,response({account,deviceSession:true,sessionExpires})),{account,deviceSession:true,expiresAt:sessionExpires*1000});
+ assert.deepEqual(await cloudSessionStatus(token,signal,response({account,deviceSession:false,sessionExpires:null})),{account,deviceSession:false,expiresAt:null});
+ await assert.rejects(cloudSessionStatus(token,signal,response({account,deviceSession:true})),/Invalid device session expiry/);
+ await assert.rejects(cloudSessionStatus(token,signal,response({account,deviceSession:true,sessionExpires:1})),CloudSessionUnauthorized);
+ await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:401})),CloudSessionUnauthorized);
+ await assert.rejects(cloudSessionStatus(token,signal,async()=>new Response(null,{status:503})),/Account unavailable/);
+});
+
+ test("Read-only account projection is account-bound, validated, and omits credential material",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal;
+ const data={account,deviceSession:true,sessionExpires:Math.floor(Date.now()/1000)+3600,email:"account@example.invalid",emailVerifiedAt:1700000000,quota:8192,used:512,uploadAllowed:true,hasSubscription:false,mfaEnabled:true,recoveryEnabled:false,consent:{version:"v1",acceptedAt:1700000000}};
+ const transport=async(url,options)=>{assert.match(url,/action=account_profile$/);assert.equal(options.headers.Authorization,"Bearer "+token);return new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});};
+ const result=await cloudAccountProfile(token,account,signal,transport);
+ assert.equal(result.email,data.email);assert.equal(result.used,512);assert.deepEqual(result.consent,data.consent);assert.equal("account" in result,false);
+ await assert.rejects(cloudAccountProfile(token,"b".repeat(32),signal,transport),/Invalid account profile/);
+ for(const invalid of [{used:-1},{emailVerifiedAt:null},{consent:{version:"v1",acceptedAt:-1}}]){
+   await assert.rejects(cloudAccountProfile(token,account,signal,async()=>new Response(JSON.stringify({...data,...invalid}),{headers:{"Content-Type":"application/json"}})),/Invalid/);
+ }
+});
+
+test("Privileged device requests require fresh proof and reject malformed recovery material",async()=>{
+ const token="c".repeat(64),password="correct test password",signal=new AbortController().signal;
+ const codes=Array.from({length:8},(_,i)=>String(i).repeat(32));
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const result=await cloudSecurityChange("device_mfa_begin",token,{password,recovery:"a".repeat(64)},signal,async(url,options)=>{
+   assert.match(url,/action=device_mfa_begin$/);assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.deepEqual(JSON.parse(options.body),{password,recovery:"a".repeat(64)});
+   return response({secret:"A".repeat(32),codes});
+ });
+ assert.equal(result.kind,"setup");
+ await assert.rejects(cloudSecurityChange("device_mfa_confirm",token,{password,code:"123456",saved:false},signal),/Invalid security proof/);
+ await assert.rejects(cloudSecurityChange("device_mfa_regenerate",token,{password,mfa:"123456"},signal,async()=>response({codes:Array(8).fill("a".repeat(32))})),/Invalid recovery codes/);
+ await assert.rejects(cloudSecurityChange("device_session_revoke",token,{password,mfa:"",id:"a".repeat(32),extra:"x"},signal),/Invalid security operation/);
+ assert.deepEqual(await cloudSecurityChange("device_mfa_disable",token,{password,mfa:"123456"},signal,async()=>response({updated:true})),{kind:"updated"});
+});
+
+test("Linux keyring marker is never a bearer and failed OS cleanup cannot resume sign-in",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const marker="secret-service-v1:"+"a".repeat(32),token="c".repeat(64),signal=new AbortController().signal;
+ assert.equal(await rememberCloudSession(store,token,true,async()=>marker,signal,async()=>{}),marker);
+ assert.equal(await unlockCloudSession(store,async value=>{assert.equal(value,marker);return token;},signal),token);
+ const outcome=await disconnectCloudSession(store,marker,async()=>{},()=>{},async()=>{throw new Error("locked");});
+ assert.equal(outcome.storageFailed,true);assert.equal(readCloudWrapped(store),null);
+ assert.equal(store.getItem(CLOUD_SESSION_RETIRED_KEY),marker);
+ await assert.rejects(rememberCloudSession(store,token,true,async()=>marker,signal,async()=>{}),/already exists/);
+ await forgetSavedCloudSession(store,async value=>assert.equal(value,marker));
+ assert.equal(data.size,0);
+ const abort=new AbortController();let cleaned=false;
+ await assert.rejects(rememberCloudSession(store,token,true,async()=>{abort.abort();return marker;},abort.signal,async value=>{assert.equal(value,marker);cleaned=true;}),{name:"AbortError"});
+ assert.equal(cleaned,true);assert.equal(data.size,0);
+});
+
+test("Remote revocation starts even while the system vault is locked",async()=>{
+ const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const marker="secret-service-v1:"+"b".repeat(32);
+ store.setItem(CLOUD_SESSION_KEY,marker);
+ let clear=false,remote=false,release;
+ const pending=disconnectCloudSession(store,marker,async()=>{assert.equal(clear,true);remote=true;},()=>{clear=true;},()=>new Promise(resolve=>{release=resolve;}));
+ await Promise.resolve();
+ assert.equal(clear,true);assert.equal(remote,true);assert.equal(readCloudWrapped(store),null);
+ release();assert.deepEqual(await pending,{revoked:true,forgotten:true,storageFailed:false});
+});
+
+test("Device billing is explicitly scoped and requires proof, not primary credentials",async()=>{
+ const token="c".repeat(64),account="a".repeat(32),signal=new AbortController().signal,proof={password:"valid test password",mfa:"123456"};
+ const data={account,deviceSession:true,quota:8192,expires:0,uploadAllowed:true,billingAvailable:true,hasSubscription:false,billingSummary:null};
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ const transport=async(url,options)=>{
+   assert.equal(options.headers.Authorization,"Bearer "+token);assert.equal(options.method,"POST");assert.deepEqual(JSON.parse(options.body),proof);
+   return response(url.endsWith("device_billing_checkout")?{url:"https://checkout.stripe.com/c/pay/fixture"}:data);
+ };
+ assert.equal((await readDeviceBilling(token,account,proof,false,signal,transport)).account,account);
+ assert.equal(await deviceBillingLink(token,false,proof,signal,transport),"https://checkout.stripe.com/c/pay/fixture");
+ await assert.rejects(readDeviceBilling(token,account,{password:"short",mfa:""},false,signal,transport),/Invalid billing proof/);
+ await assert.rejects(readDeviceBilling(token,"b".repeat(32),proof,false,signal,transport),/Invalid billing account/);
+ await assert.rejects(deviceBillingLink(token,true,proof,signal,async()=>response({url:"https://example.invalid/"})),/Invalid hosted payment URL/);
+});
+
+test("Display name updates are bounded, reauthenticated and reject unsafe characters",async()=>{
+ const token="c".repeat(64),signal=new AbortController().signal;
+ assert.ok(validCloudDisplayName("Željka Test"));assert.ok(validCloudDisplayName(""));assert.ok(validCloudDisplayName("李 小明"));
+ for(const name of ["<script>","bad\nname","a".repeat(81),"a\u202eb"," trailing "])assert.equal(validCloudDisplayName(name),false);
+ await updateCloudDisplayName(token,"Željka Test","valid test password","123456",signal,async(url,options)=>{
+   assert.match(url,/action=device_profile_update$/);assert.equal(options.headers.Authorization,"Bearer "+token);assert.deepEqual(JSON.parse(options.body),{displayName:"Željka Test",password:"valid test password",mfa:"123456"});
+   return new Response(JSON.stringify({updated:true}),{headers:{"Content-Type":"application/json"}});
+ });
+});
+
+test("Email changes require two distinct mailbox proofs and never return a primary credential",async()=>{
+ const token="a".repeat(64),signal=new AbortController().signal;
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ await startCloudEmailChange(token,"next@example.invalid","valid test password","123456",signal,async(url,options)=>{
+   assert.match(url,/device_email_change_start$/);assert.equal(options.headers.Authorization,"Bearer "+token);
+   assert.deepEqual(JSON.parse(options.body),{email:"next@example.invalid",password:"valid test password",mfa:"123456"});return response({sent:true});
+ });
+ const oldCode="b".repeat(64),newCode="c".repeat(64);
+ await finishCloudEmailChange(token,oldCode,newCode,signal,async(url,options)=>{
+   assert.match(url,/device_email_change_finish$/);assert.deepEqual(JSON.parse(options.body),{oldCode,newCode});return response({updated:true});
+ });
+ await assert.rejects(finishCloudEmailChange(token,oldCode,oldCode,signal),/Invalid email change proof/);
+ await assert.rejects(finishCloudEmailChange(token,oldCode,newCode,signal,async()=>response({updated:true,token})),/Email change not confirmed/);
 });

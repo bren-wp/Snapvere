@@ -25,6 +25,8 @@ import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import type { Language } from "../lib/i18n";
 import { commitLayers, emptyLayerHistory, hitLayer, moveLayers, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
+import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
+import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
@@ -66,13 +68,14 @@ const uid = () => `a${++counter}`;
 export default function Editor({ pathB64 }: { pathB64: string }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
+  const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImg = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [operation, setOperation] = useState<"save" | "export" | "copy" | null>(null);
+  const [operation, setOperation] = useState<"save" | "export" | "copy" | "project" | null>(null);
   const operationLock = useRef(false);
-  const beginOperation = (action: "save" | "export" | "copy") => {
+  const beginOperation = (action: "save" | "export" | "copy" | "project") => {
     if (!ready || operationLock.current || drawing.current || drag.current || pendingText) return false;
     operationLock.current = true;
     setOperation(action);
@@ -106,6 +109,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   useEffect(() => {
     let active = true;
     setReady(false);
+    baseImg.current = null;
+    setPendingText(null);
     setHistory(emptyLayerHistory());
     setSelected(new Set());
     step.current = 0;
@@ -217,12 +222,47 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const commit = (a: EditorLayer) => {
+    if (a.tool === "redact" && (a.points.length !== 2 || a.points[0].x === a.points[1].x || a.points[0].y === a.points[1].y)) {
+      redraw();
+      return;
+    }
     updateLayers(prev => [...prev, a]);
     setSelected(new Set([a.id]));
   };
 
   const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoLayers); setSelected(new Set()); } };
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoLayers); setSelected(new Set()); } };
+
+  const handleProject = async (action: "save" | "open") => {
+    if (!beginOperation("project")) return;
+    try {
+      const image = baseImg.current;
+      if (!image) throw new Error("Image unavailable");
+      const source = await fingerprintProjectSource(image, pathB64);
+      if (image !== baseImg.current) return;
+      const key = projectStorageKey(source);
+      if (action === "save") {
+        const raw = writeProject(annotations, source, image.naturalWidth, image.naturalHeight);
+        localStorage.setItem(key, raw);
+        setNotice(projectSaved);
+      } else {
+        const raw = localStorage.getItem(key);
+        if (raw === null) { setNotice(noProject); return; }
+        const layers = readProject(raw, source, image.naturalWidth, image.naturalHeight);
+        for (const layer of layers) {
+          counter = Math.max(counter, Number(layer.id.slice(1)));
+          if (layer.tool === "step") step.current = Math.max(step.current, Number(layer.text));
+        }
+        // Reopening never changes the original or silently discards current edits.
+        setHistory(previous => commitLayers(previous, layers));
+        setSelected(new Set());
+        setNotice(projectOpened);
+      }
+    } catch (error) {
+      setNotice(action === "open" ? noProject : t("Could not save screenshot:"));
+      console.error("Image project operation failed", error);
+    } finally { endOperation(); }
+  };
 
   // ── export ──
   const exportBase64 = () => {
@@ -316,6 +356,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               title={c}
             />
           ))}
+          <input type="color" aria-label={t("Color")} title={t("Custom")} value={color}
+            onChange={event => setColor(event.target.value)} className="h-6 w-7 rounded border border-border bg-bg" />
         </div>
         <div className="mx-1 h-5 w-px bg-border" />
         {/* stroke */}
@@ -353,8 +395,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               type="button"
               onClick={() => setTool(item.id)}
               disabled={operation !== null}
-              title={item.id === "redact" ? redactLabel : t(item.label)}
-              aria-label={item.id === "redact" ? redactLabel : t(item.label)}
+              title={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
+              aria-label={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
               aria-pressed={tool === item.id}
               className={`snapvere-editor-tool flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                 tool === item.id ? "bg-accent text-white" : "text-muted hover:bg-elevated hover:text-text"
@@ -390,9 +432,15 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               {[25,50,100,200,400,800].map(value => <option key={value} value={value}>{value}%</option>)}
             </select>
           </div>
+          <div className="grid gap-1">
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("save")}>{saveProjectLabel}</button>
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("open")}>{openProjectLabel}</button>
+          </div>
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";
-            const label = protectedMask ? redactLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
+            const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
             return <div key={layer.id} className={`rounded-lg border p-2 text-xs ${selected.has(layer.id) ? "border-accent" : "border-border"}`}>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={selected.has(layer.id)} onChange={event => {

@@ -1112,3 +1112,30 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-content .snapvere-gallery-actions { grid-column: 1; }
   .snapvere-home-content .snapvere-gallery-actions > span { flex-basis: 100%; }
 }
+
+/* Account surfaces use the existing brand tokens and the WebView modal top layer. */
+.snapvere-account-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-card-radius);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: var(--brand-surface);
+  color: var(--brand-text);
+  box-shadow: 0 16px 70px rgb(0 0 0 / .32);
+  overscroll-behavior: contain;
+}
+.snapvere-account-dialog[open] { animation: pop .18s ease-out; }
+.snapvere-account-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.snapvere-account-dialog-header { display:flex; align-items:center; gap: .75rem; margin-bottom: 1rem; }
+.snapvere-account-dialog-header h2 { flex: 1; min-width: 0; font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
+.snapvere-account-dialog-close { flex: none; min-width: 2rem; min-height: 2rem; font-size: 1.3rem; }
+.snapvere-account-dialog-body { display: flex; flex-direction: column; gap: .75rem; font-size: .875rem; }
+.snapvere-account-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.snapvere-account-tabs [aria-current="page"] { border-color: var(--brand-accent); }
+.snapvere-account-dialog :focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .snapvere-account-dialog[open] { animation:none; } }

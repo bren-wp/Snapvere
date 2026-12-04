@@ -1296,12 +1296,21 @@ mod gallery_tests {
             db.insert(&shot(&format!("item-{i:03}"), i))?;
         }
         let revision = db.gallery_revision()?;
-        let (total, processed, first) = db.index_page("")?;
-        assert_eq!((total, processed, first.len()), (70, 0, 32));
-        let (_, processed, second) = db.index_page(&first.last().unwrap().id)?;
-        assert_eq!((processed, second.len()), (32, 32));
-        let (_, processed, last) = db.index_page(&second.last().unwrap().id)?;
-        assert_eq!((processed, last.len()), (64, 6));
+        let total = db.index_total()?;
+        let first = db.index_page("")?;
+        assert_eq!((total, first.len()), (70, 32));
+        let second = db.index_page(&first.last().unwrap().id)?;
+        assert_eq!(second.len(), 32);
+        let last = db.index_page(&second.last().unwrap().id)?;
+        assert_eq!(last.len(), 6);
+        let ids: std::collections::HashSet<_> = first
+            .iter()
+            .chain(&second)
+            .chain(&last)
+            .map(|item| &item.id)
+            .collect();
+        assert_eq!(ids.len(), 70);
+        assert!(db.index_page(&last.last().unwrap().id)?.is_empty());
         let digest = "a".repeat(64);
         db.store_observed_digest("item-000", &digest)?;
         assert_eq!(db.gallery_revision()?, revision);

@@ -40,6 +40,8 @@ pub(super) fn run(
         Ok(_) => return Err("Recording staging destination already exists".into()),
     }
 
+    let mut disk = super::disk::DiskGuard::open(path)?;
+
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     let mut source = match portal {
         Some(output) => Source::Wayland(Box::new(wayland::PortalSource::open(&target, output)?)),
@@ -179,6 +181,7 @@ pub(super) fn run(
         .map_err(|_| "snimanje: pozivatelj više ne čeka inicijalizaciju".to_string())?;
     let mut thumb: Option<image::RgbaImage> = None;
     let mut cancelled = false;
+    let mut stopped_for_disk = false;
     let mut recording_error: Option<String> = None;
     // Dijagnostika: koliko obrada framea (grab+crop+kursor+blur+encode) stvarno traje.
     let mut work_total = Duration::ZERO;
@@ -192,6 +195,20 @@ pub(super) fn run(
         }
         if ctl.stop.load(Ordering::Relaxed) {
             break;
+        }
+        // Check even while paused. A low-capacity stop goes through the normal
+        // encoder finalization and journal; it is not cancellation or failure.
+        match disk.should_finish(Instant::now()) {
+            Ok(false) => {}
+            Ok(true) => {
+                stopped_for_disk = true;
+                log("Recording stopped to preserve disk space for finalization");
+                break;
+            }
+            Err(error) => {
+                recording_error = Some(format!("Recording disk capacity unavailable: {error}"));
+                break;
+            }
         }
 
         #[cfg(windows)]
@@ -439,8 +456,8 @@ pub(super) fn run(
                     .store(u64::from(audio_window_peak), Ordering::Relaxed);
                 audio_window_peak = 0;
             }
-            if let Ok(meta) = std::fs::metadata(path) {
-                ctl.size_bytes.store(meta.len(), Ordering::Relaxed);
+            if let Ok(size) = encoder.output_size(path) {
+                ctl.size_bytes.store(size, Ordering::Relaxed);
             }
             let _ = app.emit("snapvere:rec-tick", ctl.status());
         }
@@ -499,6 +516,7 @@ pub(super) fn run(
         }
         return Ok(Recorded {
             cancelled,
+            stopped_for_disk: false,
             width: ow,
             height: oh,
             thumb,
@@ -542,6 +560,7 @@ pub(super) fn run(
 
     Ok(Recorded {
         cancelled,
+        stopped_for_disk,
         width: ow,
         height: oh,
         thumb,

@@ -97,7 +97,7 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
     if (isset($access['recoveryHash'])) $next['recoveryHash']=$access['recoveryHash'];
     // Keep verified identity and rate limits; invalidate unfinished enrollment.
-    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget','mfa','mfaBudget'] as $key) {
+    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget','mfa','mfaBudget','registrationConsent','displayName'] as $key) {
         if (isset($access[$key])) $next[$key]=$access[$key];
     }
     cloud_write_access($auth['directory'], $next);
@@ -112,4 +112,11 @@ function cloud_activate(string $root, array $auth, array $access): never {
 function cloud_rotate(string $root, array $auth, array $access): never {
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Unauthorized']);
     cloud_replace_token($root, $auth, $access);
+}
+
+// Profile text cannot contain control characters, bidi overrides or markup.
+// Empty text explicitly clears the optional display name.
+function cloud_display_name(mixed $value): bool {
+    return is_string($value)&&strlen($value)<=320
+        &&$value===trim($value)&&preg_match("/\A[\p{L}\p{M}\p{N} .'\x{2019}\-]{0,80}\z/uD",$value)===1;
 }

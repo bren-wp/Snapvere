@@ -30,7 +30,7 @@ pub(super) fn find(
     }
     let (_, digest) =
         crate::media_journal::digest_file(Path::new(&original.file_path), original.size_bytes)?;
-    let offset = scan_offset(cursor.as_ref(), &revision, &digest)?;
+    let offset = scan_offset(cursor.as_ref(), &revision, &digest, id, "exact")?;
     let (candidates, items) = {
         let db = lock(&state.db);
         db.check_media_digest(id, &digest).map_err(estr)?;
@@ -81,20 +81,24 @@ pub(super) fn find(
             });
         }
     }
-    finish_page(&state, &revision, &digest, report)
+    finish_page(&state, &revision, &digest, id, "exact", report)
 }
 
 pub(super) fn scan_offset(
     cursor: Option<&DuplicateScanCursor>,
     revision: &str,
     digest: &str,
+    id: &str,
+    comparison: &str,
 ) -> Result<u32, String> {
     match cursor {
         None => Ok(0),
         Some(cursor)
             if cursor.offset > 0
                 && cursor.revision == revision
-                && cursor.reference_digest == digest =>
+                && cursor.reference_digest == digest
+                && cursor.reference_id == id
+                && cursor.comparison == comparison =>
         {
             Ok(cursor.offset)
         }
@@ -106,6 +110,8 @@ pub(super) fn finish_page(
     state: &AppState,
     revision: &str,
     digest: &str,
+    id: &str,
+    comparison: &str,
     mut report: DuplicateReport,
 ) -> Result<DuplicateReport, String> {
     let current = lock(&state.db).gallery_revision().map_err(estr)?;
@@ -114,11 +120,19 @@ pub(super) fn finish_page(
     }
     let processed = report.checked + report.unavailable;
     let end = u64::from(report.offset) + processed;
-    if processed > 0 && end < report.candidates {
+    if end > report.candidates
+        || (report.offset > 0 && u64::from(report.offset) >= report.candidates)
+        || (processed == 0 && end < report.candidates)
+    {
+        return Err("Invalid duplicate scan progress; restart comparison".into());
+    }
+    if end < report.candidates {
         report.next = Some(DuplicateScanCursor {
             offset: u32::try_from(end).map_err(estr)?,
             revision: revision.to_owned(),
             reference_digest: digest.to_owned(),
+            reference_id: id.to_owned(),
+            comparison: comparison.to_owned(),
         });
     }
     Ok(report)
@@ -129,15 +143,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn continuation_rejects_changed_reference_or_gallery() {
+    fn continuation_rejects_changed_reference_gallery_or_comparison() {
         let cursor = DuplicateScanCursor {
             offset: 32,
             revision: "10".into(),
             reference_digest: "digest".into(),
+            reference_id: "first".into(),
+            comparison: "exact".into(),
         };
-        assert_eq!(scan_offset(Some(&cursor), "10", "digest").unwrap(), 32);
-        assert!(scan_offset(Some(&cursor), "11", "digest").is_err());
-        assert!(scan_offset(Some(&cursor), "10", "changed").is_err());
-        assert_eq!(scan_offset(None, "11", "changed").unwrap(), 0);
+        assert_eq!(
+            scan_offset(Some(&cursor), "10", "digest", "first", "exact").unwrap(),
+            32
+        );
+        assert!(scan_offset(Some(&cursor), "11", "digest", "first", "exact").is_err());
+        assert!(scan_offset(Some(&cursor), "10", "changed", "first", "exact").is_err());
+        assert!(scan_offset(Some(&cursor), "10", "digest", "second", "exact").is_err());
+        assert!(scan_offset(Some(&cursor), "10", "digest", "first", "visual").is_err());
+        assert_eq!(
+            scan_offset(None, "11", "changed", "second", "visual").unwrap(),
+            0
+        );
     }
 }

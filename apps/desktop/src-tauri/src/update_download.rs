@@ -362,9 +362,36 @@ pub(crate) fn cloud_abort(token: &str) -> Result<(), String> {
     abort_in(&CLOUD, token)
 }
 
+// Called with the native Cloud authority lock held. Dropping this private
+// staging slot never touches the already published destination or updater.
+pub(crate) fn cloud_abort_all() {
+    clear_download_slot(&CLOUD);
+}
+
+fn clear_download_slot(active: &Mutex<Option<Download>>) {
+    let mut slot = active.lock().unwrap_or_else(|error| error.into_inner());
+    *slot = None;
+}
+
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revoked_cloud_staging_cannot_publish_or_resume() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let target = dir.path().join("copy.png");
+        let bytes = b"private fixture";
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let download = Download::new_validated(&target, "copy.png", bytes.len() as u64, &digest)?;
+        let token = download.token.clone();
+        let slot = Mutex::new(Some(download));
+        write_in(&slot, &token, 0, &STANDARD.encode(bytes))?;
+        clear_download_slot(&slot);
+        assert!(finish_in(&slot, &token).is_err());
+        assert!(!target.exists());
+        Ok(())
+    }
 
     #[test]
     fn cloud_sink_accepts_only_media_and_verifies_before_publication() -> Result<(), String> {

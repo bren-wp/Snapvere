@@ -109,7 +109,7 @@ pub(super) fn find(
         return Err("Unsupported comparison format".into());
     }
     let (reference, digest) = read_fingerprint(&state, &original)?;
-    let offset = media_duplicates::scan_offset(cursor.as_ref(), &revision, &digest)?;
+    let offset = media_duplicates::scan_offset(cursor.as_ref(), &revision, &digest, id, "visual")?;
     let (candidates, items) = lock(&state.db)
         .visual_candidates(id, offset)
         .map_err(estr)?;
@@ -144,7 +144,7 @@ pub(super) fn find(
             Err(_) => report.unavailable += 1,
         }
     }
-    media_duplicates::finish_page(&state, &revision, &digest, report)
+    media_duplicates::finish_page(&state, &revision, &digest, id, "visual", report)
 }
 
 #[cfg(test)]

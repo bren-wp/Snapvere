@@ -23,7 +23,7 @@
     <meta property="og:title" content="Snapvere — Free Screenshot &amp; Screen Recorder for Windows" />
     <meta
       property="og:description"
-      content="Capture the screen, mark it up, record it to MP4 or GIF. Free for Windows — no account, no cloud, no ads."
+      content="Capture the screen, mark it up, record it to MP4 or GIF. Free for Windows — no account required, no ads."
     />
     <meta property="og:image" content="https://snapvere.com/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -33,7 +33,7 @@
     <meta name="twitter:title" content="Snapvere — Free Screenshot &amp; Screen Recorder" />
     <meta
       name="twitter:description"
-      content="Capture, annotate and record your screen. Free for Windows — no account, no cloud, no ads."
+      content="Capture, annotate and record your screen. Free for Windows — no account required, no ads."
     />
     <meta name="twitter:image" content="https://snapvere.com/og.png" />
 
@@ -83,7 +83,7 @@
             "name": "Is Snapvere free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Snapvere is completely free: no account, no ads and no trial. It runs on Windows 10 and 11 and Linux x86_64."
+              "text": "Yes. Snapvere is completely free: no account, no ads and no trial. It runs on Windows 10 and 11 and Linux x86_64 preview builds."
             }
           },
           {
@@ -131,7 +131,7 @@
             "name": "Does Snapvere work on both Windows and Linux?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64. Linux packages are listed in the native download guide."
+              "text": "Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64 preview builds. Linux packages are previews with limited recording and audio support."
             }
           },
           {
@@ -139,7 +139,7 @@
             "name": "What makes Snapvere more private than other screenshot tools?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Nothing leaves your computer. There is no account and no telemetry, the app works fully offline, and blur / redact is a first-class tool. Private share links with unguessable addresses, an optional password and an expiry are planned, and will never be indexed by search engines."
+              "text": "Local capture tools work offline without registration. Online sharing, update checks and cloud storage are optional."
             }
           }
         ]
@@ -224,13 +224,7 @@
           <img class="brand__mark" src="/favicon.svg" alt="" width="46" height="46" />
           SNAPVERE
         </a>
-        <nav class="nav__links" aria-label="Main navigation">
-          <a href="#features">Product</a>
-          <a href="#app-preview">Workflow</a>
-          <a href="#privacy">Privacy</a>
-          <a href="#specs">Specs</a>
-          <a href="#faq">FAQ</a>
-        </nav>
+        <nav class="nav__links" aria-label="Main navigation"><a href="#features">Features</a><a href="#cloud">Cloud</a><a href="https://snpv.re/">Short links</a><a href="https://update.snapvere.com/">Updates</a><a href="#faq">Help</a></nav>
         <div class="nav__end">
           <a class="btn btn--primary btn--sm" href="#download">Download</a>
         </div>
@@ -251,7 +245,7 @@
           <p class="hero__lead">
             Snapvere is a free screenshot and screen recorder for Windows. Press a key,
             drag a box, mark it up&nbsp;&mdash; then copy it, save it, or record it to MP4.
-            No account, no cloud, no ads.
+            No account required. No ads.
           </p>
 
           <div class="hero__cta">
@@ -259,7 +253,7 @@
               <svg class="btn__os" aria-hidden="true"><use href="#os-windows" /></svg>
               Download for Windows
             </a>
-            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/tauri/">
+            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/?os=linux">
               <svg class="btn__os" aria-hidden="true"><use href="#os-linux" /></svg>
               Download for Linux
             </a>
@@ -501,7 +495,7 @@
               <figcaption><strong>Editor &amp; markup</strong><span>Annotate, redact and export your desktop screenshots.</span></figcaption>
             </figure>
           </div>
-          <p class="snapvere-preview__note">Interface previews are rendered from Snapvere's React frontend with a simulated desktop bridge, not a live screen-recording demonstration.</p>
+          <p class="snapvere-preview__note">Interface previews illustrate the app layout; actual appearance may vary by version.</p>
         </div>
       </section>
 
@@ -580,19 +574,17 @@
           <header class="head reveal">
             <div>
               <p class="kicker">Privacy</p>
-              <h2 class="h2">Nothing leaves your computer.</h2>
+              <h2 class="h2">Captures stay local by default.</h2>
             </div>
             <p class="lede">
-              Your captures are ordinary files on your disk, indexed by a small local
-              database. There&rsquo;s no account, no cloud and no telemetry &mdash; and
-              that&rsquo;s the whole system.
+              Your captures remain on your device by default. Sharing, update checks and cloud storage are optional online services.
             </p>
           </header>
 
           <div class="points reveal">
             <div class="point">
               <h3>No account</h3>
-              <p>Download, install, capture. There is nothing to sign up for and nothing to sign in to.</p>
+              <p>Download, install and capture without signing in. An account is only needed for optional cloud storage.</p>
             </div>
             <div class="point">
               <h3>No telemetry</h3>
@@ -608,14 +600,7 @@
             </div>
           </div>
 
-          <p class="note reveal">
-            <span class="note__tag">Planned</span>
-            <span>
-              <b>Private share links.</b> Unguessable addresses (~128&nbsp;bits), an
-              optional password and an expiry from one hour to never. Never public,
-              never indexed by search engines &mdash; and off unless you use it.
-            </span>
-          </p>
+          <p class="note reveal"><span class="note__tag">Optional</span><span>Use <a class="link" href="https://snpv.re/">Snapvere Links</a> for expiring short links and direct transfers. Keep private addresses confidential.</span></p>
         </div>
       </section>
 
@@ -660,7 +645,7 @@
             </div>
             <div class="specs__row">
               <dt>System</dt>
-              <dd>Windows 10 and 11, 64-bit &middot; Linux x86_64</dd>
+              <dd>Windows 10 and 11, 64-bit &middot; Linux x86_64 (preview)</dd>
             </div>
             <div class="specs__row">
               <dt>Download</dt>
@@ -675,7 +660,7 @@
       </section>
 
       <!-- ── download ──────────────────────────────────────────── -->
-      <section class="section section--line" id="download">
+      <section class="section section--line" id="cloud"><div class="wrap"><header class="head"><div><p class="kicker">Optional Snapvere Cloud</p><h2 class="h2">Your work. More room.</h2></div><p class="lede">Every desktop tool is free, even without an account. Cloud storage is separate and optional.</p></header><div class="ecosystem-grid"><article class="ecosystem-card"><p class="kicker">Starter</p><h3>5 GB</h3><p>Personal captures</p><p>Proposed storage tier</p></article><article class="ecosystem-card"><p class="kicker">Plus</p><h3>50 GB</h3><p>Everyday recording</p><p>Proposed storage tier</p></article><article class="ecosystem-card"><p class="kicker">Max</p><h3>200 GB</h3><p>Large media libraries</p><p>Proposed storage tier</p></article></div><p class="ecosystem-muted">These are proposed capacities, not a live price list. Actual subscriptions and quotas appear in your cloud account when configured.</p><div class="hero__cta"><a class="btn btn--primary" href="https://snpv.re/cloud/">Cloud account</a><a class="btn btn--ghost" href="https://snpv.re/cloud/register.php">Create account</a></div></div></section><section class="section section--line" id="services"><div class="wrap"><h2 class="h2">One ecosystem.</h2><div class="ecosystem-grid"><article class="ecosystem-card"><h3>Short links</h3><p>Shorten public URLs for free.</p><a class="btn btn--ghost" href="https://snpv.re/">Shorten a link</a></article><article class="ecosystem-card"><h3>Direct transfer</h3><p>Send files directly between online devices.</p><a class="btn btn--ghost" href="https://snpv.re/direct">Transfer a file</a></article><article class="ecosystem-card"><h3>Updates</h3><p>Check published versions and compatible updates.</p><a class="btn btn--ghost" href="https://update.snapvere.com/">Update center</a></article></div></div></section><section class="section section--line" id="download">
         <div class="wrap get reveal">
           <img class="get__icon" src="/icon.png" width="88" height="88" alt="" />
           <h2 class="h2">Get Snapvere</h2>
@@ -686,7 +671,7 @@
               <svg class="btn__os" aria-hidden="true"><use href="#os-windows" /></svg>
               Download for Windows
             </a>
-            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/tauri/">
+            <a class="btn btn--ghost btn--lg" data-os="linux" href="/download/?os=linux">
               <svg class="btn__os" aria-hidden="true"><use href="#os-linux" /></svg>
               Download for Linux
             </a>
@@ -712,7 +697,7 @@
               <summary>Is Snapvere free?</summary>
               <p>
                 Yes. Snapvere is completely free: no account, no ads and no trial. It runs
-                on Windows 10 and 11 and Linux x86_64.
+                on Windows 10 and 11 and Linux x86_64 preview builds.
               </p>
             </details>
             <details class="faq__item">
@@ -764,17 +749,14 @@
             <details class="faq__item">
               <summary>Does Snapvere work on both Windows and Linux?</summary>
               <p>
-                Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64.
-                See the native download guide for platform-specific packages.
+                Snapvere is available for Windows 10 and 11 (64-bit) and Linux x86_64 preview builds.
+                Linux packages are previews with limited recording and audio support.
               </p>
             </details>
             <details class="faq__item">
               <summary>What makes Snapvere more private than other screenshot tools?</summary>
               <p>
-                Nothing leaves your computer. There&rsquo;s no account and no telemetry, the
-                app works fully offline, and blur / redact is a first-class tool. Private
-                share links &mdash; unguessable addresses, an optional password and an
-                expiry &mdash; are planned, and will never be indexed by search engines.
+                Local capture works offline without registration. Sharing, updates and cloud storage are optional. Share private links only with intended recipients.
               </p>
             </details>
           </div>
@@ -803,7 +785,7 @@
               </div>
             <div>
               <h4>Resources</h4>
-              <a href="https://snapvere.com/">Snapvere.com</a>
+              <a href="https://snpv.re/">Short links</a><a href="#cloud">Cloud storage</a><a href="https://update.snapvere.com/">Updates</a>
               <a href="/download/">Download center</a>
               <a href="#faq">FAQ</a>
               <a href="/privacy/">Privacy policy</a>

@@ -38,6 +38,7 @@ export interface RetainedMove {
 export interface MediaIndexCursor {
   afterId: string;
   revision: string;
+  scanId: string;
 }
 export interface MediaIndexPage {
   total: number;
@@ -55,6 +56,8 @@ export interface DuplicateScanCursor {
   offset: number;
   revision: string;
   referenceDigest: string;
+  referenceId: string;
+  comparison: "exact" | "visual";
 }
 
 export interface DuplicateReport {
@@ -159,6 +162,7 @@ export interface RecordStatus {
 
 /** Payload eventa `snapvere:rec-done`. */
 export interface RecordDone {
+  stoppedForDisk?: boolean;
   sessionId: string;
   screenshot: Screenshot | null;
   error: string | null;

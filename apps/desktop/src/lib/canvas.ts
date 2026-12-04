@@ -8,6 +8,7 @@ export interface BlurSource {
   originX: number;
   originY: number;
   scale: number;
+  scaleY?: number;
 }
 
 type Context = CanvasRenderingContext2D;
@@ -51,15 +52,17 @@ function paintPixelation(context: Context, source: BlurSource, first: Point, las
     context.fillStyle = "#000";
     context.fillRect(x, y, width, height);
   };
-  if (width < 2 || height < 2 || !Number.isFinite(source.scale) || source.scale <= 0) {
+  const scaleY = source.scaleY ?? source.scale;
+  if (width < 2 || height < 2 || !Number.isFinite(source.scale) || source.scale <= 0 ||
+      !Number.isFinite(scaleY) || scaleY <= 0) {
     mask();
     return;
   }
   const sample = [
     source.originX + x * source.scale,
-    source.originY + y * source.scale,
+    source.originY + y * scaleY,
     width * source.scale,
-    height * source.scale,
+    height * scaleY,
   ] as const;
   if (!sample.every(Number.isFinite) || sample[2] <= 0 || sample[3] <= 0) {
     mask();

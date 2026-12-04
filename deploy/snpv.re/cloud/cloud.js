@@ -1,9 +1,9 @@
 // Snapvere by Brendigo
 "use strict";
-let token = "", busy = false, generation = 0;
+let token = "", busy = false, generation = 0, deviceSession = false;
 const el = id => document.getElementById(id);
 const status = message => { el("status").textContent = message; };
-const bytes = value => new Intl.NumberFormat("en", {maximumFractionDigits:2}).format(value / 1048576) + " MiB";
+const bytes = value => {const unit=value>=1e9?"GB":value>=1e6?"MB":value>=1e3?"KB":"B";const scale={GB:1e9,MB:1e6,KB:1e3,B:1}[unit];return new Intl.NumberFormat("en",{maximumFractionDigits:2}).format(value/scale)+" "+unit;};
 async function request(action, options = {}, id = "") {
   const headers = new Headers(options.headers);
   headers.set("Authorization", "Bearer " + token);
@@ -36,7 +36,10 @@ async function refresh(expected = generation) {
   el("account-status").textContent = "Account " + account.account + " · " +
     (account.uploadAllowed ? "Storage active" : "Read-only storage") +
     (account.expires ? " · Entitlement ends " + new Date(account.expires * 1000).toLocaleDateString("en") : "");
-  el("recovery-settings").hidden = !account.managed;
+  deviceSession=account.deviceSession===true;
+  el("auth-options").hidden=true;el("auth-section").hidden=true;el("auth-links").hidden=true;
+  el("rotate-panel").hidden=deviceSession||!account.managed;
+  el("recovery-settings").hidden = deviceSession||!account.managed;
   el("recovery-state").textContent = account.recoveryEnabled ? "Recovery code configured." : "No recovery code configured.";
   el("recovery-previous").hidden = !account.recoveryEnabled;
   el("recovery-previous-label").hidden = !account.recoveryEnabled;
@@ -46,7 +49,7 @@ async function refresh(expected = generation) {
   el("mfa-begin").hidden=account.mfaEnabled || !account.mfaAvailable;
   el("mfa-disable").hidden=!account.mfaEnabled;
   if(account.mfaEnabled)clearMfaSetup();
-  el("identity-settings").hidden = !account.managed;
+  el("identity-settings").hidden = deviceSession||!account.managed;
   el("identity-state").textContent = account.emailVerified ? "Email identity verified." : !account.recoveryEnabled ? "Configure account recovery before adding an email identity." : !account.emailAvailable ? "Email verification is not available." : "Verify your email to enable password sign-in.";
   el("identity-enroll").hidden = account.emailVerified || !account.recoveryEnabled || !account.emailAvailable;
   el("identity-verify").hidden = account.emailVerified || !account.emailPending;
@@ -75,6 +78,7 @@ async function refresh(expected = generation) {
   el("media").disabled = !account.uploadAllowed;
   el("upload").querySelector("button").disabled = !account.uploadAllowed;
   el("files").replaceChildren();
+  fileRows=[];
   for (const file of result.files) {
     const row = document.createElement("article");
     const name = document.createElement("strong"); name.textContent = file.name;
@@ -102,7 +106,8 @@ async function refresh(expected = generation) {
       if (!confirm("Delete this cloud file? Your local files are not changed.")) return;
       void run(async () => { await request("delete", {method:"DELETE"}, file.id); await refresh(); status("Cloud file deleted."); });
     });
-    row.append(name, details, download, remove);
+    row.append(name, details, download);
+    if (!account.deviceSession) row.append(remove);
     if (!account.deviceSession) {
       const trashButton=document.createElement("button"); trashButton.textContent="Move to Trash";
       trashButton.addEventListener("click",()=>void run(async()=>{
@@ -111,9 +116,13 @@ async function refresh(expected = generation) {
       }));
       row.append(trashButton);
     }
-    el("files").append(row);
+    fileRows.push({row,name:file.name,size:file.size});
   }
+  filterFiles();
   el("library").hidden = false;
+  el("quota-progress").value=result.quota>0?Math.min(100,Math.max(0,result.used/result.quota*100)):0;
+  el("device-billing-panel").hidden=!deviceSession;el("billing-jump").hidden=!deviceSession;
+  await refreshProfile();await refreshSessions();
 }
 async function run(operation) {
   if (busy) return;
@@ -130,12 +139,13 @@ el("login").addEventListener("submit", event => {
     try { await refresh(); status("Connected."); } catch (error) { token = ""; throw error; }
   });
 });
-el("disconnect").addEventListener("click", () => {
-  if (busy) { status("Complete the active operation before disconnecting."); return; }
+el("disconnect").addEventListener("click", () => void run(async()=>{
+  if(deviceSession) await request("session_logout",{method:"POST"});
+  deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();resetDeviceLogin();clearSessionSelection();el("session-items").replaceChildren();el("device-billing-form").reset();el("device-billing-summary").textContent="";el("device-billing-plan").replaceChildren(new Option("Default plan",""));
   generation++; token = ""; el("library").hidden = true; el("files").replaceChildren(); el("trash-files").replaceChildren();
   el("rotate").reset(); el("rotate-key").value = ""; el("activate").reset(); el("activate-key").value = "";
   clearRecoveryForms(); clearIdentityForms(); clearMfaSetup(); el("mfa-begin").reset();el("mfa-disable").reset(); status("Disconnected.");
-});
+}));
 el("account-export").addEventListener("click",()=>void run(async()=>{
   const data=await (await request("account_export")).json();
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -308,3 +318,98 @@ el("mfa-disable").addEventListener("submit",event=>{
     await mfaRequest("mfa_disable",{password,mfa});await refresh();status("Two-factor authentication disabled. Previous device sessions revoked.");
   });
 });
+
+let pendingDevice=null;
+function resetDeviceLogin(){pendingDevice=null;el("device-login").reset();el("device-mfa").reset();el("device-login").hidden=false;el("device-mfa").hidden=true;}
+async function publicCloudRequest(action,body){const response=await fetch("api.php?action="+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("Sign-in could not be completed. Check your credentials or try again later.");return response.json();}
+async function finishDeviceLogin(next){token=next;generation++;deviceSession=true;try{await refresh();resetDeviceLogin();status("Signed in.");}catch(error){try{await request("session_logout",{method:"POST"});}catch{}token="";deviceSession=false;el("auth-options").hidden=false;el("auth-section").hidden=false;el("auth-links").hidden=false;clearWorkspace();el("library").hidden=true;resetDeviceLogin();throw error;}}
+el("device-login").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ const email=el("device-email").value,password=el("device-password").value,next=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
+ el("device-password").value="";
+ const data=await publicCloudRequest("email_device_login",{email,password,token:next});
+ if(data.mfaRequired===true&&/^[a-f0-9]{64}$/.test(data.challenge)){pendingDevice={email,token:next,challenge:data.challenge};el("device-login").hidden=true;el("device-mfa").hidden=false;el("device-code").focus();status("Enter your verification code.");return;}
+ if(data.updated!==true)throw Error("Sign-in was not confirmed.");await finishDeviceLogin(next);
+});});
+el("device-mfa").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{if(!pendingDevice)throw Error("Start sign-in again.");const code=el("device-code").value.trim();el("device-code").value="";const data=await publicCloudRequest("email_device_mfa",{...pendingDevice,mfa:code});if(data.updated!==true)throw Error("Sign-in was not confirmed.");await finishDeviceLogin(pendingDevice.token);});});
+el("device-cancel").addEventListener("click",()=>{if(busy)return;resetDeviceLogin();status("Sign-in cancelled.");});
+
+let selectedSession="";
+function clearSessionSelection(){selectedSession="";el("session-revoke-form").reset();el("session-revoke-form").hidden=true;}
+async function refreshSessions(){
+ const root=el("session-items");root.replaceChildren();clearSessionSelection();
+ try{
+  const data=await (await request("session_list")).json();
+  if(!Array.isArray(data.sessions))throw Error();
+  if(!data.sessions.length){const p=document.createElement("p");p.textContent="No active device sessions.";root.append(p);}
+  for(const item of data.sessions){
+   if(!/^[a-f0-9]{32}$/.test(item.id)||!Number.isSafeInteger(item.created)||!Number.isSafeInteger(item.expires))continue;
+   const row=document.createElement("article"),name=document.createElement("strong"),dates=document.createElement("small");
+   name.textContent=item.current?"This session":"Device session · "+item.id.slice(0,8);
+   dates.textContent="Signed in "+new Date(item.created*1000).toLocaleString()+" · expires "+new Date(item.expires*1000).toLocaleString();
+   row.append(name,dates);
+   if(!item.current){const button=document.createElement("button");button.type="button";button.textContent="Sign out";button.addEventListener("click",()=>void run(async()=>{
+    if(!confirm("Sign out this session?"))return;
+    if(deviceSession){selectedSession=item.id;el("session-revoke-form").hidden=false;el("session-password").focus();}
+    else {await request("session_revoke",{method:"DELETE"},item.id);await refreshSessions();status("Session revoked.");}
+   }));row.append(button);}
+   root.append(row);
+  }
+ }catch{const p=document.createElement("p");p.textContent="Session information is temporarily unavailable.";root.append(p);}
+}
+el("session-refresh").addEventListener("click",()=>void run(refreshSessions));
+el("session-cancel").addEventListener("click",()=>{if(!busy)clearSessionSelection();});
+el("session-revoke-form").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession||!/^[a-f0-9]{32}$/.test(selectedSession))throw Error("Select a session.");
+ const password=el("session-password").value,mfa=el("session-mfa").value.trim(),id=selectedSession;el("session-password").value="";el("session-mfa").value="";
+ await request("device_session_revoke",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,password,mfa})});
+ await refreshSessions();status("Session revoked.");
+});});
+el("device-billing-form").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession)throw Error("Sign in first.");
+ const action=el("device-billing-action").value,plan=el("device-billing-plan").value,password=el("device-billing-password").value,mfa=el("device-billing-factor").value.trim();
+ if(!["status","refresh","checkout","portal"].includes(action))throw Error("Invalid subscription action.");
+ el("device-billing-password").value="";el("device-billing-factor").value="";
+ const data=await (await request("device_billing_"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password,mfa,plan})})).json();
+ if(action==="checkout"||action==="portal"){
+  const url=new URL(data.url),host=action==="checkout"?"checkout.stripe.com":"billing.stripe.com";
+  if(url.protocol!=="https:"||url.hostname!==host||url.port||url.username||url.password)throw Error("Invalid payment link.");
+  window.location.assign(url.href);return;
+ }
+ const selector=el("device-billing-plan");selector.replaceChildren(new Option("Default plan",""));
+ for(const p of data.billingPlans??[]){if(!/^[a-z][a-z0-9_-]{0,31}$/.test(p.id)||!Number.isSafeInteger(p.quota)||!["month","year"].includes(p.interval))continue;selector.add(new Option(p.id+" · "+bytes(p.quota)+" · "+(p.interval==="month"?"Monthly":"Annual"),p.id));}
+ const summary=data.billingSummary;
+ el("device-billing-summary").textContent=data.billingAvailable===true?(data.billingMode==="test"?"Test billing — no real payment. ":"")+(summary?"Subscription: "+summary.status:"Choose a configured storage plan. Actual price is shown before payment."):"Subscriptions are not available at the moment.";
+ if(action==="refresh")await refresh();
+ status("Subscription information refreshed.");
+});});
+
+let fileRows=[];
+function filterFiles(){
+ const search=el("file-search").value.trim().toLocaleLowerCase(),sort=el("file-sort").value;
+ const rows=fileRows.filter(f=>f.name.toLocaleLowerCase().includes(search));
+ rows.sort((a,b)=>sort==="size-desc"?b.size-a.size:sort==="size-asc"?a.size-b.size:a.name.localeCompare(b.name));
+ el("files").replaceChildren(...rows.map(f=>f.row));
+ el("file-count").textContent=rows.length+" of "+fileRows.length+" files"+(rows.length===0?" · No matching files":"");
+}
+function clearWorkspace(){
+ fileRows=[];el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
+}
+async function refreshProfile(){
+ el("profile-edit").hidden=true;el("profile-edit").reset();
+ try{
+  const p=await (await request("account_profile")).json();
+  const labels=[p.displayName||"No display name",p.email||"No verified email",p.mfaEnabled?"Two-factor authentication enabled":"Two-factor authentication not enabled",p.recoveryEnabled?"Recovery code configured":"No recovery code configured"];
+  el("profile-details").textContent=labels.join(" · ");
+  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;}
+ }catch{el("profile-details").textContent="Profile information is temporarily unavailable.";}
+}
+el("file-search").addEventListener("input",filterFiles);
+el("file-sort").addEventListener("change",filterFiles);
+el("workspace-refresh").addEventListener("click",()=>void run(async()=>{await refresh();status("Workspace refreshed.");}));
+el("profile-edit").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession)throw Error("Sign in with your email first.");
+ const displayName=el("profile-name").value.trim(),password=el("profile-password").value,mfa=el("profile-factor").value.trim();
+ el("profile-password").value="";el("profile-factor").value="";
+ await request("device_profile_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName,password,mfa})});
+ await refreshProfile();status("Profile updated.");
+});});

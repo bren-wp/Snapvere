@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
     env["SNAPVERE_CLOUD_MFA_KEY"]="8f"*32
     env["SNAPVERE_CLOUD_PUBLIC_REGISTRATION"]="1"
     env["SNAPVERE_CLOUD_REGISTRATION_QUOTA"]="8192"
+    env["SNAPVERE_CLOUD_POLICY_VERSION"]="isolated-test-policy-v1"
     admin_secret = "a" * 64
     env["SNAPVERE_CLOUD_ADMIN_TOKEN_HASH"] = hashlib.sha256(admin_secret.encode()).hexdigest()
     operator_keys = {"admin":admin_secret,"viewer":"1"*64,"support":"2"*64,"billing":"3"*64}
@@ -409,7 +410,49 @@ with tempfile.TemporaryDirectory() as directory:
         identity_request("registration_finish",dict(signup_finish,email="other@example.invalid"),expected=401)
         assert not (storage/("account-"+signup["account"])).exists()
         identity_request("registration_finish",signup_finish,expected=201)
-        identity_request("registration_finish",signup_finish,expected=401)
+        published=storage/("account-"+signup["account"])/"access.json"
+        original=published.read_bytes()
+        assert json.loads(identity_request("registration_finish",signup_finish,expected=200))["updated"]
+        identity_request("registration_finish",dict(signup_finish,code=old_signup_code),expected=401)
+        identity_request("registration_finish",dict(signup_finish,password="wrong test password"),expected=401)
+        identity_request("registration_finish",dict(signup_finish,token="d1"*32),expected=401)
+        assert published.read_bytes()==original
+        receipt=json.loads(original)["registrationReceipt"]
+        assert receipt["codeHash"]==hashlib.sha256(signup_code.encode()).hexdigest()
+        assert signup_code.encode() not in original
+        # Simulate the durable boundary after staging and reserving the token,
+        # before account-directory publication. Retry resumes the same state.
+        interrupted={"account":"f5"*16,"email":"interrupted@example.invalid"}
+        identity_request("registration_start",interrupted)
+        interrupted_mail,=storage.glob("test-mail-*.json")
+        interrupted_code=json.loads(interrupted_mail.read_text())["code"]
+        interrupted_mail.unlink()
+        interrupted_finish=dict(interrupted,code=interrupted_code,password="interrupted test password",token="f6"*32)
+        interrupted_hash=hashlib.sha256(interrupted_finish["token"].encode()).hexdigest()
+        staged=storage/("registration-stage-"+interrupted["account"])
+        staged.mkdir(mode=0o700)
+        password_hash=subprocess.check_output(["php","-r","echo password_hash($argv[1],PASSWORD_DEFAULT);",interrupted_finish["password"]],text=True)
+        proof=json.loads(signup_path.read_text())["pending"][interrupted["account"]]
+        access={"hash":interrupted_hash,"quota":8192,"expires":1,"suspended":False,
+            "identity":{"email":interrupted["email"],"passwordHash":password_hash,"verifiedAt":int(time.time())},
+            "registrationReceipt":{"codeHash":proof["hash"],"expires":proof["expires"]}}
+        staged_access=staged/"access.json"
+        staged_access.write_text(json.dumps(access))
+        staged_access.chmod(0o600)
+        reserved=storage/("token-"+interrupted_hash+".json")
+        reserved.write_text(json.dumps({"account":interrupted["account"],"quota":8192,"kind":"managed"}))
+        reserved.chmod(0o600)
+        identity_request("registration_finish",dict(interrupted_finish,token="f7"*32),expected=409)
+        identity_request("registration_finish",interrupted_finish,expected=201)
+        assert not staged.exists()
+        assert json.loads(call("account",token=interrupted_finish["token"]))["account"]==interrupted["account"]
+        identity_request("registration_finish",interrupted_finish,expected=200)
+        # Once the receipt expires, even exact retries cannot acknowledge it.
+        completed=storage/("account-"+interrupted["account"])/"access.json"
+        expired_receipt=json.loads(completed.read_text())
+        expired_receipt["registrationReceipt"]["expires"]=1
+        completed.write_text(json.dumps(expired_receipt))
+        identity_request("registration_finish",interrupted_finish,expected=401)
         registered=signup_finish["token"]
         registered_state=json.loads(call("account",token=registered))
         assert registered_state["emailVerified"] and not registered_state["uploadAllowed"]
@@ -601,6 +644,300 @@ with tempfile.TemporaryDirectory() as directory:
         call("rotate", "POST", second, json.dumps({"token":legacy_next}).encode())
         call("list", token=second, expected=401)
         assert json.loads(call("list", token=legacy_next))["files"] == []
+        # Explicit migration of all existing verified identities; do not
+        # choose between duplicate case-folded email addresses.
+        for n, mailbox in ((91,"Duplicate@example.invalid"),(92,"duplicate@example.invalid")):
+            duplicate_dir=storage/("account-"+format(n,"02x")*16)
+            duplicate_dir.mkdir(mode=0o700)
+            duplicate_state={"hash":format(n,"02x")*32,"quota":1024,"expires":0,"suspended":False,
+                "identity":{"email":mailbox,"passwordHash":password_hash,"verifiedAt":int(time.time())}}
+            (duplicate_dir/"access.json").write_text(json.dumps(duplicate_state))
+            (duplicate_dir/"access.json").chmod(0o600)
+        email_login={"email":email.upper(),"password":reset_payload["password"],"token":"81"*32}
+        identity_request("email_device_login",email_login,expected=503)
+        migration_cli=["php",str(ROOT/"cloud/email_identity.php")]
+        before_files={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in storage.glob("account-*/access.json")}
+        preflight=json.loads(subprocess.check_output(migration_cli+["preflight"],env=env,text=True))
+        assert not preflight["indexPresent"] and preflight["conflictingMailboxes"]==1
+        migrated=json.loads(subprocess.check_output(migration_cli+["migrate"],env=env,text=True))
+        assert all(hashlib.sha256(p.read_bytes()).hexdigest()==digest for p,digest in before_files.items())
+        verified=json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))
+        assert verified["consistent"] and verified["conflictingMailboxes"]==1 and verified["verifiedAccounts"]==migrated["verifiedAccounts"]
+        orphan=storage/"email-index-v1"/("email-"+"0"*64+".json")
+        orphan.write_text(json.dumps({"account":"0"*32}));orphan.chmod(0o600)
+        invalid=subprocess.run(migration_cli+["verify"],env=env,text=True,capture_output=True)
+        assert invalid.returncode==2 and json.loads(invalid.stdout)["orphanRecords"]==1 and orphan.exists()
+        orphan.unlink()
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
+        assert migrated["verifiedAccounts"]>=5 and migrated["conflictingMailboxes"]==1
+        assert subprocess.run(["php",str(ROOT/"cloud/email_identity.php"),"migrate"],env=env,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
+        assert json.loads(identity_request("email_device_login",email_login))["updated"]
+        assert call("download",token=email_login["token"],id=activated_item["id"])==PNG
+        assert json.loads(call("account",token=email_login["token"]))["deviceSession"]
+        call("session_logout","POST",email_login["token"])
+        call("list",token=email_login["token"],expected=401)
+        generic_failure=identity_request("email_device_login",dict(email_login,email="missing@example.invalid",token="82"*32),expected=401)
+        assert identity_request("email_device_login",dict(email_login,password="wrong test password",token="83"*32),expected=401)==generic_failure
+        assert identity_request("email_device_login",dict(email_login,email="duplicate@example.invalid",password=interrupted_finish["password"],token="84"*32),expected=401)==generic_failure
+        # Confirm a new authenticator on the previously registered account.
+        setup=json.loads(identity_request("mfa_begin",{"password":signup_finish["password"],"recovery":recovery},registered))
+        secret=base64.b32decode(setup["secret"])
+        identity_request("mfa_confirm",{"code":totp(int(time.time())//30),"saved":True},registered)
+        email_mfa={"email":signup["email"],"password":signup_finish["password"],"token":"85"*32}
+        challenge=json.loads(identity_request("email_device_login",email_mfa))
+        assert challenge["mfaRequired"] and "updated" not in challenge and "account" not in challenge
+        call("list",token=email_mfa["token"],expected=401)
+        factor={"email":signup["email"],"challenge":challenge["challenge"],"token":email_mfa["token"],"mfa":setup["codes"][0]}
+        assert challenge["challenge"] not in state_path.read_text()
+        assert identity_request("email_device_mfa",dict(factor,token="86"*32),expected=401)==generic_failure
+        identity_request("email_device_mfa",dict(factor,mfa="00000000000000000000000000000000"),expected=401)
+        identity_request("email_device_mfa",factor)
+        assert json.loads(call("account",token=email_mfa["token"]))["deviceSession"]
+        identity_request("email_device_mfa",factor,expected=401)
+        call("session_logout","POST",email_mfa["token"])
+        # A fresh challenge cannot be used after credential rotation.
+        email_mfa["token"]="87"*32
+        challenge=json.loads(identity_request("email_device_login",email_mfa))
+        call("rotate","POST",registered,json.dumps({"token":"88"*32}).encode())
+        registered="88"*32
+        identity_request("email_device_mfa",dict(factor,challenge=challenge["challenge"],token=email_mfa["token"],mfa=setup["codes"][1]),expected=401)
+        call("list",token=email_mfa["token"],expected=401)
+        # Registration against an already verified mailbox fails only after
+        # possession of its mail code has been demonstrated. No account is merged.
+        duplicate_signup={"account":"89"*16,"email":signup["email"]}
+        identity_request("registration_start",duplicate_signup)
+        duplicate_mail,=storage.glob("test-mail-*.json")
+        duplicate_code=json.loads(duplicate_mail.read_text())["code"]
+        duplicate_mail.unlink()
+        identity_request("registration_finish",dict(duplicate_signup,code=duplicate_code,password="duplicate test password",token="89"*32),expected=409)
+        assert not (storage/("account-"+duplicate_signup["account"])).exists()
+        # A new verified mailbox is indexed under the same lock as publication.
+        fresh_signup={"account":"8a"*16,"email":"indexed@example.invalid"}
+        identity_request("registration_start",fresh_signup)
+        fresh_mail,=storage.glob("test-mail-*.json")
+        fresh_code=json.loads(fresh_mail.read_text())["code"]
+        fresh_mail.unlink()
+        fresh_password="fresh indexed password"
+        identity_request("registration_finish",dict(fresh_signup,code=fresh_code,password=fresh_password,token="8a"*32),expected=201)
+        identity_request("email_device_login",{"email":fresh_signup["email"].upper(),"password":fresh_password,"token":"8b"*32})
+        assert json.loads(call("account",token="8b"*32))["account"]==fresh_signup["account"]
+        call("session_logout","POST","8b"*32)
+        assert call("download",token=rotated,id=activated_item["id"])==PNG
+        # The new signup path is disabled until a real versioned policy is
+        # provisioned. The following legal text is an isolated test fixture.
+        identity_request("registration_policy",{},expected=503)
+        policy_path=storage/"registration-policy.json"
+        policy_path.write_text(json.dumps({"version":"isolated-test-policy-v1","terms":"Isolated test terms","privacy":"Isolated test privacy"}))
+        policy_path.chmod(0o600)
+        policy=json.loads(identity_request("registration_policy",{}))
+        assert policy["terms"]=="Isolated test terms" and policy["privacy"]=="Isolated test privacy"
+        modern={"email":"modern@example.invalid","password":"correct modern test password","policyVersion":policy["version"],
+            "policyDigest":policy["digest"],"accepted":"yes"}
+        identity_request("email_registration_start",dict(modern,accepted="no"),expected=409)
+        identity_request("email_registration_start",dict(modern,password="a"*20),expected=400)
+        identity_request("registration_start",{"account":"8c"*16,"email":"legacy-new@example.invalid"},expected=409)
+        draft=json.loads(identity_request("email_registration_start",modern))["registration"]
+        modern_mail,=storage.glob("test-mail-*.json")
+        modern_code=json.loads(modern_mail.read_text())["code"]
+        modern_mail.unlink()
+        assert json.loads(identity_request("email_registration_start",modern))["registration"]==draft
+        assert json.loads(identity_request("email_registration_start",dict(modern,password="another valid test password")))["registration"]!=draft
+        assert not list(storage.glob("test-mail-*.json"))
+        assert not (storage/("account-"+draft)).exists()
+        modern_finish=dict(modern,registration=draft,code=modern_code,token="8d"*32)
+        identity_request("registration_finish",{"account":draft,"email":modern["email"],"password":modern["password"],"code":modern_code,"token":"8d"*32},expected=401)
+        identity_request("email_registration_finish",dict(modern_finish,policyDigest="0"*64),expected=409)
+        # Simulate a verified interrupted stage whose original client lost
+        # its volatile token. A fresh token is bound only after exact proof.
+        modern_stage=storage/("registration-stage-"+draft)
+        modern_stage.mkdir(mode=0o700)
+        modern_pending=json.loads(signup_path.read_text())["pending"][draft]
+        old_token="8e"*32
+        old_hash=hashlib.sha256(old_token.encode()).hexdigest()
+        consent={"version":policy["version"],"digest":policy["digest"],"acceptedAt":modern_pending["acceptedAt"]}
+        modern_access={"hash":old_hash,"quota":8192,"expires":1,"suspended":False,
+            "identity":{"email":modern["email"],"passwordHash":modern_pending["passwordHash"],"verifiedAt":int(time.time())},
+            "registrationReceipt":{"codeHash":modern_pending["hash"],"expires":modern_pending["expires"]},
+            "registrationConsent":consent}
+        (modern_stage/"access.json").write_text(json.dumps(modern_access))
+        (modern_stage/"access.json").chmod(0o600)
+        old_lookup=storage/("token-"+old_hash+".json")
+        old_lookup.write_text(json.dumps({"account":draft,"quota":8192,"kind":"managed"}))
+        old_lookup.chmod(0o600)
+        identity_request("email_registration_finish",modern_finish,expected=201)
+        assert not modern_stage.exists()
+        assert json.loads(call("account",token=modern_finish["token"]))["account"]==draft
+        call("list",token=old_token,expected=401)
+        assert json.loads(identity_request("email_registration_finish",modern_finish))["updated"]
+        modern_record=json.loads((storage/("account-"+draft)/"access.json").read_text())
+        assert modern_record["registrationConsent"]==consent
+        call("rotate","POST",modern_finish["token"],json.dumps({"token":"90"*32}).encode())
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        call("list",token=modern_finish["token"],expected=401)
+        assert modern["password"] not in json.dumps(modern_record) and modern_code not in json.dumps(modern_record)
+        identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"8f"*32})
+        assert json.loads(call("account",token="8f"*32))["deviceSession"]
+        profile=json.loads(call("account_profile",token="8f"*32))
+        assert profile["account"]==draft and profile["email"]==modern["email"] and profile["deviceSession"]
+        assert profile["quota"]==8192 and profile["used"]==0 and profile["consent"]=={"version":consent["version"],"acceptedAt":consent["acceptedAt"]}
+        assert set(profile)=={"account","deviceSession","sessionExpires","email","emailVerifiedAt","displayName","quota","used","uploadAllowed","hasSubscription","mfaEnabled","recoveryEnabled","consent"}
+        call("account_profile",token="00"*32,expected=401)
+        call("session_logout","POST","8f"*32)
+        call("account_profile",token="8f"*32,expected=401)
+        # Email-only reset never exposes account identifiers. The verified
+        # mailbox and code authorize the change, with MFA if configured.
+        unknown_reset=identity_request("email_password_reset_request",{"email":"missing-reset@example.invalid"})
+        assert json.loads(unknown_reset)["sent"]
+        assert not list(storage.glob("test-mail-*.json"))
+        assert identity_request("email_password_reset_request",{"email":modern["email"]})==unknown_reset
+        modern_reset_mail,=storage.glob("test-mail-*.json")
+        modern_reset_code=json.loads(modern_reset_mail.read_text())["code"]
+        modern_reset_mail.unlink()
+        modern_reset={"email":modern["email"],"code":modern_reset_code,"password":"new modern reset password","token":"93"*32}
+        identity_request("email_password_reset_finish",dict(modern_reset,code="a"*64),expected=401)
+        identity_request("email_password_reset_finish",modern_reset)
+        call("list",token="90"*32,expected=401)
+        assert json.loads(call("account",token=modern_reset["token"]))["account"]==draft
+        identity_request("email_password_reset_finish",modern_reset,expected=401)
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"95"*32},expected=401)
+        identity_request("email_device_login",{"email":modern["email"],"password":modern_reset["password"],"token":"95"*32})
+        call("session_logout","POST","95"*32)
+        # Existing MFA account requires a second, separately bound challenge.
+        identity_request("email_password_reset_request",{"email":signup["email"]})
+        mfa_reset_mail,=storage.glob("test-mail-*.json")
+        mfa_reset_code=json.loads(mfa_reset_mail.read_text())["code"]
+        mfa_reset_mail.unlink()
+        mfa_reset={"email":signup["email"],"code":mfa_reset_code,"password":"new MFA reset password","token":"94"*32}
+        proof=json.loads(identity_request("email_password_reset_finish",mfa_reset))
+        assert proof["mfaRequired"] and "updated" not in proof and "account" not in proof
+        assert proof["challenge"] not in state_path.read_text() and mfa_reset["password"] not in state_path.read_text()
+        assert json.loads(call("account",token=registered))["account"]==signup["account"]
+        call("list",token=mfa_reset["token"],expected=401)
+        reset_factor={"email":signup["email"],"challenge":proof["challenge"],"token":mfa_reset["token"],"mfa":setup["codes"][1]}
+        identity_request("email_password_reset_mfa",dict(reset_factor,token="96"*32),expected=401)
+        identity_request("email_password_reset_mfa",dict(reset_factor,mfa="00000000000000000000000000000000"),expected=401)
+        identity_request("email_password_reset_mfa",reset_factor)
+        call("list",token=registered,expected=401)
+        assert json.loads(call("account",token=mfa_reset["token"]))["mfaEnabled"]
+        identity_request("email_password_reset_mfa",reset_factor,expected=401)
+        assert "emailResetChallenge" not in json.loads(state_path.read_text())
+        after_reset_login={"email":signup["email"],"password":mfa_reset["password"],"token":"96"*32}
+        post_reset_challenge=json.loads(identity_request("email_device_login",after_reset_login))
+        identity_request("email_device_mfa",{"email":signup["email"],"challenge":post_reset_challenge["challenge"],"token":"96"*32,"mfa":setup["codes"][2]})
+        call("session_logout","POST","96"*32)
+        # New security operations never disclose or issue a primary bearer.
+        password=modern_reset["password"]
+        token_a=os.urandom(32).hex()
+        token_b=os.urandom(32).hex()
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_a})
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_b})
+        recovery_code=os.urandom(32).hex()
+        identity_request("device_recovery_setup",{"password":password,"code":recovery_code},modern_reset["token"],403)
+        identity_request("device_billing_status",{"password":password,"mfa":""},modern_reset["token"],403)
+        identity_request("device_billing_status",{"password":"incorrect test password","mfa":""},token_a,401)
+        billing_status=json.loads(identity_request("device_billing_status",{"password":password,"mfa":""},token_a))
+        assert billing_status["account"]==draft and billing_status["deviceSession"] and not billing_status["billingAvailable"]
+        identity_request("device_billing_checkout",{"password":password,"mfa":""},token_a,503)
+        identity_request("device_profile_update",{"password":password,"mfa":"","displayName":"<script>"},token_a,400)
+        identity_request("device_profile_update",{"password":password,"mfa":"","displayName":"Željka Test"},token_a)
+        assert json.loads(call("account_profile",token=token_a))["displayName"]=="Željka Test"
+        identity_request("device_recovery_setup",{"password":"incorrect test password","code":recovery_code},token_a,401)
+        identity_request("device_recovery_setup",{"password":password,"code":recovery_code},token_a)
+        identity_request("device_recovery_setup",{"password":password,"code":os.urandom(32).hex()},token_b,409)
+        session_b=json.loads(call("account",token=token_b))["sessionId"]
+        identity_request("device_session_revoke",{"password":"incorrect test password","id":session_b},token_a,401)
+        identity_request("device_session_revoke",{"password":password,"id":session_b},token_a)
+        call("list",token=token_b,expected=401)
+        assert json.loads(call("account",token=token_a))["deviceSession"]
+        identity_request("mfa_begin",{"password":password,"recovery":recovery_code},token_a,403)
+        mfa_setup=json.loads(identity_request("device_mfa_begin",{"password":password,"recovery":recovery_code},token_a))
+        assert set(mfa_setup)=={"secret","codes"} and len(mfa_setup["codes"])==8
+        secret=base64.b32decode(mfa_setup["secret"])
+        code_now=totp(int(time.time())//30)
+        token_c=os.urandom(32).hex()
+        identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_c})
+        proof={"password":password,"code":code_now,"saved":True}
+        identity_request("device_mfa_confirm",proof,token_c,409)
+        identity_request("mfa_confirm",proof,modern_reset["token"],409)
+        identity_request("device_mfa_confirm",proof,token_a)
+        call("list",token=token_a,expected=401)
+        call("list",token=token_c,expected=401)
+        token_d=os.urandom(32).hex()
+        challenge=json.loads(identity_request("email_device_login",{"email":modern["email"],"password":password,"token":token_d}))
+        identity_request("email_device_mfa",{"email":modern["email"],"challenge":challenge["challenge"],"token":token_d,"mfa":mfa_setup["codes"][0]})
+        identity_request("device_billing_status",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
+        identity_request("device_billing_status",{"password":password,"mfa":""},token_d,401)
+        identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][0]},token_d,401)
+        new_codes=json.loads(identity_request("device_mfa_regenerate",{"password":password,"mfa":mfa_setup["codes"][1]},token_d))["codes"]
+        assert len(new_codes)==8 and not set(new_codes)&set(mfa_setup["codes"])
+        identity_request("device_mfa_disable",{"password":password,"mfa":mfa_setup["codes"][2]},token_d,401)
+        identity_request("device_mfa_disable",{"password":password,"mfa":new_codes[0]},token_d)
+        call("list",token=token_d,expected=401)
+        assert not json.loads(call("account",token=modern_reset["token"]))["mfaEnabled"]
+        assert json.loads(call("account_profile",token=modern_reset["token"]))["displayName"]=="Željka Test"
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        # Both mailboxes must prove possession, on the same fresh device.
+        change_a=os.urandom(32).hex()
+        change_b=os.urandom(32).hex()
+        old_email=modern["email"]
+        new_email="changed-modern@example.invalid"
+        for bearer in (change_a,change_b):
+            identity_request("email_device_login",{"email":old_email,"password":password,"token":bearer})
+        change={"email":new_email,"password":password,"mfa":""}
+        identity_request("device_email_change_start",change,modern_reset["token"],403)
+        identity_request("device_email_change_start",dict(change,password="incorrect test password"),change_a,401)
+        identity_request("device_email_change_start",change,change_a)
+        mails={}
+        for path in storage.glob("test-mail-*.json"):
+            record=json.loads(path.read_text())
+            mails[record["email"]]=record["code"]
+            path.unlink()
+        assert set(mails)=={old_email,new_email}
+        record_path=storage/("account-"+draft)/"access.json"
+        assert all(code not in record_path.read_text() for code in mails.values())
+        assert json.loads(call("account_profile",token=change_a))["email"]==old_email
+        proof={"oldCode":mails[old_email],"newCode":mails[new_email]}
+        identity_request("device_email_change_finish",proof,change_b,401)
+        identity_request("device_email_change_finish",dict(proof,newCode="0"*64),change_a,401)
+        # Reconstruct a crash after the reservation but before account commit.
+        import hmac
+        index_dir=storage/"email-index-v1"
+        key=bytes.fromhex(json.loads((index_dir/"key.json").read_text())["key"])
+        def index_name(mailbox):
+            return "email-"+hmac.new(key,("email:"+mailbox.lower()).encode(),hashlib.sha256).hexdigest()+".json"
+        journal=index_dir/("email-change-"+draft+".json")
+        change_record={"old":index_name(old_email),"new":index_name(new_email)}
+        def private_record(path,value):
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+        private_record(journal,change_record)
+        private_record(index_dir/change_record["new"],{"account":draft})
+        identity_request("device_email_change_finish",proof,change_a)
+        assert not journal.exists() and not (index_dir/change_record["old"]).exists()
+        for bearer in (change_a,change_b):
+            call("list",token=bearer,expected=401)
+        identity_request("device_email_change_finish",proof,change_a,401)
+        identity_request("email_device_login",{"email":old_email,"password":password,"token":os.urandom(32).hex()},expected=401)
+        fresh=os.urandom(32).hex()
+        identity_request("email_device_login",{"email":new_email,"password":password,"token":fresh})
+        profile=json.loads(call("account_profile",token=fresh))
+        assert profile["email"]==new_email and profile["displayName"]=="Željka Test" and profile["recoveryEnabled"]
+        assert json.loads(record_path.read_text())["registrationConsent"]==consent
+        call("session_logout","POST",fresh)
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
+        # Reconstruct interrupted post-commit cleanup. The journal permits
+        # only removal of the obsolete, same-account HMAC index record.
+        before=record_path.read_bytes()
+        private_record(journal,change_record)
+        private_record(index_dir/change_record["old"],{"account":draft})
+        invalid=subprocess.run(migration_cli+["verify"],env=env,text=True,capture_output=True)
+        assert invalid.returncode==2 and json.loads(invalid.stdout)["pendingEmailChanges"]==1
+        assert json.loads(subprocess.check_output(migration_cli+["reconcile-changes"],env=env,text=True))=={"reconciled":1,"unresolved":0}
+        assert record_path.read_bytes()==before and not journal.exists()
+        assert not (index_dir/change_record["old"]).exists()
+        assert json.loads(subprocess.check_output(migration_cli+["verify"],env=env,text=True))["consistent"]
     finally:
         server.terminate()
         server.wait(timeout=5)

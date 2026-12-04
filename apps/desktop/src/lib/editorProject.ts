@@ -1,0 +1,89 @@
+// Snapvere by Brendigo
+import type { EditorLayer } from "./editorLayers";
+
+const MAX_PROJECT_CHARS = 512 * 1024;
+const MAX_LAYERS = 1000;
+const TOOLS = new Set(["arrow", "rect", "ellipse", "line", "pen", "marker", "blur", "text", "step", "redact"]);
+const FIELDS = new Set(["id", "tool", "color", "size", "points", "text", "opacity", "hidden"]);
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finite(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+}
+function invalid(): never { throw new Error("Invalid or incompatible image project"); }
+
+export function readProject(raw: string, source: string, width: number, height: number): EditorLayer[] {
+  if (raw.length > MAX_PROJECT_CHARS || !/^[a-f0-9]{64}$/.test(source)
+    || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width < 1 || height < 1 || width * height > 50_000_000) invalid();
+  const project: unknown = JSON.parse(raw);
+  if (!record(project) || Object.keys(project).some(key => !["version", "source", "width", "height", "layers"].includes(key))
+    || project.version !== 1 || project.source !== source || project.width !== width || project.height !== height
+    || !Array.isArray(project.layers) || project.layers.length > MAX_LAYERS) invalid();
+  const ids = new Set<string>();
+  for (const layer of project.layers) {
+    if (!record(layer) || Object.keys(layer).some(key => !FIELDS.has(key))
+      || typeof layer.id !== "string" || !/^a[1-9][0-9]{0,8}$/.test(layer.id) || ids.has(layer.id)
+      || typeof layer.tool !== "string" || !TOOLS.has(layer.tool)
+      || typeof layer.color !== "string" || !/^#[a-fA-F0-9]{6}$/.test(layer.color)
+      || !finite(layer.size, 1, 112) || !Array.isArray(layer.points) || !layer.points.length
+      || layer.points.length > 10_000
+      || (layer.opacity !== undefined && !finite(layer.opacity, 0, 1))
+      || (layer.hidden !== undefined && typeof layer.hidden !== "boolean")
+      || (layer.text !== undefined && (typeof layer.text !== "string" || layer.text.length > 512))) invalid();
+    ids.add(layer.id);
+    for (const point of layer.points) {
+      if (!record(point) || Object.keys(point).some(key => key !== "x" && key !== "y")
+        || !finite(point.x, -10_000_000, 10_000_000) || !finite(point.y, -10_000_000, 10_000_000)) invalid();
+    }
+    const points = layer.points as {x: number; y: number}[];
+    if (layer.tool === "text" || layer.tool === "step") {
+      if (points.length !== 1 || typeof layer.text !== "string" || !layer.text.trim()) invalid();
+      if (layer.tool === "step" && !/^[1-9][0-9]{0,8}$/.test(layer.text)) invalid();
+    } else if (layer.tool !== "pen" && layer.tool !== "marker" && points.length !== 2) invalid();
+    if (layer.tool === "redact") {
+      const [a, b] = points;
+      if (a.x === b.x || a.y === b.y || Math.max(a.x, b.x) <= 0 || Math.min(a.x, b.x) >= width
+        || Math.max(a.y, b.y) <= 0 || Math.min(a.y, b.y) >= height) invalid();
+    }
+  }
+  return project.layers as EditorLayer[];
+}
+
+export function writeProject(layers: EditorLayer[], source: string, width: number, height: number): string {
+  const raw = JSON.stringify({ version: 1, source, width, height, layers });
+  readProject(raw, source, width, height);
+  return raw;
+}
+
+export function projectStorageKey(source: string): string {
+  if (!/^[a-f0-9]{64}$/.test(source)) invalid();
+  return "snapvere.image-project.v1." + source;
+}
+
+/** Hash the loaded original's decoded RGBA tiles, not edited pixels or a mutable path alone.
+ * A tile costs at most 4 MiB of pixel data. No original/preview is persisted in the project.
+ */
+export async function fingerprintProjectSource(image: HTMLImageElement, pathReference: string): Promise<string> {
+  const width = image.naturalWidth, height = image.naturalHeight;
+  if (!width || !height || width * height > 50_000_000) invalid();
+  const tile = document.createElement("canvas");
+  const ctx = tile.getContext("2d", { willReadFrequently: true });
+  if (!ctx || !globalThis.crypto?.subtle) throw new Error("Image project storage unavailable");
+  const hash = async (bytes: Uint8Array<ArrayBuffer>) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
+  const digests = [await hash(new TextEncoder().encode(JSON.stringify([1, pathReference, width, height])))];
+  try {
+    for (let y = 0; y < height; y += 1024) {
+      for (let x = 0; x < width; x += 1024) {
+        const w = Math.min(1024, width - x), h = Math.min(1024, height - y);
+        tile.width = w; tile.height = h;
+        ctx.drawImage(image, x, y, w, h, 0, 0, w, h);
+        digests.push(await hash(new Uint8Array(ctx.getImageData(0, 0, w, h).data)));
+      }
+    }
+    return await hash(new TextEncoder().encode(digests.join("")));
+  } finally { tile.width = 0; tile.height = 0; }
+}

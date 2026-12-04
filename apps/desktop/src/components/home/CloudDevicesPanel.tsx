@@ -2,6 +2,8 @@
 import {useEffect,useState} from "react";
 import {listCloudDevices,revokeCloudDevice,type CloudDevice} from "../../lib/cloudDevices";
 import type {Language} from "../../lib/i18n";
+import {cloudAccountProfile,cloudSecurityChange,validCloudPassword,validMfaCode} from "../../lib/cloudAccount";
+import {cloudSecurityCopy} from "../../lib/cloudSecurityCopy";
 type Copy=readonly [string,string,string,string,string,string,string,string,string];
 const labels:Record<Language,Copy>={
  en:["Device sessions","Load devices","Current device","Signed in","Expires","Revoke access","Confirm revocation","No active devices","Revocation confirmed"],
@@ -17,22 +19,37 @@ const labels:Record<Language,Copy>={
  sk:["Relácie zariadení","Načítať zariadenia","Aktuálne zariadenie","Prihlásené","Vyprší","Zrušiť prístup","Potvrdiť zrušenie","Žiadne aktívne zariadenia","Zrušenie potvrdené"],
  sl:["Seje naprav","Naloži naprave","Trenutna naprava","Prijava","Poteče","Prekliči dostop","Potrdi preklic","Ni aktivnih naprav","Preklic potrjen"]
 };
-type Props={language:Language;disabled:boolean;token:string;deviceSession:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;report:(message:string)=>void};
-export default function CloudDevicesPanel({language,disabled,token,deviceSession,execute,report}:Props){
+type Props={language:Language;disabled:boolean;token:string;accountId:string;deviceSession:boolean;execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;report:(message:string)=>void};
+export default function CloudDevicesPanel({language,disabled,token,accountId,deviceSession,execute,report}:Props){
  const [title,load,current,created,expires,revoke,confirm,empty,done]=labels[language];
  const [items,setItems]=useState<CloudDevice[]|null>(null),[pending,setPending]=useState("");
- useEffect(()=>{setItems(null);setPending("");},[token,deviceSession]);
+ const [password,setPassword]=useState(""),[factor,setFactor]=useState(""),[mfaEnabled,setMfaEnabled]=useState<boolean|null>(null);
+ const [, ,passwordLabel,,factorLabel,,,,,,,,,,,,cancel]=cloudSecurityCopy[language];
+ useEffect(()=>{setItems(null);setPending("");setPassword("");setFactor("");setMfaEnabled(null);},[token,deviceSession]);
  const button="snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
  const date=(seconds:number)=>new Date(seconds*1000).toLocaleString(language);
  return <details className="mt-2 rounded-lg border border-border p-2">
   <summary className="cursor-pointer font-medium">{title}</summary>
   <button type="button" className={button+" mt-2"} disabled={disabled} onClick={()=>void execute(async signal=>{
-    setPending("");setItems(null);setItems(await listCloudDevices(token,deviceSession,signal));
+    setPending("");setItems(null);setPassword("");setFactor("");setMfaEnabled(null);
+    if(deviceSession)setMfaEnabled((await cloudAccountProfile(token,accountId,signal)).mfaEnabled);
+    setItems(await listCloudDevices(token,deviceSession,signal));
   })}>{load}</button>
   {items?.length===0&&<p className="mt-2 text-xs text-muted">{empty}</p>}
   {items?.map(item=><div key={item.id} className="mt-2 rounded-lg border border-border p-2 text-xs">
     <p className="break-all font-medium">{item.id}{item.current?" · "+current:""}</p>
     <p>{created}: {date(item.created)}</p><p>{expires}: {date(item.expires)}</p>
+    {deviceSession&&!item.current&&mfaEnabled!==null&&<div className="mt-2 space-y-2">
+      {pending===item.id?<form className="space-y-2" onSubmit={event=>{event.preventDefault();void execute(async signal=>{
+        const secret=password,mfa=factor.trim();setPassword("");setFactor("");
+        await cloudSecurityChange("device_session_revoke",token,{password:secret,mfa,id:item.id},signal);
+        setPending("");report(done);setItems(await listCloudDevices(token,true,signal));
+      });}}>
+      <label className="block">{passwordLabel}<input className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2" type="password" autoComplete="current-password" maxLength={72} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+      {mfaEnabled&&<label className="block">{factorLabel}<input className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2" type="password" autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={disabled||!validCloudPassword(password)||mfaEnabled&&!validMfaCode(factor.trim())}>{confirm}</button><button type="button" className={button} onClick={()=>{setPending("");setPassword("");setFactor("");}}>{cancel}</button></div>
+      </form>:<button type="button" className={button} disabled={disabled} onClick={()=>{setPending(item.id);setPassword("");setFactor("");}}>{revoke}</button>}
+    </div>}
     {!deviceSession&&<div className="mt-2 flex flex-wrap gap-2">
       {pending===item.id?<button type="button" className={button} disabled={disabled} onClick={()=>void execute(async signal=>{
         setPending("");setItems(null);await revokeCloudDevice(token,item.id,signal);report(done);setItems(await listCloudDevices(token,false,signal));

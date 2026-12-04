@@ -106,6 +106,10 @@ impl LinuxMp4 {
         })
     }
 
+    pub(super) fn output_size(&self) -> std::io::Result<u64> {
+        self.file.metadata().map(|metadata| metadata.len())
+    }
+
     pub(super) fn write(&mut self, bgra: &[u8], pts: i64, duration: i64) -> Result<(), String> {
         let timestamp = u64::try_from(pts).ok().and_then(|v| v.checked_mul(100));
         let duration = u64::try_from(duration)

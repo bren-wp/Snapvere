@@ -13,6 +13,7 @@ require __DIR__.'/password_reset.php';
 require __DIR__.'/registration.php';
 require __DIR__.'/trash.php';
 require __DIR__.'/mfa.php';
+require __DIR__.'/email_identity.php';
 cloud_headers();
 if (!cloud_tls()) cloud_reply(403, ['error'=>'HTTPS required']);
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -35,6 +36,13 @@ try {
     $id = $_GET['id'] ?? '';
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     if (!is_string($action) || !is_string($id)) cloud_reply(400, ['error'=>'Invalid request']);
+    if (in_array($action,['identity_verify','registration_finish','email_registration_finish','device_email_change_start','device_email_change_finish'],true) && $method==='POST')
+        $identityIndexLock=cloud_email_index_lock($root);
+    if (in_array($action,['email_device_login','email_device_mfa'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_device_login') cloud_email_device_login($root);
+        cloud_email_device_mfa($root);
+    }
     if ($action==='recover') {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_recover($root);
@@ -43,10 +51,23 @@ try {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         cloud_identity_login($root,$action==='device_login');
     }
+    if (in_array($action,['email_password_reset_request','email_password_reset_finish','email_password_reset_mfa'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_password_reset_request') cloud_password_reset_request($root,true);
+        if ($action==='email_password_reset_finish') cloud_password_reset_finish($root,true);
+        cloud_password_reset_mfa($root);
+    }
     if (in_array($action,['password_reset_request','password_reset_finish'],true)) {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($action==='password_reset_request') cloud_password_reset_request($root);
         cloud_password_reset_finish($root);
+    }
+    if ($action==='registration_policy' && $method==='POST')
+        cloud_reply(200,cloud_registration_policy_required($root));
+    if (in_array($action,['email_registration_start','email_registration_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($action==='email_registration_start') cloud_registration_start_modern($root);
+        cloud_registration_finish($root,true);
     }
     if ($action==='registration_status' && $method==='GET')
         cloud_reply(200,['available'=>cloud_registration_quota()!==null]);
@@ -64,7 +85,64 @@ try {
     if ($action === 'activate' && $method === 'POST') cloud_activate($root, $auth, $access);
     if ($access['kind'] !== 'active') cloud_reply(401, ['error'=>'Account activation required']);
     $current=cloud_session_current($access,$auth);
-    if ($current!==null && !in_array($action,['account','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
+    if (in_array($action,['device_recovery_setup','device_mfa_begin','device_mfa_confirm','device_mfa_disable','device_mfa_regenerate','device_session_revoke'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        cloud_device_security($root,$auth,$access,$current,$action);
+    }
+    // A device bearer alone cannot access invoices or create a payment session.
+    // Proof is checked and any one-time MFA factor consumed under the account
+    // lock before contacting Stripe; no elevation token is issued.
+    if (in_array($action,['device_billing_status','device_billing_refresh','device_billing_checkout','device_billing_portal'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        $body=cloud_identity_body();
+        $access=cloud_mfa_budget($directory,$access);
+        if (!cloud_mfa_password($access,$body['password'] ?? null)
+            ||($next=cloud_mfa_factor($auth['account'],$access,$body['mfa'] ?? null,time()))===null)
+            cloud_reply(401,['error'=>'Security authorization failed']);
+        unset($next['mfaBudget'],$next['kind']);
+        cloud_write_access($directory,$next);
+        $billing=cloud_billing_config();
+        if ($action!=='device_billing_status') {
+            if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
+            if ($action==='device_billing_checkout') {
+                $plan=$body['plan'] ?? '';
+                if (!is_string($plan)||($plan!==''&&!preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/D',$plan))) cloud_reply(400,['error'=>'Invalid storage plan']);
+                cloud_billing_checkout($billing,$auth,$plan);
+            }
+            if ($action==='device_billing_portal') cloud_billing_portal($billing,$auth);
+            $next=cloud_billing_reconcile($billing,$directory,$auth['account'],$next);
+        }
+        cloud_reply(200,[
+            'account'=>$auth['account'],'deviceSession'=>true,'quota'=>$next['quota'],'expires'=>$next['expires'],
+            'uploadAllowed'=>cloud_upload_allowed($next),'billingAvailable'=>$billing!==null,
+            'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next),
+            'billingMode'=>$billing===null?null:($billing['live']?'live':'test'),
+            'billingPlans'=>$billing===null?[]:cloud_billing_public_plans($billing)
+        ]);
+    }
+    if (in_array($action,['device_email_change_start','device_email_change_finish'],true)) {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        cloud_device_email_change($root,$auth,$access,$current,$action==='device_email_change_finish');
+    }
+    if ($action==='device_profile_update') {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        $body=cloud_identity_body();
+        $name=$body['displayName'] ?? null;
+        if (!cloud_display_name($name)) cloud_reply(400,['error'=>'Invalid display name']);
+        $access=cloud_mfa_budget($directory,$access);
+        if (!cloud_mfa_password($access,$body['password'] ?? null)
+            ||($next=cloud_mfa_factor($auth['account'],$access,$body['mfa'] ?? null,time()))===null)
+            cloud_reply(401,['error'=>'Security authorization failed']);
+        if ($name==='') unset($next['displayName']);
+        else $next['displayName']=$name;
+        unset($next['mfaBudget'],$next['kind']);
+        cloud_write_access($directory,$next);
+        cloud_reply(200,['updated'=>true]);
+    }
+    if ($current!==null && !in_array($action,['account','account_profile','list','download','upload','sync_begin','sync_chunk','sync_finish','sync_abort','link_create','link_revoke','session_list','session_logout'],true))
         cloud_reply(403,['error'=>'Primary account access required']);
     if ($action==='session_list' && $method==='GET') cloud_session_list($access,$current);
     if ($action==='session_logout' && $method==='POST') {
@@ -86,6 +164,31 @@ try {
         cloud_reply(200,['updated'=>true]);
     }
     $quota = $access['quota'];
+    if ($action === 'account_profile' && $method === 'GET') {
+        // Explicit read-only projection of the caller's own account. Never
+        // return password hashes, bearer hashes, MFA secrets or recovery codes.
+        $identity=$access['identity'] ?? null;
+        $consent=$access['registrationConsent'] ?? null;
+        $displayName=$access['displayName'] ?? '';
+        if (!cloud_display_name($displayName)) throw new RuntimeException('Invalid display name');
+        if ($identity!==null && (!is_array($identity)||!cloud_identity_mailbox($identity['email'] ?? null)
+            ||!is_int($identity['verifiedAt'] ?? null)||$identity['verifiedAt']<1))
+            throw new RuntimeException('Invalid verified identity');
+        if ($consent!==null && (!is_array($consent)||!is_string($consent['version'] ?? null)
+            ||!preg_match('/\A[A-Za-z0-9._-]{1,64}\z/D',$consent['version'])
+            ||!is_string($consent['digest'] ?? null)||!preg_match('/\A[0-9a-f]{64}\z/D',$consent['digest'])
+            ||!is_int($consent['acceptedAt'] ?? null)||$consent['acceptedAt']<1))
+            throw new RuntimeException('Invalid consent record');
+        cloud_reply(200,[
+            'account'=>$auth['account'],
+            'deviceSession'=>$current!==null,'sessionExpires'=>$current['expires'] ?? null,
+            'email'=>$identity['email'] ?? null,'emailVerifiedAt'=>$identity['verifiedAt'] ?? null,'displayName'=>$displayName,
+            'quota'=>$quota,'used'=>cloud_usage($directory),'uploadAllowed'=>cloud_upload_allowed($access),
+            'hasSubscription'=>isset($access['billing']['subscription']),
+            'mfaEnabled'=>cloud_mfa_record($access)!==null,'recoveryEnabled'=>cloud_recovery_hash($access)!==null,
+            'consent'=>$consent===null ? null : ['version'=>$consent['version'],'acceptedAt'=>$consent['acceptedAt']]
+        ]);
+    }
     if ($action === 'account' && $method === 'GET') cloud_reply(200, [
         'account'=>$auth['account'], 'quota'=>$quota, 'expires'=>$access['expires'],
         'uploadAllowed'=>cloud_upload_allowed($access),

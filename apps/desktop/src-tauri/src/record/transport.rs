@@ -153,6 +153,14 @@ pub(super) enum Encoder {
 }
 
 impl Encoder {
+    pub(super) fn output_size(&self, path: &std::path::Path) -> std::io::Result<u64> {
+        match self {
+            #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+            Encoder::LinuxMp4(encoder) => encoder.output_size(),
+            _ => std::fs::metadata(path).map(|metadata| metadata.len()),
+        }
+    }
+
     pub(super) fn preview_pts_100ns(&self, frame_id: u64, input_pts: u64) -> u64 {
         #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
         let _ = input_pts;

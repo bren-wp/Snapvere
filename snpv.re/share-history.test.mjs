@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const source=readFileSync(new URL("./share-history.js",import.meta.url),"utf8");
+const store=new Map();
+const api=vm.runInNewContext(source+"\nshareHistory",{URL,Date,sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+const entry=(i=0)=>({url:"https://snpv.re/l/"+String(i).padStart(22,"A"),revocation:"R".repeat(43),expiresAt:Date.now()+3600000});
+test("receipts are validated, capped, deduplicated and removable",()=>{api.clear();for(let i=0;i<24;i++)assert.equal(api.remember(entry(i)),true);assert.equal(api.read().length,20);api.remember(entry(23));assert.equal(api.read().length,20);api.remove(entry(23).url);assert.equal(api.read().length,19);assert.equal(api.clean([{...entry(),expiresAt:1},{...entry(),url:"https://evil.example/l/abc"},{...entry(),revocation:"invalid"}]).length,0);api.clear();assert.equal(api.read().length,0);});
+test("storage failure is nonfatal",()=>{const blocked=vm.runInNewContext(source+"\nshareHistory",{URL,Date,sessionStorage:{getItem(){throw Error()},setItem(){throw Error()},removeItem(){throw Error()}}});assert.equal(blocked.read().length,0);assert.equal(blocked.remember(entry()),false);assert.equal(blocked.clear(),false);});

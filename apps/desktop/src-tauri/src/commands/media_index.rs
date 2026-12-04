@@ -7,28 +7,40 @@ use std::sync::Mutex;
 
 // A continuation is valid only for the next page actually issued by this
 // process. A restarted scan invalidates an abandoned continuation.
-static NEXT_PAGE: Mutex<Option<(String, String)>> = Mutex::new(None);
+struct ScanProgress {
+    cursor: MediaIndexCursor,
+    total: u64,
+    processed: u64,
+}
+
+static NEXT_PAGE: Mutex<Option<ScanProgress>> = Mutex::new(None);
 
 fn begin_page(
-    expected: &mut Option<(String, String)>,
+    expected: &mut Option<ScanProgress>,
     cursor: Option<&MediaIndexCursor>,
     revision: &str,
-) -> Result<String, String> {
+    count: impl FnOnce() -> Result<u64, String>,
+) -> Result<ScanProgress, String> {
     let Some(cursor) = cursor else {
         *expected = None;
-        return Ok(String::new());
+        return Ok(ScanProgress {
+            cursor: MediaIndexCursor {
+                after_id: String::new(),
+                revision: revision.to_owned(),
+                scan_id: Uuid::new_v4().to_string(),
+            },
+            total: count()?,
+            processed: 0,
+        });
     };
     if cursor.revision != revision
         || !expected
             .as_ref()
-            .is_some_and(|(issued_revision, issued_id)| {
-                issued_revision == revision && issued_id == &cursor.after_id
-            })
+            .is_some_and(|progress| &progress.cursor == cursor)
     {
         return Err("Invalid or outdated index continuation; restart indexing".into());
     }
-    *expected = None;
-    Ok(cursor.after_id.clone())
+    expected.take().ok_or("Index continuation unavailable".into())
 }
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
@@ -67,16 +79,18 @@ pub(super) fn scan(
     let _guard = image_export::SaveAsGuard::acquire()?;
     let mut expected = NEXT_PAGE.lock().map_err(estr)?;
     let state = app.state::<AppState>();
-    let (revision, total, processed, items) = {
+    let (mut progress, items) = {
         let db = lock(&state.db);
         let revision = db.gallery_revision().map_err(estr)?.to_string();
-        let after = begin_page(&mut expected, cursor.as_ref(), &revision)?;
-        let (total, processed, items) = db.index_page(&after).map_err(estr)?;
-        (revision, total, processed, items)
+        let progress = begin_page(&mut expected, cursor.as_ref(), &revision, || {
+            db.index_total().map_err(estr)
+        })?;
+        let items = db.index_page(&progress.cursor.after_id).map_err(estr)?;
+        (progress, items)
     };
     let mut result = MediaIndexPage {
-        total,
-        processed,
+        total: progress.total,
+        processed: progress.processed,
         observed: 0,
         visual: 0,
         visual_unavailable: 0,
@@ -118,13 +132,17 @@ pub(super) fn scan(
         after = Some(shot.id);
     }
     let db = lock(&state.db);
-    if db.gallery_revision().map_err(estr)?.to_string() != revision {
+    if db.gallery_revision().map_err(estr)?.to_string() != progress.cursor.revision {
         return Err("Gallery changed; restart indexing".into());
     }
-    if result.processed < total {
-        let after_id = after.ok_or("Index made no progress")?;
-        *expected = Some((revision.clone(), after_id.clone()));
-        result.next = Some(MediaIndexCursor { after_id, revision });
+    if result.processed > progress.total {
+        return Err("Invalid index progress; restart indexing".into());
+    }
+    if result.processed < progress.total {
+        progress.cursor.after_id = after.ok_or("Index made no progress")?;
+        progress.processed = result.processed;
+        result.next = Some(progress.cursor.clone());
+        *expected = Some(progress);
     } else {
         let (groups, files) = db.observed_duplicate_groups().map_err(estr)?;
         result.candidate_groups = Some(groups);
@@ -140,23 +158,31 @@ mod tests {
     #[test]
     fn continuation_cannot_skip_replay_or_cross_gallery_revisions() {
         let mut expected = None;
-        let mut cursor = MediaIndexCursor {
-            after_id: "last".into(),
-            revision: "5".into(),
-        };
-        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
-        assert_eq!(begin_page(&mut expected, None, "5").unwrap(), "");
-        expected = Some(("5".into(), "first".into()));
-        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
-        cursor.after_id = "first".into();
-        assert!(begin_page(&mut expected, Some(&cursor), "6").is_err());
-        assert_eq!(
-            begin_page(&mut expected, Some(&cursor), "5").unwrap(),
-            "first"
-        );
-        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
-        expected = Some(("5".into(), "first".into()));
-        assert_eq!(begin_page(&mut expected, None, "5").unwrap(), "");
-        assert!(begin_page(&mut expected, Some(&cursor), "5").is_err());
+        let mut first = begin_page(&mut expected, None, "5", || Ok(70)).unwrap();
+        assert_eq!(first.total, 70);
+        assert_eq!(first.processed, 0);
+        first.cursor.after_id = "first".into();
+        first.processed = 32;
+        let cursor = first.cursor.clone();
+        let mut wrong = cursor.clone();
+        wrong.after_id = "last".into();
+        let no_count = || panic!("Continuation must not recount the library");
+        assert!(begin_page(&mut expected, Some(&cursor), "5", no_count).is_err());
+        expected = Some(first);
+        assert!(begin_page(&mut expected, Some(&wrong), "5", no_count).is_err());
+        assert!(begin_page(&mut expected, Some(&cursor), "6", no_count).is_err());
+        let next = begin_page(&mut expected, Some(&cursor), "5", no_count).unwrap();
+        assert_eq!(next.processed, 32);
+        assert_eq!(next.total, 70);
+        assert!(begin_page(&mut expected, Some(&cursor), "5", no_count).is_err());
+
+        let mut restarted = begin_page(&mut expected, None, "5", || Ok(70)).unwrap();
+        assert_ne!(restarted.cursor.scan_id, cursor.scan_id);
+        restarted.cursor.after_id = cursor.after_id.clone();
+        restarted.processed = 32;
+        let new_cursor = restarted.cursor.clone();
+        expected = Some(restarted);
+        assert!(begin_page(&mut expected, Some(&cursor), "5", no_count).is_err());
+        assert!(begin_page(&mut expected, Some(&new_cursor), "5", no_count).is_ok());
     }
 }

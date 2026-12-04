@@ -8,6 +8,8 @@
 //! Glavna dretva vidi samo atomike u `Ctl` (faza, brojači) i dvije zastavice
 //! (stop/cancel), pa UI nikad ne čeka enkoder.
 
+mod disk;
+
 #[cfg(windows)]
 mod audio;
 #[cfg(windows)]
@@ -715,6 +717,7 @@ fn recording_completion(
 /// Rezultat snimanja koji ide u `finish_session`.
 struct Recorded {
     cancelled: bool,
+    stopped_for_disk: bool,
     width: u32,
     height: u32,
     /// Prvi frame (RGBA) — izvor za thumbnail u galeriji.
@@ -825,6 +828,7 @@ fn finish_session(
         screenshot: Option<Screenshot>,
         error: Option<String>,
         cancelled: bool,
+        stopped_for_disk: bool,
     }
 
     let owned = ctl.output_owned.load(Ordering::Acquire);
@@ -839,6 +843,7 @@ fn finish_session(
                 screenshot: None,
                 error: Some(e),
                 cancelled: false,
+                stopped_for_disk: false,
             }
         }
         Ok(rec) if rec.cancelled => {
@@ -851,6 +856,7 @@ fn finish_session(
                 screenshot: None,
                 error: None,
                 cancelled: true,
+                stopped_for_disk: false,
             }
         }
         Ok(rec) => {
@@ -864,6 +870,7 @@ fn finish_session(
                     screenshot: None,
                     error: Some("Recording contains no frames.".into()),
                     cancelled: false,
+                    stopped_for_disk: false,
                 }
             } else {
                 match crate::commands::register_media(
@@ -886,6 +893,7 @@ fn finish_session(
                             screenshot: Some(shot),
                             error: None,
                             cancelled: false,
+                            stopped_for_disk: rec.stopped_for_disk,
                         }
                     }
                     Err(e) => Done {
@@ -893,6 +901,7 @@ fn finish_session(
                         screenshot: None,
                         error: Some(e),
                         cancelled: false,
+                        stopped_for_disk: false,
                     },
                 }
             }

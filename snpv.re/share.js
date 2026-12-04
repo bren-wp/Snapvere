@@ -48,14 +48,15 @@ if(shortPath){
   }catch{shortStatus.textContent="This short link is invalid, expired or no longer available.";}
  })();
 }
+function normalizeDestination(value){const input=value.trim();return /^[a-z][a-z0-9+.-]*:/i.test(input)?input:"https://"+input;}
 shortForm.addEventListener("submit",async e=>{
  e.preventDefault();const button=shortForm.querySelector("button");button.disabled=true;
  try{
-  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:document.getElementById("destination").value,ttl:Number(document.getElementById("short-ttl").value)})});
+  const response=await requestLink("/api/v1/links",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:normalizeDestination(document.getElementById("destination").value),ttl:Number(document.getElementById("short-ttl").value)})});
   if(!response.ok)throw Error(response.status===429?"Hourly limit reached. Try again later.":"Enter a valid public HTTP or HTTPS URL.");
   const receipt=await response.json(),url=new URL(receipt.url);
   if(url.origin!=="https://snpv.re"||!/^\/l\/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(url.pathname)||!tokenRE.test(receipt.revocation)||!Number.isSafeInteger(receipt.expiresAt))throw Error("Could not create link.");
-  shortReceipt=receipt;shortUrl.href=url.href;shortUrl.textContent=url.href;shortResult.hidden=false;
+  shortReceipt=receipt;if(rememberLinks.checked){const saved=shareHistory.remember(receipt);renderHistory();if(!saved)shortStatus.textContent="Link created, but browser history is unavailable.";}shortUrl.href=url.href;shortUrl.textContent=url.href;shortResult.hidden=false;
   document.getElementById("short-expiry").textContent="Available until "+new Date(receipt.expiresAt).toLocaleString();
   shortStatus.textContent="Link created. Keep the private revoke code separately if you want to revoke it later.";
  }catch(error){shortStatus.textContent=error.message;}finally{button.disabled=false;}
@@ -69,7 +70,7 @@ document.getElementById("short-revoke").addEventListener("click",async()=>{
  try{
   const id=new URL(shortReceipt.url).pathname.slice(3);
   const response=await requestLink("/api/v1/links/"+id,{method:"DELETE",headers:{Authorization:"Bearer "+shortReceipt.revocation}});
-  if(!response.ok)throw Error();shortReceipt=null;shortResult.hidden=true;shortStatus.textContent="Link revoked.";
+  if(!response.ok)throw Error();shareHistory.remove(shortReceipt.url);renderHistory();shortReceipt=null;shortResult.hidden=true;shortStatus.textContent="Link revoked.";
  }catch{shortStatus.textContent="Could not revoke link. Try again.";}
 });
 
@@ -88,6 +89,30 @@ manageForm.addEventListener("submit",async e=>{
   button.disabled=true;
   const response=await requestLink(link.endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+secret}});
   if(response.status!==204)throw Error(response.status===404?"Link unavailable or revoke code incorrect.":"Could not revoke link. Try again.");
-  code.value="";manageStatus.textContent="Link revoked.";
+  shareHistory.remove("https://snpv.re"+link.path);renderHistory();code.value="";manageStatus.textContent="Link revoked.";
  }catch(error){manageStatus.textContent=error.message;}finally{button.disabled=false;}
 });
+
+const rememberLinks=document.getElementById("remember-links"),historyCard=document.getElementById("history-card"),historyItems=document.getElementById("history-items");
+function renderHistory(){
+ if(location.pathname!=="/"){historyCard.hidden=true;return;}
+ const rows=shareHistory.read();
+ historyItems.replaceChildren();historyCard.hidden=!rememberLinks.checked&&rows.length===0;
+ if(!rows.length){const p=document.createElement("p");p.textContent="No active links saved in this tab.";historyItems.append(p);}
+ for(const receipt of rows){
+  const row=document.createElement("article");row.className="history-row";
+  const link=document.createElement("a");link.href=receipt.url;link.textContent=receipt.url;link.rel="noreferrer";
+  const date=document.createElement("small");date.textContent="Expires "+new Date(receipt.expiresAt).toLocaleString();
+  const copy=document.createElement("button");copy.type="button";copy.className="btn btn--ghost";copy.textContent="Copy";
+  copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(receipt.url);shortStatus.textContent="Link copied.";}catch{shortStatus.textContent="Select the link and copy it manually.";}});
+  const revoke=document.createElement("button");revoke.type="button";revoke.className="btn btn--ghost";revoke.textContent="Revoke";
+  revoke.addEventListener("click",async()=>{if(!confirm("Revoke this link?"))return;revoke.disabled=true;try{const result=await requestLink(linkIdentity(receipt.url).endpoint,{method:"DELETE",headers:{Authorization:"Bearer "+receipt.revocation}});if(result.status!==204)throw Error();shareHistory.remove(receipt.url);if(shortReceipt?.url===receipt.url){shortReceipt=null;shortResult.hidden=true;}renderHistory();shortStatus.textContent="Link revoked.";}catch{shortStatus.textContent="Could not revoke link. It may have expired or already been revoked.";}finally{revoke.disabled=false;}});
+  row.append(link,date,copy,revoke);historyItems.append(row);
+ }
+}
+if(location.pathname==="/"){
+ rememberLinks.checked=shareHistory.read().length>0;
+ rememberLinks.addEventListener("change",()=>{if(!rememberLinks.checked&&!shareHistory.clear())shortStatus.textContent="Browser history could not be cleared.";renderHistory();});
+ document.getElementById("history-clear").addEventListener("click",()=>{if(shareHistory.clear()){rememberLinks.checked=false;renderHistory();shortStatus.textContent="Tab history cleared. Links are still valid until revoked or expired.";}else shortStatus.textContent="Browser history could not be cleared.";});
+ renderHistory();
+}

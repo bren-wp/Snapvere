@@ -14,6 +14,9 @@ on:
       - 'site/styles.css'
       - 'site/favicon.svg'
       - 'site/config.js'
+      - 'deploy/**'
+      - 'snpv.re/**'
+      - 'tools/test_web_responsive.py'
   workflow_dispatch:
 # Only the newest commit needs screenshot previews. Rapid UI changes must not
 # leave dozens of stale, queued screenshot jobs consuming CI runner capacity.
@@ -85,6 +88,15 @@ jobs:
         with:
           name: Snapvere-Live-Site-Comparison
           path: docs/visual-audit/
+          if-no-files-found: warn
+      - name: Check responsive public web templates
+        run: python tools/test_web_responsive.py
+      - name: Upload responsive evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-Web-Responsive-Audit
+          path: docs/web-visual-audit/
           if-no-files-found: warn
       - name: Upload screenshot previews
         uses: actions/upload-artifact@v4
