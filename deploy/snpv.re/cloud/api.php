@@ -105,14 +105,20 @@ try {
         $billing=cloud_billing_config();
         if ($action!=='device_billing_status') {
             if ($billing===null) cloud_reply(503,['error'=>'Billing unavailable']);
-            if ($action==='device_billing_checkout') cloud_billing_checkout($billing,$auth);
+            if ($action==='device_billing_checkout') {
+                $plan=$body['plan'] ?? '';
+                if (!is_string($plan)||($plan!==''&&!preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/D',$plan))) cloud_reply(400,['error'=>'Invalid storage plan']);
+                cloud_billing_checkout($billing,$auth,$plan);
+            }
             if ($action==='device_billing_portal') cloud_billing_portal($billing,$auth);
             $next=cloud_billing_reconcile($billing,$directory,$auth['account'],$next);
         }
         cloud_reply(200,[
             'account'=>$auth['account'],'deviceSession'=>true,'quota'=>$next['quota'],'expires'=>$next['expires'],
             'uploadAllowed'=>cloud_upload_allowed($next),'billingAvailable'=>$billing!==null,
-            'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next)
+            'hasSubscription'=>isset($next['billing']['subscription']),'billingSummary'=>cloud_billing_summary($next),
+            'billingMode'=>$billing===null?null:($billing['live']?'live':'test'),
+            'billingPlans'=>$billing===null?[]:cloud_billing_public_plans($billing)
         ]);
     }
     if (in_array($action,['device_email_change_start','device_email_change_finish'],true)) {

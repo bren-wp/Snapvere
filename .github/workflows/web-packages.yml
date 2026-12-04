@@ -62,6 +62,8 @@ jobs:
           python tools/test_update_site.py
           python tools/check_website.py
           node --check deploy/snpv.re/cloud/register.js
+          node --check deploy/snpv.re/cloud/forgot.js
+          node --test tools/test_web_recovery_ui.mjs
           node --check deploy/snpv.re/cloud/cloud.js
           node --check snpv.re/share.js
           unzip -t web-packages/snapvere.com-English.zip
