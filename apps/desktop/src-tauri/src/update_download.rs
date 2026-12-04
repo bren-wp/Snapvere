@@ -383,8 +383,7 @@ mod tests {
         let target = dir.path().join("copy.png");
         let bytes = b"private fixture";
         let digest = format!("{:x}", Sha256::digest(bytes));
-        let download =
-            Download::new_validated(&target, "copy.png", bytes.len() as u64, &digest)?;
+        let download = Download::new_validated(&target, "copy.png", bytes.len() as u64, &digest)?;
         let token = download.token.clone();
         let slot = Mutex::new(Some(download));
         write_in(&slot, &token, 0, &STANDARD.encode(bytes))?;

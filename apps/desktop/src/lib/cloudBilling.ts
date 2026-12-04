@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 const endpoint="https://snpv.re/cloud/api.php";
 type Action="account"|"billing_refresh"|"billing_checkout"|"billing_portal"|"device_billing_status"|"device_billing_refresh"|"device_billing_checkout"|"device_billing_portal";
-import {validCloudPassword,validMfaCode} from "./cloudAccount";
+import {validCloudPassword,validMfaCode} from "./cloudAccount.ts";
 export type BillingProof={password:string;mfa:string};
 const states=["incomplete","incomplete_expired","trialing","active","past_due","canceled","unpaid","paused"] as const;
 const invoiceStates=["draft","open","paid","uncollectible","void"] as const;

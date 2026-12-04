@@ -183,9 +183,8 @@ mod keyring {
         let mut bytes = secret.into_bytes();
         bytes.push(0);
         // SAFETY: both C strings are NUL-terminated and live through the call.
-        let stored = unsafe {
-            snapvere_cloud_keyring_store(record.as_ptr(), bytes.as_ptr().cast()) == 1
-        };
+        let stored =
+            unsafe { snapvere_cloud_keyring_store(record.as_ptr(), bytes.as_ptr().cast()) == 1 };
         clear(&mut bytes);
         if !stored {
             return Err("System credential storage unavailable".into());

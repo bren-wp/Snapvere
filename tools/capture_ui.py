@@ -327,7 +327,8 @@ with sync_playwright() as p:
     assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN") == [{"monitorId": 22, "allMonitorIds": None}]
     display_button.click()
     chooser.get_by_role("button", name="All displays", exact=True).click()
-    displays.wait_for_function("window.__SNAPVERE_TEST_FULLSCREEN?.length === 2")
+    # Function predicate avoids Playwright eval of a string under strict CSP.
+    displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 2")
     assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")[1] == {"monitorId": None, "allMonitorIds": [11, 22]}
     displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
