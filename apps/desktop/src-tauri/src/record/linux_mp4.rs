@@ -56,7 +56,7 @@ impl LinuxMp4 {
         {
             return Err("Linux MP4 requires even dimensions from 16×16 to 3840×2160".into());
         }
-        if !(5..=60).contains(&fps) {
+        if !(5..=super::MAX_MP4_FPS).contains(&fps) {
             return Err("Invalid Linux MP4 frame rate".into());
         }
         let parent = path.parent().ok_or("Missing recording directory")?;

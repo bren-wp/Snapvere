@@ -312,7 +312,10 @@ pub(super) fn run(
         let work_started = Instant::now();
         // Timeout ~0: tempo diktira sleep iznad, ne čekanje na novi frame. Ako se ekran
         // nije promijenio, DXGI vrati zadnji poznati frame — točno što želimo.
-        let full = match source.grab(2) {
+        // At high target rates the old 2 ms wait consumes most of a slot.
+        // Never block waiting for a refresh when the budget is below 5 ms.
+        let capture_wait_ms = if fps > 200 { 0 } else { 2 };
+        let full = match source.grab(capture_wait_ms) {
             Ok(f) => f,
             Err(e) => {
                 let error = format!("snimanje: greška pri hvatanju framea — {e}");

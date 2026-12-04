@@ -1,0 +1,8 @@
+# Snapvere by Brendigo — High-frame-rate target increment
+
+
+## High-frame-rate recording increment — PR #82
+
+MP4 target cadence now supports 15/24/30/50/60/90/120/144/165/180/240/300/360/480 FPS through Settings, saved profiles, native preference normalization and recording scheduler. GIF native capture target is limited to 50 FPS (2 cs minimum); older higher GIF preferences normalize to 50. Experimental Linux MP4 encoder accepts the same bounded target range, but the distributed Linux GIF-only capability and platform restrictions are unchanged. Above 200 FPS, capture uses nonblocking grab rather than the previous 2 ms wait. Existing missed-slot accounting, no burst catch-up, monotonic timestamps, mask composition, output ownership and no-clobber publication remain intact. Requested FPS is not actual unique frame throughput; DXGI may reuse a previous desktop image. No encoder capability or 240/480 FPS physical acceptance claim, no high-frequency still-image burst engine, no frame interpolation. Rust and JS regression coverage added; exact native builds and independent output benchmarks pending. Main v1.0.9 release revision untouched.
+
+Physical acceptance must measure source refresh, unique acquired frames, scheduled missed slots, encoder-accepted frames, independently decoded output frames, elapsed duration and A/V sync. Test 60/120/144/165/240/360/480 FPS at representative 720p/1080p and suitable hardware, never infer capability from selected nominal rate. At 480 FPS the frame budget is approximately 2.083 ms. Burst image capture needs separate bounded, journaled storage and cancel acceptance; single-shot capture has no FPS setting.

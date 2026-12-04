@@ -43,3 +43,12 @@ test("Pro messages are translated in all twelve locales", () => {
     for(const key of keys)assert.ok(copy[key].trim(),locale.code+" "+key);
   }
 });
+
+test("high rate MP4 profiles preserve requested cadence and safe GIF conversion", () => {
+  const base = presetProfile("smooth");
+  for (const fps of [120, 240, 360, 480]) {
+    assert.equal(safeProfile({...base, recordFps:fps}).recordFps, fps);
+    assert.equal(safeProfile({...base, recordFps:fps}, true).recordFps, 50);
+  }
+  assert.equal(safeProfile({...base, recordFps:481}), null);
+});

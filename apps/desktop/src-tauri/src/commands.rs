@@ -1816,7 +1816,7 @@ fn start_recording_inner(
 /// Clamp before narrowing: a corrupt u64 setting must never wrap to a
 /// misleading small frame rate on Windows or Linux.
 fn normalize_record_fps(raw: u64) -> u32 {
-    raw.clamp(5, 60) as u32
+    raw.clamp(5, u64::from(record::MAX_MP4_FPS)) as u32
 }
 
 #[cfg(test)]
@@ -1825,7 +1825,9 @@ fn extreme_persisted_fps_never_wraps() {
     assert_eq!(normalize_record_fps(0), 5);
     assert_eq!(normalize_record_fps(24), 24);
     assert_eq!(normalize_record_fps(60), 60);
-    assert_eq!(normalize_record_fps(u64::MAX), 60);
+    assert_eq!(normalize_record_fps(240), 240);
+    assert_eq!(normalize_record_fps(480), 480);
+    assert_eq!(normalize_record_fps(u64::MAX), 480);
 }
 
 /// Opcije snimanja iz Settings store-a; svaka greška → razumni default.

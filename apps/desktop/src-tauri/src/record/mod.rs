@@ -279,6 +279,30 @@ pub fn status(app: &AppHandle) -> RecordStatus {
         .unwrap_or_else(RecordStatus::idle)
 }
 
+/// Requested MP4 cadence is a target, not a measured capture or encoder rate.
+pub(crate) const MAX_MP4_FPS: u32 = 480;
+const MAX_GIF_FPS: u32 = 50;
+
+fn effective_record_fps(format: RecordFormat, requested: u32) -> u32 {
+    let ceiling = match format {
+        RecordFormat::Gif => MAX_GIF_FPS,
+        RecordFormat::Mp4 => MAX_MP4_FPS,
+    };
+    requested.clamp(5, ceiling)
+}
+
+#[cfg(test)]
+#[test]
+fn frame_rate_targets_respect_format_limits() {
+    for rate in [60, 120, 144, 165, 240, 360, 480] {
+        assert_eq!(effective_record_fps(RecordFormat::Mp4, rate), rate);
+    }
+    assert_eq!(effective_record_fps(RecordFormat::Mp4, u32::MAX), 480);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 240), 50);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 24), 24);
+    assert_eq!(effective_record_fps(RecordFormat::Gif, 0), 5);
+}
+
 /// GIF cannot contain audio: reject incompatible options instead of silently
 /// returning an audio-less recording that was requested with audio enabled.
 fn validate_audio_options(opts: &RecordOptions) -> Result<(), String> {
@@ -324,7 +348,7 @@ pub fn start(
         return Err("Experimental Linux MP4 requires cursor capture to be disabled".into());
     }
 
-    let fps = opts.fps.clamp(5, 60);
+    let fps = effective_record_fps(opts.format, opts.fps);
     // Izlazne dimenzije moraju biti parne (NV12 uzorkuje kromu 2x2).
     let (ox, oy, ow, oh) = crop_rect(&target)?;
 
