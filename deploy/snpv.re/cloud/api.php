@@ -126,6 +126,11 @@ try {
         if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
         cloud_device_email_change($root,$auth,$access,$current,$action==='device_email_change_finish');
     }
+    if ($action==='device_password_change') {
+        if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
+        if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);
+        cloud_device_password_change($auth,$access);
+    }
     if ($action==='device_profile_update') {
         if ($method!=='POST') cloud_reply(405,['error'=>'Unsupported request']);
         if ($current===null||!isset($access['identity'])) cloud_reply(403,['error'=>'Verified device session required']);

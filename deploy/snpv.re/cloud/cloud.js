@@ -409,15 +409,15 @@ function changePage(prefix,direction){
  });
 }
 function clearWorkspace(){
- filePage=null;trashPage=null;el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
+ filePage=null;trashPage=null;el("file-search").value="";el("file-sort").value="name";el("file-count").textContent="";el("profile-details").textContent="";el("profile-edit").reset();el("profile-edit").hidden=true;el("password-change").reset();el("password-change").hidden=true;el("quota").textContent="";el("account-status").textContent="";el("quota-progress").value=0;
 }
 async function refreshProfile(){
- el("profile-edit").hidden=true;el("profile-edit").reset();
+ el("profile-edit").hidden=true;el("profile-edit").reset();el("password-change").hidden=true;el("password-change").reset();
  try{
   const p=await (await request("account_profile")).json();
   const labels=[p.displayName||"No display name",p.email||"No verified email",p.mfaEnabled?"Two-factor authentication enabled":"Two-factor authentication not enabled",p.recoveryEnabled?"Recovery code configured":"No recovery code configured"];
   el("profile-details").textContent=labels.join(" · ");
-  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;}
+  if(deviceSession&&p.email){el("profile-name").value=p.displayName||"";el("profile-edit").hidden=false;el("password-change").hidden=false;}
  }catch{el("profile-details").textContent="Profile information is temporarily unavailable.";}
 }
 el("file-search-form").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{await refresh();});});
@@ -432,4 +432,17 @@ el("profile-edit").addEventListener("submit",event=>{event.preventDefault();void
  el("profile-password").value="";el("profile-factor").value="";
  await request("device_profile_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName,password,mfa})});
  await refreshProfile();status("Profile updated.");
+});});
+
+el("password-change").addEventListener("submit",event=>{event.preventDefault();void run(async()=>{
+ if(!deviceSession)throw Error("Sign in with your email first.");
+ const password=el("change-current-password").value,newPassword=el("change-new-password").value,confirmation=el("change-confirm-password").value,mfa=el("change-password-factor").value.trim();
+ el("password-change").reset();
+ if(newPassword!==confirmation)throw Error("New passwords do not match.");
+ if(!confirm("Change your password and sign out all devices?"))return;
+ const result=await (await request("device_password_change",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password,newPassword,mfa})})).json();
+ if(result.updated!==true||result.signInRequired!==true)throw Error("Password change was not confirmed.");
+ // The server revoked this session. Drop the in-memory credential before
+ // returning to sign-in; do not send a redundant logout with a revoked token.
+ token="";generation++;deviceSession=false;window.location.reload();
 });});
