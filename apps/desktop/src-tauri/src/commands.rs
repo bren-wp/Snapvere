@@ -2842,6 +2842,22 @@ pub async fn open_video_stream(
 }
 
 #[tauri::command]
+pub async fn read_buffered_video(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<Response, String> {
+    require_window_label(window.label(), &["home"])?;
+    if token.len() != 36 {
+        return Err("Invalid video stream".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::streaming::video::buffered_playback(&token).map(Response::new)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
 pub fn close_video_stream(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     crate::streaming::video::close(&token);

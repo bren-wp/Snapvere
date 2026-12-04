@@ -160,6 +160,7 @@ protected_ipc = {
     "copy_media_path": ["home"],
     "open_video_stream": ["home"],
     "close_video_stream": ["home"],
+    "read_buffered_video": ["home"],
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],

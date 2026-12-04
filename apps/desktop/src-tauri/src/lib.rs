@@ -218,6 +218,7 @@ pub fn run() {
             commands::copy_media_path,
             commands::open_video_stream,
             commands::close_video_stream,
+            commands::read_buffered_video,
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
