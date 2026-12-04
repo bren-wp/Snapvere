@@ -17,9 +17,14 @@ with tempfile.TemporaryDirectory() as tmp:
                                  c.c_void_p, c.c_char_p, c.c_size_t]
     lib.snapvere_ocr.restype = c.c_int
     assert lib.snapvere_ocr_available() == 1
+    lib.snapvere_ocr_model_available.argtypes = [c.c_char_p]
+    lib.snapvere_ocr_model_available.restype = c.c_int
+    for invalid in (None, b"../eng", b"eng+deu", b"unknown"):
+        assert lib.snapvere_ocr_model_available(invalid) == 0
     # A blank physical raster must never manufacture text.
     pixels = bytes([255]) * (640 * 120)
     for lang in (b"eng", b"hrv", b"deu"):
+        assert lib.snapvere_ocr_model_available(lang) == 1
         out = c.create_string_buffer(262144)
         assert lib.snapvere_ocr(pixels, 640, 120, lang, callback(lambda *_: False),
                                 None, out, len(out)) == 0

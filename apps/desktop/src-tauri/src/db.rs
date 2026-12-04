@@ -1087,6 +1087,28 @@ mod gallery_tests {
             tags: Vec::new(),
         }
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ocr_index_replaces_text_and_removes_deleted_media() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("ocr-test", 1))?;
+        let digest = "a".repeat(64);
+        db.store_ocr("ocr-test", &digest, "eng", "private invoice")?;
+        assert_eq!(db.gallery_page("invoice", "all", 10, 0)?.len(), 1);
+        assert_eq!(
+            db.read_ocr("ocr-test", &digest)?.as_deref(),
+            Some("private invoice")
+        );
+        db.store_ocr("ocr-test", &digest, "hrv", "novi dokument")?;
+        assert!(db.gallery_page("invoice", "all", 10, 0)?.is_empty());
+        assert_eq!(db.gallery_page("dokument", "all", 10, 0)?.len(), 1);
+        db.conn
+            .execute("DELETE FROM screenshots WHERE id=?1", params!["ocr-test"])?;
+        assert!(db.read_ocr("ocr-test", &digest)?.is_none());
+        assert!(db.gallery_page("dokument", "all", 10, 0)?.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn snapshot_preserves_production_gallery_schema_and_committed_wal() -> anyhow::Result<()> {
         let workspace = tempfile::tempdir()?;

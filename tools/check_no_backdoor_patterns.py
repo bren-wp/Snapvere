@@ -71,7 +71,26 @@ ocr_source = OCR.read_text(encoding="utf-8")
 ocr_calls = [line.strip() for line in ocr_source.splitlines()
              if re.search(r"\b(?:dlopen|dlsym|dlclose)\s*\(", line)]
 assert len(ocr_calls) == len(OCR_LOADER_LINES) and set(ocr_calls) == OCR_LOADER_LINES
-assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);
+assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', ocr_source, re.M) == [
+    ('version', 'TessVersion'),
+    ('create', 'TessBaseAPICreate'),
+    ('destroy', 'TessBaseAPIDelete'),
+    ('init', 'TessBaseAPIInit3'),
+    ('variable', 'TessBaseAPISetVariable'),
+    ('image', 'TessBaseAPISetImage'),
+    ('recognize', 'TessBaseAPIRecognize'),
+    ('text', 'TessBaseAPIGetUTF8Text'),
+    ('free_text', 'TessDeleteText'),
+    ('monitor', 'TessMonitorCreate'),
+    ('free_monitor', 'TessMonitorDelete'),
+    ('cancel', 'TessMonitorSetCancelFunc'),
+    ('context', 'TessMonitorSetCancelThis'),
+    ('deadline', 'TessMonitorSetDeadlineMSecs'),
+]
+assert len(re.findall(r'\bLOAD\s*\(', ocr_source)) == 15
+assert '#define LOAD(field, name) do {' in ocr_source
+count = 0
+for path in CODE:
     if "target" in path.parts or "node_modules" in path.parts:
         continue
     count += 1

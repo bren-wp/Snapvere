@@ -134,6 +134,8 @@ protected_ipc = {
     "move_gallery_media": ["home"],
     "verify_gallery_media": ["home"],
     "ocr_available": ["home"],
+    "ocr_models": ["home"],
+    "export_ocr_text": ["home"],
     "recognize_gallery_ocr": ["home"],
     "read_gallery_ocr": ["home"],
     "clear_gallery_ocr": ["home"],

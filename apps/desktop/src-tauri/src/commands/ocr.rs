@@ -14,6 +14,7 @@ pub(super) fn available() -> bool {
 #[cfg(target_os = "linux")]
 extern "C" {
     fn snapvere_ocr_available() -> i32;
+    fn snapvere_ocr_model_available(language: *const std::ffi::c_char) -> i32;
     fn snapvere_ocr(
         pixels: *const u8,
         width: i32,
@@ -30,6 +31,35 @@ extern "C" {
 extern "C" fn cancelled(context: *mut std::ffi::c_void, _words: i32) -> bool {
     // The synchronous C call cannot outlive this borrowed ticket.
     unsafe { (&*context.cast::<batch_control::Ticket>()).stopped() }
+}
+
+pub(super) fn models() -> Result<Vec<String>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let mut installed = Vec::new();
+        for code in ["eng", "hrv", "deu", "fra", "ita", "spa"] {
+            let language = std::ffi::CString::new(code).map_err(estr)?;
+            if unsafe { snapvere_ocr_model_available(language.as_ptr()) } == 1 {
+                installed.push(code.to_owned());
+            }
+        }
+        Ok(installed)
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(Vec::new())
+}
+
+pub(super) fn validate_text_export_path(path: &Path) -> Result<(), String> {
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+    {
+        return Err("Choose an absolute .txt destination".into());
+    }
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
@@ -165,8 +195,13 @@ pub(super) fn recognize(
         if persist {
             // Re-read current bytes before publishing the local derived index.
             let (_, current) = source(app, id)?;
-            if ticket.stopped() || current != digest {
-                return Err("OCR source changed or operation was cancelled".into());
+            if current != digest {
+                let state = app.state::<AppState>();
+                lock(&state.db).clear_ocr(id).map_err(estr)?;
+                return Err("OCR source changed during recognition".into());
+            }
+            if ticket.stopped() {
+                return Err("OCR cancelled".into());
             }
             let state = app.state::<AppState>();
             lock(&state.db)
@@ -237,5 +272,18 @@ mod tests {
             30
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+
+    #[test]
+    fn text_export_requires_an_absolute_text_destination() {
+        let path = std::env::temp_dir().join("Snapvere OCR.txt");
+        assert!(validate_text_export_path(&path).is_ok());
+        assert!(validate_text_export_path(&path.with_extension("exe")).is_err());
+        assert!(validate_text_export_path(Path::new("relative.txt")).is_err());
     }
 }

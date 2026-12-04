@@ -155,6 +155,8 @@ export const ipc = {
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
   ocrAvailable: () => invoke<boolean>("ocr_available"),
+  ocrModels: () => invoke<string[]>("ocr_models"),
+  exportOcrText: (text: string) => invoke<boolean>("export_ocr_text", { text }),
   recognizeGalleryOcr: (id: string, language: string, region: PixelRect | null, persist: boolean, operationId: string) =>
     invoke<string>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
   readGalleryOcr: (id: string) => invoke<string | null>("read_gallery_ocr", { id }),

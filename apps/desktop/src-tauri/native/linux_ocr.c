@@ -57,11 +57,27 @@ static void initialize(void) {
 static bool load_api(void) {
     return pthread_once(&once, initialize) == 0 && available;
 }
+static bool supported_language(const char *language) {
+    if (!language) return false;
+    const char *languages[] = {"eng", "hrv", "deu", "fra", "ita", "spa"};
+    for (size_t i = 0; i < sizeof(languages) / sizeof(languages[0]); ++i) {
+        if (strcmp(language, languages[i]) == 0) return true;
+    }
+    return false;
+}
 int snapvere_ocr_available(void) { return load_api() ? 1 : 0; }
+int snapvere_ocr_model_available(const char *language) {
+    if (!supported_language(language) || !load_api()) return 0;
+    void *engine = api.create();
+    if (!engine) return 0;
+    int result = api.init(engine, NULL, language) == 0;
+    api.destroy(engine);
+    return result;
+}
 int snapvere_ocr(const unsigned char *pixels, int width, int height, const char *language,
                  Cancel cancel, void *context, char *out, size_t capacity) {
     if (!pixels || width < 1 || height < 1 || (long long)width * height > 12000000 ||
-        !language || !cancel || !out || capacity < 2) return 4;
+        !supported_language(language) || !cancel || !out || capacity < 2) return 4;
     if (!load_api()) return 1;
     if (cancel(context, 0)) return 3;
     void *engine = api.create();

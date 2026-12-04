@@ -2424,6 +2424,50 @@ pub fn ocr_available(window: tauri::WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub async fn ocr_models(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(ocr::models)
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn export_ocr_text(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    text: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    if text.len() > 256 * 1024 {
+        return Err("OCR text exceeds export limit".into());
+    }
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        use tauri_plugin_dialog::DialogExt;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Export Snapvere OCR text")
+            .set_file_name("Snapvere OCR.txt")
+            .add_filter("Text file", &["txt"])
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(false);
+        };
+        let path = selected.into_path().map_err(estr)?;
+        ocr::validate_text_export_path(&path)?;
+        pro_batch::publish_exclusively(&path, |writer| {
+            writer.write_all(text.as_bytes()).map_err(estr)
+        })?;
+        Ok(true)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
 pub async fn recognize_gallery_ocr(
     window: tauri::WebviewWindow,
     app: AppHandle,

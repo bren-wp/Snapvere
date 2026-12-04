@@ -191,6 +191,8 @@ pub fn run() {
             commands::move_gallery_media,
             commands::verify_gallery_media,
             commands::ocr_available,
+            commands::ocr_models,
+            commands::export_ocr_text,
             commands::recognize_gallery_ocr,
             commands::read_gallery_ocr,
             commands::clear_gallery_ocr,
