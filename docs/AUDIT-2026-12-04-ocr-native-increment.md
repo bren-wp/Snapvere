@@ -1,0 +1,7 @@
+# Snapvere by Brendigo — native OCR increment
+
+## Native OCR increment — PR #82
+
+Introduced optional Linux Tesseract 5 C ABI using only fixed system library/symbols (no bundled model, download or external process); bounded 32 MiB encoded / 12M pixels, validated source handle/digest, full image or pixel rectangle, six selectable system languages, one cancellable blocking job, 60s recognition monitor deadline, clipboard, explicit local full-image indexing. SQLite schema 12 derived OCR table and FTS5 with source digest, engine family/language, deletion and known-change invalidation, collection-name search. Local text is plaintext in the local SQLite database by explicit opt-in; no OCR network path. Region results are not indexed. Reopening stored OCR verifies current source digest; external same-size file changes may remain in search until revalidation. No precise model version/hash, background automatic reindex, export-to-text file, Windows provider, QR decoder, bounding-box redaction, or 24-locale UI acceptance yet. Privacy suggestions are local heuristic categories only, not automatic redaction. Actual CI and physical application acceptance pending.
+
+Local adapter compiled with GCC warnings-as-errors using installed Tesseract 5.5.0 and three generated clean grayscale fixtures: exact English, Croatian, German output and pre-cancel. This is adapter-level evidence, not Rust/Tauri/React or representative accuracy acceptance. CI fixture exercises blank raster with three language packs and cancellation. The main v1.0.9 release revision remains unchanged.

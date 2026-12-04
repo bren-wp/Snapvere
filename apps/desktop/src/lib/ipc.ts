@@ -154,6 +154,12 @@ export const ipc = {
   renameGalleryMedia: (id: string, name: string) => invoke<Screenshot>("rename_gallery_media", { id, name }),
   moveGalleryMedia: (id: string) => invoke<Screenshot | null>("move_gallery_media", { id }),
   verifyGalleryMedia: (id: string) => invoke<string>("verify_gallery_media", { id }),
+  ocrAvailable: () => invoke<boolean>("ocr_available"),
+  recognizeGalleryOcr: (id: string, language: string, region: PixelRect | null, persist: boolean, operationId: string) =>
+    invoke<string>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
+  readGalleryOcr: (id: string) => invoke<string | null>("read_gallery_ocr", { id }),
+  clearGalleryOcr: (id: string) => invoke<void>("clear_gallery_ocr", { id }),
+  copyOcrText: (text: string) => invoke<void>("copy_ocr_text", { text }),
   indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),
   findExactMediaDuplicates: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_exact_media_duplicates", { id, cursor }),
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),

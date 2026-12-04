@@ -1,0 +1,241 @@
+// Snapvere by Brendigo
+//! Optional offline OCR on registered local stills. No external process or network.
+use super::*;
+
+pub(super) fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        unsafe { snapvere_ocr_available() == 1 }
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+#[cfg(target_os = "linux")]
+extern "C" {
+    fn snapvere_ocr_available() -> i32;
+    fn snapvere_ocr(
+        pixels: *const u8,
+        width: i32,
+        height: i32,
+        language: *const std::ffi::c_char,
+        cancel: extern "C" fn(*mut std::ffi::c_void, i32) -> bool,
+        context: *mut std::ffi::c_void,
+        out: *mut std::ffi::c_char,
+        capacity: usize,
+    ) -> i32;
+}
+
+#[cfg(target_os = "linux")]
+extern "C" fn cancelled(context: *mut std::ffi::c_void, _words: i32) -> bool {
+    // The synchronous C call cannot outlive this borrowed ticket.
+    unsafe { (&*context.cast::<batch_control::Ticket>()).stopped() }
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct OcrRegion {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(target_os = "linux")]
+fn valid_region(region: Option<OcrRegion>, width: u32, height: u32) -> Result<OcrRegion, String> {
+    let area = region.unwrap_or(OcrRegion {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    });
+    if area.width == 0
+        || area.height == 0
+        || area.x.checked_add(area.width).is_none_or(|end| end > width)
+        || area.y.checked_add(area.height).is_none_or(|end| end > height)
+    {
+        return Err("OCR region is outside the source image".into());
+    }
+    Ok(area)
+}
+
+#[cfg(target_os = "linux")]
+fn source(app: &AppHandle, id: &str) -> Result<(Vec<u8>, String), String> {
+    let (_, file) = gallery_helpers::media_path(app, id)?;
+    let size = file.metadata().map_err(estr)?.len();
+    if size == 0 || size > 32 * 1024 * 1024 {
+        return Err("OCR supports local images up to 32 MiB".into());
+    }
+    let bytes = gallery_helpers::read_image_source(file, size)?;
+    let digest = crate::media_journal::digest_bytes(&bytes);
+    let state = app.state::<AppState>();
+    let db = lock(&state.db);
+    if db.check_media_digest(id, &digest).is_err() {
+        db.clear_ocr(id).map_err(estr)?;
+        return Err("Media differs from its registered fingerprint".into());
+    }
+    Ok((bytes, digest))
+}
+
+pub(super) fn recognize(
+    app: &AppHandle,
+    id: &str,
+    language: &str,
+    region: Option<OcrRegion>,
+    persist: bool,
+    ticket: &batch_control::Ticket,
+) -> Result<String, String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (
+            app,
+            id,
+            language,
+            region.map(|r| (r.x, r.y, r.width, r.height)),
+            persist,
+            ticket,
+        );
+        Err("Offline OCR is not available on this platform".into())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        if !available() {
+            return Err("Install the system Tesseract 5 library and local language models".into());
+        }
+        if !matches!(language, "eng" | "hrv" | "deu" | "fra" | "ita" | "spa") {
+            return Err("Unsupported OCR language".into());
+        }
+        if persist && region.is_some() {
+            return Err("Only full-image text can be indexed".into());
+        }
+        let (bytes, digest) = source(app, id)?;
+        let header = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .map_err(estr)?;
+        let (width, height) = header.into_dimensions().map_err(estr)?;
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 12_000_000 {
+            return Err("OCR supports images up to 12 million pixels".into());
+        }
+        let area = valid_region(region, width, height)?;
+        if ticket.stopped() {
+            return Err("OCR cancelled".into());
+        }
+        let image = gallery_helpers::decode_image_bytes(&bytes, bytes.len() as u64)?;
+        drop(bytes);
+        let mut gray = Vec::with_capacity((area.width * area.height) as usize);
+        for y in area.y..area.y + area.height {
+            if ticket.stopped() {
+                return Err("OCR cancelled".into());
+            }
+            for x in area.x..area.x + area.width {
+                let [r, g, b, a] = image.get_pixel(x, y).0.map(u32::from);
+                let luma = (299 * r + 587 * g + 114 * b) / 1000;
+                gray.push(((luma * a + 255 * (255 - a)) / 255) as u8);
+            }
+        }
+        drop(image);
+        let language_c = std::ffi::CString::new(language).map_err(estr)?;
+        let mut output = vec![0_u8; 256 * 1024];
+        let status = unsafe {
+            snapvere_ocr(
+                gray.as_ptr(),
+                area.width as i32,
+                area.height as i32,
+                language_c.as_ptr(),
+                cancelled,
+                (ticket as *const batch_control::Ticket).cast_mut().cast(),
+                output.as_mut_ptr().cast(),
+                output.len(),
+            )
+        };
+        if ticket.stopped() || status == 3 {
+            return Err("OCR cancelled or recognition deadline reached".into());
+        }
+        match status {
+            0 => {}
+            2 => return Err("Selected local OCR language model is unavailable".into()),
+            _ => return Err("Local OCR could not recognize this image".into()),
+        }
+        let end = output
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or("Invalid OCR result")?;
+        output.truncate(end);
+        let text = String::from_utf8(output).map_err(estr)?;
+        if persist {
+            // Re-read current bytes before publishing the local derived index.
+            let (_, current) = source(app, id)?;
+            if ticket.stopped() || current != digest {
+                return Err("OCR source changed or operation was cancelled".into());
+            }
+            let state = app.state::<AppState>();
+            lock(&state.db)
+                .store_ocr(id, &digest, language, &text)
+                .map_err(estr)?;
+        }
+        Ok(text)
+    }
+}
+
+pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, id);
+        Err("Offline OCR is not available on this platform".into())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let (_, digest) = source(app, id)?;
+        let state = app.state::<AppState>();
+        let db = lock(&state.db);
+        let result = db.read_ocr(id, &digest).map_err(estr)?;
+        if result.is_none() {
+            db.clear_ocr(id).map_err(estr)?;
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn region_rejects_empty_overflow_and_outside() {
+        assert!(valid_region(None, 40, 30).is_ok());
+        assert!(valid_region(
+            Some(OcrRegion {
+                x: 39,
+                y: 0,
+                width: 2,
+                height: 1,
+            }),
+            40,
+            30
+        )
+        .is_err());
+        assert!(valid_region(
+            Some(OcrRegion {
+                x: u32::MAX,
+                y: 0,
+                width: 2,
+                height: 1,
+            }),
+            40,
+            30
+        )
+        .is_err());
+        assert!(valid_region(
+            Some(OcrRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 1,
+            }),
+            40,
+            30
+        )
+        .is_err());
+    }
+}

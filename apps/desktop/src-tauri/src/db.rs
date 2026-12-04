@@ -17,6 +17,7 @@ mod duplicates;
 mod manual_collections;
 mod media_index;
 mod naming;
+mod ocr;
 mod search;
 mod visual_index;
 
@@ -77,7 +78,7 @@ impl Db {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
-            (0..=11).contains(&version),
+            (0..=12).contains(&version),
             "Unsupported gallery schema version"
         );
         if version >= 2 {
@@ -243,7 +244,8 @@ impl Db {
         visual_index::ensure(&tx)?;
         media_index::ensure(&tx)?;
         cross_moves::ensure(&tx)?;
-        tx.pragma_update(None, "user_version", 11)?;
+        ocr::ensure(&tx)?;
+        tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
         Ok(())
     }
@@ -1119,7 +1121,7 @@ mod gallery_tests {
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
         let version: i64 = copy.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         let integrity: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
         assert_eq!(integrity, "ok");
         let violations: i64 =
@@ -2280,7 +2282,7 @@ mod gallery_tests {
                 let version: i64 = upgraded
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                assert_eq!(version, 11);
+                assert_eq!(version, 12);
                 let record = upgraded.get("saved-before-upgrade")?.expect("saved record");
                 assert_eq!(record.tags, vec!["keep-me"]);
                 assert_eq!(upgraded.gallery_page("", "all", 10, 0)?.len(), 1);

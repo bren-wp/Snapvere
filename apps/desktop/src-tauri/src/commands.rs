@@ -17,6 +17,7 @@ mod media_duplicates;
 mod media_import;
 mod media_index;
 mod media_recovery;
+mod ocr;
 mod pro_batch;
 mod record_windows;
 mod visual_similarity;
@@ -2414,6 +2415,67 @@ pub async fn move_gallery_media(
     })
     .await
     .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn ocr_available(window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(ocr::available())
+}
+
+#[tauri::command]
+pub async fn recognize_gallery_ocr(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    language: String,
+    region: Option<ocr::OcrRegion>,
+    persist: bool,
+    operation_id: String,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    let ticket = batch_control::begin(&operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ocr::recognize(&app, &id, &language, region, persist, &ticket)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn read_gallery_ocr(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || ocr::read(&app, &id))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn clear_gallery_ocr(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let _guard = image_export::SaveAsGuard::acquire()?;
+    lock(&state.db).clear_ocr(&id).map_err(estr)
+}
+
+#[tauri::command]
+pub fn copy_ocr_text(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    text: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if text.len() > 256 * 1024 {
+        return Err("OCR text exceeds clipboard limit".into());
+    }
+    app.clipboard().write_text(text).map_err(estr)
 }
 
 /// Izračunaj SHA-256 iz verificirane lokalne datoteke, bez slanja sadržaja.
