@@ -380,3 +380,17 @@ test("recovery copy is modular and MFA recovery uses the same proof label as log
   assert.match(copy,/export const recoveryCopy:/);
   assert.match(copy,/export const resetCopy:/);
 });
+
+test("recovery candidate catalog covers both recovery flows",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-recovery-candidates.json",import.meta.url),"utf8"));
+  const source=readFileSync(new URL("../src/lib/cloudRecoveryCopy.ts",import.meta.url),"utf8");
+  const groups=[...source.matchAll(/\n en:(\[[^\n]*\]),/g)].map(m=>JSON.parse(m[1]));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(Object.values(draft.groups),groups);
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,groups.flat().length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
+  }
+});
