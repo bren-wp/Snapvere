@@ -574,7 +574,7 @@ export default function Home() {
       setCaptureBusy(false);
     }
   };
-  const captureFull = async (monitorId?: number, allMonitorIds?: number[]) => {
+  const captureFull = async (monitorId?: number, allMonitorIds?: number[], expectedMonitors?: MonitorInfo[]) => {
     if (captureLock.current) return;
     captureLock.current = true;
     setCaptureBusy(true);
@@ -589,7 +589,9 @@ export default function Home() {
           return;
         }
         monitorId = monitors[0].id;
+        expectedMonitors = monitors;
       }
+      if (!expectedMonitors?.length) throw new Error("Display selection is missing");
       setCaptureMonitors([]);
       // Hide our own gallery before the OS takes its framebuffer snapshot.
       // A short compositor delay prevents the disappearing WebView from being
@@ -598,7 +600,7 @@ export default function Home() {
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      noteSaved(await ipc.captureFullscreen(format, quality, monitorId, allMonitorIds));
+      noteSaved(await ipc.captureFullscreen(format, quality, expectedMonitors, monitorId, allMonitorIds));
       await load();
       setToast(t("Full-screen screenshot saved."));
     } catch (e) {
@@ -866,13 +868,13 @@ export default function Home() {
         {captureMonitors.length > 0 && (
           <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
             {captureMonitors.length <= 16 && <button type="button" disabled={captureBusy}
-              onClick={() => void captureFull(undefined, captureMonitors.map(monitor => monitor.id))}
+              onClick={() => void captureFull(undefined, captureMonitors.map(monitor => monitor.id), captureMonitors)}
               className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
               {allDisplaysCopy[language]}
             </button>}
             {captureMonitors.map(monitor => (
               <button key={monitor.id} type="button" disabled={captureBusy}
-                onClick={() => void captureFull(monitor.id)}
+                onClick={() => void captureFull(monitor.id, undefined, [monitor])}
                 className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
                 {monitor.name} · {monitor.width}×{monitor.height}
               </button>

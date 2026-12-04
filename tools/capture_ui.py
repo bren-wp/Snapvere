@@ -225,9 +225,13 @@ TAURI_PREVIEW = r"""
       }
       if (command === "capture_fullscreen" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
         (window.__SNAPVERE_TEST_FULLSCREEN ||= []).push({
-          monitorId: args.monitorId ?? null, allMonitorIds: args.allMonitorIds ?? null
+          monitorId: args.monitorId ?? null, allMonitorIds: args.allMonitorIds ?? null,
+          expectedMonitors: args.expectedMonitors
         });
-        if (args.monitorId !== 22 && JSON.stringify(args.allMonitorIds) !== "[11,22]") {
+        const approvedIds = args.monitorId === 22 ? [22] : [11,22];
+        if ((args.monitorId !== 22 && JSON.stringify(args.allMonitorIds) !== "[11,22]") ||
+            JSON.stringify(args.expectedMonitors?.map(m => m.id)) !== JSON.stringify(approvedIds) ||
+            args.expectedMonitors.some(m => m.id === 11 ? m.x !== -1280 || m.scale !== 1 : m.x !== 0 || m.scale !== 1.5)) {
           throw new Error("Unapproved monitor fixture selection");
         }
         return {id: "display-fixture", name: "Display capture", filePath: "/preview/display.png",
@@ -324,12 +328,24 @@ with sync_playwright() as p:
     display_button.click()
     chooser.get_by_role("button", name="Main display", exact=False).click()
     displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
-    assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN") == [{"monitorId": 22, "allMonitorIds": None}]
+    selected = displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")
+    assert len(selected) == 1
+    assert selected[0]["monitorId"] == 22 and selected[0]["allMonitorIds"] is None
+    assert selected[0]["expectedMonitors"] == [
+        {"id": 22, "name": "Main display", "x": 0, "y": 0, "width": 1920, "height": 1080,
+         "scale": 1.5, "isPrimary": True}
+    ]
     display_button.click()
     chooser.get_by_role("button", name="All displays", exact=True).click()
     # Function predicate avoids Playwright eval of a string under strict CSP.
     displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 2")
-    assert displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")[1] == {"monitorId": None, "allMonitorIds": [11, 22]}
+    combined = displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")[1]
+    assert combined["monitorId"] is None and combined["allMonitorIds"] == [11, 22]
+    assert combined["expectedMonitors"] == [
+        {"id": 11, "name": "Left display", "x": -1280, "y": 0, "width": 1280, "height": 720,
+         "scale": 1, "isPrimary": False},
+        selected[0]["expectedMonitors"][0]
+    ]
     displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
     # No account network calls may occur merely by opening or switching surfaces.

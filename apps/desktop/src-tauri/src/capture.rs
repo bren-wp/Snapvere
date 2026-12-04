@@ -111,11 +111,13 @@ pub fn capture_primary() -> Result<RgbaImage> {
 }
 
 /// Resolve the exact user-selected monitor. Never substitute the primary display.
-pub fn capture_monitor(id: u32) -> Result<RgbaImage> {
+pub fn capture_monitor(expected: &MonitorInfo) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
     for monitor in monitors {
-        if monitor.id()? == id {
-            return capture_checked(&monitor, &monitor_info(&monitor)?);
+        if monitor.id()? == expected.id {
+            let current = monitor_info(&monitor)?;
+            validate_capture_geometry(expected, &current, (current.width, current.height))?;
+            return capture_checked(&monitor, &current);
         }
     }
     Err(anyhow!("Selected monitor is no longer available"))
@@ -123,10 +125,12 @@ pub fn capture_monitor(id: u32) -> Result<RgbaImage> {
 
 /// Capture the explicitly selected set of all displays. Never include a
 /// newly attached screen without another user selection.
-pub fn capture_all(expected_ids: &[u32]) -> Result<RgbaImage> {
+pub fn capture_all(expected: &[MonitorInfo]) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
     let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
-    let layout = desktop_layout::Layout::new(&infos, expected_ids)?;
+    let expected_ids: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
+    let layout = desktop_layout::Layout::new(&infos, &expected_ids)?;
+    desktop_layout::validate_topology(expected, &infos)?;
     let mut image = layout.allocate()?;
     for (monitor, info) in monitors.iter().zip(&infos) {
         let frame = capture_checked(monitor, info)?;
@@ -143,6 +147,7 @@ fn validate_capture_geometry(
 ) -> Result<()> {
     anyhow::ensure!(
         before.id == after.id
+            && before.name == after.name
             && before.x == after.x
             && before.y == after.y
             && before.width == after.width
@@ -290,6 +295,9 @@ mod crop_tests {
         assert!(validate_capture_geometry(&before, &monitor(2, 0, 1.5), (1920, 1080)).is_err());
         assert!(validate_capture_geometry(&before, &monitor(2, -1920, 2.0), (1920, 1080)).is_err());
         assert!(validate_capture_geometry(&before, &before, (1280, 720)).is_err());
+        let mut renamed = before.clone();
+        renamed.name = "Replacement display".into();
+        assert!(validate_capture_geometry(&before, &renamed, (1920, 1080)).is_err());
     }
 
     fn region(x: i32, y: i32, w: u32, h: u32) -> Region {

@@ -1338,22 +1338,18 @@ pub async fn capture_fullscreen(
     quality: u8,
     monitor_id: Option<u32>,
     all_monitor_ids: Option<Vec<u32>>,
+    expected_monitors: Vec<MonitorInfo>,
 ) -> Result<Screenshot, String> {
     require_window_label(window.label(), &["home"])?;
-    if all_monitor_ids
-        .as_ref()
-        .is_some_and(|ids| ids.len() < 2 || ids.len() > 16)
-        || (monitor_id.is_some() && all_monitor_ids.is_some())
-    {
+    if !valid_fullscreen_selection(monitor_id, all_monitor_ids.as_deref(), &expected_monitors) {
         return Err("Invalid display selection".into());
     }
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
             let img = match (monitor_id, all_monitor_ids) {
-                (Some(id), None) => capture::capture_monitor(id),
-                (None, Some(ids)) => capture::capture_all(&ids),
-                (None, None) => capture::capture_primary(),
+                (Some(_), None) => capture::capture_monitor(&expected_monitors[0]),
+                (None, Some(_)) => capture::capture_all(&expected_monitors),
                 _ => return Err("Invalid display selection".into()),
             }
             .map_err(estr)?;
@@ -1370,6 +1366,66 @@ pub async fn capture_fullscreen(
     })
     .await
     .map_err(|e| format!("capture task: {e}"))?
+}
+
+// Bind the renderer's explicit selection to the observed physical geometry.
+// The tray has its own primary-display path and never enters this command.
+fn valid_fullscreen_selection(
+    monitor_id: Option<u32>,
+    all_monitor_ids: Option<&[u32]>,
+    expected: &[MonitorInfo],
+) -> bool {
+    if expected.is_empty() || expected.len() > 16 {
+        return false;
+    }
+    match (monitor_id, all_monitor_ids) {
+        (Some(id), None) => expected.len() == 1 && expected[0].id == id,
+        (None, Some(ids)) => {
+            if ids.len() != expected.len() || ids.len() < 2 {
+                return false;
+            }
+            let mut ids = ids.to_vec();
+            ids.sort_unstable();
+            let mut snapshot: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
+            snapshot.sort_unstable();
+            ids == snapshot && !ids.windows(2).any(|pair| pair[0] == pair[1])
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fullscreen_requires_an_exact_unique_monitor_snapshot() {
+    let display = |id| MonitorInfo {
+        id,
+        name: "Display".into(),
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        scale: 1.0,
+        is_primary: id == 1,
+    };
+    assert!(valid_fullscreen_selection(Some(1), None, &[display(1)]));
+    assert!(!valid_fullscreen_selection(Some(1), None, &[display(2)]));
+    assert!(!valid_fullscreen_selection(Some(1), None, &[]));
+    assert!(valid_fullscreen_selection(
+        None,
+        Some(&[2, 1]),
+        &[display(1), display(2)]
+    ));
+    assert!(!valid_fullscreen_selection(
+        None,
+        Some(&[1, 1]),
+        &[display(1), display(1)]
+    ));
+    assert!(!valid_fullscreen_selection(
+        None,
+        Some(&[1, 2]),
+        &[display(1), display(3)]
+    ));
+    assert!(!valid_fullscreen_selection(None, None, &[display(1)]));
 }
 
 /// Tray put za full-screen capture — na radnoj dretvi, bez blokiranja menija.
