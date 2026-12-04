@@ -92,7 +92,7 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
      <label className="block">{codeLabel}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} required maxLength={32} autoComplete="one-time-code"/></label>
      <button className={button} disabled={!validMfaCode(mfa.trim())}>{signIn}</button>
     </form>}
-    {mode==="register"&&<CloudRegistration language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
+    {(mode==="register"||mode==="verify")&&<CloudRegistration mode={mode} onModeChange={onModeChange} language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
     {mode==="recovery"&&<CloudPasswordRecovery language={language} disabled={disabled} execute={execute} connect={connect} report={report}/>}
     {mode==="legacy"&&<section aria-label={activate}><h3 className="font-medium">{activate}</h3>
      <form onSubmit={event=>{event.preventDefault();void execute(async signal=>{

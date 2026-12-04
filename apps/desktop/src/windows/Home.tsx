@@ -66,7 +66,7 @@ import ManualCollections, { manualCollectionsTitle } from "../components/home/Ma
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
 import BrandMark from "../components/BrandMark";
-import { cloudAccountRecoveryTitle, cloudPasswordRecoveryTitle, cloudAccountTitles, cloudRegistrationTitle, cloudMfaTitle, cloudLegacyLoginTitle, type CloudWorkspaceMode } from "../lib/cloudAuthCopy";
+import { cloudAccountRecoveryTitle, cloudPasswordRecoveryTitle, cloudAccountTitles, cloudRegistrationTitle, cloudMfaTitle, cloudLegacyLoginTitle, cloudVerifyTitle, type CloudWorkspaceMode } from "../lib/cloudAuthCopy";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -715,7 +715,7 @@ export default function Home() {
   const collapseLabel = sidebarCopy[language][compactNavigation ? 1 : 0];
   const [accountTitle, signInTitle] = cloudAccountTitles(language);
   const registerTitle = cloudRegistrationTitle(language);
-  const dialogTitle = cloudConnected ? accountTitle : cloudMode === "register" ? registerTitle : cloudMode === "recovery" ? cloudPasswordRecoveryTitle(language) : cloudMode === "legacy" ? cloudAccountRecoveryTitle(language) : cloudMode === "legacy-login" ? cloudLegacyLoginTitle(language) : cloudMode === "mfa" ? cloudMfaTitle(language) : signInTitle;
+  const dialogTitle = cloudConnected ? accountTitle : cloudMode === "register" ? registerTitle : cloudMode === "recovery" ? cloudPasswordRecoveryTitle(language) : cloudMode === "legacy" ? cloudAccountRecoveryTitle(language) : cloudMode === "legacy-login" ? cloudLegacyLoginTitle(language) : cloudMode === "mfa" ? cloudMfaTitle(language) : cloudMode === "verify" ? cloudVerifyTitle(language) : signInTitle;
   const accountHeader = STUDIO_ENABLED ? (
     <div className="snapvere-home-account">
       {cloudConnected ? (

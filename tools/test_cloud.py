@@ -759,6 +759,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert json.loads(identity_request("email_registration_finish",modern_finish))["updated"]
         modern_record=json.loads((storage/("account-"+draft)/"access.json").read_text())
         assert modern_record["registrationConsent"]==consent
+        call("rotate","POST",modern_finish["token"],json.dumps({"token":"90"*32}).encode())
+        assert json.loads((storage/("account-"+draft)/"access.json").read_text())["registrationConsent"]==consent
+        call("list",token=modern_finish["token"],expected=401)
         assert modern["password"] not in json.dumps(modern_record) and modern_code not in json.dumps(modern_record)
         identity_request("email_device_login",{"email":modern["email"],"password":modern["password"],"token":"8f"*32})
         assert json.loads(call("account",token="8f"*32))["deviceSession"]

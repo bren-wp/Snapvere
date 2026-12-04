@@ -16,7 +16,7 @@ export async function cloudAccountChange(action:Action,token:string,payload:Payl
   if(result[expected]!==true)throw new Error("Account change not confirmed");
 }
 
-async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
+async function cloudAccountRequest(action:Action|"email_device_login"|"email_device_mfa"|"registration_policy"|"email_registration_start"|"email_registration_finish",token:string,payload:Payload,signal:AbortSignal,transport:typeof fetch){
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>2048)throw new Error("Invalid account request");
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -26,7 +26,7 @@ async function cloudAccountRequest(action:Action|"email_device_login"|"email_dev
   if(!response.ok||!response.body||!response.headers.get("content-type")?.startsWith("application/json")){
     await response.body?.cancel().catch(()=>{});throw new Error("Account operation failed");
   }
-  const reader=response.body.getReader(),buffer=new Uint8Array(4096);
+  const reader=response.body.getReader(),buffer=new Uint8Array(action==="registration_policy"?98304:4096);
   let length=0;
   try{
     for(;;){signal.throwIfAborted();const part=await reader.read();if(part.done)break;
@@ -58,6 +58,37 @@ export async function cloudEmailMfa(email:string,challenge:string,token:string,m
     throw new Error("Invalid authentication challenge");
   const result=await cloudAccountRequest("email_device_mfa","",{email,challenge,token,mfa},signal,transport);
   if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Authentication not confirmed");
+}
+
+export type CloudRegistrationPolicy={version:string;digest:string;terms:string;privacy:string};
+export const validRegistrationPassword=(value:string)=>{
+  const chars=Array.from(value);
+  return validCloudPassword(value)&&chars.length>=15&&![1,2,3].some(n=>chars.length%n===0&&chars.every((c,i)=>c===chars[i%n]));
+};
+function validRegistrationPolicy(value:Record<string,unknown>):value is CloudRegistrationPolicy{
+  return Object.keys(value).length===4&&typeof value.version==="string"&&/^[A-Za-z0-9._-]{1,64}$/.test(value.version)
+    &&typeof value.digest==="string"&&validCloudSecret(value.digest)&&typeof value.terms==="string"&&value.terms.trim().length>0
+    &&typeof value.privacy==="string"&&value.privacy.trim().length>0&&new TextEncoder().encode(value.terms+value.privacy).length<=12000;
+}
+export async function cloudRegistrationPolicy(signal:AbortSignal,transport:typeof fetch=fetch):Promise<CloudRegistrationPolicy>{
+  const result=await cloudAccountRequest("registration_policy","",{},signal,transport);
+  if(!validRegistrationPolicy(result))throw new Error("Invalid registration policy");
+  return result;
+}
+function registrationPayload(email:string,password:string,policy:CloudRegistrationPolicy){
+  if(!email||email.length>254||!validRegistrationPassword(password)||!validRegistrationPolicy(policy))throw new Error("Invalid registration request");
+  return {email,password,policyVersion:policy.version,policyDigest:policy.digest,accepted:"yes"};
+}
+export async function cloudRegistrationStart(email:string,password:string,policy:CloudRegistrationPolicy,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string>{
+  const result=await cloudAccountRequest("email_registration_start","",registrationPayload(email,password,policy),signal,transport);
+  if(result.sent!==true||typeof result.registration!=="string"||!validCloudAccount(result.registration)||Object.keys(result).length!==2)
+    throw new Error("Registration not confirmed");
+  return result.registration;
+}
+export async function cloudRegistrationFinish(email:string,password:string,policy:CloudRegistrationPolicy,registration:string,code:string,token:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  if(!validCloudAccount(registration)||!validCloudSecret(code)||!validCloudSecret(token)||code===token)throw new Error("Invalid registration proof");
+  const result=await cloudAccountRequest("email_registration_finish","",{...registrationPayload(email,password,policy),registration,code,token},signal,transport);
+  if(result.updated!==true||Object.keys(result).length!==1)throw new Error("Registration not confirmed");
 }
 
 export async function cloudLinkChange(token:string,id:string,create:boolean,signal:AbortSignal,transport:typeof fetch=fetch):Promise<string|null>{

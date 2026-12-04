@@ -35,7 +35,7 @@ test("Cloud download streams bounded native blocks and rejects incomplete conten
  await assert.rejects(downloadCloudMedia(token,file,signal,async()=>{},()=>{},async()=>new Response(bytes.subarray(0,10),{headers:{"Content-Length":String(bytes.length)}})),/Incomplete/);
 });
 
-import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword} from "../src/lib/cloudAccount.ts";
+import {cloudAccountChange,cloudAccountId,cloudAccountStatus,cloudLinkChange,newCloudSecret,validCloudSecret,cloudEmailLogin,cloudEmailMfa,validMfaCode,validCloudPassword,cloudRegistrationPolicy,cloudRegistrationStart,cloudRegistrationFinish,validRegistrationPassword} from "../src/lib/cloudAccount.ts";
 test("Desktop account requests use fixed HTTPS origin and no persistent credentials",async()=>{
  const signal=new AbortController().signal;
  const token=newCloudSecret();assert.ok(validCloudSecret(token));assert.notEqual(token,newCloudSecret());
@@ -324,4 +324,29 @@ test("static and Tauri connect-src admit the same exact HTTPS origins",async()=>
  const origins=value=>value.match(/connect-src ([^;]+)/)[1].split(/\s+/).filter(item=>item.startsWith("https:")).sort();
  assert.deepEqual(origins(html),["https://snpv.re","https://update.snapvere.com"]);
  assert.deepEqual(origins(html),origins(config.app.security.csp));
+});
+
+test("modern registration is bound to the exact server policy and opaque registration ID",async()=>{
+ const email="registered@example.invalid",password="correct registration password",registration="a".repeat(32),code="b".repeat(64),token="c".repeat(64);
+ const signal=new AbortController().signal;
+ const policy={version:"test-policy-v1",digest:"d".repeat(64),terms:"Isolated test terms",privacy:"Isolated test privacy"};
+ const response=value=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
+ assert.deepEqual(await cloudRegistrationPolicy(signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=registration_policy"));assert.deepEqual(JSON.parse(options.body),{});return response(policy);
+ }),policy);
+ const base={email,password,policyVersion:policy.version,policyDigest:policy.digest,accepted:"yes"};
+ assert.equal(await cloudRegistrationStart(email,password,policy,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_registration_start"));assert.deepEqual(JSON.parse(options.body),base);return response({sent:true,registration});
+ }),registration);
+ await cloudRegistrationFinish(email,password,policy,registration,code,token,signal,async(url,options)=>{
+   assert.ok(url.endsWith("?action=email_registration_finish"));assert.deepEqual(JSON.parse(options.body),{...base,registration,code,token});
+   assert.equal(options.headers.Authorization,undefined);return response({updated:true});
+ });
+ assert.equal(validRegistrationPassword("a".repeat(20)),false);
+ assert.equal(validRegistrationPassword("abc".repeat(7)),false);
+ assert.equal(validRegistrationPassword("short"),false);
+ assert.equal(validRegistrationPassword(password),true);
+ await assert.rejects(cloudRegistrationPolicy(signal,async()=>response({...policy,digest:"invalid"})),/Invalid registration policy/);
+ await assert.rejects(cloudRegistrationStart(email,password,policy,signal,async()=>response({sent:true,registration:"invalid"})),/not confirmed/);
+ await assert.rejects(cloudRegistrationFinish(email,password,policy,registration,code,code,signal,async()=>{throw new Error("Must not call transport");}),/Invalid registration proof/);
 });

@@ -97,7 +97,7 @@ function cloud_replace_token(string $root, array $auth, array $access): never {
     if (isset($access['operatorHistory'])) $next['operatorHistory']=$access['operatorHistory'];
     if (isset($access['recoveryHash'])) $next['recoveryHash']=$access['recoveryHash'];
     // Keep verified identity and rate limits; invalidate unfinished enrollment.
-    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget','mfa','mfaBudget'] as $key) {
+    foreach (['identity','identityMailBudget','identityLoginBudget','resetMailBudget','mfa','mfaBudget','registrationConsent'] as $key) {
         if (isset($access[$key])) $next[$key]=$access[$key];
     }
     cloud_write_access($auth['directory'], $next);

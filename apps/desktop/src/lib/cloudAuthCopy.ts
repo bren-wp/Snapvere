@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import type {Language} from "./i18n";
-export type CloudWorkspaceMode="cloud"|"login"|"register"|"account"|"recovery"|"legacy"|"legacy-login"|"mfa";
+export type CloudWorkspaceMode="cloud"|"login"|"register"|"account"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify";
 const copy:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
  en:["Account","Sign in","Create account","Forgot password?","Account recovery","Two-factor authentication","Sign in with account ID","Remember me","Signed in, but this device could not be remembered."],
  hr:["Račun","Prijava","Izradi račun","Zaboravljena lozinka?","Oporavak računa","Dvofaktorska autentifikacija","Prijava pomoću ID-a računa","Zapamti me","Prijava je uspjela, ali uređaj nije moguće zapamtiti."],
@@ -23,3 +23,6 @@ export const cloudMfaTitle=(language:Language)=>copy[language][5];
 export const cloudLegacyLoginTitle=(language:Language)=>copy[language][6];
 export const cloudRememberTitle=(language:Language)=>copy[language][7];
 export const cloudRememberFailure=(language:Language)=>copy[language][8];
+
+const verificationTitles:Record<Language,string>={en:"Verify email",hr:"Potvrdi e-mail",de:"E-Mail bestätigen",es:"Verificar correo",fr:"Vérifier l’e-mail",it:"Verifica email",pt:"Verificar e-mail",nl:"E-mail verifiëren",pl:"Zweryfikuj e-mail",cs:"Ověřit e-mail",sk:"Overiť e-mail",sl:"Potrdi e-pošto"};
+export const cloudVerifyTitle=(language:Language)=>verificationTitles[language];

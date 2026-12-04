@@ -325,6 +325,9 @@ with sync_playwright() as p:
     cloud.get_by_role("button", name="Create account", exact=True).click()
     cloud.get_by_role("button", name="Send verification code", exact=True).wait_for()
     assert cloud.get_by_label("Account ID", exact=True).count() == 0
+    assert cloud.get_by_label("Password", exact=True).is_visible()
+    assert cloud.get_by_label("Confirm password", exact=True).is_visible()
+    assert cloud.get_by_role("button", name="Send verification code", exact=True).is_disabled()
     assert cloud.get_by_role("heading", name="Create account", exact=True).is_visible()
     english_screenshot(page, path=str(OUTPUT / "auth-registration.png"))
     cloud.get_by_role("button", name="Forgot password?", exact=True).click()
@@ -372,6 +375,35 @@ with sync_playwright() as p:
     cloud.get_by_role("button", name="Close", exact=True).click()
     cloud.wait_for(state="hidden")
     page.unroute("https://snpv.re/cloud/api.php?action=email_device_login")
+    # Only an isolated test server response supplies legal text; never capture
+    # fixture policy or verification details for the marketing README.
+    policy_fixture={"version":"preview-test-policy","digest":"c"*64,"terms":"Isolated test terms","privacy":"Isolated test privacy"}
+    page.route("https://snpv.re/cloud/api.php?action=registration_policy", lambda route: route.fulfill(status=200,json=policy_fixture))
+    registration_requests=[]
+    def registration_response(route):
+        body=route.request.post_data_json
+        assert set(body)=={"email","password","policyVersion","policyDigest","accepted"}
+        assert body["policyDigest"]==policy_fixture["digest"] and body["accepted"]=="yes"
+        registration_requests.append(body)
+        route.fulfill(status=200,json={"sent":True,"registration":"d"*32})
+    page.route("https://snpv.re/cloud/api.php?action=email_registration_start", registration_response)
+    header_account.get_by_role("button",name="Create account",exact=True).click()
+    cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
+    cloud.get_by_label("Password",exact=True).fill("isolated registration password")
+    cloud.get_by_label("Confirm password",exact=True).fill("isolated registration password")
+    cloud.get_by_role("button",name="Read terms and privacy policy",exact=True).click()
+    cloud.get_by_role("checkbox",name="I accept the terms and acknowledge the privacy policy.",exact=True).check()
+    cloud.get_by_role("button",name="Send verification code",exact=True).click()
+    cloud.get_by_role("heading",name="Verify email",exact=True).wait_for()
+    cloud.get_by_label("Verification code",exact=True).wait_for()
+    assert cloud.get_by_label("Password",exact=True).count()==0
+    assert cloud.get_by_label("Account ID",exact=True).count()==0
+    assert cloud.get_by_label("Access token",exact=True).count()==0
+    assert len(registration_requests)==1
+    page.keyboard.press("Escape")
+    cloud.wait_for(state="hidden")
+    page.unroute("https://snpv.re/cloud/api.php?action=registration_policy")
+    page.unroute("https://snpv.re/cloud/api.php?action=email_registration_start")
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3

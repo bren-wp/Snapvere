@@ -64,6 +64,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
       setInput("");
       setMessage("");
       if(mode==="mfa")onModeChange("login");
+      if(mode==="verify")onModeChange("register");
     }
   },[open,connected,mode,onModeChange]);
   useEffect(() => { onConnectedChange?.(connected); }, [connected, onConnectedChange]);
@@ -111,7 +112,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
       {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
         aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
     </nav>
-    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
+    {view!=="cloud"&&(open||connected)&&<CloudAccountPanel key={connected?accountId:view==="mfa"?"login":view==="verify"?"register":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved}/>}
     {((view==="login"&&open)||view==="account")&&<CloudSessionMemory language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;setHasSaved(wrapped!==null);}}/>}
