@@ -285,16 +285,22 @@ pub fn begin_installer(
             digest: digest.to_owned(),
             ready_at: Instant::now(),
         });
-        *READY_INSTALLER.lock().map_err(|_| "Update staging unavailable")? = None;
+        *READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")? = None;
         Ok(download)
     })
 }
 
 #[cfg(windows)]
 pub fn installer_version(token: &str) -> Result<String, String> {
-    let ready = READY_INSTALLER.lock().map_err(|_| "Update staging unavailable")?;
-    let stage = ready.as_ref().filter(|stage| stage.token == token &&
-        stage.ready_at.elapsed() <= INSTALLER_TTL).ok_or("Verified installer is unavailable")?;
+    let ready = READY_INSTALLER
+        .lock()
+        .map_err(|_| "Update staging unavailable")?;
+    let stage = ready
+        .as_ref()
+        .filter(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
+        .ok_or("Verified installer is unavailable")?;
     Ok(stage.version.clone())
 }
 
@@ -302,24 +308,33 @@ pub fn installer_version(token: &str) -> Result<String, String> {
 pub fn launch_installer(token: &str) -> Result<(), String> {
     installer_version(token)?;
     let stage = {
-        let mut ready = READY_INSTALLER.lock().map_err(|_| "Update staging unavailable")?;
-        if !ready.as_ref().is_some_and(|stage| stage.token == token &&
-            stage.ready_at.elapsed() <= INSTALLER_TTL) {
+        let mut ready = READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")?;
+        if !ready
+            .as_ref()
+            .is_some_and(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
+        {
             return Err("Verified installer is unavailable".into());
         }
         ready.take().ok_or("Verified installer is unavailable")?
     };
     let directory = PinnedDirectory::open(stage.directory.path())?;
     let name = std::ffi::OsStr::new("Snapvere-Update.exe");
-    let (mut file, size) = crate::pinned_directory::open_pinned_child(&directory, name, stage.size, false)?;
+    let (mut file, size) =
+        crate::pinned_directory::open_pinned_child(&directory, name, stage.size, false)?;
     let mut hash = Sha256::new();
     let mut buffer = [0_u8; BLOCK];
     let mut total = 0_u64;
     loop {
         let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         total += count as u64;
-        if total > stage.size { return Err("Oversized verified installer".into()); }
+        if total > stage.size {
+            return Err("Oversized verified installer".into());
+        }
         hash.update(&buffer[..count]);
     }
     if size != stage.size || total != size || format!("{:x}", hash.finalize()) != stage.digest {
@@ -333,7 +348,9 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         .status()
         .map_err(|error| error.to_string())?;
     if !status.success() {
-        return Err("This installation type or version cannot use the Windows update package".into());
+        return Err(
+            "This installation type or version cannot use the Windows update package".into(),
+        );
     }
     std::process::Command::new(&path)
         .arg("--apply")
@@ -411,7 +428,9 @@ fn finish_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String
     #[cfg(windows)]
     if let Some(mut installer) = installer {
         installer.ready_at = Instant::now();
-        *READY_INSTALLER.lock().map_err(|_| "Update staging unavailable")? = Some(installer);
+        *READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")? = Some(installer);
     }
     Ok(())
 }
@@ -420,7 +439,9 @@ pub fn abort(token: &str) -> Result<(), String> {
     abort_in(&ACTIVE, token)?;
     #[cfg(windows)]
     {
-        let mut ready = READY_INSTALLER.lock().map_err(|_| "Update staging unavailable")?;
+        let mut ready = READY_INSTALLER
+            .lock()
+            .map_err(|_| "Update staging unavailable")?;
         if ready.as_ref().is_some_and(|stage| stage.token == token) {
             *ready = None;
         }

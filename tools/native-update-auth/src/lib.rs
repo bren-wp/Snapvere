@@ -264,7 +264,13 @@ pub fn authenticate_catalog(
             return Err(invalid("Invalid or duplicate update package"));
         }
         seen[index] = true;
-        if package.name == expected && (if installer { from <= current } else { from == current }) {
+        if package.name == expected
+            && (if installer {
+                from <= current
+            } else {
+                from == current
+            })
+        {
             selected = Some(package);
         }
     }

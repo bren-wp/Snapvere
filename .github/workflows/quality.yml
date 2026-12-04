@@ -20,6 +20,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SNAPVERE_UPDATE_PUBLIC_KEY_HEX: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
+  SNAPVERE_UPDATE_KEY_PIN: ${{ vars.SNAPVERE_UPDATE_KEY_PIN }}
+  VITE_SNAPVERE_UPDATE_PUBLIC_KEY: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
 jobs:
   frontend:
     name: Frontend and brand verification

@@ -3427,11 +3427,18 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    let installer = crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
+    let installer =
+        crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
         if installer {
             #[cfg(windows)]
-            return crate::update_download::begin_installer(&app.path().app_data_dir().map_err(estr)?, &version, size, &sha256).map(Some);
+            return crate::update_download::begin_installer(
+                &app.path().app_data_dir().map_err(estr)?,
+                &version,
+                size,
+                &sha256,
+            )
+            .map(Some);
             #[cfg(not(windows))]
             return Err("Windows installer update unavailable".into());
         }
@@ -3510,11 +3517,14 @@ pub async fn install_update(
             let _guard = image_export::SaveAsGuard::acquire()?;
             let _batch = batch_control::begin(&uuid::Uuid::new_v4().to_string())?;
             let idle = || {
-                !record::is_active(&app) && !record::is_starting() &&
-                    !CAPTURE_BUSY.load(Ordering::Acquire) &&
-                    !lock(&app.state::<AppState>().frozen).recording_start_in_progress() &&
-                    !["overlay", "editor"].iter().any(|label|
-                        app.get_webview_window(label).is_some_and(|win| win.is_visible().unwrap_or(true)))
+                !record::is_active(&app)
+                    && !record::is_starting()
+                    && !CAPTURE_BUSY.load(Ordering::Acquire)
+                    && !lock(&app.state::<AppState>().frozen).recording_start_in_progress()
+                    && !["overlay", "editor"].iter().any(|label| {
+                        app.get_webview_window(label)
+                            .is_some_and(|win| win.is_visible().unwrap_or(true))
+                    })
             };
             if !idle() {
                 return Err("Finish recording, capture and editing before updating".into());
@@ -3523,7 +3533,9 @@ pub async fn install_update(
             let language = get_app_language(window.clone(), app.clone())?;
             let labels = crate::tray_locale::update_install_labels(&language);
             let title = format!("{} {}", labels[0], version);
-            if !crate::native_consent::confirm(&app, &window, &title, labels[1], labels[2], labels[3])? {
+            if !crate::native_consent::confirm(
+                &app, &window, &title, labels[1], labels[2], labels[3],
+            )? {
                 return Ok(false);
             }
             if !idle() {
@@ -3534,7 +3546,9 @@ pub async fn install_update(
             // Tauri's existing shutdown guard remains authoritative for recordings.
             app.exit(0);
             Ok(true)
-        }).await.map_err(estr)?
+        })
+        .await
+        .map_err(estr)?
     }
 }
 

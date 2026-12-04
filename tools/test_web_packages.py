@@ -389,10 +389,20 @@ def main(directory):
         try:
             manifest = json.loads(request(base + "/stable.json")[2])
             page = request(base + "/")[2].decode()
-            assert manifest["product"] == "snapvere-installed-delta-v1"
-            assert manifest["packages"] == []
-            assert "No compatible update available" in page
-            version = manifest["version"]
+            if "signed" in manifest:
+                catalog = json.loads(manifest["signed"])
+                assert catalog["product"] == "snapvere-installed-upgrade-v1"
+                entry = catalog["packages"][0]
+                version = catalog["version"]
+                status, _, body = request(base + "/download.php?version=" + version + "&from=" + entry["from"] + "&package=" + entry["name"])
+                assert status == 200 and len(body) == entry["size"]
+                assert hashlib.sha256(body).hexdigest() == entry["sha256"]
+                assert "Download update" in page
+            else:
+                assert manifest["product"] == "snapvere-installed-delta-v1"
+                assert manifest["packages"] == []
+                assert "No compatible update available" in page
+                version = manifest["version"]
             for name in ["Snapvere-Setup.exe","Snapvere-Pro-Setup.exe","Snapvere-Portable.exe","Snapvere-Pro-Linux-x86_64.AppImage","Snapvere-Linux-amd64.deb","Snapvere-Pro-Update.exe"]:
                 assert request(base + "/download.php?version=" + version + "&from=0.0.0&package=" + name)[0] == 404
         finally:
