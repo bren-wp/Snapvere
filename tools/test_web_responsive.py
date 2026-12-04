@@ -1,3 +1,4 @@
+# Snapvere by Brendigo
 """Browser layout smoke checks of the real web templates, with isolated PHP and no live accounts."""
 import json
 import os

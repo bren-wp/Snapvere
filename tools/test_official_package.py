@@ -1,3 +1,4 @@
+# Snapvere by Brendigo
 """Verify the official archive contains the exact published binaries and no external release links."""
 import hashlib
 import json
