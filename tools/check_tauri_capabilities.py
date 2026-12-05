@@ -164,6 +164,7 @@ protected_ipc = {
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],
+    "trim_gallery_gif": ["home"],
     "open_video_stream": ["home"],
     "close_video_stream": ["home"],
     "read_buffered_video": ["home"],
@@ -242,6 +243,15 @@ share_source = commands.split("pub async fn begin_share_media(", 1)[1].split("#[
 assert "crate::native_consent::confirm(" in share_source and "if !confirmed" in share_source
 assert share_source.index("if !confirmed") < share_source.index("gallery_helpers::begin_confirmed_share(")
 assert "ShareSource::open(&path, shot.size_bytes)" in share_source
+
+# GIF export accepts registered media IDs, owns the native picker and never
+# overwrites a destination. Keep the command's origin check in the matrix above.
+gif_source = (native_root / "commands" / "gif_trim.rs").read_text(encoding="utf-8")
+assert "media_path(app, id)?" in gif_source
+assert ".set_parent(window)" in gif_source and ".blocking_save_file()" in gif_source
+assert "pro_batch::publish_exclusively(&destination" in gif_source
+assert gif_source.index(".blocking_save_file()") < gif_source.index("pro_batch::publish_exclusively(&destination")
+assert "stamp.verify(&source)" in gif_source
 
 # OS-protected passphrases may only be recovered after native consent.
 vault_source = commands.split("pub async fn unprotect_vault_passphrase(", 1)[1].split("#[tauri::command]", 1)[0]

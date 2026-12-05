@@ -66,7 +66,12 @@ fn trim(
             return Err("GIF requires unsupported frame composition or timing".into());
         }
         let colors = frame.palette.as_deref().unwrap_or(&palette).len() / 3;
-        if colors == 0 || frame.buffer.iter().any(|index| usize::from(*index) >= colors) {
+        if colors == 0
+            || frame
+                .buffer
+                .iter()
+                .any(|index| usize::from(*index) >= colors)
+        {
             return Err("Invalid GIF palette index".into());
         }
         let next = elapsed

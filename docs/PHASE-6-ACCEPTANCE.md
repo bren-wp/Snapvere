@@ -109,3 +109,10 @@ The native backup_manifest library now provides authenticated bounded generation
 
 
 Native video editing continuation: PARTIAL. A real restricted GIF segment export has been added with native picker and no-clobber publication; MP4 editing, full editable timeline, audio, effects, project persistence and independent platform acceptance remain incomplete. New GIF surface copy spans 24 locale codes, not 24 fully active app translations. Exact-head test execution pending.
+
+
+## Exact-revision native acceptance reconciliation
+
+[Unified run 47534792883](https://github.com/bren-wp/Snapvere/actions/runs/47534792883) at 92fcf898b1127a8466a82fc3483601737768655b: all six jobs succeeded. Windows job 145719698289: 288 passed, 0 failed, 3 ignored in the main Rust suite; Linux job 145719698376: 278 passed, 0 failed, 3 ignored. Both explicitly passed all three backup_stream and all three backup_manifest tests and the cross-process recovery lock regression. Linux also passed the symlink/hardlink rejection test. These are native automated test results, not full application recovery, physical power-loss acceptance or evidence for any later revision. Existing independent authority, snapshot integration, incremental blob reuse, scheduler and restore obligations remain open.
+
+The next revision 9f8580d1dc1f4195b858b293a6c3f16b65189a51 failed [unified run 47535332525](https://github.com/bren-wp/Snapvere/actions/runs/47535332525): Windows/Linux rustfmt (one diff in gif_trim.rs) and frontend authorization matrix missing trim_gallery_gif. Applied the exact formatting correction and added the existing home-only command to the strict authorization matrix; additionally check native destination picker, registered media source, no-clobber publication and source stamp verification. No permission broadened or gate removed. Prior RustSec, virtual Wayland/PipeWire, web and preview successes do not verify the amended revision. GIF native acceptance pending. The 24-language interface and MP4 editing remain incomplete. No merge or release publication.
