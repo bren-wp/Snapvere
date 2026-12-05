@@ -1033,3 +1033,49 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-account-tabs [aria-current="page"] { border-color: var(--brand-accent); }
 .snapvere-account-dialog :focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .snapvere-account-dialog[open] { animation:none; } }
+
+/* Reference 11: combined Capture / Library empty state. All controls invoke
+   existing native handlers; the illustration is decorative, not a fixture. */
+.snapvere-empty-gallery {
+  display: grid; place-items: center; min-height: 230px; height: 100%; padding: 22px 14px;
+  border: 1px solid var(--brand-border); border-radius: var(--brand-card-radius);
+  background: radial-gradient(ellipse at 50% 30%, rgb(118 72 235 / .13), transparent 68%), var(--brand-surface);
+  text-align: center;
+}
+.snapvere-empty-gallery-content { width: 100%; max-width: 760px; min-width: 0; }
+.snapvere-empty-gallery-art { display: block; width: 140px; height: 112px; margin: 0 auto 6px; }
+.snapvere-empty-gallery h2 { font-size: clamp(20px, 2.1vw, 32px); font-weight: 750; line-height: 1.2; margin-block: 4px 10px; }
+.snapvere-empty-gallery p { color: var(--brand-muted); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.snapvere-empty-gallery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 20px; }
+.snapvere-empty-gallery-actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px;
+  min-width: 0; max-width: 100%; padding: 10px 18px; border-radius: var(--brand-control-radius);
+  font-weight: 650; font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+}
+.snapvere-empty-gallery-actions button svg { flex-shrink: 0; }
+.snapvere-empty-gallery-actions button:disabled { opacity: .5; }
+.snapvere-empty-gallery-actions button:focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 2px; }
+@media (min-width: 1440px) and (min-height: 850px) {
+  /* Approximate unscaled geometry read from reference 11 (1586 x 992);
+     native titlebar/DPI and exact RGB comparison remain separate gates. */
+  .snapvere-home-layout[data-compact="false"] .snapvere-home-nav { width: 310px; flex-basis: 310px; padding: 24px 16px; gap: 7px; }
+  .snapvere-home-layout[data-compact="false"] .snapvere-home-nav-button { min-height: 55px; border-radius: 15px; font-size: 17px; padding-inline: 20px; gap: 16px; }
+  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar { min-height: 84px; padding: 12px 32px 12px 40px; }
+  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-logo { width: 56px; height: 56px; }
+  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-account-action { min-height: 48px; padding-inline: 20px; font-size: 16px; border-radius: 14px; }
+  .snapvere-home-content .snapvere-workspace-header { padding: 34px 28px 14px 30px; }
+  .snapvere-home-content .snapvere-workspace-actions { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; }
+  .snapvere-home-content .snapvere-action-card { min-height: 116px; padding: 20px; gap: 20px; border-radius: var(--brand-card-radius); }
+  .snapvere-home-content .snapvere-action-icon { width: 66px; height: 66px; flex-basis: 66px; border-radius: 18px; }
+  .snapvere-home-content .snapvere-action-icon svg { width: 32px; height: 32px; }
+  .snapvere-home-content .snapvere-action-copy strong { font-size: 20px; }
+  .snapvere-home-content .snapvere-action-copy small { font-size: 15px; }
+  .snapvere-home-content .snapvere-gallery-controls { padding: 14px 28px 18px 30px; }
+  .snapvere-home-content .snapvere-gallery-title { font-size: 34px; }
+  .snapvere-home-content .snapvere-gallery-count { font-size: 16px; }
+  .snapvere-home-content .snapvere-gallery-filter { font-size: 15px; }
+  .snapvere-home-content .snapvere-manager-content { padding-inline: 30px 28px; }
+  .snapvere-empty-gallery { min-height: 310px; }
+  .snapvere-empty-gallery-art { width: 170px; height: 136px; }
+  .snapvere-empty-gallery-actions button { min-height: 56px; font-size: 17px; padding-inline: 26px; }
+}

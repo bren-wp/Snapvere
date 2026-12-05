@@ -379,7 +379,7 @@ with sync_playwright() as p:
     # This fixture does not establish real multiple-display capture or DPI behavior.
     displays = app.new_page()
     displays.goto("http://127.0.0.1:1420/?previewMultiDisplay=1", wait_until="networkidle")
-    display_button = displays.get_by_role("button", name="Full screen", exact=True)
+    display_button = displays.get_by_role("group", name="Capture actions").get_by_role("button", name="Full screen", exact=True)
     display_button.click()
     chooser = displays.get_by_role("group", name="Full screen", exact=True)
     chooser.get_by_role("button", name="All displays", exact=True).wait_for()
@@ -683,6 +683,30 @@ with sync_playwright() as p:
         assert cloud.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), (width, height)
         cloud.get_by_role("button", name="Close", exact=True).click()
         cloud.wait_for(state="hidden")
+    # Fresh wide Chromium evidence for the combined Capture/Library reference.
+    # This is a geometry regression, NOT a native reference match.
+    wide = app.new_page()
+    wide.set_viewport_size({"width": 1586, "height": 950})
+    wide.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    empty = wide.locator(".snapvere-empty-gallery")
+    empty.get_by_role("heading", name="No captures yet").wait_for()
+    assert empty.get_by_role("button").all_text_contents() == ["Capture region", "Record screen", "Full screen"]
+    wide_geometry = wide.evaluate("""() => {
+      const rect = selector => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return {x:r.x,y:r.y,width:r.width,height:r.height};
+      };
+      return {sidebar:rect('.snapvere-home-nav'),header:rect('.snapvere-app-brandbar'),
+              primary:rect('.snapvere-action-card--primary'),empty:rect('.snapvere-empty-gallery')};
+    }""")
+    assert wide_geometry["sidebar"]["width"] == 310, wide_geometry
+    assert wide_geometry["header"]["height"] >= 84, wide_geometry
+    assert wide_geometry["primary"]["height"] >= 116, wide_geometry
+    assert wide_geometry["empty"]["width"] > 1000, wide_geometry
+    assert wide.evaluate("() => {const e=document.querySelector('.snapvere-home-content');return e.scrollWidth<=e.clientWidth+2;}"), wide_geometry
+    (OUTPUT / "home-wide-geometry.json").write_text(json.dumps(wide_geometry, indent=2), encoding="utf-8")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-reference-layout.png"))
+    wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
     smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
@@ -1557,5 +1581,5 @@ with Image.open(OUTPUT / "settings-recording.png") as windows_image, Image.open(
 for path in OUTPUT.glob("*.png"):
     if path.stat().st_size < 5000:
         raise RuntimeError(f"Screenshot output seems invalid: {path}")
-    print(f"Screenshot: {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
+    print(f"Screenshot: {path.name} ({path.stat().st_size} bytes)")
 

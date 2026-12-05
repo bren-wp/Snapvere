@@ -32,8 +32,6 @@ jobs:
   preview:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      SNAPVERE_PREVIEW_OUTPUT: ${{ runner.temp }}/snapvere-ui-previews
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +52,9 @@ jobs:
           cd ../..
           python -m pip install "playwright>=1.55,<2" "Pillow>=10,<13"
           python -m playwright install --with-deps chromium
+      - name: Allocate isolated screenshot directory
+        shell: bash
+        run: echo "SNAPVERE_PREVIEW_OUTPUT=$RUNNER_TEMP/snapvere-ui-previews" >> "$GITHUB_ENV"
       - name: Generate isolated preview catalog signing key
         shell: bash
         run: |
@@ -109,5 +110,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Snapvere-UI-Screenshots
-          path: ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/*.png
+          path: |
+            ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/*.png
+            ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/home-wide-geometry.json
           if-no-files-found: error

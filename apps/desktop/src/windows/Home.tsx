@@ -1388,7 +1388,8 @@ export default function Home() {
             </div>
           </div>
         ) : visible.length === 0 ? (
-          <EmptyGallery onCapture={captureRegion} hasQuery={!!query.trim() || filter !== "all"} />
+          <EmptyGallery onCapture={captureRegion} onRecord={recordArea} onFull={() => void captureFull()}
+            hasQuery={!!query.trim() || filter !== "all"} disabled={captureBusy} />
         ) : (
           <div className={layout === "grid" ? "snapvere-manager-grid" : "snapvere-manager-list"}>
             {visible.map((s) => (
