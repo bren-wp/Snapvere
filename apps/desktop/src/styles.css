@@ -1344,7 +1344,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-panel { padding:clamp(14px,1.5vw,24px); }
 @media (min-width: 1120px) {
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-columns { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:20px; align-items:start; }
-  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-list { grid-template-columns:minmax(0,1fr); gap:20px; max-height:calc(100vh - 300px); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:2px 6px 6px 2px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-list { grid-template-columns:minmax(0,1fr); gap:20px; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card { min-height:148px; padding:20px 22px 16px; border-radius:22px; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-icon { width:56px; height:56px; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-copy strong { font-size:clamp(18px,1.5vw,24px); }
@@ -1352,6 +1352,25 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-panel h4 { font-size:clamp(19px,1.5vw,24px); }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-details dl { gap:8px; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-details dd .snapvere-dialog-input { width:min(240px,100%); min-height:42px; }
+}
+
+/* Keep the reference composition at its wide size. On smaller logical
+   viewports the outer Settings content is the only scroll owner. */
+@media (max-width: 1119px), (max-height: 800px) {
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-settings-content { padding:clamp(10px,1.5vw,16px); min-width:0; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-title { font-size:26px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-intro { margin-bottom:12px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-panel { padding:12px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-panel h4 { font-size:17px; margin-bottom:10px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-list { gap:8px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card { min-height:80px; padding:10px; gap:8px; border-radius:14px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-icon { width:36px; height:36px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-copy strong { font-size:15px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-copy > span { font-size:12px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-metadata { gap:5px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card-metadata > span { padding:4px 6px; font-size:12px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-details dl { gap:6px; margin-block:10px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-details dd .snapvere-dialog-input { width:min(180px,100%); }
 }
 
 /* Reference 09: selection in Library is compact; dedicated Batch workspace

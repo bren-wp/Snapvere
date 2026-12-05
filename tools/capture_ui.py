@@ -942,6 +942,21 @@ with sync_playwright() as p:
     assert standalone_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
     assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
     english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
+    # Keep all presets reachable through one outer content scroll, not a nested list.
+    for width, height in ((1000, 660), (1120, 740), (860, 560), (640, 480)):
+        standalone_profiles.set_viewport_size({"width": width, "height": height})
+        assert standalone_region.locator(".snapvere-profile-card").count() == 8
+        assert standalone_region.locator(".snapvere-profile-card").first.evaluate(
+            "(el) => getComputedStyle(el).minHeight === '80px'")
+        assert standalone_region.locator(".snapvere-profile-list").evaluate(
+            "(el) => getComputedStyle(el).overflowY === 'visible' && el.scrollWidth <= el.clientWidth + 2")
+        assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2"), (width, height)
+        assert standalone_profiles.evaluate(
+            "() => document.documentElement.scrollWidth <= innerWidth + 2"), (width, height)
+        last_profile = standalone_region.locator(".snapvere-profile-card").last
+        last_profile.click()
+        assert last_profile.get_attribute("aria-pressed") == "true"
+    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
     standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
     assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).is_visible()
     assert standalone_profiles.get_by_role("region", name="Video output", exact=True).is_visible()
