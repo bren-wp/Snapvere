@@ -147,6 +147,7 @@ protected_ipc = {
     "find_exact_media_duplicates": ["home"],
     "find_similar_media": ["home"],
     "duplicate_gallery_media": ["home"],
+    "join_scroll_captures": ["home"],
     "duplicate_gallery_batch": ["home"],
     "move_gallery_batch": ["home"],
     "delete_gallery_batch": ["home"],

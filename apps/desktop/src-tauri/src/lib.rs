@@ -204,6 +204,7 @@ pub fn run() {
             commands::find_exact_media_duplicates,
             commands::find_similar_media,
             commands::duplicate_gallery_media,
+            commands::join_scroll_captures,
             commands::duplicate_gallery_batch,
             commands::move_gallery_batch,
             commands::delete_gallery_batch,

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { ipc, type WindowSnapshot } from "../lib/ipc";
 import { windowCaptureCopy } from "../lib/windowCaptureCopy";
+import { scrollStitchCopy } from "../lib/scrollStitchCopy";
 import { desktopBounds, desktopRegionCopy, parseDesktopRegion, regionDraft, type DesktopRegion, type RegionDraft } from "../lib/desktopRegion";
 import DesktopRegionMap from "../components/home/DesktopRegionMap";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -89,6 +90,7 @@ export default function Home() {
   const clipboardText = clipboardImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
+  const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
@@ -483,6 +485,24 @@ export default function Home() {
       return report;
     } finally {
       activeFileBatch.current = null;
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
+  };
+  const joinScrollSelection = async () => {
+    if (!STUDIO_ENABLED || proExportLock.current || proSelected.size !== 2) return;
+    const [topId, bottomId] = [...proSelected];
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      noteSaved(await ipc.joinScrollCaptures(topId, bottomId));
+      setProSelected(new Set());
+      await load();
+      setToast(scrollText.saved);
+    } catch (error) {
+      console.error("Scroll capture join failed", error);
+      setToast(scrollText.failed);
+    } finally {
       proExportLock.current = false;
       setProExportBusy(false);
     }
@@ -1256,6 +1276,12 @@ export default function Home() {
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
             onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
             onDelete={() => runBatchFileOperation("delete")} onCancel={cancelFileBatch} />
+          <button type="button" disabled={proExportBusy || proSelected.size !== 2}
+            onClick={() => void joinScrollSelection()} title={scrollText.hint}
+            className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm disabled:opacity-50">
+            {scrollText.join}
+          </button>
+          <span className="text-xs text-muted">{scrollText.hint}</span>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

@@ -20,6 +20,7 @@ mod media_duplicates;
 mod media_import;
 mod media_index;
 mod media_recovery;
+mod scroll_stitch;
 mod ocr;
 mod platform_capabilities;
 mod pro_batch;
@@ -2462,6 +2463,28 @@ pub async fn duplicate_gallery_media(
     })
     .await
     .map_err(estr)?
+}
+
+/// Combine two explicitly selected, overlapping lossless screenshots.
+#[tauri::command]
+pub async fn join_scroll_captures(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    top_id: String,
+    bottom_id: String,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if top_id.is_empty()
+        || bottom_id.is_empty()
+        || top_id.len() > 128
+        || bottom_id.len() > 128
+        || top_id == bottom_id
+    {
+        return Err("Select two distinct gallery captures".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || scroll_stitch::join(&app, &top_id, &bottom_id))
+        .await
+        .map_err(estr)?
 }
 
 /// Duplicate each selected registered file using the same durable journal as a single copy.

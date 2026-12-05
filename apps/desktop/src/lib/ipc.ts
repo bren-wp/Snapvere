@@ -180,6 +180,7 @@ export const ipc = {
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
   dragGalleryMedia: (ids: string[]) => invoke<void>("drag_gallery_media", { ids }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
+  joinScrollCaptures: (topId: string, bottomId: string) => invoke<Screenshot>("join_scroll_captures", { topId, bottomId }),
   duplicateGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("duplicate_gallery_batch", { ids, operationId }),
   moveGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("move_gallery_batch", { ids, operationId }),
   deleteGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("delete_gallery_batch", { ids, operationId }),
