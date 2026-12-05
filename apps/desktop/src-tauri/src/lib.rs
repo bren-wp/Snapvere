@@ -4,6 +4,7 @@
 #[cfg(not(any(windows, target_os = "linux")))]
 compile_error!("Snapvere supports Windows and Linux only.");
 
+pub mod backup_stream;
 mod capture;
 mod commands;
 mod credential_vault;

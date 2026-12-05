@@ -422,3 +422,8 @@ Native signed update admission is now consumed by both native download routes; i
 ### Phase 4 cross-process recovery gate
 
 Native application startup now holds an OS-exclusive recovery file lock before database open and journal replay. Added distinct-process contention, reacquisition and safe-file regression tests; CI pending. This does not yet provide writer quiescence inside the active application, authenticated backup or transactional restore.
+
+
+### Phase 4 encrypted member primitive
+
+Native Rust AES-256-GCM/HKDF framed stream, portable random key generation/import/export, cancellation, progress and independent member verification implemented as a library; exact CI pending. Full app inventory, catalog/manifest authority, OS key storage, UI, scheduler, transactional restore and physical acceptance remain incomplete.

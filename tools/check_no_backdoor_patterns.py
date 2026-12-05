@@ -129,7 +129,20 @@ for path in CODE:
             path == NATIVE / "src/update_download.rs"
             and line.strip() in {"let status = std::process::Command::new(&path)", "std::process::Command::new(&path)"}
         )
-        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer):
+        # Exact test-harness self-launch, never a production process primitive.
+        recovery_probe = (
+            path == NATIVE / "src/recovery_lock.rs"
+            and line.strip() == "let result = Command::new(std::env::current_exe().unwrap())"
+        )
+        if recovery_probe:
+            source = path.read_text(encoding="utf-8")
+            boundary = "#[cfg(test)]\nmod tests {"
+            assert source.count(boundary) == 1
+            production, tests = source.split(boundary)
+            assert not SUSPICIOUS_NATIVE.search(production)
+            assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
+            assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
+        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer or recovery_probe):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )

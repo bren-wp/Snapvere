@@ -98,3 +98,8 @@ The native signed catalog validator now produces an owned admission value with p
 ### Phase 4 application ownership boundary
 
 The new native startup recovery lock prevents two participating desktop processes from opening the same gallery concurrently. It does not replace installer process coordination, version admission or rollback; external installers and older binaries do not participate. No update execution or signing policy changed.
+
+
+### Phase 4 recovery codec boundary
+
+The native encrypted-member codec is separate from signed update admission and installer activation. It adds no signing key, automatic unsigned execution, delta publication or installer rollback claim.
