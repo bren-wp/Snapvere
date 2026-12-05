@@ -384,3 +384,5 @@ See [permanent Phase 2 execution ledger](PHASE-2-EXECUTION-LEDGER.md) for all ni
 Phase 2/6 PH2-CAP-001: single/default, 3-second delayed and three-shot fullscreen burst options exposed in Home; reuse authorized native screenshot and durable media registration, stop on first failure and retain earlier captures. Twelve localized label sets, unit and renderer IPC tests. No fixed-rate burst or hidden-execution cancellation; physical acceptance pending. See phase 2 ledger.
 
 PH2-CAP-002: explicit selected-window and delayed active-window actions use xcap native capture and existing journal registration; Windows/X11 conditional, Wayland excluded. Current CI and physical pixel/source isolation acceptance pending. See phase 2 ledger.
+
+PH2-CAP-003: Home cross-monitor physical-coordinate rectangle selection, native bounded intersection/row composition and existing durable Gallery registration; mixed-DPI/negative-origin synthetic geometry regression plus renderer contract test. No cross-monitor graphical drag overlay, no synchronized capture or physical QA claim. Exact-head tests pending.

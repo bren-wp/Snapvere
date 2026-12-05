@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
+import type { DesktopRegion } from "./desktopRegion";
 import type { ProExportPreset } from "./proSelection";
 import type { SavedCollection } from "./proSavedWorkspaces";
 import type { GalleryFilter } from "./galleryPaging";
@@ -97,6 +98,9 @@ export const ipc = {
   revealOverlay: (token: number) => invoke<void>("reveal_overlay", { token }),
   captureFullscreen: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], monitorId?: number, allMonitorIds?: number[]) =>
     invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId, allMonitorIds, expectedMonitors }),
+
+  captureDesktopRegion: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], region: DesktopRegion) =>
+    invoke<Screenshot>("capture_desktop_region", { format, quality, expectedMonitors, region }),
 
   listCaptureWindows: () => invoke<WindowSnapshot[]>("list_capture_windows"),
   captureWindow: (format: ImageFormat, quality: number, expected: WindowSnapshot | null) =>

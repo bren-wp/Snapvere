@@ -1350,6 +1350,30 @@ pub async fn capture_fullscreen(
 }
 
 #[tauri::command]
+pub async fn capture_desktop_region(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    format: ImageFormat,
+    quality: u8,
+    expected_monitors: Vec<MonitorInfo>,
+    region: capture::DesktopRegion,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if window.is_visible().map_err(estr)? {
+        return Err("Hide the capture controls before capturing a region".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        logging::guard("capture_desktop_region", || {
+            let image = capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
+            let state = app.state::<AppState>();
+            save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
+        })
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
 pub async fn list_capture_windows(
     window: tauri::WebviewWindow,
 ) -> Result<Vec<capture::WindowSnapshot>, String> {

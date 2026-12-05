@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { ipc, type WindowSnapshot } from "../lib/ipc";
 import { windowCaptureCopy } from "../lib/windowCaptureCopy";
+import { desktopBounds, desktopRegionCopy, parseDesktopRegion, regionDraft, type DesktopRegion, type RegionDraft } from "../lib/desktopRegion";
 import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
@@ -151,6 +152,10 @@ export default function Home() {
   const scheduleText = captureScheduleCopy(language);
   const windowText = windowCaptureCopy(language);
   const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
+  const [desktopDraft, setDesktopDraft] = useState<RegionDraft | null>(null);
+  const desktopText = desktopRegionCopy(language);
+  const desktopSelection = desktopDraft ? parseDesktopRegion(desktopDraft, captureMonitors) : null;
+  const availableDesktop = desktopBounds(captureMonitors);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
@@ -573,6 +578,7 @@ export default function Home() {
     const mode = captureSchedule;
     try {
       setCaptureWindows([]);
+      setDesktopDraft(null);
       if (monitorId === undefined && allMonitorIds === undefined) {
         const monitors = await ipc.listMonitors();
         if (!Array.isArray(monitors) || monitors.length === 0) throw new Error("No displays available");
@@ -615,12 +621,42 @@ export default function Home() {
       setCaptureBusy(false);
     }
   };
+  const captureDesktopArea = async (region: DesktopRegion) => {
+    if (captureLock.current || !desktopSelection) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    const win = getCurrentWindow();
+    const snapshot = captureMonitors;
+    let hidden = false;
+    try {
+      setDesktopDraft(null);
+      setCaptureMonitors([]);
+      const { format, quality } = await readCapturePreferences();
+      await win.hide();
+      hidden = true;
+      await new Promise<void>(resolve => setTimeout(resolve, 180));
+      noteSaved(await ipc.captureDesktopRegion(format, quality, snapshot, region));
+      await load();
+      setToast(desktopText.saved);
+    } catch (error) {
+      console.error("Cross-monitor capture failed", error);
+      setToast(t("Screen capture failed. Open Diagnostics for details."));
+    } finally {
+      if (hidden) {
+        await win.show().catch(console.error);
+        await win.setFocus().catch(console.error);
+      }
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
   const chooseCaptureWindow = async () => {
     if (captureLock.current) return;
     captureLock.current = true;
     setCaptureBusy(true);
     try {
       setCaptureMonitors([]);
+      setDesktopDraft(null);
       const windows = await ipc.listCaptureWindows();
       setCaptureWindows(windows);
       if (!windows.length) setToast(windowText.empty);
@@ -642,6 +678,7 @@ export default function Home() {
     try {
       setCaptureWindows([]);
       setCaptureMonitors([]);
+      setDesktopDraft(null);
       // Check availability before hiding the UI for active-window capture.
       if (expected === null && !(await ipc.listCaptureWindows()).length) {
         setToast(windowText.empty);
@@ -953,6 +990,11 @@ export default function Home() {
               className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
               {allDisplaysCopy[language]}
             </button>}
+            {availableDesktop && <button type="button" disabled={captureBusy}
+              onClick={() => setDesktopDraft(regionDraft(availableDesktop))}
+              className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+              {desktopText.label}
+            </button>}
             {captureMonitors.map(monitor => (
               <button key={monitor.id} type="button" disabled={captureBusy}
                 onClick={() => void captureFull(monitor.id, undefined, [monitor])}
@@ -960,7 +1002,28 @@ export default function Home() {
                 {monitor.name} · {monitor.width}×{monitor.height}
               </button>
             ))}
-            <button type="button" onClick={() => setCaptureMonitors([])} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">
+            {desktopDraft && <div role="group" aria-label={desktopText.label} className="w-full rounded-lg border border-border p-3">
+              <p className="text-xs text-muted">{desktopText.units} · {desktopText.invalid}</p>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(["x", "y", "width", "height"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col gap-1 text-xs">
+                    {key === "width" ? "W" : key === "height" ? "H" : key.toUpperCase()} (px)
+                    <input type="number" step={1} value={desktopDraft[key]} disabled={captureBusy}
+                      onChange={event => {
+                        const value = event.target.value;
+                        setDesktopDraft(previous => previous ? { ...previous, [key]: value } : null);
+                      }}
+                      className="min-w-0 rounded-md border border-border bg-elevated px-2 py-1" />
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={!desktopSelection || captureBusy}
+                onClick={() => { if (desktopSelection) void captureDesktopArea(desktopSelection); }}
+                className="snapvere-btn-secondary mt-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+                {desktopText.capture}
+              </button>
+            </div>}
+            <button type="button" onClick={() => { setCaptureMonitors([]); setDesktopDraft(null); }} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">
               {t("Cancel")}
             </button>
           </div>

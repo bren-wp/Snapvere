@@ -156,6 +156,7 @@ pub fn run() {
             commands::finish_region_capture,
             commands::cancel_capture,
             commands::capture_fullscreen,
+            commands::capture_desktop_region,
             commands::list_capture_windows,
             commands::capture_window,
             commands::save_edited_image,

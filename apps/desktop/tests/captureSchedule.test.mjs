@@ -47,3 +47,23 @@ test("invalid schedule fails before capture and all active locales have copy", a
     assert.match(copy.burst, /3/);
   }
 });
+
+test("cross-monitor selection validates physical coordinates and preserves negative origins", async () => {
+  const { desktopBounds, parseDesktopRegion, regionDraft, desktopRegionCopy } = await import("../src/lib/desktopRegion.ts");
+  const displays = [
+    {id: 11, x: -1280, y: 0, width: 1280, height: 720, scale: 1},
+    {id: 22, x: 0, y: -360, width: 1080, height: 1920, scale: 1.5},
+  ];
+  assert.deepEqual(desktopBounds(displays), {x: -1280, y: -360, width: 2360, height: 1920});
+  const rect = {x: -100, y: 20, width: 300, height: 150};
+  assert.deepEqual(parseDesktopRegion(regionDraft(rect), displays), rect);
+  for (const invalid of [
+    {...rect, x: -1281}, {...rect, width: 100}, {...rect, width: 0},
+    {...rect, width: 4294967295}, {...rect, y: -361},
+  ]) assert.equal(parseDesktopRegion(regionDraft(invalid), displays), null);
+  assert.equal(parseDesktopRegion({...regionDraft(rect), width: ""}, displays), null);
+  assert.equal(parseDesktopRegion({...regionDraft(rect), x: "1e2"}, displays), null);
+  assert.equal(desktopBounds([displays[0], {...displays[1], x: -1}]), null);
+  assert.equal(desktopBounds([displays[0], {...displays[1], id: 11}]), null);
+  for (const {code} of LANGUAGES) assert.ok(Object.values(desktopRegionCopy(code)).every(v => v.trim()));
+});

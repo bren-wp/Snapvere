@@ -263,6 +263,17 @@ TAURI_PREVIEW = r"""
           thumbPath: null, format: "png", width: args.allMonitorIds ? 3200 : 1920,
           height: 1080, sizeBytes: 12345, source: "fullscreen", createdAt: 1747300800000, isUploaded: false, tags: []};
       }
+      if (command === "capture_desktop_region" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+        const region = args.region;
+        if (JSON.stringify(args.expectedMonitors?.map(m => m.id)) !== "[11,22]" ||
+            region.x !== -100 || region.y !== 20 || region.width !== 300 || region.height !== 150) {
+          throw new Error("Unapproved desktop region fixture");
+        }
+        window.__SNAPVERE_TEST_DESKTOP_REGION = args;
+        return {id: "region-fixture", name: "Desktop region", filePath: "/preview/region.png",
+          thumbPath: null, format: "png", width: region.width, height: region.height,
+          sizeBytes: 12345, source: "region", createdAt: 1747300800000, isUploaded: false, tags: []};
+      }
       if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
       if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
         ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : ["PrintScreen", "Ctrl+Shift+R"];
@@ -387,6 +398,17 @@ with sync_playwright() as p:
     assert all(shot["monitorId"] == 22 and shot["allMonitorIds"] is None
                and shot["expectedMonitors"] == selected[0]["expectedMonitors"]
                for shot in series[2:])
+    mode.select_option("single")
+    display_button.click()
+    chooser.get_by_role("button", name="Cross-monitor region", exact=True).click()
+    region_picker = chooser.get_by_role("group", name="Cross-monitor region", exact=True)
+    for label, value in (("X (px)", "-100"), ("Y (px)", "20"), ("W (px)", "300"), ("H (px)", "150")):
+        region_picker.get_by_label(label, exact=True).fill(value)
+    region_picker.get_by_role("button", name="Capture selected area", exact=True).click()
+    displays.get_by_text("Region screenshot saved.", exact=True).wait_for()
+    selection = displays.evaluate("window.__SNAPVERE_TEST_DESKTOP_REGION")
+    assert selection["expectedMonitors"] == combined["expectedMonitors"]
+    assert selection["region"] == {"x": -100, "y": 20, "width": 300, "height": 150}
     displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
     # No account network calls may occur merely by opening or switching surfaces.
