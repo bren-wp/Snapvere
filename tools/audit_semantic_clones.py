@@ -17,7 +17,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = {".py", ".rs", ".ts", ".tsx", ".js", ".mjs", ".php", ".c", ".h"}
+LANGUAGES = {".py", ".rs", ".ts", ".tsx", ".js", ".mjs", ".php", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
 SCOPE = ("apps/desktop/src/", "apps/desktop/src-tauri/src/",
          "apps/desktop/src-tauri/native/", "apps/desktop/src-tauri/examples/",
          "apps/desktop/tests/", "tools/", "deploy/", "snpv.re/", "site/")
@@ -122,8 +122,22 @@ def analyze(root, paths):
         for (method, _), locations in groups.items()
         if len({entry["path"] for entry in locations}) > 1
     ]
+    # Python function-level signatures have explicit AST boundaries. Report
+    # repeated functions within one file separately; token windows can overlap,
+    # so their same-file matches are not classified as independent functions.
+    same_file = []
+    for (method, _), locations in groups.items():
+        if method != "python-ast":
+            continue
+        by_path = defaultdict(list)
+        for location in locations:
+            by_path[location["path"]].append(location)
+        for matches in by_path.values():
+            if len({entry["line"] for entry in matches}) > 1:
+                same_file.append({"method": method, "locations": matches})
     return {"scanned": dict(scanned), "parse_failures": failures,
-            "candidate_count": len(candidates), "candidates": candidates}
+            "candidate_count": len(candidates), "candidates": candidates,
+            "same_file_candidate_count": len(same_file), "same_file_candidates": same_file}
 
 
 def main():
@@ -136,6 +150,7 @@ def main():
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Structural clone audit: {sum(report['scanned'].values())} files; "
           f"{report['candidate_count']} cross-file candidates; {len(report['parse_failures'])} parse failures")
+    print(f"Same-file Python function candidates: {report['same_file_candidate_count']}")
     if report["parse_failures"]:
         for failure in report["parse_failures"]:
             print(f"{failure['path']}:{failure['line']}: {failure['error']}")

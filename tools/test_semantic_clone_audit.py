@@ -35,5 +35,40 @@ class CloneAuditTest(unittest.TestCase):
             self.assertEqual(report["scanned"], {".py": 2})
 
 
+    def test_same_file_python_functions_are_reported_separately(self):
+        template = """def {fn}(data):
+    result = []
+    for index in range(20):
+        if data[index] > 4:
+            result.append(data[index] * 2)
+        else:
+            result.append(data[index] + 8)
+    if len(result) > 5:
+        return result[:4]
+    return result
+"""
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "tools").mkdir()
+            path = root / "tools" / "same.py"
+            path.write_text(template.format(fn="first") + "\n" + template.format(fn="second"),
+                            encoding="utf-8")
+            report = analyze(root, [path])
+            self.assertEqual(report["candidate_count"], 0)
+            self.assertEqual(report["same_file_candidate_count"], 1)
+            locations = report["same_file_candidates"][0]["locations"]
+            self.assertEqual(len({entry["line"] for entry in locations}), 2)
+
+    def test_cpp_sources_are_in_scope(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "tools").mkdir()
+            paths = [root / "tools" / name for name in ("native.cpp", "native.hpp")]
+            for path in paths:
+                path.write_text("// fixture\n", encoding="utf-8")
+            report = analyze(root, paths)
+            self.assertEqual(report["scanned"], {".cpp": 1, ".hpp": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

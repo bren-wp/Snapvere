@@ -64,3 +64,24 @@ At `8c7eed1f7a3a852ac348b0579cf2ca63877a4a81`, app_running() treated any Process
 ### SEC-REL-001 — unsigned manual distribution without signing credentials (2026-12-05)
 
 Post-merge release 47450195796 failed after successful native builds because the production signing key configuration was absent. Owner requested key-free public distribution. Release workflow now builds and publishes the complete nine-asset set (six binaries, SBOM, informational manifest and SHA-256 checksums), without secrets or key variables. Manual updater remains a full NSIS upgrade launcher, not a signed automatic update. Public release verification still requires exact revision CI, private draft inventory, remote digest and checksum verification. The website packager verifies the published manifest and exact release package metadata and stages only an empty installed-update feed when no authenticated catalog exists; malformed present signed catalogs remain errors. No native signature admission gate is weakened. SHA-256 is integrity only, not publisher authentication. No production key created, removed from storage, or replaced. Tests and release acceptance pending.
+
+## Phase 1/6 — 2026-12-05 baseline revalidation
+
+At v1.0.10 / `5b2d2666c0d0808c42898e558729bb7e0fa1ab62`, [RustSec job 145582997965](https://github.com/bren-wp/Snapvere/actions/runs/47490852001/job/145582997965) completed successfully but reported six allowed warnings (the five unmaintained packages and glib unsoundness listed above). Desktop lock confirms chrono 0.4.45, proc-macro-error 1.0.4, zbus_names 4.3.5, zvariant/zvariant_derive 5.15.1, glib 0.18.5 and pin-project-lite 0.2.19. The scanner installation separately emitted a yanked 0.2.17 warning; do not misattribute it to the desktop lock. [Frontend baseline](https://github.com/bren-wp/Snapvere/actions/runs/47490852001/job/145582998127) reported zero npm vulnerabilities and 110 IPC contracts, not complete security acceptance. No advisory suppression added.
+
+PR #86 fixes malformed authenticated update package collection handling (PH1-SEC-001, commits 98613e8 and e9d7b7b): type/list validation precedes count; malformed signed input is rejected rather than potentially causing a PHP TypeError. This is a source-review availability finding at the signed catalog boundary, not evidence that an untrusted external caller can sign catalogs. Eight regression fixtures added; exact-head CI pending. See [Phase 1 ledger](PHASE-1-EXECUTION-LEDGER.md) for all remaining acceptance work.
+
+## PR #86 — exact locked dependency path revalidation
+
+[Audit job 145659985324](https://github.com/bren-wp/Snapvere/actions/runs/47515491629/job/145659985324) on `e134c6920192375d4ccd1728c00de05971906a53` passed with six allowed warnings. Direct reverse edges from the desktop Cargo.lock (all target configurations combined, not a feature-resolved runtime reachability proof):
+
+| Locked crate | Direct locked consumers |
+|---|---|
+| chrono 0.4.45 | snapvere 1.0.11; serde_with 3.24.0 |
+| proc-macro-error 1.0.4 | glib-macros 0.18.5; gtk3-macros 0.18.2 |
+| zbus_names 4.3.5 | zbus 5.19.0; zbus_macros 5.19.0 |
+| zvariant 5.15.1 | zbus 5.19.0; zbus_macros 5.19.0; zbus_names 4.3.5 |
+| zvariant_derive 5.15.1 | zvariant 5.15.1 |
+| glib 0.18.5 | atk 0.18.2; cairo-rs 0.18.5; gdk 0.18.2; gdk-pixbuf 0.18.5; gdkx11 0.18.2; gio 0.18.4; gtk 0.18.2; javascriptcore-rs 1.1.2; libappindicator 0.9.0; pango 0.18.3; soup3 0.5.0; webkit2gtk 2.0.2 |
+
+serde_with is consumed by tauri-utils 2.10.4; zbus by ashpd 0.14.0, tauri-plugin-opener 2.7.3 and tauri-plugin-single-instance 2.5.5. GTK3 and WebKit2GTK are also required by the Tauri/Wry stack. Removing the direct chrono manifest entry alone would not demonstrate removal from the lock. glib's reported patched range (>=0.20.0) requires a verified compatible stack. No fabricated replacement versions, checksums, feature resolution or advisory suppression. The five unmaintained advisories and one unsoundness remain open. Both registered physical test devices were offline at inspection; a new cross-target dependency resolution and native runtime validation were not performed.

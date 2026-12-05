@@ -36,6 +36,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    revision = git("rev-parse", "HEAD").decode().strip()
+    # The report identifies HEAD, not a potentially different staged tree.
+    if subprocess.run(["git", "diff", "--cached", "--quiet", revision, "--"], cwd=ROOT).returncode != 0:
+        raise RuntimeError("Staged tree differs from audited revision: " + revision)
     records = []
     for row in git("ls-files", "--stage", "-z").split(b"\0"):
         if not row:
@@ -58,7 +62,7 @@ def main():
                         "source_or_config": file.suffix.lower() in SOURCE or file.name == ".htaccess",
                         "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
     assert records, "Missing tracked inventory"
-    report = {"revision": git("rev-parse", "HEAD").decode().strip(),
+    report = {"revision": revision,
               "coverage": "tracked inventory only; not individual semantic review",
               "total_files": len(records),
               "source_or_config": sum(item["source_or_config"] for item in records),

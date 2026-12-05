@@ -1,6 +1,24 @@
 // Snapvere by Brendigo
 import type { Language } from "./i18n";
 
+// Two precision variants per locale. Bound the cache even for unexpected
+// runtime locale values; do not retain arbitrary keys indefinitely.
+const sizeFormatters = new Map<string, Intl.NumberFormat>();
+const MAX_SIZE_FORMATTERS = 48;
+
+function sizeFormatter(language: Language, digits: number): Intl.NumberFormat {
+  const locale = language === "en" ? "en-GB" : language;
+  const key = `${locale}:${digits}`;
+  const cached = sizeFormatters.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  if (sizeFormatters.size < MAX_SIZE_FORMATTERS) sizeFormatters.set(key, formatter);
+  return formatter;
+}
+
 /** Never let corrupt persisted metadata crash gallery rendering. */
 export function formatMediaSize(bytes: number, language: Language = "en"): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "—";
@@ -8,10 +26,7 @@ export function formatMediaSize(bytes: number, language: Language = "en"): strin
   const units = ["KB", "MB", "GB", "TB"] as const;
   const exponent = bytes >= 1024 ** 4 ? 4 : bytes >= 1024 ** 3 ? 3 : bytes >= 1024 ** 2 ? 2 : 1;
   const value = bytes / 1024 ** exponent;
-  const formatted = new Intl.NumberFormat(language === "en" ? "en-GB" : language, {
-    minimumFractionDigits: exponent >= 2 ? 1 : 0,
-    maximumFractionDigits: exponent >= 2 ? 1 : 0,
-  }).format(value);
+  const formatted = sizeFormatter(language, exponent >= 2 ? 1 : 0).format(value);
   return `${formatted} ${units[exponent - 1]}`;
 }
 

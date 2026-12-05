@@ -1,6 +1,6 @@
 # Snapvere — functional option matrix
 
-Latest published desktop release: **v1.0.9** (2026-12-04 19:12 UTC, eight assets, verified main `37bb211`). Current development candidate: **v1.0.10** (PR #82), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.10** (2026-12-05 07:34 UTC, nine assets, main `5b2d266`). Current development candidate: **v1.0.11** ([PR #86](https://github.com/bren-wp/Snapvere/pull/86)), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
 
 The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 

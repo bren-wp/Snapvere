@@ -10,6 +10,7 @@
 mod batch_control;
 mod cloud_copy;
 mod fullscreen_selection;
+mod gallery_cursor;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
@@ -19,12 +20,16 @@ mod media_import;
 mod media_index;
 mod media_recovery;
 mod ocr;
+mod platform_capabilities;
 mod pro_batch;
 mod record_preferences;
 mod record_windows;
 mod visual_similarity;
 
 use fullscreen_selection::valid_fullscreen_selection;
+pub use gallery_cursor::GalleryCursor;
+use platform_capabilities::installed_update_eligible;
+pub use platform_capabilities::PlatformCapabilities;
 use record_preferences::record_options;
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
@@ -79,83 +84,12 @@ pub(crate) fn require_window_label(label: &str, allowed: &[&str]) -> Result<(), 
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlatformCapabilities {
-    os: &'static str,
-    mp4: bool,
-    microphone: bool,
-    system_audio: bool,
-    cursor_in_recordings: bool,
-    linux_audio_picker: bool,
-    installed_update_eligible: bool,
-}
-
-/// Native platform contract; a shared React UI must not promise unsupported
-/// Linux recorder features while the Windows encoder remains Media Foundation.
-fn platform_capabilities() -> PlatformCapabilities {
-    PlatformCapabilities {
-        os: if cfg!(windows) { "windows" } else { "linux" },
-        mp4: cfg!(windows),
-        microphone: cfg!(windows),
-        system_audio: cfg!(windows),
-        cursor_in_recordings: cfg!(windows),
-        linux_audio_picker: cfg!(all(target_os = "linux", feature = "linux-native-media")),
-        installed_update_eligible: false,
-    }
-}
-
 #[tauri::command]
 pub fn get_platform_capabilities(
     window: tauri::WebviewWindow,
 ) -> Result<PlatformCapabilities, String> {
     require_window_label(window.label(), &["home", "settings", "overlay"])?;
-    let mut capabilities = platform_capabilities();
-    capabilities.installed_update_eligible = installed_update_eligible(window.app_handle());
-    Ok(capabilities)
-}
-
-/// The installer includes a resource marker; standalone EXEs do not.
-/// Linux AppImages are explicitly excluded even though they contain resources.
-/// This is distribution classification, not authentication of an updater.
-fn installed_update_eligible(app: &AppHandle) -> bool {
-    if !cfg!(any(windows, target_os = "linux")) {
-        return false;
-    }
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    #[cfg(windows)]
-    if !exe
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("snapvere.exe"))
-    {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some()
-        || std::env::var_os("APPDIR").is_some()
-        || !matches!(
-            exe.to_str(),
-            Some("/usr/bin/snapvere" | "/usr/bin/snapvere-pro")
-        )
-    {
-        return false;
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let _ = exe;
-    let Ok(resources) = app.path().resource_dir() else {
-        return false;
-    };
-    let marker = resources.join("update-install.marker");
-    let Ok(metadata) = fs::symlink_metadata(&marker) else {
-        return false;
-    };
-    metadata.is_file()
-        && !metadata.file_type().is_symlink()
-        && metadata.len() == 22
-        && fs::read(marker).is_ok_and(|bytes| bytes == b"snapvere-installed-v1\n")
+    Ok(platform_capabilities::capabilities_for(window.app_handle()))
 }
 
 /// Device discovery is available only in the explicitly enabled native Linux build.
@@ -196,20 +130,6 @@ pub async fn select_linux_audio_devices(
         let _ = (cookie, microphone, monitor);
         Err("Audio device selection is unavailable".into())
     }
-}
-
-#[cfg(test)]
-#[test]
-fn native_capabilities_never_advertise_missing_linux_features() {
-    let capabilities = platform_capabilities();
-    assert_eq!(capabilities.mp4, cfg!(windows));
-    assert_eq!(capabilities.microphone, cfg!(windows));
-    assert_eq!(capabilities.system_audio, cfg!(windows));
-    assert_eq!(capabilities.cursor_in_recordings, cfg!(windows));
-    assert_eq!(
-        capabilities.linux_audio_picker,
-        cfg!(all(target_os = "linux", feature = "linux-native-media"))
-    );
 }
 
 // No arbitrary store keys or language identifiers may be supplied by a WebView.
@@ -360,20 +280,11 @@ pub fn get_overlay_recording_preferences(
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
     };
-    let record_format = match store
-        .get("recordFormat")
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .as_deref()
-    {
-        Some("gif") => RecordFormat::Gif,
-        _ => RecordFormat::Mp4,
-    };
-    let record_format = if cfg!(windows) {
-        record_format
-    } else {
-        RecordFormat::Gif
-    };
-    let supports_audio = cfg!(windows) && matches!(record_format, RecordFormat::Mp4);
+    let stored_format = store.get("recordFormat");
+    let record_format = record_preferences::normalize_record_format(
+        stored_format.as_ref().and_then(|v| v.as_str()),
+    );
+    let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
         record_system_audio: supports_audio && get_flag("recordSystemAudio"),
@@ -397,12 +308,11 @@ pub fn set_overlay_audio_preference(
         return Err("Audio recording is not supported on Linux".into());
     }
     let store = app.store("settings.json").map_err(estr)?;
+    let stored_format = store.get("recordFormat");
     if enabled
-        && store
-            .get("recordFormat")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .as_deref()
-            == Some("gif")
+        && !record_preferences::record_audio_allowed(record_preferences::normalize_record_format(
+            stored_format.as_ref().and_then(|v| v.as_str()),
+        ))
     {
         return Err("GIF recordings cannot enable audio".into());
     }
@@ -2167,31 +2077,6 @@ pub async fn get_gallery_revision(
     })
     .await
     .map_err(estr)?
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GalleryCursor {
-    created_at: i64,
-    id: String,
-    size_bytes: Option<i64>,
-}
-
-impl GalleryCursor {
-    fn validated(&self, order: &str) -> Result<(i64, &str), String> {
-        if self.id.is_empty() || self.id.len() > 128 {
-            return Err("Invalid gallery cursor".into());
-        }
-        let value = match order {
-            "newest" | "oldest" => self.created_at,
-            "largest" | "smallest" => self
-                .size_bytes
-                .filter(|size| *size >= 0)
-                .ok_or("Invalid gallery size cursor")?,
-            _ => return Err("Invalid gallery order".into()),
-        };
-        Ok((value, &self.id))
-    }
 }
 
 #[tauri::command]
