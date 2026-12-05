@@ -141,7 +141,11 @@ pub(crate) fn capture_desktop_region(
     capture_desktop(expected, Some(region), include_cursor)
 }
 
-fn capture_desktop(expected: &[MonitorInfo], region: Option<DesktopRegion>, include_cursor: bool) -> Result<RgbaImage> {
+fn capture_desktop(
+    expected: &[MonitorInfo],
+    region: Option<DesktopRegion>,
+    include_cursor: bool,
+) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
     let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
     let expected_ids: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
@@ -185,7 +189,11 @@ fn validate_capture_geometry(
     Ok(())
 }
 
-fn capture_checked(monitor: &Monitor, before: &MonitorInfo, include_cursor: bool) -> Result<RgbaImage> {
+fn capture_checked(
+    monitor: &Monitor,
+    before: &MonitorInfo,
+    include_cursor: bool,
+) -> Result<RgbaImage> {
     let image = monitor
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
@@ -199,7 +207,11 @@ fn capture_checked(monitor: &Monitor, before: &MonitorInfo, include_cursor: bool
     let image = if include_cursor {
         let mut image = image;
         crate::record::cursor::CursorPainter::new().draw_rgba(
-            image.as_mut(), before.width, before.height, before.x, before.y,
+            image.as_mut(),
+            before.width,
+            before.height,
+            before.x,
+            before.y,
         );
         image
     } else {

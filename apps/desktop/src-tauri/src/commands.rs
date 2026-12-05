@@ -360,24 +360,39 @@ pub(crate) fn gallery_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn screenshot_cursor_enabled(app: &AppHandle) -> bool {
-    cfg!(windows) && app.store("settings.json").ok()
-        .and_then(|store| store.get("screenshotCursor"))
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
+    cfg!(windows)
+        && app
+            .store("settings.json")
+            .ok()
+            .and_then(|store| store.get("screenshotCursor"))
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn get_screenshot_cursor(window: tauri::WebviewWindow, app: AppHandle) -> Result<Option<bool>, String> {
+pub fn get_screenshot_cursor(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<bool>, String> {
     require_window_label(window.label(), &["home"])?;
     if !cfg!(windows) {
         return Ok(None);
     }
     let store = app.store("settings.json").map_err(estr)?;
-    Ok(Some(store.get("screenshotCursor").and_then(|v| v.as_bool()).unwrap_or(false)))
+    Ok(Some(
+        store
+            .get("screenshotCursor")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    ))
 }
 
 #[tauri::command]
-pub fn set_screenshot_cursor(window: tauri::WebviewWindow, app: AppHandle, enabled: bool) -> Result<(), String> {
+pub fn set_screenshot_cursor(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     if !cfg!(windows) {
         return Err("Screenshot cursor inclusion is unavailable on this platform".into());
@@ -399,7 +414,10 @@ pub fn set_screenshot_cursor(window: tauri::WebviewWindow, app: AppHandle, enabl
 /// Read only the effective destination used by capture persistence, without
 /// exposing arbitrary settings keys, creating directories or changing preferences.
 #[tauri::command]
-pub fn get_capture_destination(window: tauri::WebviewWindow, app: AppHandle) -> Result<String, String> {
+pub fn get_capture_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
     require_window_label(window.label(), &["home"])?;
     Ok(gallery_dir(&app)?.to_string_lossy().into_owned())
 }
@@ -1377,8 +1395,13 @@ pub async fn capture_fullscreen(
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
             let img = match (monitor_id, all_monitor_ids) {
-                (Some(_), None) => capture::capture_monitor(&expected_monitors[0], screenshot_cursor_enabled(&handle)),
-                (None, Some(_)) => capture::capture_all(&expected_monitors, screenshot_cursor_enabled(&handle)),
+                (Some(_), None) => capture::capture_monitor(
+                    &expected_monitors[0],
+                    screenshot_cursor_enabled(&handle),
+                ),
+                (None, Some(_)) => {
+                    capture::capture_all(&expected_monitors, screenshot_cursor_enabled(&handle))
+                }
                 _ => return Err("Invalid display selection".into()),
             }
             .map_err(estr)?;
@@ -1412,8 +1435,12 @@ pub async fn capture_desktop_region(
     }
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_desktop_region", || {
-            let image =
-                capture::capture_desktop_region(&expected_monitors, region, screenshot_cursor_enabled(&app)).map_err(estr)?;
+            let image = capture::capture_desktop_region(
+                &expected_monitors,
+                region,
+                screenshot_cursor_enabled(&app),
+            )
+            .map_err(estr)?;
             let state = app.state::<AppState>();
             save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
         })

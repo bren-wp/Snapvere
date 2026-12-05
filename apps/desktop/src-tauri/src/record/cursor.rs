@@ -116,7 +116,10 @@ fn blend_cursor(
     pos: POINT,
     rgba: bool,
 ) {
-    let Some(bytes) = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4)) else {
+    let Some(bytes) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
         return;
     };
     if frame.len() != bytes {
@@ -152,7 +155,13 @@ mod tests {
 
     #[test]
     fn cursor_respects_rgba_bgra_and_negative_origin() {
-        let bmp = CursorBitmap { w: 2, h: 1, hot_x: 1, hot_y: 0, px: vec![1, 2, 3, 255, 40, 80, 120, 255] };
+        let bmp = CursorBitmap {
+            w: 2,
+            h: 1,
+            hot_x: 1,
+            hot_y: 0,
+            px: vec![1, 2, 3, 255, 40, 80, 120, 255],
+        };
         let mut rgba = vec![0, 0, 0, 255];
         let mut bgra = rgba.clone();
         let pos = POINT { x: -1920, y: 0 };
@@ -164,7 +173,13 @@ mod tests {
 
     #[test]
     fn cursor_blend_preserves_alpha_and_rejects_bad_frame() {
-        let bmp = CursorBitmap { w: 1, h: 1, hot_x: 0, hot_y: 0, px: vec![0, 0, 200, 128] };
+        let bmp = CursorBitmap {
+            w: 1,
+            h: 1,
+            hot_x: 0,
+            hot_y: 0,
+            px: vec![0, 0, 200, 128],
+        };
         let mut frame = vec![100, 100, 100, 255];
         blend_cursor(&mut frame, 1, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
         assert_eq!(frame, [150, 49, 49, 255]);
@@ -348,7 +363,7 @@ unsafe fn mono_rows(
         0,
         h_total as u32,
         Some(raw.as_mut_ptr() as *mut _),
-        &mut bi.info,
+        (&mut bi as *mut MonoInfo).cast::<BITMAPINFO>(),
         DIB_RGB_COLORS,
     );
     if ok != h_total {
