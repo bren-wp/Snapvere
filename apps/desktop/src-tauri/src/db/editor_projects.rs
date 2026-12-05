@@ -205,6 +205,8 @@ mod tests {
         assert!(db
             .store_editor_project(&source, false, &" ".repeat(MAX_BYTES + 1))
             .is_err());
+        // End the injected write failure before simulating a corrupt digest.
+        db.conn.execute_batch("DROP TRIGGER reject_project_update;")?;
         db.conn.execute(
             "UPDATE editor_project_slots SET digest=?1 WHERE previous=0",
             params!["0".repeat(64)],
