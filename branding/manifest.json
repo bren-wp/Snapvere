@@ -19,8 +19,8 @@
       "crc32": "16875884",
       "sha256": "f8222f24cfe5e52e614057dbaf8a19994d53f42601d1b90200bdfdf1c8170529",
       "git_blob_sha": "277c69b1b1f156034ce59aa78a3934bdf33ed3fb",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "recording-profiles",
+      "purpose": "Signed out; three example profiles; Tutorial recording selected; details form visible."
     },
     {
       "id": "02",
@@ -32,8 +32,8 @@
       "crc32": "62af555e",
       "sha256": "e01aed66fcac0a4ed7aeef32387ede06759c3d60e52022fc29ec602e573a40b9",
       "git_blob_sha": "36ba7166e1202b42d63e2639deaa1d0576ab8df4",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "batch-workspace",
+      "purpose": "Signed out; empty batch, no items or actions; three-column scope/actions/queue layout."
     },
     {
       "id": "03",
@@ -45,8 +45,8 @@
       "crc32": "ebf0ae98",
       "sha256": "a0b0062efc45547051119ca65fd2ee86d125e6a39c7b2009299babda33648852",
       "git_blob_sha": "1240034a5b4f2c362236c5881538048e2fc7dc12",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "capture-quick-options",
+      "purpose": "Signed out; Capture selected; quick options and empty recent captures."
     },
     {
       "id": "04",
@@ -58,8 +58,8 @@
       "crc32": "51f376c3",
       "sha256": "af43f7de3cc5484ad082e7aead8378f2761eebc43eff512bd3b6aaed2d118e78",
       "git_blob_sha": "34a65150dc1fc02f16faae18f5fd357be1c11af7",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "move-recovery-copies",
+      "purpose": "Signed out; empty recovery list; source/destination and capacity summary."
     },
     {
       "id": "05",
@@ -71,8 +71,8 @@
       "crc32": "4d366d94",
       "sha256": "e7bc2e78463e8b150d52bfe4a40ad82394eb090adbda87ce9311a4741e385a98",
       "git_blob_sha": "c07e2b7ed26ac9b1d230a8f4a112774b2235538e",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "settings-recording",
+      "purpose": "Separate native Settings window, Recording selected, over the combined capture/library layout."
     },
     {
       "id": "06",
@@ -84,8 +84,8 @@
       "crc32": "1fcd86a9",
       "sha256": "9baad1999144f004c49898f12ce3e939551ed59c6852cdb1502afcacbb047ad2",
       "git_blob_sha": "f7d0bdc6c8e52e99db5cf02d5a5260aef4729218",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "library-indexing",
+      "purpose": "Signed out; indexed status, example counts and last-indexed activity."
     },
     {
       "id": "07",
@@ -97,8 +97,8 @@
       "crc32": "5ab45691",
       "sha256": "c10fa71c103e19f4786bf3e4529788307542b02d897c959cf77ccb16910694cd",
       "git_blob_sha": "70786bd14f556a320eecdd9277bdeed2e9f30de0",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "my-collections",
+      "purpose": "Signed out; empty manual collections and recent collections."
     },
     {
       "id": "08",
@@ -110,8 +110,8 @@
       "crc32": "5e447092",
       "sha256": "4be98e7ea8945854e71ff6e2c6eb4cc82b1d18897f805f88350a7fefdb3c983f",
       "git_blob_sha": "bc523af4c568483c289b830b282330137aea758b",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "smart-collections",
+      "purpose": "Signed out; empty smart collections and quick rules."
     },
     {
       "id": "09",
@@ -123,8 +123,8 @@
       "crc32": "2e7c8a92",
       "sha256": "6c4817b3db48208acd338faa1e0a6bd6b8d2395392cba0044992196e0a5e3af6",
       "git_blob_sha": "559744bdd7371e6f87f04818fc7f80c5ab8c1666",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "library",
+      "purpose": "Signed out; empty library; search, filters, import and batch selection controls."
     },
     {
       "id": "10",
@@ -136,8 +136,8 @@
       "crc32": "23b5c5cc",
       "sha256": "fcf67bb764031e8ab6d596eecadd7b1906290973b0dd1e2d883edbb8cbe69587",
       "git_blob_sha": "1caaaaa3a3caa2271d347c4ef73b4bbb8e3cb897",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "sign-in",
+      "purpose": "Signed out; sign-in modal over combined capture/library layout."
     },
     {
       "id": "11",
@@ -149,8 +149,8 @@
       "crc32": "8e1834a8",
       "sha256": "f6e2ef11c1383e3fa24fcf4b7b2b407fc795e5ff6cb3a07069526cafcc118c3b",
       "git_blob_sha": "4c6fcbb266df41baa9405cc23ae59387208b0c78",
-      "screen": null,
-      "purpose": "Owner-supplied official visual reference; screen classification pending visual inspection"
+      "screen": "capture-library",
+      "purpose": "Signed out; combined capture cards and empty library, no Quick options panel."
     }
   ]
 }
