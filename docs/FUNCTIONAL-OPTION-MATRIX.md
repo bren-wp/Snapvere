@@ -412,3 +412,8 @@ PH3-EDITOR-005/006: geometric alignment of selected visible shapes (six directio
 PH3-OCR-002: native Tesseract mean confidence, bounded typed Rust result, additive nullable SQLite cache migration, localized confidence indicator and stale-result reset; three actual clean text raster fixtures passed locally with engine scores 95/96/95. Not calibrated accuracy or per-word scores. Exact-head native migration/IPC and physical acceptance pending. Retired addTag/showHome IPCs removed while transactional metadata and native tray lifecycle remain active.
 
 PH3-EDITOR-007: actual distinct photographic blur with bounded CPU pixel processing, transparent alpha handling, editable source-region layer and existing history/export; legacy pixelation unchanged. New tests and Chromium pixel/undo fixture pending. CI fixes for sibling gallery fixtures, exact OCR allowlist and Windows cargo fail-fast applied.
+
+
+### Phase 4 recovery/update gate
+
+Native signed update admission is now consumed by both native download routes; installer/delta cross-admission is rejected. Regression added; execution pending. The encrypted streaming backup, recovery catalog, scheduler, full transactional restore, native installer rollback and physical fault-injection gates remain incomplete.

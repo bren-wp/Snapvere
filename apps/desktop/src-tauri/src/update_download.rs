@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-//! Native, bounded download sink. Never installs or executes a package.
+//! Native, bounded download sink and authenticated installer handoff.
 use crate::pinned_directory::PinnedDirectory;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
@@ -79,6 +79,23 @@ fn catalog_der(key: &str) -> Result<Vec<u8>, String> {
     Ok(der)
 }
 
+/// Only successful native signature and package admission can construct this value.
+/// Keep the fields private so other modules cannot synthesize a trusted installer.
+pub(crate) struct AuthenticatedUpdate {
+    #[cfg(windows)]
+    version: String,
+    name: String,
+    size: u64,
+    digest: String,
+    installer: bool,
+}
+
+impl AuthenticatedUpdate {
+    pub(crate) fn is_installer(&self) -> bool {
+        self.installer
+    }
+}
+
 struct CatalogTrust<'a> {
     key: &'a str,
     pin: &'a str,
@@ -92,7 +109,7 @@ fn admit_catalog(
     name: &str,
     size: u64,
     digest: &str,
-) -> Result<bool, String> {
+) -> Result<AuthenticatedUpdate, String> {
     validate(name, size, digest)?;
     let target = match std::env::consts::OS {
         "windows" => "windows-free",
@@ -114,16 +131,23 @@ fn admit_catalog(
     {
         return Err("Update request differs from signed native catalog".into());
     }
-    Ok(selection.package.kind == "installer")
+    Ok(AuthenticatedUpdate {
+        #[cfg(windows)]
+        version: selection.version,
+        name: selection.package.name,
+        size: selection.package.size,
+        digest: selection.package.sha256,
+        installer: selection.package.kind == "installer",
+    })
 }
 
-pub fn validate_catalog(
+pub(crate) fn validate_catalog(
     catalog: &str,
     version: &str,
     name: &str,
     size: u64,
     digest: &str,
-) -> Result<bool, String> {
+) -> Result<AuthenticatedUpdate, String> {
     let key = option_env!("SNAPVERE_UPDATE_PUBLIC_KEY_HEX")
         .ok_or("Native update public key not configured")?;
     let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
@@ -258,31 +282,42 @@ impl Download {
     }
 }
 
-pub fn begin(target: &Path, name: &str, size: u64, digest: &str) -> Result<String, String> {
-    begin_in(&ACTIVE, || Download::new(target, name, size, digest))
+pub(crate) fn begin(target: &Path, admission: AuthenticatedUpdate) -> Result<String, String> {
+    if admission.is_installer() {
+        return Err("Installer requires private native staging".into());
+    }
+    begin_in(&ACTIVE, || {
+        Download::new(target, &admission.name, admission.size, &admission.digest)
+    })
 }
 
 #[cfg(windows)]
-pub fn begin_installer(
+pub(crate) fn begin_installer(
     root: &Path,
-    version: &str,
-    size: u64,
-    digest: &str,
+    admission: AuthenticatedUpdate,
 ) -> Result<String, String> {
-    validate("Snapvere-Update.exe", size, digest)?;
+    if !admission.is_installer() || admission.name != "Snapvere-Update.exe" {
+        return Err("Signed installer admission required".into());
+    }
+    let AuthenticatedUpdate {
+        version,
+        size,
+        digest,
+        ..
+    } = admission;
     begin_in(&ACTIVE, || {
         let directory = tempfile::Builder::new()
             .prefix("snapvere-update-")
             .tempdir_in(root)
             .map_err(|error| error.to_string())?;
         let path = directory.path().join("Snapvere-Update.exe");
-        let mut download = Download::new(&path, "Snapvere-Update.exe", size, digest)?;
+        let mut download = Download::new(&path, "Snapvere-Update.exe", size, &digest)?;
         download.installer = Some(InstallerStage {
             token: download.token.clone(),
             directory,
-            version: version.to_owned(),
+            version,
             size,
-            digest: digest.to_owned(),
+            digest,
             ready_at: Instant::now(),
         });
         *READY_INSTALLER
@@ -640,7 +675,18 @@ mod tests {
                 &digest,
             )
         };
-        assert!(admit(&catalog, pin, "1.0.7", "1.0.8", 1024).is_ok());
+        let admitted = admit(&catalog, pin, "1.0.7", "1.0.8", 1024).unwrap();
+        assert!(!admitted.is_installer());
+        assert_eq!(admitted.name, name);
+        assert_eq!(admitted.size, 1024);
+        assert_eq!(admitted.digest, digest);
+        #[cfg(windows)]
+        {
+            assert_eq!(admitted.version, "1.0.8");
+            let root = tempfile::tempdir().unwrap();
+            assert!(begin_installer(root.path(), admitted).is_err());
+            assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        }
         assert!(admit(&catalog, pin, "1.0.8", "1.0.8", 1024).is_err());
         assert!(admit(&catalog, pin, "1.0.7", "1.0.8", 1025).is_err());
         assert!(admit(&catalog, pin, "1.0.7", "1.0.9", 1024).is_err());

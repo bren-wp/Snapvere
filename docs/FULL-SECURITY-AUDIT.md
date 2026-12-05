@@ -119,3 +119,8 @@ PH3-EDITOR-005/006: alignment never changes protected opaque redaction, pixelati
 DEAD-IPC-003/004 remove two unused renderer entrypoints and duplicate nontransactional tag path; preserve transactional metadata and native tray operation, strict static IPC consumer gate. PH3-OCR-002: fixed Tesseract 5 ABI, mean confidence range validated, null on blank/legacy, cancellation clears output, nullable additive cache migration; no upload or new app dependency, no original data modification. Confidence is not calibrated recognition accuracy. Exact-head native acceptance pending.
 
 940e05c regression: update exact fixed Tesseract 5 symbol allowlist solely for TessBaseAPIMeanTextConf; retain all loader/process/network restrictions. PH3-EDITOR-007 adds bounded local photographic blur, not a secrecy guarantee, preserves legacy pixelation and alpha, re-applies opaque masks in finally even if an ordinary effect fails. Export propagates errors rather than publishing partial pixels. No new permissions or dependency; exact-head verification pending.
+
+
+### Phase 4 native update boundary
+
+Native update staging now requires an owned admission from the native signature verifier, with private fields and explicit installer/delta channel separation. Added a Windows rejection regression for a signed delta at the installer staging boundary. Exact-head tests pending. Native encrypted backup, independent recovery authority, full restore and installer rollback remain open; no production credentials provisioned.
