@@ -423,15 +423,24 @@ pub fn rename_recording_profile_slot(
 ) -> Result<Vec<serde_json::Value>, String> {
     require_window_label(window.label(), &["home", "settings"])?;
     let store = app.store("settings.json").map_err(estr)?;
-    let previous = store
-        .get(RECORD_PROFILE_CATALOG)
-        .unwrap_or(serde_json::Value::Null);
-    let entries = rename_record_profile_slot(previous, index, name)?;
+    let previous = store.get(RECORD_PROFILE_CATALOG);
+    let entries = rename_record_profile_slot(
+        previous.clone().unwrap_or(serde_json::Value::Null),
+        index,
+        name,
+    )?;
     store.set(
         RECORD_PROFILE_CATALOG,
         serde_json::Value::Array(entries.clone()),
     );
-    store.save().map_err(estr)?;
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set(RECORD_PROFILE_CATALOG, value);
+        } else {
+            store.delete(RECORD_PROFILE_CATALOG);
+        }
+        return Err(estr(error));
+    }
     Ok(entries.into_iter().take(6).collect())
 }
 
@@ -475,15 +484,24 @@ pub fn save_recording_profile_slot(
 ) -> Result<Vec<serde_json::Value>, String> {
     require_window_label(window.label(), &["home", "settings"])?;
     let store = app.store("settings.json").map_err(estr)?;
-    let previous = store
-        .get(RECORD_PROFILE_CATALOG)
-        .unwrap_or(serde_json::Value::Null);
-    let entries = replace_record_profile_slot(previous, index, profile)?;
+    let previous = store.get(RECORD_PROFILE_CATALOG);
+    let entries = replace_record_profile_slot(
+        previous.clone().unwrap_or(serde_json::Value::Null),
+        index,
+        profile,
+    )?;
     store.set(
         RECORD_PROFILE_CATALOG,
         serde_json::Value::Array(entries.clone()),
     );
-    store.save().map_err(estr)?;
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set(RECORD_PROFILE_CATALOG, value);
+        } else {
+            store.delete(RECORD_PROFILE_CATALOG);
+        }
+        return Err(estr(error));
+    }
     Ok(entries.into_iter().take(6).collect())
 }
 
@@ -498,10 +516,21 @@ pub fn apply_recording_profile(
         return Err("Invalid recording profile".into());
     }
     let store = app.store("settings.json").map_err(estr)?;
+    let previous = RECORD_PROFILE_KEYS.map(|key| (key, store.get(key)));
     for key in RECORD_PROFILE_KEYS {
         store.set(key, profile[key].clone());
     }
-    store.save().map_err(estr)
+    if let Err(error) = store.save() {
+        for (key, value) in previous {
+            if let Some(value) = value {
+                store.set(key, value);
+            } else {
+                store.delete(key);
+            }
+        }
+        return Err(estr(error));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -3712,7 +3741,10 @@ pub fn take_settings_request(window: tauri::WebviewWindow) -> Result<bool, Strin
 }
 
 #[tauri::command]
-pub fn get_startup_preference(window: tauri::WebviewWindow, app: AppHandle) -> Result<bool, String> {
+pub fn get_startup_preference(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<bool, String> {
     require_window_label(window.label(), &["home"])?;
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(estr)

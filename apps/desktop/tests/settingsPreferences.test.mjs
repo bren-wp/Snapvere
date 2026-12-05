@@ -72,7 +72,8 @@ test("settings expose the store only after loading saved values and serialize ho
   const controls=readFileSync(new URL("../src/windows/settings/SettingsControls.tsx",import.meta.url),"utf8");
   assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
   assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
-  assert.match(source,/if \(!store \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/if \(!\(store \|\| embeddedReady\) \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/if \(embedded\) setS\(prev => \(\{ \.\.\.prev, \[key\]: prettyAccel\(active \?\? accelerator\) \}\)\);/);
   assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
   assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
   assert.match(controls,/if \(e.key === "Escape"/);
@@ -103,4 +104,17 @@ test("legacy appearance preferences cannot re-enable light mode", async () => {
   assert.doesNotMatch(main, /snapvere:theme-changed/);
   assert.doesNotMatch(settings, /applyTheme|t\("Light"\)/);
   assert.doesNotMatch(css, /\[data-theme="light"\]/);
+});
+
+test("ordinary Settings navigation does not create another native WebView", async () => {
+  const { readFileSync } = await import("node:fs");
+  const home = readFileSync(new URL("../src/windows/Home.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  const capabilities = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/home-privileged.json", import.meta.url), "utf8"));
+  assert.doesNotMatch(home, /new WebviewWindow|WebviewWindow\.getByLabel/);
+  assert.match(home, /setWorkspace\("settings"\)/);
+  assert.match(home, /ipc\.takeSettingsRequest\(\)/);
+  assert.match(settings, /ipc\.getCaptureRecordingSettings\(\)/);
+  assert.match(settings, /ipc\.setStartupPreference\(on\)/);
+  assert.ok(!capabilities.permissions.includes("core:webview:allow-create-webview-window"));
 });
