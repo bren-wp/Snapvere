@@ -47,7 +47,6 @@ elevated = {
 }
 assert not (set(shared["permissions"]) & elevated), "Privileged plugin grant found on all WebViews"
 assert home["permissions"] == [
-    "core:webview:allow-create-webview-window",
     {
         "identifier": "opener:allow-open-url",
         "allow": [
@@ -55,7 +54,7 @@ assert home["permissions"] == [
             {"url": "https://billing.stripe.com/**"},
         ],
     },
-], "Home permissions must remain restricted to Settings creation and hosted Stripe payment URLs"
+], "Home permissions must remain restricted to hosted Stripe payment URLs"
 assert set(settings["permissions"]) == {
     "autostart:default", "opener:default", "dialog:allow-open",
     "store:allow-load", "store:allow-get-store", "store:allow-get",
@@ -80,11 +79,15 @@ protected_ipc = {
     "get_platform_capabilities": ["home", "settings", "overlay"],
     "list_linux_audio_devices": ["home", "settings"],
     "select_linux_audio_devices": ["home", "settings"],
-    "set_app_language": ["settings"],
+    "set_app_language": ["home", "settings"],
     "get_media_name_template": ["home", "settings"],
     "set_media_name_template": ["home", "settings"],
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_capture_recording_settings": ["home"],
+    "take_settings_request": ["home"],
+    "get_startup_preference": ["home"],
+    "set_startup_preference": ["home"],
+    "open_settings_resource": ["home"],
     "set_capture_recording_setting": ["home"],
     "choose_capture_destination": ["home"],
     "get_recording_profiles": ["home", "settings"],
@@ -100,9 +103,9 @@ protected_ipc = {
     "save_image_as": ["editor", "overlay"],
     "copy_base64_to_clipboard": ["overlay", "editor"],
     "pro_export_batch": ["home"],
-    "update_hotkey": ["settings"],
-    "update_record_hotkey": ["settings"],
-    "active_hotkeys": ["settings"],
+    "update_hotkey": ["home", "settings"],
+    "update_record_hotkey": ["home", "settings"],
+    "active_hotkeys": ["home", "settings"],
     "reveal_overlay": ["overlay"],
     "get_frozen_frame": ["overlay"],
     "get_frozen_rgba": ["overlay"],
@@ -190,7 +193,7 @@ protected_ipc = {
     "copy_media_image": ["home"],
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
-    "open_data_folder": ["settings"],
+    "open_data_folder": ["home", "settings"],
     "begin_cloud_copy_session": ["home"],
     "begin_cloud_copy_upload": ["home"],
     "begin_cloud_copy_download": ["home"],
@@ -199,11 +202,11 @@ protected_ipc = {
     "write_cloud_download": ["home"],
     "finish_cloud_download": ["home"],
     "abort_cloud_download": ["home"],
-    "begin_update_download": ["settings"],
-    "write_update_download": ["settings"],
-    "finish_update_download": ["settings"],
-    "abort_update_download": ["settings"],
-    "install_update": ["settings"],
+    "begin_update_download": ["home", "settings"],
+    "write_update_download": ["home", "settings"],
+    "finish_update_download": ["home", "settings"],
+    "abort_update_download": ["home", "settings"],
+    "install_update": ["home", "settings"],
 }
 assert registered == set(protected_ipc), (
     f"IPC authorization matrix drift: missing={registered - set(protected_ipc)}, "

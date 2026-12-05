@@ -49,3 +49,6 @@ Reference 03 screenshot cursor: Windows monitor screenshots now optionally compo
 ## Embedded Settings candidate
 
 Capture, Recording and Save now reuse the existing Settings controls inside Home. The original reference 05 is unchanged and intentionally retains its original separate-window composition; exact RGB equality cannot be claimed for the integrated composition. Reference 10 remains an in-window modal, not a separate native WebView. General/Hotkeys/Privacy/About, tray Settings and the native editor remain separate pending privilege-scoped migration. Preserve capture overlays, recording controls and native filesystem consent.
+
+### Settings integration follow-up
+All seven ordinary Settings tabs now use the Home brandbar and workspace. The Settings tray action no longer creates a native window. Existing standalone route remains only for compatibility/fixtures. Reference 05 composition deviation remains explicit; no reference raster was edited or marked accepted.

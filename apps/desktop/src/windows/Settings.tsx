@@ -57,10 +57,10 @@ const TAB_DESCRIPTIONS: Record<Tab, string> = {
   about: "Version, product information, licensing and diagnostics.",
 };
 
-export type EmbeddedSettingsTab = "capture" | "recording" | "save";
-export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: EmbeddedSettingsTab; onAdvanced?: () => void } = {}) {
+export type EmbeddedSettingsTab = Exclude<Tab, "profiles">;
+export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettingsTab } = {}) {
   const embedded = embeddedTab !== undefined;
-  const tabs = embedded ? TABS.filter(item => item.id === "capture" || item.id === "recording" || item.id === "save") : TABS;
+  const tabs = embedded ? TABS.filter(item => item.id !== "profiles") : TABS;
   const { language, changeLanguage, t } = useLanguage();
   const profileCopy = proProfileCopy(language);
   const tabLabel = (item: { id: Tab; label: string }) => item.id === "profiles" ? profileCopy.title : t(item.label);
@@ -116,8 +116,20 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
   useEffect(() => {
     if (embedded) {
       let active = true;
-      void ipc.getCaptureRecordingSettings().then(value => {
-        if (active) { setS(normalizeSettings(value)); setEmbeddedReady(true); }
+      void ipc.getCaptureRecordingSettings().then(async value => {
+        const loaded = normalizeSettings(value);
+        const shortcuts = await ipc.activeHotkeys().catch(() => null);
+        const startup = await ipc.getStartupPreference().catch(() => null);
+        if (!active) return;
+        if (shortcuts) {
+          setCaptureHotkeyActive(shortcuts[0]);
+          setHotkeyRegistrationChecked(true);
+          loaded.hotkey = shortcuts[0] ? prettyAccel(shortcuts[0]) : "—";
+          if (shortcuts[1]) loaded.recordHotkey = prettyAccel(shortcuts[1]);
+        }
+        if (startup !== null) { setAutostart(startup); setAutostartBusy(false); }
+        setS(loaded);
+        setEmbeddedReady(true);
       }).catch(() => { if (active) setNotice(t("Could not load settings:")); });
       return () => { active = false; };
     }
@@ -219,7 +231,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
   // Save a hotkey only after the operating system has accepted it. On failure,
   // the native service attempts to restore the previous binding.
   const applyHotkey = async (key: "hotkey" | "recordHotkey", accelerator: string) => {
-    if (!store || hotkeyOperation.current) return;
+    if (!(store || embeddedReady) || hotkeyOperation.current) return;
     hotkeyOperation.current = true;
     setHotkeyBusy(true);
     setStatus(null);
@@ -230,7 +242,8 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
       setCaptureHotkeyActive(capture);
       setHotkeyRegistrationChecked(true);
       const active = key === "hotkey" ? capture : recording;
-      set(key, prettyAccel(active ?? accelerator));
+      if (embedded) setS(prev => ({ ...prev, [key]: prettyAccel(active ?? accelerator) }));
+      else set(key, prettyAccel(active ?? accelerator));
       setNotice(null);
       setStatus(t(key === "hotkey" ? "Screenshot shortcut updated." : "Recording shortcut updated."));
     } catch (error) {
@@ -265,6 +278,14 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
   const onProfileApplied = (profile: Profile) => setS((prev) => ({ ...prev, ...profile }));
 
   const toggleAutostart = async (on: boolean) => {
+    if (embedded) {
+      if (!embeddedReady || autostartBusy) return;
+      setAutostartBusy(true);
+      try { await ipc.setStartupPreference(on); setAutostart(on); setNotice(null); }
+      catch { setNotice(t("Could not change startup preference:")); }
+      finally { setAutostartBusy(false); }
+      return;
+    }
     if (!store || autostartBusy) {
       setNotice(t("Settings are not ready yet. Try again."));
       return;
@@ -362,9 +383,6 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
               </button>
             </Fragment>
           ))}
-          {embedded && <button type="button" className="snapvere-settings-tab flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm text-muted" onClick={onAdvanced}>
-            <SlidersHorizontal size={17} aria-hidden="true" />{t("General")}
-          </button>}
         </nav>
 
         <div className="snapvere-settings-content min-h-0 flex-1 overflow-auto p-6">
@@ -397,7 +415,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
               label={t("Launch on startup")}
               hint={linuxGifOnly ? undefined : t("Start Snapvere when you sign in (on by default).")}
             >
-              <Toggle label={t("Launch on startup")} checked={autostart} onChange={toggleAutostart} disabled={!store || autostartBusy} />
+              <Toggle label={t("Launch on startup")} checked={autostart} onChange={toggleAutostart} disabled={!(store || embeddedReady) || autostartBusy} />
             </Row>
           </Section>
         )}
@@ -408,7 +426,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
               <HotkeyInput
                 label={t("Screenshot shortcut")}
                 value={s.hotkey}
-                disabled={!store || hotkeyBusy}
+                disabled={!(store || embeddedReady) || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("hotkey", accel)}
               />
             </Row>
@@ -423,7 +441,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
                 </p>
                 <button
                   type="button"
-                  disabled={!store || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
+                  disabled={!(store || embeddedReady) || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
                   onClick={() => void applyHotkey("hotkey", "PrintScreen")}
                   className="rounded-lg border border-border px-3 py-2 font-medium text-text hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -439,7 +457,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
               <HotkeyInput
                 label={t("Recording shortcut")}
                 value={s.recordHotkey}
-                disabled={!store || hotkeyBusy}
+                disabled={!(store || embeddedReady) || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("recordHotkey", accel)}
               />
             </Row>
@@ -664,7 +682,7 @@ export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: Em
         )}
 
         {tab === "privacy" && <PrivacySettings setNotice={setNotice} />}
-        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} />}
+        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} embedded={embedded} />}
         </div>
       </div>
       </div>

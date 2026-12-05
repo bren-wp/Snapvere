@@ -69,6 +69,11 @@ export const ipc = {
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
   getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
+  takeSettingsRequest: () => invoke<boolean>("take_settings_request"),
+  getStartupPreference: () => invoke<boolean>("get_startup_preference"),
+  setStartupPreference: (enabled: boolean) => invoke<void>("set_startup_preference", { enabled }),
+  openSettingsResource: (resource: "website" | "license" | "download" | "log") =>
+    invoke<void>("open_settings_resource", { resource }),
   setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
     invoke<void>("set_capture_recording_setting", { key, value }),
   chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),

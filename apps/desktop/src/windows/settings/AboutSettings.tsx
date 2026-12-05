@@ -7,8 +7,9 @@ import {APP_NAME} from "../../lib/edition";
 import {version as appVersion} from "../../../package.json";
 import {Section} from "./SettingsControls";
 
-export default function AboutSettings({linuxGifOnly,setNotice}:{linuxGifOnly:boolean;setNotice:(message:string)=>void}){
+export default function AboutSettings({linuxGifOnly,setNotice,embedded=false}:{linuxGifOnly:boolean;setNotice:(message:string)=>void;embedded?:boolean}){
   const {t}=useLanguage();
+  const website = (url: string, resource: "website" | "license" | "download") => embedded ? ipc.openSettingsResource(resource) : openUrl(url);
   return (<Section title={t("About")}>
             <p className="text-sm text-muted">{APP_NAME} · {t("Version")} {appVersion}</p>
             <p className="mt-2 text-sm text-muted">
@@ -18,7 +19,7 @@ export default function AboutSettings({linuxGifOnly,setNotice}:{linuxGifOnly:boo
               <span className="font-medium text-muted">{t("Developer")}: Brendigo</span>
               <button
                 type="button"
-                onClick={() => void openUrl("https://snapvere.com/").catch((error) => setNotice(String(error)))}
+                onClick={() => void website("https://snapvere.com/", "website").catch((error) => setNotice(String(error)))}
                 className="font-medium text-accent underline-offset-4 hover:underline focus-visible:underline"
                 aria-label={t("Open Snapvere website")}
               >
@@ -30,7 +31,7 @@ export default function AboutSettings({linuxGifOnly,setNotice}:{linuxGifOnly:boo
                 {t("On Linux, silent GIF recording is available. MP4, audio and recorded cursor are not supported.")}
               </p>}
               <UpdateNotice mode="settings" onAction={(url) => {
-                if (url) void openUrl(url).catch(() => setNotice(t("Could not open the page.")));
+                if (url) void website(url, "download").catch(() => setNotice(t("Could not open the page.")));
               }} />
             </div>
             <div className="mt-5 rounded-xl border border-border/60 bg-elevated/20 p-4">
@@ -40,7 +41,7 @@ export default function AboutSettings({linuxGifOnly,setNotice}:{linuxGifOnly:boo
               </p>
               <button
                 type="button"
-                onClick={() => void openUrl("https://snapvere.com/license/").catch((error) => setNotice(`${t("Cannot open license:")} ${String(error)}`))}
+                onClick={() => void website("https://snapvere.com/license/", "license").catch((error) => setNotice(`${t("Cannot open license:")} ${String(error)}`))}
                 className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t("Read license terms")}
@@ -54,8 +55,11 @@ export default function AboutSettings({linuxGifOnly,setNotice}:{linuxGifOnly:boo
               <button
                 onClick={async () => {
                   try {
-                    const path = await ipc.logFilePath();
-                    if (path) await openPath(path);
+                    if (embedded) await ipc.openSettingsResource("log");
+                    else {
+                      const path = await ipc.logFilePath();
+                      if (path) await openPath(path);
+                    }
                   } catch (error) {
                     console.error("Cannot open diagnostics log", error);
                     setNotice(String(error));

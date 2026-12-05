@@ -1,11 +1,10 @@
 // Snapvere by Brendigo
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { clipboardImportCopy, localImportCopy } from "../lib/clipboardImportCopy";
 import { dragCopy } from "../lib/dragCopy";
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
   Crop,
@@ -842,42 +841,28 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: EmbeddedSettingsTab | "about" | "general" = "capture") => {
-    if (tab === "capture" || tab === "recording" || tab === "save") {
-      setDedicatedBatchWorkspace(false);
-      setSettingsTab(tab);
-      setSettingsRevision(previous => previous + 1);
-      setWorkspace("settings");
-      return;
-    }
-    try {
-      const existing = await WebviewWindow.getByLabel("settings");
-      if (existing) {
-        await existing.show();
-        await existing.setFocus();
-        await emit("snapvere:settings-tab", tab);
-        return;
-      }
-      const settingsWindow = new WebviewWindow("settings", {
-        url: `index.html#settings?tab=${tab}`,
-        title: `Snapvere — ${t("Settings")}`,
-        width: 860,
-        height: 660,
-        center: true,
-      });
-      // WebView2 creation errors are asynchronous; never leave a rejected
-      // event registration or a silent failure after clicking Settings.
-      void settingsWindow.once("tauri://error", (event) => {
-        console.error("Could not open Settings", event.payload);
-        setToast(t("Could not load settings:"));
-      }).catch((error) => {
-        console.error("Settings window error listener failed", error);
-      });
-    } catch (error) {
-      console.error("Cannot open Settings", error);
-      setToast(t("Could not load settings:"));
-    }
-  };
+  const openSettings = useCallback((tab: EmbeddedSettingsTab = "capture") => {
+    setDedicatedBatchWorkspace(false);
+    setSettingsTab(tab);
+    setSettingsRevision(previous => previous + 1);
+    setWorkspace("settings");
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    const consume = () => {
+      void ipc.takeSettingsRequest().then(requested => {
+        if (active && requested) openSettings();
+      }).catch(error => console.error("Settings navigation failed", error));
+    };
+    void listen("snapvere:open-settings", consume).then(unlisten => {
+      if (!active) { unlisten(); return; }
+      stop = unlisten;
+      consume();
+    }).catch(error => console.error("Settings navigation listener failed", error));
+    return () => { active = false; stop?.(); };
+  }, [openSettings]);
 
   const navigation: { id: Workspace; label: string; icon: typeof Crop }[] = [
     { id: "studio", label: t("Capture"), icon: Crop },
@@ -996,7 +981,7 @@ export default function Home() {
       {STUDIO_ENABLED && workspace === "profiles" && <div className="snapvere-home-panel snapvere-home-profiles"><HomeRecordingProfiles /></div>}
       {workspace === "settings" && <div className="snapvere-home-panel snapvere-home-settings">
         <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
-          <EmbeddedSettings key={settingsRevision} embeddedTab={settingsTab} onAdvanced={() => void openSettings("general")} />
+          <EmbeddedSettings key={settingsRevision} embeddedTab={settingsTab} />
         </Suspense>
       </div>}
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>

@@ -180,7 +180,7 @@ pub fn set_app_language(
     app: AppHandle,
     language: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     if !supported_language(&language) {
         return Err("Unsupported application language".into());
     }
@@ -615,7 +615,9 @@ fn valid_capture_recording_setting(key: &str, value: &serde_json::Value, mp4: bo
             ) && (mp4 || value.as_u64().is_some_and(|fps| fps <= 50))
         }
         "recordQuality" => matches!(value.as_u64(), Some(30..=100)),
-        "recordCursor" => value.as_bool().is_some_and(|enabled| cfg!(windows) || !enabled),
+        "recordCursor" => value
+            .as_bool()
+            .is_some_and(|enabled| cfg!(windows) || !enabled),
         "recordMic" | "recordSystemAudio" => value.as_bool().is_some_and(|enabled| mp4 || !enabled),
         "recordMaxSeconds" => matches!(value.as_u64(), Some(0 | 300 | 1800 | 7200)),
         "proMicGain" | "proSystemGain" => cfg!(windows) && matches!(value.as_u64(), Some(0..=200)),
@@ -3693,25 +3695,86 @@ pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Otvori Settings prozor (tray i Home ga dijele).
+// A tray request survives a Home WebView that is still starting.
+static SETTINGS_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("settings") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
-        return Ok(());
+    SETTINGS_REQUESTED.store(true, Ordering::Release);
+    show_home_native(app.clone())?;
+    app.emit_to("home", "snapvere:open-settings", ())
+        .map_err(estr)
+}
+
+#[tauri::command]
+pub fn take_settings_request(window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(SETTINGS_REQUESTED.swap(false, Ordering::AcqRel))
+}
+
+#[tauri::command]
+pub fn get_startup_preference(window: tauri::WebviewWindow, app: AppHandle) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(estr)
+}
+
+#[tauri::command]
+pub fn set_startup_preference(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    use tauri_plugin_autostart::ManagerExt;
+    let store = app.store("settings.json").map_err(estr)?;
+    let launcher = app.autolaunch();
+    let previous = launcher.is_enabled().map_err(estr)?;
+    let saved = store.get("autostart");
+    if enabled {
+        launcher.enable().map_err(estr)?;
+    } else {
+        launcher.disable().map_err(estr)?;
     }
-    WebviewWindowBuilder::new(
-        app,
-        "settings",
-        WebviewUrl::App("index.html#settings".into()),
-    )
-    .title("Snapvere — Settings")
-    .inner_size(880.0, 680.0)
-    .center()
-    .build()
-    .map_err(estr)?;
+    store.set("autostart", enabled);
+    if let Err(error) = store.save() {
+        if let Some(value) = saved {
+            store.set("autostart", value);
+        } else {
+            store.delete("autostart");
+        }
+        let rollback = if previous {
+            launcher.enable()
+        } else {
+            launcher.disable()
+        };
+        rollback.map_err(estr)?;
+        return Err(estr(error));
+    }
     Ok(())
+}
+
+#[tauri::command]
+pub fn open_settings_resource(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    resource: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let url = match resource.as_str() {
+        "website" => "https://snapvere.com/",
+        "license" => "https://snapvere.com/license/",
+        "download" => "https://snapvere.com/download/tauri/",
+        "log" => {
+            if let Some(path) = logging::log_path() {
+                app.opener()
+                    .open_path(path.to_string_lossy(), None::<&str>)
+                    .map_err(estr)?;
+            }
+            return Ok(());
+        }
+        _ => return Err("Unknown settings resource".into()),
+    };
+    app.opener().open_url(url, None::<&str>).map_err(estr)
 }
 
 /// Putanja do log datoteke — Settings → About nudi "Open log".
@@ -3844,7 +3907,7 @@ pub async fn begin_update_download(
     size: u64,
     sha256: String,
 ) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
@@ -3888,7 +3951,7 @@ pub async fn write_update_download(
     offset: u64,
     block: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     tauri::async_runtime::spawn_blocking(move || {
         crate::update_download::write(&token, offset, &block)
     })
@@ -3901,7 +3964,7 @@ pub async fn finish_update_download(
     window: tauri::WebviewWindow,
     token: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     tauri::async_runtime::spawn_blocking(move || crate::update_download::finish(&token))
         .await
         .map_err(estr)?
@@ -3909,7 +3972,7 @@ pub async fn finish_update_download(
 
 #[tauri::command]
 pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     crate::update_download::abort(&token)
 }
 
@@ -3921,7 +3984,7 @@ pub async fn install_update(
     app: AppHandle,
     token: String,
 ) -> Result<bool, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(not(windows))]
     {
         let _ = (app, token);
@@ -3974,7 +4037,7 @@ pub async fn install_update(
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */
 #[tauri::command]
 pub fn open_data_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let dir = app.path().app_data_dir().map_err(estr)?;
     fs::create_dir_all(&dir).map_err(estr)?;
     app.opener()

@@ -125,6 +125,10 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "take_settings_request") return false;
+      if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
+      if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
+      if (command === "open_settings_resource") return null;
       if (command === "get_capture_recording_settings") return window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
       if (command === "set_capture_recording_setting") {
         const settings = window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
@@ -969,6 +973,16 @@ with sync_playwright() as p:
     embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.recordFps === 30")
     embedded_panel.get_by_role("button", name="Save settings", exact=True).click()
     embedded_panel.get_by_role("button", name="Change", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="General settings", exact=True).click()
+    startup = embedded_panel.get_by_role("switch", name="Launch on startup", exact=True)
+    startup.click()
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_STARTUP === true")
+    embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).click()
+    embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="Privacy settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Open data folder", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="About settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Open Snapvere website", exact=True).wait_for()
     assert embedded_settings.locator(".snapvere-app-brandbar").count() == 1
     assert embedded_settings.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2")
     embedded_nav.get_by_role("button", name="Capture", exact=True).click()
