@@ -240,6 +240,8 @@ pub fn run() {
             commands::copy_media_image,
             commands::copy_media_path,
             commands::trim_gallery_gif,
+            commands::store_video_review,
+            commands::load_video_review,
             commands::open_video_stream,
             commands::close_video_stream,
             commands::read_buffered_video,

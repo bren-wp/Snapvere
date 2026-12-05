@@ -20,6 +20,7 @@ mod media_index;
 mod naming;
 mod ocr;
 mod search;
+pub(crate) mod video_reviews;
 mod visual_index;
 
 pub struct Db {
@@ -247,6 +248,7 @@ impl Db {
         cross_moves::ensure(&tx)?;
         ocr::ensure(&tx)?;
         editor_projects::ensure(&tx)?;
+        video_reviews::ensure(&tx)?;
         tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
         Ok(())

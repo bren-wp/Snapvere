@@ -230,6 +230,9 @@ export const ipc = {
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
   trimGalleryGif: (id: string, startCs: number, endCs: number, operationId: string) =>
     invoke<boolean>("trim_gallery_gif", { id, startCs, endCs, operationId }),
+  storeVideoReview: (id: string, review: { duration: number; start: number; end: number }) =>
+    invoke<void>("store_video_review", { id, review }),
+  loadVideoReview: (id: string) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),

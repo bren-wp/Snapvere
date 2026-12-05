@@ -2710,6 +2710,65 @@ pub async fn trim_gallery_gif(
     .map_err(estr)?
 }
 
+// Source hashing is bounded and runs off the UI thread. No raw path accepted.
+fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    let state = app.state::<AppState>();
+    let shot = lock(&state.db)
+        .get(id)
+        .map_err(estr)?
+        .ok_or("Media unavailable")?;
+    if shot.format != "mp4" || shot.size_bytes == 0 || shot.size_bytes > 16 * 1024 * 1024 * 1024 {
+        return Err("Unsupported video review source".into());
+    }
+    let (_, file) = media_path(app, id)?;
+    let (_, digest) =
+        crate::media_journal::digest_opened_file(file, shot.size_bytes, shot.size_bytes)?;
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
+    Ok(digest)
+}
+
+#[tauri::command]
+pub async fn store_video_review(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    review: crate::db::video_reviews::VideoReview,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).store_video_review(&id, &digest, review);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn load_video_review(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<crate::db::video_reviews::VideoReview>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).load_video_review(&id, &digest);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Issue a short-lived native stream capability for a registered MP4.
 #[tauri::command]
 pub async fn open_video_stream(
