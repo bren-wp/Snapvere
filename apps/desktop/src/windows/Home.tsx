@@ -852,7 +852,7 @@ export default function Home() {
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
-        className="snapvere-account-dialog" aria-labelledby="snapvere-account-title"
+        className="snapvere-account-dialog" data-auth-entry={!cloudConnected && (cloudMode === "login" || cloudMode === "register")} aria-labelledby="snapvere-account-title"
         onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
         onKeyDown={event => {
           if (event.key !== "Tab") return;
@@ -867,7 +867,7 @@ export default function Home() {
           }
         }}>
         <header className="snapvere-account-dialog-header">
-          <BrandMark className="snapvere-app-logo" />
+          <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>
           <h2 id="snapvere-account-title">{dialogTitle}</h2>
           <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
             aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
@@ -1103,7 +1103,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
 
-      <div className="snapvere-home-gallery" hidden={workspace !== "studio" && workspace !== "library"}>
+      <div className="snapvere-home-gallery" data-library={workspace === "library"} hidden={workspace !== "studio" && workspace !== "library"}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -1228,7 +1228,7 @@ export default function Home() {
             </button>
             <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
               aria-label={importText.action} title={importText.action}
-              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
               <FolderOpen size={16} aria-hidden="true" />
               <span>{importText.action}</span>
             </button>

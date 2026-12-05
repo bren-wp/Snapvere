@@ -109,6 +109,7 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
   const blocked=busy||disabled||syncRunning;
   const view=connected?(isCloudAccountSection(mode)?mode:"account"):(mode==="cloud"||isCloudAccountSection(mode)?"login":mode);
   const navigate=(next:CloudWorkspaceMode)=>{if(!blocked&&next!=="cloud"){setMessage("");setInput("");onModeChange(next);}};
+  const entry = !connected && (view === "login" || view === "register");
   const destinations:readonly (readonly [CloudWorkspaceMode,string])[]=connected
     ? cloudCenterSections(language)
     : view==="login" ? [["register",cloudRegistrationTitle(language)],["recovery",cloudPasswordRecoveryTitle(language)]]
@@ -119,13 +120,14 @@ export default function CloudLibraryPanel({language,disabled,items,open,mode="lo
     : [["login",signInTitle]];
   return <section className="snapvere-account-dialog-body" aria-busy={busy||syncRunning}>
     <nav className="snapvere-account-tabs" aria-label={accountTitle}>
-      {destinations.filter(([next])=>connected||next!==view).map(([next,label])=><button type="button" key={next} className={button}
-        aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>navigate(next)}>{label}</button>)}
+      {(entry ? ([["login",signInTitle],["register",cloudRegistrationTitle(language)]] as const) : destinations.filter(([next])=>connected||next!==view)).map(([next,label])=><button type="button" key={next} className={button}
+        aria-current={view===next?"page":undefined} disabled={blocked} onClick={()=>{if(next!==view)navigate(next);}}>{label}</button>)}
     </nav>
     {connected&&open&&(view==="account"||view==="profile"||view==="storage"||view==="subscription"||view==="security"||view==="privacy")&&<CloudAccountOverview key={accountId+":"+view} language={language} mode={view} token={token.current} accountId={accountId} deviceSession={deviceSession} disabled={blocked} execute={run} onSessionInvalidated={()=>void signOut(false)}/>}
     {(!connected||view==="security"||view==="subscription"||view==="devices")&&open&&<CloudAccountPanel key={connected?accountId+":"+view:view==="mfa"?"login":view==="verify"?"register":view==="reset"||view==="reset-mfa"?"recovery":view} mode={view} language={language} disabled={blocked} connected={connected} token={token.current}
       execute={run} report={setMessage} accountId={accountId} deviceSession={deviceSession} connect={connect}
       onModeChange={onModeChange} rememberAvailable={rememberSupported&&!hasSaved} onSessionInvalidated={()=>void signOut(false)}/>}
+    {entry&&<div className="snapvere-auth-links"><button type="button" disabled={blocked} onClick={()=>navigate("recovery")}>{cloudPasswordRecoveryTitle(language)}</button><button type="button" disabled={blocked} onClick={()=>navigate("legacy")}>{cloudAccountRecoveryTitle(language)}</button></div>}
     {open&&(view==="login"||view==="security")&&<CloudSessionMemory supported={rememberSupported} language={language} disabled={busy||disabled||syncRunning} connected={connected} deviceSession={deviceSession} token={token.current} execute={run} connect={connect} report={setMessage} bindSaved={wrapped=>{savedBinding.current=wrapped;try{setHasSaved(hasSavedCloudSession(localStorage));}catch{setHasSaved(true);}}}/>}
     {!connected&&view==="legacy"&&<section className="mt-2 rounded-lg border border-border p-2" aria-label={access}>
     <label className="mt-2 block">{access}<input type="password" maxLength={64} autoComplete="off" disabled={busy||disabled||syncRunning} value={input} onChange={e=>setInput(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>

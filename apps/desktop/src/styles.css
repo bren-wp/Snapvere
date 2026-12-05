@@ -1287,3 +1287,38 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-reference-results,.snapvere-reference-status { padding:16px; }
   .snapvere-recording-settings-card { padding:12px; }
 }
+
+/* Owner references 09–10: separate Library toolbar and account-entry geometry.
+   Reuse existing color tokens, real authentication and native import handlers. */
+.snapvere-dialog-identity { display:flex; align-items:center; gap:12px; }
+.snapvere-dialog-wordmark { display:none; }
+.snapvere-account-dialog[data-auth-entry="true"] { width:min(578px,calc(100vw - 24px)); padding:clamp(20px,3vw,48px); border-color:var(--brand-accent-hi); border-radius:20px; background:radial-gradient(ellipse at 50% 0%,rgb(118 72 235 / .13),transparent 52%),var(--brand-surface); }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header { flex-direction:column; gap:18px; margin-bottom:22px; text-align:center; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-identity { flex-direction:column; gap:8px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-identity .snapvere-app-logo { width:70px; height:70px; flex:none; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark { display:flex; flex-direction:column; gap:4px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark .snapvere-app-wordmark { font-size:26px; letter-spacing:.13em; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark .snapvere-app-tagline { font-size:16px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header h2 { font-size:clamp(22px,3vw,30px); }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-close { position:absolute; top:14px; right:14px; background:transparent; border-color:transparent; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; border:1px solid var(--brand-border); border-radius:16px; padding:3px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs button { border-radius:12px; min-height:42px; font-size:16px; overflow-wrap:anywhere; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs [aria-current="page"] { background:var(--brand-accent); color:white; }
+.snapvere-signin-form { display:grid; gap:16px; font-size:16px; }
+.snapvere-auth-input { display:flex; align-items:center; gap:12px; margin-top:6px; min-width:0; border:1px solid var(--brand-border); border-radius:12px; padding:0 12px; background:var(--brand-elevated); }
+.snapvere-auth-input:focus-within { border-color:var(--brand-accent-hi); }
+.snapvere-auth-input > svg { flex:none; color:var(--brand-muted); }
+.snapvere-auth-input input { min-width:0; flex:1; margin:0; border:0; background:transparent; min-height:46px; padding:8px 0; font-size:16px; }
+.snapvere-auth-password-toggle { display:grid; place-items:center; flex:none; width:32px; height:36px; border-radius:8px; }
+.snapvere-auth-submit { width:100%; min-height:52px; border-radius:14px; font-size:18px; font-weight:650; }
+.snapvere-auth-submit:disabled { opacity:.5; }
+.snapvere-auth-links { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 24px; }
+.snapvere-auth-links button { color:var(--brand-accent-hi); text-decoration:underline; text-underline-offset:4px; padding:6px; }
+.snapvere-auth-links button:disabled { opacity:.5; }
+.snapvere-home-gallery[data-library="true"] .snapvere-library-import { order:-3; background:var(--brand-accent); color:white; border-color:var(--brand-accent-hi); }
+@media (min-width:1440px) and (min-height:850px) {
+  .snapvere-home-content .snapvere-home-gallery[data-library="true"] .snapvere-gallery-controls { padding:18px 28px 20px 32px; gap:16px; }
+  .snapvere-home-gallery[data-library="true"] .snapvere-gallery-actions { gap:12px; }
+  .snapvere-home-gallery[data-library="true"] .snapvere-gallery-actions > button:has(.lucide-folder-open), .snapvere-home-gallery[data-library="true"] .snapvere-gallery-actions > button:has(.lucide-clipboard-paste) { min-height:48px; padding-inline:20px; font-size:16px; border-radius:14px; }
+  .snapvere-home-gallery[data-library="true"] .snapvere-empty-gallery { min-height:300px; }
+}
