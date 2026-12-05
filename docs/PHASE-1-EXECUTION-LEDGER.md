@@ -1,6 +1,6 @@
 # Snapvere — Phase 1/6 execution ledger
 
-Status: IN PROGRESS; draft PR #86 only. Baseline: `5b2d2666c0d0808c42898e558729bb7e0fa1ab62` (tag v1.0.10). The next candidate is v1.0.11, subject to all acceptance gates. No version bump or release authorization is implied. Preserve the existing 30 development phases and 24 localizations, user data, offline free local functionality, original Snapvere by Brendigo branding and English-first product. No Dependabot/Renovate, simulated functionality, or developer-only user-facing text.
+Status: IN PROGRESS; PR #86 only. Baseline: `5b2d2666c0d0808c42898e558729bb7e0fa1ab62` (tag v1.0.10). The next candidate is v1.0.11, subject to all acceptance gates. No version bump or release authorization is implied. Preserve the existing 30 development phases and 24 localizations, user data, offline free local functionality, original Snapvere by Brendigo branding and English-first product. No Dependabot/Renovate, simulated functionality, or developer-only user-facing text.
 
 ## Baseline evidence
 
@@ -32,4 +32,14 @@ Status: IN PROGRESS; draft PR #86 only. Baseline: `5b2d2666c0d0808c42898e558729b
 
 ## Execution limits
 
-GitHub API read/write access works. The current local container cannot resolve github.com and has no Rust toolchain, so full clone, native builds, profiling, and local exact-tree testing are not established. CI is the available native verification path; no claim that CI is successful until the exact HEAD completes. Hardware/deployment/authorized DAST prerequisites must be verified before classifying individual checks as externally blocked. Unreviewed work remains OPEN, not automatically blocked or passed.
+GitHub API read/write access works. The current local container cannot resolve github.com and has no Rust toolchain, so full clone, native builds, profiling, and full local exact-tree testing are not established. CI is the available native verification path; no claim that CI is successful until the exact HEAD completes. Hardware/deployment/authorized DAST prerequisites must be verified before classifying individual checks as externally blocked. Unreviewed work remains OPEN, not automatically blocked or passed.
+
+## Local targeted verification — 2026-12-05
+
+Git blob hashes were matched against fetched PR files before executing these isolated tests:
+
+- PHP 8.4.24 with sodium: `catalog.php` blob `eced773c0027b70aa633818cf7d8c507ba015418`; PHP lint passed; independent locally generated Ed25519 fixtures: 10/10 passed (two valid signed catalogs accepted, eight malformed signed collections rejected). This is not a full execution of the repository integration suite.
+- Python: `audit_repository_inventory.py` blob `abb0b001dfe9fa3fb6e2a24887fe35ff986be350`; `test_repository_inventory.py` blob `524c643117995ed4e0defdef8e5fadc696c24ce1`; `python test_repository_inventory.py -v` passed (one regression, covering clean HEAD and staged divergence).
+- Native rotation regression assertion formatting simplified in commit [bc2f325](https://github.com/bren-wp/Snapvere/commit/bc2f325f77031fe77bc3f6e8af6040065cfd82ef). Rust tests are still pending; no local Rust compiler is available.
+
+These targeted results do not replace exact-head unified CI or post-merge acceptance.
