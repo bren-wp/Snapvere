@@ -4,7 +4,7 @@ import { validImageDimensions } from "./editorTransform.ts";
 
 const MAX_PROJECT_CHARS = 512 * 1024;
 const MAX_LAYERS = 1000;
-const TOOLS = new Set(["arrow", "rect", "ellipse", "line", "pen", "marker", "blur", "text", "step", "redact"]);
+const TOOLS = new Set(["arrow", "rect", "ellipse", "line", "pen", "marker", "blur", "softBlur", "text", "step", "redact"]);
 const FIELDS = new Set(["id", "tool", "color", "size", "points", "text", "opacity", "hidden"]);
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -43,7 +43,7 @@ export function readProject(raw: string, source: string, width: number, height: 
       if (points.length !== 1 || typeof layer.text !== "string" || !layer.text.trim()) invalid();
       if (layer.tool === "step" && !/^[1-9][0-9]{0,8}$/.test(layer.text)) invalid();
     } else if (layer.tool !== "pen" && layer.tool !== "marker" && points.length !== 2) invalid();
-    if (layer.tool === "redact") {
+    if (layer.tool === "redact" || layer.tool === "softBlur") {
       const [a, b] = points;
       if (a.x === b.x || a.y === b.y || Math.max(a.x, b.x) <= 0 || Math.min(a.x, b.x) >= width
         || Math.max(a.y, b.y) <= 0 || Math.min(a.y, b.y) >= height) invalid();

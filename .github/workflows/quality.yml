@@ -309,10 +309,14 @@ jobs:
         run: python tools/check_desktop_only.py
       - name: Run Rust tests with locked dependencies
         working-directory: apps/desktop/src-tauri
+        shell: pwsh
         run: |
           cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --example delta_stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --example gallery_snapshot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify native Rust delta staging against Python release codec
         run: python tools/test_native_delta.py
       - name: Enforce Clippy correctness and dead-code checks

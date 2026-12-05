@@ -13,6 +13,7 @@ import {
   PenTool,
   Highlighter,
   EyeOff,
+  Droplets,
   Type,
   Undo2,
   Redo2,
@@ -26,6 +27,7 @@ import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
+import { BLUR_COPY } from "../lib/editorBlurCopy";
 import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
 import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
@@ -37,7 +39,7 @@ import { PORTABLE_PROJECT_COPY } from "../lib/portableProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
-type Tool = EditorTool | "redact";
+type Tool = EditorTool | "redact" | "softBlur";
 const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "select", icon: MousePointer2, label: "Select" },
   { id: "eyedropper", icon: Pipette, label: "Eyedropper" },
@@ -49,6 +51,7 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "pen", icon: PenTool, label: "Pen" },
   { id: "marker", icon: Highlighter, label: "Marker" },
   { id: "blur", icon: EyeOff, label: "Blur / redact" },
+  { id: "softBlur", icon: Droplets, label: "Blur" },
   { id: "redact", icon: Square, label: "Opaque redaction" },
   { id: "text", icon: Type, label: "Text" },
 ];
@@ -113,6 +116,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const {layers: annotations, transform} = history.present;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const alignmentCopy = ALIGNMENT_COPY[language];
+  const blurLabel = BLUR_COPY[language];
   const draft = useRef<EditorLayer | null>(null);
   const drawing = useRef(false);
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
@@ -181,8 +185,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const ctx = c?.getContext("2d");
     if (!ctx || !baseImg.current) return;
     const layers = drag.current?.preview ?? annotations;
-    renderEditorLayers(ctx, baseImg.current, draft.current ? [...layers, draft.current] : layers);
-  }, [annotations]);
+    try { renderEditorLayers(ctx, baseImg.current, draft.current ? [...layers, draft.current] : layers); }
+    catch { setNotice(t("Could not export screenshot:")); }
+  }, [annotations, t]);
 
   useEffect(() => {
     if (ready) redraw();
@@ -302,7 +307,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const commit = (a: EditorLayer) => {
-    if (a.tool === "redact" && (a.points.length !== 2 || !canvasRef.current ||
+    if ((a.tool === "redact" || a.tool === "softBlur") && (a.points.length !== 2 || !canvasRef.current ||
       !opaqueMaskBounds(a.points[0], a.points[1], canvasRef.current.width, canvasRef.current.height))) {
       redraw();
       return;
@@ -483,17 +488,17 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
 
       <div className="flex min-h-0 flex-1">
         {/* paleta alata */}
-        <div role="group" aria-label={t("Annotation tools")} className="snapvere-editor-tool-rail flex w-14 flex-col items-center gap-1 border-r border-border bg-surface py-2">
+        <div role="group" aria-label={t("Annotation tools")} className="snapvere-editor-tool-rail flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface py-2">
           {TOOLS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTool(item.id)}
               disabled={operation !== null}
-              title={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
-              aria-label={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
+              title={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : item.id === "softBlur" ? blurLabel : t(item.label)}
+              aria-label={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : item.id === "softBlur" ? blurLabel : t(item.label)}
               aria-pressed={tool === item.id}
-              className={`snapvere-editor-tool flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+              className={`snapvere-editor-tool flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
                 tool === item.id ? "bg-accent text-white" : "text-muted hover:bg-elevated hover:text-text"
               }`}
             >
@@ -604,7 +609,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
           </div>}
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";
-            const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
+            const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : layer.tool === "softBlur" ? blurLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
             return <div key={layer.id} className={`rounded-lg border p-2 text-xs ${selected.has(layer.id) ? "border-accent" : "border-border"}`}>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={selected.has(layer.id)} onChange={event => {
@@ -624,7 +629,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
                 <button type="button" title={downLabel} aria-label={downLabel} disabled={operation !== null}
                   onClick={() => updateLayers(prev => reorderLayer(prev, layer.id, -1))}>↓</button>
               </div>}
-              {!protectedMask && layer.tool !== "blur" && <label className="mt-2 flex items-center gap-1">
+              {!protectedMask && layer.tool !== "blur" && layer.tool !== "softBlur" && <label className="mt-2 flex items-center gap-1">
                 {opacityLabel}
                 <select value={layer.opacity ?? 1} disabled={operation !== null} className="min-w-0 rounded bg-bg"
                   onChange={event => { const opacity = Number(event.target.value); updateLayers(prev => prev.map(item => item.id === layer.id ? { ...item, opacity } : item)); }}>

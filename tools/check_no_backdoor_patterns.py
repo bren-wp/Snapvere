@@ -80,6 +80,7 @@ assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', ocr_source, re.M) == [
     ('image', 'TessBaseAPISetImage'),
     ('recognize', 'TessBaseAPIRecognize'),
     ('text', 'TessBaseAPIGetUTF8Text'),
+    ('mean_confidence', 'TessBaseAPIMeanTextConf'),
     ('free_text', 'TessDeleteText'),
     ('monitor', 'TessMonitorCreate'),
     ('free_monitor', 'TessMonitorDelete'),
@@ -87,7 +88,7 @@ assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', ocr_source, re.M) == [
     ('context', 'TessMonitorSetCancelThis'),
     ('deadline', 'TessMonitorSetDeadlineMSecs'),
 ]
-assert len(re.findall(r'\bLOAD\s*\(', ocr_source)) == 15
+assert len(re.findall(r'\bLOAD\s*\(', ocr_source)) == 16
 assert '#define LOAD(field, name) do {' in ocr_source
 count = 0
 for path in CODE:

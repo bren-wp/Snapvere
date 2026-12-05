@@ -86,3 +86,29 @@ test("six alignment operations preserve order, dimensions, protected masks and o
   assert.equal(undoProject(after).present.layers,all);
   assert.equal(redoProject(undoProject(after)).present.layers,aligned);
 });
+
+test("photographic blur averages neighboring pixels without mixing invisible RGB",async()=>{
+  const {blurPixels}=await import("../src/lib/editorBlur.ts");
+  const stripe=new Uint8ClampedArray([0,0,0,255,255,255,255,255,0,0,0,255]);
+  blurPixels(stripe,3,1,1,1);
+  assert.deepEqual([...stripe],[128,128,128,255,85,85,85,255,128,128,128,255]);
+  const alpha=new Uint8ClampedArray([255,0,0,0,0,0,255,255]);
+  blurPixels(alpha,2,1,1,1);
+  assert.deepEqual([...alpha],[0,0,255,128,0,0,255,128]);
+  const flat=new Uint8ClampedArray(16).fill(100);
+  blurPixels(flat,2,2,112,112);
+  assert.deepEqual([...flat],Array(16).fill(100));
+  assert.throws(()=>blurPixels(new Uint8ClampedArray(4),2,2,1,1));
+  assert.throws(()=>blurPixels(new Uint8ClampedArray(4),1,1,0,1));
+});
+test("failed photographic effect cannot bypass final opaque masks",()=>{
+  const calls=[];
+  const ctx={canvas:{width:8,height:8},save(){},restore(){},clearRect(){},drawImage(){},
+    fillRect(...rect){calls.push([rect,this.globalAlpha,this.fillStyle]);}};
+  const original=Object.getOwnPropertyDescriptor(globalThis,"document");
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement(){throw Error("fixture unavailable")}}});
+  try {
+    assert.throws(()=>renderEditorLayers(ctx,{},[layer("blur","softBlur"),layer("mask","redact")]),/fixture unavailable/);
+    assert.deepEqual(calls,[[[1,1,3,3],1,"#000"]]);
+  } finally { if(original)Object.defineProperty(globalThis,"document",original);else delete globalThis.document; }
+});

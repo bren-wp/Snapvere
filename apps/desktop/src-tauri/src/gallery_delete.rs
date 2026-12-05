@@ -1170,7 +1170,7 @@ mod tests {
     #[test]
     fn deletion_respects_platform_retention_policy() -> Result<()> {
         let (folder, mut db, shot) = fixture()?;
-        db.add_tag(&shot.id, "important")?;
+        db.change_batch_tag(std::slice::from_ref(&shot.id), "important", true)?;
         delete(&mut db, &shot.id)?;
         assert!(db.get(&shot.id)?.is_none());
         assert!(!Path::new(&shot.file_path).exists());
@@ -1191,7 +1191,7 @@ mod tests {
     #[test]
     fn quarantine_restore_retries_after_interrupted_restore() -> Result<()> {
         let (folder, mut db, shot) = fixture()?;
-        db.add_tag(&shot.id, "important")?;
+        db.change_batch_tag(std::slice::from_ref(&shot.id), "important", true)?;
         delete(&mut db, &shot.id)?;
         let job = db.pending_delete(&shot.id)?.unwrap();
         restore_files(&job)?;

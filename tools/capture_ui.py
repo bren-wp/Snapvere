@@ -938,6 +938,16 @@ with sync_playwright() as p:
     canvas = editor.locator("canvas")
     box = canvas.bounding_box()
     assert box is not None
+    # Real photographic blur must alter actual pixels and undo exactly.
+    before_blur = canvas.evaluate("(c) => c.toDataURL('image/png')")
+    tools.get_by_role("button", name="Blur (not secure redaction)", exact=True).click()
+    editor.mouse.move(box["x"] + box["width"] * .10, box["y"] + box["height"] * .10)
+    editor.mouse.down()
+    editor.mouse.move(box["x"] + box["width"] * .65, box["y"] + box["height"] * .65, steps=3)
+    editor.mouse.up()
+    editor.wait_for_function("(before) => document.querySelector('canvas').toDataURL('image/png') !== before", arg=before_blur)
+    editor.keyboard.press("Control+z")
+    editor.wait_for_function("(before) => document.querySelector('canvas').toDataURL('image/png') === before", arg=before_blur)
     tools.get_by_role("button", name="Opaque redaction").click()
     editor.mouse.move(box["x"] + box["width"] * .20, box["y"] + box["height"] * .20)
     editor.mouse.down()

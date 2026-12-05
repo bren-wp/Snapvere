@@ -166,3 +166,10 @@ test("editor source and output share dimension and allocation limits",async()=>{
   assert.ok(validImageDimensions(32768,1));
   assert.ok(validImageDimensions(10000,5000));
 });
+
+test("photographic blur is distinct from legacy pixelation in persisted projects",()=>{
+  const pixel={...layers[0],tool:"blur"};
+  const soft={...layers[0],id:"a4",tool:"softBlur",size:12};
+  assert.deepEqual(readProject(writeProject([pixel,soft],source,10,10),source,10,10),[pixel,soft]);
+  assert.throws(()=>writeProject([{...soft,points:[{x:2,y:2},{x:2,y:5}]}],source,10,10));
+});

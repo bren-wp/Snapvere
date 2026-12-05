@@ -1,9 +1,10 @@
 // Snapvere by Brendigo
 import type { Annotation, Point } from "./types";
 import { drawAnnotation } from "./canvas.ts";
+import { paintSoftBlur } from "./editorBlur.ts";
 
 export type EditorLayer = Omit<Annotation, "tool"> & {
-  tool: Annotation["tool"] | "redact";
+  tool: Annotation["tool"] | "redact" | "softBlur";
   opacity?: number;
   hidden?: boolean;
 };
@@ -122,25 +123,36 @@ export function opaqueMaskBounds(first: Point, last: Point, width: number, heigh
 export function renderEditorLayers(ctx: CanvasRenderingContext2D, image: CanvasImageSource, layers: EditorLayer[]) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.drawImage(image, 0, 0);
-  for (const layer of layers) {
-    if (layer.hidden || layer.tool === "redact") continue;
-    const { tool, ...annotation } = layer;
-    ctx.save();
-    try {
-      ctx.globalAlpha = tool === "blur" ? 1 : Math.max(0, Math.min(1, layer.opacity ?? 1));
-      drawAnnotation(ctx, { ...annotation, tool }, { frozen: image, originX: 0, originY: 0, scale: 1 });
-    } finally { ctx.restore(); }
-  }
-  for (const layer of layers) {
-    if (layer.tool !== "redact" || layer.points.length < 2) continue;
-    const area = opaqueMaskBounds(layer.points[0], layer.points[1], ctx.canvas.width, ctx.canvas.height);
-    if (!area) continue;
-    ctx.save();
-    try {
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "#000";
-      ctx.fillRect(area.x, area.y, area.width, area.height);
-    } finally { ctx.restore(); }
+  try {
+    for (const layer of layers) {
+      if (layer.hidden || layer.tool === "redact") continue;
+      const { tool, ...annotation } = layer;
+      ctx.save();
+      try {
+        if (tool === "softBlur") {
+          if (layer.points.length !== 2) continue;
+          const area=opaqueMaskBounds(layer.points[0],layer.points[1],ctx.canvas.width,ctx.canvas.height);
+          if (area) paintSoftBlur(ctx,area,layer.size);
+        } else {
+          ctx.globalAlpha = tool === "blur" ? 1 : Math.max(0, Math.min(1, layer.opacity ?? 1));
+          drawAnnotation(ctx, { ...annotation, tool }, { frozen: image, originX: 0, originY: 0, scale: 1 });
+        }
+      } finally { ctx.restore(); }
+    }
+  } finally {
+    // Even if an ordinary effect fails, the preview must retain opaque masks.
+    // The error propagates, so export cannot publish a partially rendered file.
+    for (const layer of layers) {
+      if (layer.tool !== "redact" || layer.points.length < 2) continue;
+      const area = opaqueMaskBounds(layer.points[0], layer.points[1], ctx.canvas.width, ctx.canvas.height);
+      if (!area) continue;
+      ctx.save();
+      try {
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "#000";
+        ctx.fillRect(area.x, area.y, area.width, area.height);
+      } finally { ctx.restore(); }
+    }
   }
 }
