@@ -4,7 +4,10 @@
 import re
 from pathlib import Path
 
+from check_brand_references import verify as verify_brand_references
+
 ROOT = Path(__file__).resolve().parents[1]
+verify_brand_references(ROOT)
 SITE = (ROOT / "site/styles.css").read_text(encoding="utf-8")
 APP = (ROOT / "apps/desktop/src/styles.css").read_text(encoding="utf-8")
 TOKENS = ("bg", "surface", "elevated", "accent", "accent-hi", "text",
