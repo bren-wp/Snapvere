@@ -162,3 +162,22 @@ export function transformCopy(language: Language) {
   const [title,crop,rotation,flipX,flipY,resize,preview,reset,invalid,hint,blank] = copy[language];
   return {title,crop,rotation,flipX,flipY,resize,preview,reset,invalid,hint,blank};
 }
+
+const socialCopy: Record<Language, readonly [string,string]> = {
+  en: ["Social image presets", "Center-crop original image; replace output geometry only. Undo restores the previous geometry."],
+  hr: ["Formati slika za društvene mreže", "Središnje obreži izvornu sliku; mijenja se samo geometrija izlaza. Poništavanje vraća prethodnu geometriju."],
+  de: ["Bildformate für soziale Medien", "Originalbild mittig zuschneiden; nur Ausgabegeometrie ersetzen. Rückgängig stellt die vorherige Geometrie wieder her."],
+  es: ["Formatos de imagen para redes sociales", "Recorta el original desde el centro; solo cambia la geometría de salida. Deshacer restaura la anterior."],
+  fr: ["Formats d’image pour les réseaux sociaux", "Recadrer l’original au centre ; seule la géométrie de sortie change. Annuler restaure la géométrie précédente."],
+  it: ["Formati immagine per i social", "Ritaglia l’originale al centro; cambia solo la geometria di uscita. Annulla ripristina quella precedente."],
+  pt: ["Formatos de imagem para redes sociais", "Recorta o original ao centro; altera apenas a geometria de saída. Desfazer repõe a geometria anterior."],
+  nl: ["Beeldformaten voor sociale media", "Snijd het origineel gecentreerd bij; alleen de uitvoergeometrie wijzigt. Ongedaan maken herstelt de vorige geometrie."],
+  pl: ["Formaty obrazów do mediów społecznościowych", "Kadruj oryginał centralnie; zmienia się tylko geometria wyjścia. Cofnij przywraca poprzednią geometrię."],
+  cs: ["Formáty obrázků pro sociální sítě", "Oříznutí originálu na střed; změní se pouze geometrie výstupu. Zpět obnoví předchozí geometrii."],
+  sk: ["Formáty obrázkov pre sociálne siete", "Orezanie originálu na stred; mení sa iba geometria výstupu. Späť obnoví predchádzajúcu geometriu."],
+  sl: ["Formati slik za družbena omrežja", "Sredinsko obrezovanje izvirnika; spremeni se le geometrija izhoda. Razveljavitev povrne prejšnjo geometrijo."],
+};
+export function socialImageCopy(language: Language) {
+  const [title,hint] = socialCopy[language];
+  return {title,hint};
+}

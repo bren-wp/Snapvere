@@ -63,3 +63,27 @@ export function transformedPng(source: HTMLCanvasElement, draft: TransformDraft)
     return output.toDataURL("image/png");
   } finally { output.width=0; output.height=0; }
 }
+
+/** Image output canvases, not platform upload or video encoder guarantees. */
+export const SOCIAL_IMAGE_PRESETS = [
+  {id:"vertical", label:"Reels / Shorts · 9:16", width:1080, height:1920, ratioWidth:9, ratioHeight:16},
+  {id:"square", label:"Instagram · 1:1", width:1080, height:1080, ratioWidth:1, ratioHeight:1},
+  {id:"portrait", label:"Instagram · 4:5", width:1080, height:1350, ratioWidth:4, ratioHeight:5},
+  {id:"landscape", label:"YouTube · 16:9", width:1920, height:1080, ratioWidth:16, ratioHeight:9},
+] as const;
+
+/** Replace only output geometry with the largest exact-ratio centered crop
+ * of the original source. Layers, opaque redactions and source stay intact.
+ * Very small sources that cannot represent the exact ratio are rejected. */
+export function socialImageTransform(id: string, sourceWidth: number, sourceHeight: number): TransformDraft | null {
+  const preset = SOCIAL_IMAGE_PRESETS.find(item => item.id === id);
+  if (!preset || !validImageDimensions(sourceWidth, sourceHeight)) return null;
+  const scale = Math.floor(Math.min(sourceWidth/preset.ratioWidth, sourceHeight/preset.ratioHeight));
+  if (scale < 1) return null;
+  const width = scale * preset.ratioWidth, height = scale * preset.ratioHeight;
+  const draft: TransformDraft = {...defaultTransform(),
+    x:String(Math.floor((sourceWidth-width)/2)), y:String(Math.floor((sourceHeight-height)/2)),
+    width:String(width), height:String(height),
+    outputWidth:String(preset.width), outputHeight:String(preset.height)};
+  return outputGeometry(draft, sourceWidth, sourceHeight) ? draft : null;
+}

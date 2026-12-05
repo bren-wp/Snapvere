@@ -1061,6 +1061,27 @@ with sync_playwright() as p:
     portable.get_by_role("button", name="Import editable project", exact=True).click()
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
+    # Presets use the real flattened export pipeline; no simulated platform upload.
+    panel.get_by_role("button", name="Reels / Shorts · 9:16 · 1080 × 1920", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    assert panel.get_by_role("spinbutton", name="W (px)", exact=True).last.input_value() == "1080"
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    panel.get_by_role("button", name="Preview output", exact=True).click()
+    social = panel.get_by_role("img", name="Preview output", exact=True)
+    social.wait_for()
+    social.evaluate("(img) => img.decode()")
+    assert social.evaluate("img => [img.naturalWidth,img.naturalHeight]") == [1080,1920]
+    assert editor.evaluate(pixel) == [0,0,0,255], "Social preset altered source redaction"
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
+    editor.get_by_title("Redo (Ctrl+Y)", exact=True).click()
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    editor.get_by_role("button", name="Save project").click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    editor.get_by_role("button", name="Open project").click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # A light OS preference and legacy light storage must still render the dark app.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
