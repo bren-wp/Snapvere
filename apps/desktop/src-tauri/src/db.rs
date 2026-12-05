@@ -453,6 +453,14 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    pub(crate) fn media_path_owned_by_other(&self, path: &str, id: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM screenshots WHERE file_path = ?1 AND id <> ?2)",
+            params![path, id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn media_by_path(&self, path: &str) -> anyhow::Result<Option<Screenshot>> {
         let id: Option<String> = self
             .conn
@@ -1668,6 +1676,64 @@ mod gallery_tests {
             assert_eq!(std::fs::read(&media.file_path)?, bytes);
             assert!(!staged.exists());
         }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_retains_stage_when_journal_size_is_wrong() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = crate::capture::encode_png_fast(&image)?;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        media.size_bytes = bytes.len() as u64 + 1;
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, &bytes)?;
+        }
+        let db = Db::open(&path)?;
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        assert!(!Path::new(&media.file_path).exists());
+        assert_eq!(std::fs::read(&staged)?, bytes);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_retains_stage_when_destination_has_another_owner() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = crate::capture::encode_png_fast(&image)?;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        media.size_bytes = bytes.len() as u64;
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        let mut owner = media.clone();
+        owner.id = uuid::Uuid::new_v4().to_string();
+        {
+            let db = Db::open(&path)?;
+            db.insert(&owner)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, &bytes)?;
+        }
+        let db = Db::open(&path)?;
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.get(&owner.id)?.is_some());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        assert!(!Path::new(&media.file_path).exists());
+        assert_eq!(std::fs::read(&staged)?, bytes);
         Ok(())
     }
 

@@ -390,3 +390,5 @@ PH2-CAP-003: Home cross-monitor physical-coordinate rectangle selection, native 
 PH2-CAP-004: interactive Home monitor-map drag selection in physical coordinates, with numeric correction and explicit capture. Not a full-desktop overlay; geometry unit test and renderer drag fixture added, exact-head CI pending.
 
 PH2-MEDIA-001 / PH2-QA-002: strict decimal byte-range parser and checked native read bounds; Linux CI independently decodable sparse MP4 >4 GiB with native HEAD/range/origin/revocation integration test. Local generator decoded 60 frames beyond the 4 GiB boundary. Not proof of a real large recording, physical native WebView playback or Windows large-file acceptance. Exact-head tests pending.
+
+PH2-RECOVERY-001: pre-publication journal ownership/size checks preserve staged bytes and pending intents on conflicting registered path or mismatched journal size. Persistent SQLite reopen regressions use valid PNG content. Existing no-replace publication and final transactional checks retained; exact-head native tests pending.
