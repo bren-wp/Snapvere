@@ -102,7 +102,7 @@ pub fn get_platform_capabilities(
 pub async fn list_linux_audio_devices(
     window: tauri::WebviewWindow,
 ) -> Result<Option<crate::models::LinuxAudioSnapshot>, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     {
         tauri::async_runtime::spawn_blocking(|| record::linux_audio::devices().map(Some))
@@ -121,7 +121,7 @@ pub async fn select_linux_audio_devices(
     microphone: Option<String>,
     monitor: Option<String>,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     {
         tauri::async_runtime::spawn_blocking(move || {
@@ -198,7 +198,7 @@ pub fn get_media_name_template(
     window: tauri::WebviewWindow,
     app: AppHandle,
 ) -> Result<String, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let state = app.state::<AppState>();
     let template = lock(&state.db).media_name_template().map_err(estr)?;
     Ok(template)
@@ -210,7 +210,7 @@ pub fn set_media_name_template(
     app: AppHandle,
     template: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let state = app.state::<AppState>();
     lock(&state.db)
         .set_media_name_template(&template)
@@ -568,6 +568,170 @@ fn recording_profile_names_preserve_legacy_values_and_unknown_entries() {
     let mut future = profile.clone();
     future["version"] = serde_json::json!(2);
     assert!(replace_record_profile_slot(serde_json::json!([future]), 0, profile).is_err());
+}
+
+const CAPTURE_RECORDING_SETTING_KEYS: [&str; 12] = [
+    "format",
+    "quality",
+    "recordFormat",
+    "recordFps",
+    "recordQuality",
+    "recordCursor",
+    "recordMic",
+    "recordSystemAudio",
+    "recordMaxSeconds",
+    "proMicGain",
+    "proSystemGain",
+    "saveFolder",
+];
+
+#[tauri::command]
+pub fn get_capture_recording_settings(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<serde_json::Value, String> {
+    require_window_label(window.label(), &["home"])?;
+    let store = app.store("settings.json").map_err(estr)?;
+    let mut values: serde_json::Map<String, serde_json::Value> = CAPTURE_RECORDING_SETTING_KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    values.insert(
+        "saveFolder".into(),
+        serde_json::json!(gallery_dir(&app)?.to_string_lossy()),
+    );
+    Ok(serde_json::Value::Object(values))
+}
+
+fn valid_capture_recording_setting(key: &str, value: &serde_json::Value, mp4: bool) -> bool {
+    match key {
+        "format" => matches!(value.as_str(), Some("png" | "jpg" | "webp")),
+        "quality" => matches!(value.as_u64(), Some(50..=100)),
+        "recordFormat" => value.as_str() == Some("gif") || (mp4 && value.as_str() == Some("mp4")),
+        "recordFps" => {
+            matches!(
+                value.as_u64(),
+                Some(15 | 24 | 30 | 50 | 60 | 90 | 120 | 144 | 165 | 180 | 240 | 300 | 360 | 480)
+            ) && (mp4 || value.as_u64().is_some_and(|fps| fps <= 50))
+        }
+        "recordQuality" => matches!(value.as_u64(), Some(30..=100)),
+        "recordCursor" => value.as_bool().is_some_and(|enabled| cfg!(windows) || !enabled),
+        "recordMic" | "recordSystemAudio" => value.as_bool().is_some_and(|enabled| mp4 || !enabled),
+        "recordMaxSeconds" => matches!(value.as_u64(), Some(0 | 300 | 1800 | 7200)),
+        "proMicGain" | "proSystemGain" => cfg!(windows) && matches!(value.as_u64(), Some(0..=200)),
+        _ => false,
+    }
+}
+
+#[tauri::command]
+pub fn set_capture_recording_setting(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    key: String,
+    value: serde_json::Value,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let store = app.store("settings.json").map_err(estr)?;
+    let format = store.get("recordFormat");
+    let mp4 = cfg!(windows)
+        && (key == "recordFormat" || format.as_ref().and_then(|v| v.as_str()) != Some("gif"));
+    if !valid_capture_recording_setting(&key, &value, mp4) {
+        return Err("Invalid capture or recording setting".into());
+    }
+    let previous = store.get(&key);
+    let previous_fps = store.get("recordFps");
+    let clamp_fps = key == "recordFormat"
+        && value.as_str() == Some("gif")
+        && previous_fps
+            .as_ref()
+            .and_then(|v| v.as_u64())
+            .is_some_and(|fps| fps > 50);
+    store.set(&key, value);
+    if clamp_fps {
+        store.set("recordFps", 50);
+    }
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set(&key, value);
+        } else {
+            store.delete(&key);
+        }
+        if clamp_fps {
+            if let Some(value) = previous_fps {
+                store.set("recordFps", value);
+            }
+        }
+        return Err(estr(error));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn choose_capture_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere")
+            .blocking_pick_folder();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let folder = selected.into_path().map_err(estr)?;
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err("Invalid capture folder".into());
+        }
+        let path = folder
+            .to_str()
+            .ok_or("Unsupported capture folder path")?
+            .to_owned();
+        let store = app.store("settings.json").map_err(estr)?;
+        let previous = store.get("saveFolder");
+        store.set("saveFolder", path.clone());
+        if let Err(error) = store.save() {
+            if let Some(value) = previous {
+                store.set("saveFolder", value);
+            } else {
+                store.delete("saveFolder");
+            }
+            return Err(estr(error));
+        }
+        Ok(Some(path))
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[cfg(test)]
+#[test]
+fn embedded_capture_settings_reject_unapproved_keys_and_values() {
+    assert!(!valid_capture_recording_setting(
+        "saveFolder",
+        &serde_json::json!("/arbitrary"),
+        true
+    ));
+    assert!(!valid_capture_recording_setting(
+        "language",
+        &serde_json::json!("en"),
+        true
+    ));
+    assert!(valid_capture_recording_setting(
+        "format",
+        &serde_json::json!("png"),
+        false
+    ));
+    assert!(!valid_capture_recording_setting(
+        "recordFps",
+        &serde_json::json!(480),
+        false
+    ));
 }
 
 /// Only the recording overlay can persist these two boolean recording toggles.

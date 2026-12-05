@@ -1463,3 +1463,16 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-quick-cursor small { font-size:11px; overflow-wrap:anywhere; }
 .snapvere-quick-options-grid .snapvere-quick-cursor button { min-height:30px; font-size:12px; padding:4px 8px; }
 @media (min-width:1440px) and (min-height:850px) { .snapvere-quick-cursor { padding-inline:12px; border-inline-start:1px solid var(--brand-border); } }
+
+/* Embedded Capture/Recording/Save preferences share the Home brandbar and scroll owner. */
+.snapvere-home-settings { container-type:inline-size; }
+.snapvere-home-settings .snapvere-settings-layout { min-width:0; }
+.snapvere-home-settings .snapvere-settings-content { min-width:0; overflow:visible; padding:16px; }
+.snapvere-embedded-settings-controls { min-width:0; }
+.snapvere-home-settings .snapvere-embedded-settings-controls > div { max-width:none; }
+@container (max-width: 720px) {
+  .snapvere-home-settings .snapvere-settings-layout { flex-direction:column; }
+  .snapvere-home-settings .snapvere-settings-sidebar { width:100%; flex-direction:row; flex-wrap:wrap; border-right:0; }
+  .snapvere-home-settings .snapvere-settings-group-label { display:none; }
+  .snapvere-home-settings .snapvere-settings-content { padding:12px 0; }
+}

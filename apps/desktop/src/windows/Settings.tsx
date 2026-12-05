@@ -57,16 +57,23 @@ const TAB_DESCRIPTIONS: Record<Tab, string> = {
   about: "Version, product information, licensing and diagnostics.",
 };
 
-export default function Settings() {
+export type EmbeddedSettingsTab = "capture" | "recording" | "save";
+export default function Settings({ embeddedTab, onAdvanced }: { embeddedTab?: EmbeddedSettingsTab; onAdvanced?: () => void } = {}) {
+  const embedded = embeddedTab !== undefined;
+  const tabs = embedded ? TABS.filter(item => item.id === "capture" || item.id === "recording" || item.id === "save") : TABS;
   const { language, changeLanguage, t } = useLanguage();
   const profileCopy = proProfileCopy(language);
   const tabLabel = (item: { id: Tab; label: string }) => item.id === "profiles" ? profileCopy.title : t(item.label);
   const [tab, setTab] = useState<Tab>(() => {
+    if (embeddedTab) return embeddedTab;
     const requested = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
-    return requested === "recording" || requested === "save" || requested === "about" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
+    return requested === "recording" || requested === "save" || requested === "about" || requested === "general" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
   });
   const [s, setS] = useState<AppSettings>(DEFAULTS);
   const [store, setStore] = useState<Store | null>(null);
+  const [embeddedReady, setEmbeddedReady] = useState(false);
+  const [embeddedBusy, setEmbeddedBusy] = useState(false);
+  const embeddedWrite = useRef(false);
   const [autostart, setAutostart] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(true);
   const [captureHotkeyActive, setCaptureHotkeyActive] = useState<string | null>(null);
@@ -84,10 +91,11 @@ export default function Settings() {
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    if (embedded) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<"capture" | "recording" | "profiles" | "save" | "about">("snapvere:settings-tab", ({ payload }) => {
-      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || (STUDIO_ENABLED && payload === "profiles")) {
+    void listen<"capture" | "recording" | "profiles" | "save" | "about" | "general">("snapvere:settings-tab", ({ payload }) => {
+      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || payload === "general" || (STUDIO_ENABLED && payload === "profiles")) {
         setTab(payload);
         setNotice(null);
         setStatus(null);
@@ -106,6 +114,13 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
+    if (embedded) {
+      let active = true;
+      void ipc.getCaptureRecordingSettings().then(value => {
+        if (active) { setS(normalizeSettings(value)); setEmbeddedReady(true); }
+      }).catch(() => { if (active) setNotice(t("Could not load settings:")); });
+      return () => { active = false; };
+    }
     (async () => {
       const st = await load("settings.json", { autoSave: true, defaults: {} });
       // Parallel, bounded reads: a bad/old settings.json must not break the UI.
@@ -182,6 +197,17 @@ export default function Settings() {
   }
 
   function set<K extends keyof AppSettings>(key: K, val: AppSettings[K]) {
+    if (embedded) {
+      if (!embeddedReady || embeddedWrite.current) return;
+      embeddedWrite.current = true;
+      setEmbeddedBusy(true);
+      void ipc.setCaptureRecordingSetting(key, val).then(() => {
+        setS(prev => normalizeSettings({ ...prev, [key]: val }));
+        setNotice(null);
+      }).catch(() => setNotice(t("Could not save setting:")))
+        .finally(() => { embeddedWrite.current = false; setEmbeddedBusy(false); });
+      return;
+    }
     if (!store) {
       setNotice(t("Settings are not ready yet. Try again."));
       return;
@@ -271,6 +297,16 @@ export default function Settings() {
 
   const pickFolder = async () => {
     try {
+      if (embedded) {
+        if (!embeddedReady || embeddedWrite.current) return;
+        embeddedWrite.current = true;
+        setEmbeddedBusy(true);
+        try {
+          const dir = await ipc.chooseCaptureDestination();
+          if (dir !== null) setS(prev => ({ ...prev, saveFolder: dir }));
+        } finally { embeddedWrite.current = false; setEmbeddedBusy(false); }
+        return;
+      }
       const dir = await openDialog({ directory: true, multiple: false });
       if (typeof dir === "string") set("saveFolder", dir);
     } catch (error) {
@@ -282,30 +318,29 @@ export default function Settings() {
   const onSidebarKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-settings-tab]");
     if (!button) return;
-    const current = TABS.findIndex((item) => item.id === button.dataset.settingsTab);
+    const current = tabs.findIndex((item) => item.id === button.dataset.settingsTab);
     if (current < 0) return;
     let next = current;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (current + 1) % TABS.length;
-    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (current - 1 + TABS.length) % TABS.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (current + 1) % tabs.length;
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
+    else if (event.key === "End") next = tabs.length - 1;
     else return;
     event.preventDefault();
-    setTab(TABS[next].id);
+    setTab(tabs[next].id);
     setNotice(null);
     setStatus(null);
     event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-settings-tab]")[next]?.focus();
   };
 
-  return (
-    <WindowFrame title="Settings">
-      <div className="snapvere-settings-layout flex min-h-0 flex-1">
+  const body = (
+      <div className="snapvere-settings-layout flex min-h-0 flex-1" data-embedded={embedded}>
         <nav
           aria-label={t("Settings")}
           onKeyDown={onSidebarKeyDown}
           className="snapvere-settings-sidebar flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-white/10 bg-elevated/20 p-3"
         >
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <Fragment key={item.id}>
               {(item.id === "capture" || item.id === "general") && (
                 <div className="snapvere-section-eyebrow snapvere-settings-group-label">
@@ -327,15 +362,20 @@ export default function Settings() {
               </button>
             </Fragment>
           ))}
+          {embedded && <button type="button" className="snapvere-settings-tab flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm text-muted" onClick={onAdvanced}>
+            <SlidersHorizontal size={17} aria-hidden="true" />{t("General")}
+          </button>}
         </nav>
 
         <div className="snapvere-settings-content min-h-0 flex-1 overflow-auto p-6">
+          {embedded && !embeddedReady && !notice && <p role="status">{t("Loading…")}</p>}
           {tab !== "profiles" && <div className="snapvere-settings-heading">
             <p className="snapvere-section-eyebrow">{t("PREFERENCES")} / {t(TABS.find((item) => item.id === tab)?.label ?? tab).toLocaleUpperCase(language)}</p>
             <p>{t(TAB_DESCRIPTIONS[tab])}</p>
           </div>}
           {notice && <BrandNotice severity="error" className="mb-4">{notice}</BrandNotice>}
           {status && <BrandNotice className="mb-4">{status}</BrandNotice>}
+        <div className={embedded ? "snapvere-embedded-settings-controls" : "contents"} inert={embedded && (!embeddedReady || embeddedBusy || !platform)}>
         {tab === "general" && (
           <Section title={t("General")}>
             <Row label={t("Language")} hint={t("Choose the interface language.")}>
@@ -523,7 +563,7 @@ export default function Settings() {
                 <Row label={proAudioCopy(language)[0]} hint={proAudioCopy(language)[2]}>
                   <div className="flex items-center gap-2">
                     <input type="range" min={0} max={200} step={5} value={s.proMicGain}
-                      aria-label={proAudioCopy(language)[0]} disabled={!store || !s.recordMic}
+                      aria-label={proAudioCopy(language)[0]} disabled={!(store || embeddedReady) || !s.recordMic}
                       onChange={event => set("proMicGain", Number(event.target.value))}
                       className="w-28 accent-accent" />
                     <output className="w-12 text-right text-xs tabular-nums">{s.proMicGain}%</output>
@@ -532,7 +572,7 @@ export default function Settings() {
                 <Row label={proAudioCopy(language)[1]} hint={proAudioCopy(language)[2]}>
                   <div className="flex items-center gap-2">
                     <input type="range" min={0} max={200} step={5} value={s.proSystemGain}
-                      aria-label={proAudioCopy(language)[1]} disabled={!store || !s.recordSystemAudio}
+                      aria-label={proAudioCopy(language)[1]} disabled={!(store || embeddedReady) || !s.recordSystemAudio}
                       onChange={event => set("proSystemGain", Number(event.target.value))}
                       className="w-28 accent-accent" />
                     <output className="w-12 text-right text-xs tabular-nums">{s.proSystemGain}%</output>
@@ -625,10 +665,11 @@ export default function Settings() {
 
         {tab === "privacy" && <PrivacySettings setNotice={setNotice} />}
         {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} />}
+        </div>
       </div>
       </div>
-    </WindowFrame>
   );
+  return embedded ? body : <WindowFrame title="Settings">{body}</WindowFrame>;
 }
 
 /** "CmdOrCtrl+Shift+R" je Taurijev zapis; korisniku pokazujemo tipku koju stvarno pritišće. */

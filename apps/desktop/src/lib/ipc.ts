@@ -68,6 +68,10 @@ export const ipc = {
     invoke<void>("set_app_language", { language }),
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
+  getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
+  setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
+    invoke<void>("set_capture_recording_setting", { key, value }),
+  chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),
   getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown }>("get_recording_profiles"),
   saveRecordingProfileSlot: (index: number, profile: Profile | null) =>
     invoke<unknown>("save_recording_profile_slot", { index, profile }),

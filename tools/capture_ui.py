@@ -125,6 +125,14 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "get_capture_recording_settings") return window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
+      if (command === "set_capture_recording_setting") {
+        const settings = window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
+        settings[args.key] = args.value;
+        window.__SNAPVERE_TEST_EMBEDDED_SETTINGS = settings;
+        return null;
+      }
+      if (command === "choose_capture_destination") return null;
       if (command === "get_recording_profiles") return {
         current: window.__SNAPVERE_TEST_PROFILE_CURRENT || {},
         slots: window.__SNAPVERE_TEST_PROFILE_SLOTS || []
@@ -946,6 +954,27 @@ with sync_playwright() as p:
     primary.focus()
     assert primary.evaluate("(el) => document.activeElement === el"), "Home focus was lost"
     page.screenshot(path=str(OUTPUT / "home-focus.png"))
+    # Ordinary capture, recording and save settings stay in Home.
+    embedded_settings = app.new_page()
+    embedded_settings.set_viewport_size({"width": 1120, "height": 740})
+    embedded_settings.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    embedded_nav = embedded_settings.locator(".snapvere-home-nav")
+    embedded_nav.get_by_role("button", name="Settings", exact=True).click()
+    embedded_panel = embedded_settings.locator(".snapvere-home-settings")
+    embedded_panel.get_by_role("button", name="JPG", exact=True).click()
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.format === 'jpg'")
+    embedded_panel.get_by_role("button", name="Recording settings", exact=True).click()
+    embedded_panel.get_by_role("region", name="Video output", exact=True).wait_for()
+    embedded_panel.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.recordFps === 30")
+    embedded_panel.get_by_role("button", name="Save settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Change", exact=True).wait_for()
+    assert embedded_settings.locator(".snapvere-app-brandbar").count() == 1
+    assert embedded_settings.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2")
+    embedded_nav.get_by_role("button", name="Capture", exact=True).click()
+    assert not embedded_panel.is_visible()
+    embedded_settings.close()
+
     # Profiles now share the actual Home shell, not a Settings WebView.
     profile_page = app.new_page()
     profile_page.set_viewport_size({"width": 1586, "height": 950})

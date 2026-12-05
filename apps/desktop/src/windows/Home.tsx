@@ -54,6 +54,7 @@ import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, MonitorInfo, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import HomeRecordingProfiles from "../components/home/HomeRecordingProfiles";
+import type { EmbeddedSettingsTab } from "./Settings";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
@@ -83,7 +84,8 @@ import { quarantineCopy } from "../lib/quarantineCopy";
 import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
-type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles";
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles" | "settings";
+const EmbeddedSettings = lazy(() => import("./Settings"));
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
 const PAGE_SIZE = 120;
 
@@ -95,6 +97,8 @@ export default function Home() {
   const batchWorkspaceCopy = profileBatchWorkspaceCopy(language);
   const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
+  const [settingsTab, setSettingsTab] = useState<EmbeddedSettingsTab>("capture");
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
@@ -838,7 +842,14 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "save" | "about" = "capture") => {
+  const openSettings = async (tab: EmbeddedSettingsTab | "about" | "general" = "capture") => {
+    if (tab === "capture" || tab === "recording" || tab === "save") {
+      setDedicatedBatchWorkspace(false);
+      setSettingsTab(tab);
+      setSettingsRevision(previous => previous + 1);
+      setWorkspace("settings");
+      return;
+    }
     try {
       const existing = await WebviewWindow.getByLabel("settings");
       if (existing) {
@@ -972,7 +983,7 @@ export default function Home() {
               </button>
             )}
           <div className="snapvere-home-nav-divider" />
-          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")}
+          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")} aria-current={workspace === "settings" ? "page" : undefined}
             onClick={() => void openSettings()}><SettingsIcon size={19} aria-hidden="true" /><span>{t("Settings")}</span></button>
           <button type="button" className="snapvere-home-nav-button snapvere-home-nav-collapse"
             aria-label={collapseLabel} title={collapseLabel} aria-expanded={!compactNavigation}
@@ -983,6 +994,11 @@ export default function Home() {
         </nav>
         <main className="snapvere-home-content" ref={workspaceContent}>
       {STUDIO_ENABLED && workspace === "profiles" && <div className="snapvere-home-panel snapvere-home-profiles"><HomeRecordingProfiles /></div>}
+      {workspace === "settings" && <div className="snapvere-home-panel snapvere-home-settings">
+        <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+          <EmbeddedSettings key={settingsRevision} embeddedTab={settingsTab} onAdvanced={() => void openSettings("general")} />
+        </Suspense>
+      </div>}
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
         <div className="snapvere-capture-intro">
