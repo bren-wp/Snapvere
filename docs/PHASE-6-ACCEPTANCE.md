@@ -101,3 +101,8 @@ All nine names and nonzero sizes were returned by GitHub release metadata for v1
 - Full functionality-by-option acceptance: PARTIAL. The existing functional matrix and detailed phase ledgers must be reconciled with exact-head tests and physical evidence; no unsupported option marked verified.
 
 No merge, tag or release publication authorized until applicable gates pass.
+
+
+## Native backup continuation
+
+The native backup_manifest library now provides authenticated bounded generation manifests, predecessor validation against an external expected tip, exclusive on-disk manifest publication and member content verification. Tests are added but native exact-head execution is pending. Original phases 18/19 remain PARTIAL; no independent persistent authority, complete backup engine or live transactional restore is claimed. See RECOVERY-CATALOG.md for limits and remaining obligations.

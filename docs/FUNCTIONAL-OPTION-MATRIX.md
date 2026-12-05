@@ -432,3 +432,8 @@ Native Rust AES-256-GCM/HKDF framed stream, portable random key generation/impor
 ### Phase 6 acceptance increment
 
 Shared settings controls now constrain widths, wrap segmented labels and announce the existing shortcut-detection warning using a live status region. Keyboard focus styling covers selects, textareas, links and summaries. Date formatter reuses a bounded short-lived cache; regression coverage includes 24 locale format codes, not 24 translated interfaces. Source-level regressions added; actual WebView, visual, screen reader and exact-head CI evidence pending. No feature or control removed.
+
+
+### Native manifest-chain acceptance increment
+
+Authenticated canonical manifest publication and complete chain verification against an externally provided trusted tip, plus member receipt verification: IMPLEMENTED — NOT FULLY VERIFIED (native CI pending). Persistent independent authority, actual member staging/snapshot inventory, UI, scheduler, retention and full restore: PARTIAL or NOT IMPLEMENTED. No live user file is replaced.
