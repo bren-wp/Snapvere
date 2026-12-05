@@ -72,6 +72,11 @@ jobs:
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')" == "$GITHUB_SHA" ]] || { echo "::error::Draft tag targets another revision"; exit 1; }
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
+      - name: Validate production signing configuration before expensive builds
+        if: steps.plan.outputs.build == 'true'
+        env:
+          SNAPVERE_UPDATE_SIGNING_KEY_PEM: ${{ secrets.SNAPVERE_UPDATE_SIGNING_KEY_PEM }}
+        run: python3 tools/signed_installer_catalog.py --check-config
 
   release-gate:
     needs: release-preflight

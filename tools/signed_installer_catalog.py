@@ -90,21 +90,43 @@ def sign(artifact, expected_version, private_key, public_hex, pin):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--artifact", type=Path, required=True)
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--check-config", action="store_true",
+                        help="Validate the production signing key and pin without building an artifact")
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--version")
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    # Release secret is read once in this isolated signing step, never printed.
+    supplied = (args.artifact, args.version, args.out)
+    if args.check_config:
+        if any(value is not None for value in supplied):
+            parser.error("--check-config cannot be combined with artifact signing")
+    elif any(value is None for value in supplied):
+        parser.error("--artifact, --version and --out are required for signing")
+    # Release secret is read once in this isolated step, never printed.
     secret = os.environ.pop("SNAPVERE_UPDATE_SIGNING_KEY_PEM", "")
     public_hex = os.environ.get("SNAPVERE_UPDATE_PUBLIC_KEY_HEX", "")
     pin = os.environ.get("SNAPVERE_UPDATE_KEY_PIN", "")
-    if not secret or len(secret) > 16384:
-        raise ValueError("Production installer signing secret is not configured")
+    missing = [name for name, value in (
+        ("SNAPVERE_UPDATE_SIGNING_KEY_PEM", secret),
+        ("SNAPVERE_UPDATE_PUBLIC_KEY_HEX", public_hex),
+        ("SNAPVERE_UPDATE_KEY_PIN", pin),
+    ) if not value.strip()]
+    if missing:
+        raise ValueError("Missing production signing configuration: " + ", ".join(missing))
+    if len(secret) > 16384:
+        raise ValueError("Invalid production installer signing secret size")
+    der = pinned_der(public_hex, pin)
     with tempfile.TemporaryDirectory(prefix="snapvere-private-sign-") as work:
         key = Path(work) / "key.pem"
-        with key.open("x", encoding="ascii") as output:
+        # Create with restrictive permissions before writing secret material.
+        fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as output:
             output.write(secret)
-        os.chmod(key, 0o600)
+        if public_der(key, private=True) != der:
+            raise ValueError("Production signing key does not match configured public key and pin")
+        if args.check_config:
+            print("Production installer signing configuration verified")
+            return
         envelope = sign(args.artifact, args.version, key, public_hex, pin)
     with args.out.open("x", encoding="ascii") as output:
         json.dump(envelope, output, separators=(",", ":"))
