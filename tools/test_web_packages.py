@@ -93,10 +93,13 @@ def verify_official_archive(directory):
                 assert 'href="/files/' + name + '"' not in page
         legacy = archive.read("download/legacy/index.html").decode("utf-8")
         assert "/files/current/" not in legacy
-        for name in names:
-            if name.endswith((".exe", ".msi")):
-                assert 'href="/files/' + name + '"' in legacy
-                assert "files/" + name in archive.namelist()
+        # The earlier Windows edition never shipped the current-only updater.
+        legacy_names = {"Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi"}
+        for name in legacy_names:
+            assert 'href="/files/' + name + '"' in legacy, name
+            assert "files/" + name in archive.namelist(), name
+        assert "Snapvere-Update.exe" not in legacy
+        assert "files/Snapvere-Update.exe" not in archive.namelist()
     print("Official deployment archive: verified current package hashes and legacy channel isolation")
 
 def main(directory):
