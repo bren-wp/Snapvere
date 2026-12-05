@@ -19,7 +19,7 @@ function walk(dir) {
 }
 const all = walk(src).filter((p) => /\.(tsx?|jsx?)$/.test(p) && !p.endsWith(".d.ts"));
 const allSet = new Set(all);
-const sharedRoot = path.resolve(project, "../../snpv.re");
+const sharedRoot = path.resolve(project, "../../services/sharing");
 const shared = [path.join(sharedRoot, "direct.mjs")];
 for (const file of shared) {
   if (!fs.statSync(file).isFile()) throw new Error("Missing shared production module");

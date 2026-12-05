@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
-const source=readFileSync(new URL("../../snpv.re/share.js",import.meta.url),"utf8");
+const source=readFileSync(new URL("../../services/sharing/share.js",import.meta.url),"utf8");
 const receipt=(char)=>({url:"https://snpv.re/l/"+char.repeat(22),revocation:char.repeat(43),expiresAt:Date.now()+3600000});
 function fixture(){
  const elements=new Map(),history=new Map(),calls=[],answers=[];

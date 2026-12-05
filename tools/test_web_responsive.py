@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in ["styles.css","favicon.svg","fonts/inter-latin.woff2"]:
             dest=target/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/"site"/name,dest)
     for name in ["index.html","share.js","share-history.js","share.css","direct.html","direct.css","direct.mjs"]:
-        shutil.copyfile(ROOT/"snpv.re"/name,share/("viewer.html" if name=="index.html" else name))
+        shutil.copyfile(ROOT/"services/sharing"/name,share/("viewer.html" if name=="index.html" else name))
     (update/"stable.json").write_text(json.dumps({"product":"snapvere-installed-delta-v1","channel":"stable","version":"1.0.8","notes":"Layout test catalog","packages":[]}))
     router=root/"router.php"
     router.write_text("""<?php $p=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH); if ($p==='/' || $p==='/direct' || $p==='/direct.mjs' || $p==='/direct.css' || str_starts_with($p,'/api/v1/')) {require $_SERVER['DOCUMENT_ROOT'].'/index.php';return true;} return false;""")

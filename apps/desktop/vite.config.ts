@@ -13,7 +13,7 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../../snpv.re", import.meta.url))] },
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../../services/sharing", import.meta.url))] },
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },

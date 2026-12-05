@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import {BLOCK,WINDOW,MAX_SIZE,safeName,encodePair,decodePair,signalIdentity,sealPair,openPair,signalRequest} from "../../../../snpv.re/direct.mjs";
+import {BLOCK,WINDOW,MAX_SIZE,safeName,encodePair,decodePair,signalIdentity,sealPair,openPair,signalRequest} from "../../../../services/sharing/direct.mjs";
 
 const NATIVE_BLOCK=262144;
 export type DirectSource={name:string;size:number;read:(offset:number)=>Promise<ArrayBuffer>;close:()=>Promise<void>};

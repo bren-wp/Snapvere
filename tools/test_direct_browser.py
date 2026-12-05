@@ -23,7 +23,7 @@ def desktop_sender_module():
         'import {stripTypeScriptTypes} from "node:module";'
         'import {readFileSync} from "node:fs";'
         'process.stdout.write(stripTypeScriptTypes(readFileSync(process.argv[1],"utf8")))',
-        str(DESKTOP_MODULE)], text=True).replace("../../../../snpv.re/direct.mjs", "/direct.mjs")
+        str(DESKTOP_MODULE)], text=True).replace("../../../../services/sharing/direct.mjs", "/direct.mjs")
 
 
 def inventory(root):
@@ -43,7 +43,7 @@ def run():
         env = dict(os.environ, PORT=str(port),
                    SNAPVERE_SHARE_STORAGE=str(storage),
                    SNAPVERE_SHARE_KEY="disposable-browser-test-key-not-production")
-        server = subprocess.Popen(["node", str(ROOT / "snpv.re/server.mjs")],
+        server = subprocess.Popen(["node", str(ROOT / "services/sharing/server.mjs")],
                                   env=env, cwd=ROOT, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL)
         try:
@@ -119,7 +119,7 @@ def run():
                             if desktop and req.url == base+"/direct.mjs":
                                 # Only the test's transport URL changes. All
                                 # signaling crypto and desktop sender logic is real.
-                                module=(ROOT/"snpv.re/direct.mjs").read_text(encoding="utf-8")
+                                module=(ROOT/"services/sharing/direct.mjs").read_text(encoding="utf-8")
                                 old='desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"'
                                 assert module.count(old)==1
                                 route.fulfill(status=200,content_type="text/javascript",

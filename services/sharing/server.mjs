@@ -9,7 +9,7 @@ import { handleResume, present, syncDirectory, purgeExpiredTransfers, signShareM
 import { pipeline } from "node:stream/promises";
 import { createSignalStore, createSignalAdmission } from "./direct-signal.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
-const site = resolve(here,"../site");
+const site = resolve(here,"../../site");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
 const shortTokenRE = /^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;
 const ttlSet = new Set([3600,86400,604800]);
@@ -104,7 +104,7 @@ function range(value,size){
 }
 async function storageRoot(storage){
  if(!storage)throw Error("Private storage required");
- const root=resolve(storage),repo=await realpath(resolve(here,".."));
+ const root=resolve(storage),repo=await realpath(resolve(here,"../.."));
  await mkdir(root,{recursive:true,mode:0o700});
  const actual=await realpath(root),info=await lstat(root);
  if(!info.isDirectory()||info.isSymbolicLink()||actual===repo||actual.startsWith(repo+sep))throw Error("Storage must be a private directory outside the repository");

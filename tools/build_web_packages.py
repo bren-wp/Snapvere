@@ -107,14 +107,14 @@ def build(release, out, assets_dir=None):
         update_files["README.txt"] = ROOT / "deploy/update.snapvere.com/README.txt"
         share = ROOT / "deploy/snpv.re"
         share_files = {n:share/n for n in ("index.php","service.php","direct-signal.php","resume.php","maintenance.php",".htaccess","README.txt")}
-        share_files.update({"viewer.html":ROOT/"snpv.re/index.html",
-                            "share.css":ROOT/"snpv.re/share.css",
-                            "share.js":ROOT/"snpv.re/share.js",
-                            "share-history.js":ROOT/"snpv.re/share-history.js",
-                            "direct.html":ROOT/"snpv.re/direct.html",
-                            "direct.mjs":ROOT/"snpv.re/direct.mjs",
-                            "direct.css":ROOT/"snpv.re/direct.css",
-                            "robots.txt":ROOT/"snpv.re/robots.txt"})
+        share_files.update({"viewer.html":ROOT/"services/sharing/index.html",
+                            "share.css":ROOT/"services/sharing/share.css",
+                            "share.js":ROOT/"services/sharing/share.js",
+                            "share-history.js":ROOT/"services/sharing/share-history.js",
+                            "direct.html":ROOT/"services/sharing/direct.html",
+                            "direct.mjs":ROOT/"services/sharing/direct.mjs",
+                            "direct.css":ROOT/"services/sharing/direct.css",
+                            "robots.txt":ROOT/"services/sharing/robots.txt"})
         for n in (".htaccess", "index.php", "api.php", "core.php", "accounts.php", "sync.php", "billing.php", "billing_events.php", "stripe-webhook.php", "admin.php", "manage.php", "provision.php", "operator.php", "enrollment.php", "recovery.php", "identity.php", "sessions.php", "password_reset.php", "registration.php", "trash.php", "mfa.php", "email_identity.php", "links.php", "shared.php", "shared.js", "cloud.js", "cloud.css", "register.php", "register.js", "forgot.php", "forgot.js"):
             share_files["cloud/" + n] = share / "cloud" / n
         for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2"):

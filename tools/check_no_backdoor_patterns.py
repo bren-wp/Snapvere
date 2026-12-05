@@ -183,8 +183,8 @@ print("No third-party analytics or website interaction telemetry is permitted")
 # The reviewed desktop sender imports the same direct-only protocol as the
 # public viewer. Its sole network request is encrypted rendezvous JSON.
 direct_sender = (DESKTOP / "lib/directShare.ts").read_text(encoding="utf-8")
-direct_protocol = (ROOT / "snpv.re/direct.mjs").read_text(encoding="utf-8")
-assert 'from "../../../../snpv.re/direct.mjs"' in direct_sender
+direct_protocol = (ROOT / "services/sharing/direct.mjs").read_text(encoding="utf-8")
+assert 'from "../../../../services/sharing/direct.mjs"' in direct_sender
 assert len(re.findall(r"\bfetch\s*\(", direct_protocol)) == 1
 assert 'fetch(desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"' in direct_protocol
 assert "body:JSON.stringify(payload)" in direct_protocol

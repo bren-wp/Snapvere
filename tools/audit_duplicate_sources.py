@@ -17,7 +17,7 @@ DIRECTORIES = (
     ROOT / "apps/desktop/src-tauri/native",
     ROOT / "apps/desktop/src-tauri/examples",
     ROOT / "deploy",
-    ROOT / "snpv.re",
+    ROOT / "services/sharing",
     ROOT / "site",
     ROOT / "tools",
 )
