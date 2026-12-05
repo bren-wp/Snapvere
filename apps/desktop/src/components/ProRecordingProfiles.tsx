@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
-import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image } from "lucide-react";
+import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image, Check, X } from "lucide-react";
 import { useLanguage } from "../lib/LanguageProvider";
 import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import type { Store } from "@tauri-apps/plugin-store";
@@ -68,7 +68,22 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
                 className="snapvere-profile-card">
                 <span className="snapvere-profile-card-icon"><Icon size={24} aria-hidden="true" /></span>
                 <span className="snapvere-profile-card-copy"><strong>{copy[p]}</strong>
-                  <span>{profile.recordFormat.toUpperCase()} · {profile.recordFps} FPS · {t("Quality")} {profile.recordQuality}</span>
+                  <span>{t("Quality")} {profile.recordQuality}</span>
+                </span>
+                <span className="snapvere-profile-card-metadata">
+                  <span><Icon size={17} aria-hidden="true" />{profile.recordFormat.toUpperCase()}</span>
+                  <span><Gauge size={17} aria-hidden="true" />{profile.recordFps} FPS</span>
+                  {([
+                    [profile.recordSystemAudio, "Record system audio", AudioLines],
+                    [profile.recordMic, "Record microphone", Mic],
+                    [profile.recordCursor, "Include the mouse cursor", MousePointer2],
+                  ] as const).map(([enabled, label, StatusIcon]) => (
+                    <span key={label} title={t(label)}>
+                      <StatusIcon size={17} aria-hidden="true" />
+                      <span className="sr-only">{t(label)}: {enabled ? "✓" : "✗"}</span>
+                      {enabled ? <Check size={15} aria-hidden="true" /> : <X size={15} aria-hidden="true" />}
+                    </span>
+                  ))}
                 </span>
               </button>;
             })}

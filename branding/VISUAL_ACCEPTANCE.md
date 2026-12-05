@@ -29,3 +29,7 @@ This mode verifies the preserved original files before comparing, reports missin
 ## Measured reference colors and fresh preview evidence
 
 `python tools/measure_brand_references.py --out artifacts/reference-measurements.json` verifies all 11 original images and measures exact RGB distributions, medians, means and extrema. It also samples explicitly selected unscaled surface rectangles in references 03 and 11. These are composited raster measurements, not inferred CSS design tokens or a native acceptance certificate. The visual CI publishes these measurements separately and captures into a new runner-local directory so tracked historical PNGs cannot count as new screenshots.
+
+## Reference 01 profile geometry
+
+The reference shows vertically stacked profile cards in a wider left panel and a narrower details panel. Standalone profile preview now follows that ordering and exposes actual preset format, frame rate and input states. All eight real presets and six existing private slots are retained rather than manufacturing the three named example profiles. Browser regression verifies the stack, panel ordering, card height, metadata and overflow. Native Home navigation, named profile creation/destination/default workflow and exact RGB comparison remain open; the Settings-authorized standalone window is not the reference Home window.

@@ -893,7 +893,11 @@ with sync_playwright() as p:
     standalone_region.get_by_role("button", name="Presentation", exact=False).wait_for()
     assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).count() == 0
     assert standalone_profiles.locator('.snapvere-settings-layout[data-standalone-profiles="true"]').is_visible()
-    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 2")
+    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1 && el.scrollWidth <= el.clientWidth + 2")
+    assert standalone_region.locator(".snapvere-profile-card").count() == 8
+    assert standalone_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
+    assert standalone_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
+    assert standalone_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
     assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
     english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
     standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
