@@ -359,6 +359,14 @@ pub(crate) fn gallery_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(base.join("Snapvere"))
 }
 
+/// Read only the effective destination used by capture persistence, without
+/// exposing arbitrary settings keys, creating directories or changing preferences.
+#[tauri::command]
+pub fn get_capture_destination(window: tauri::WebviewWindow, app: AppHandle) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(gallery_dir(&app)?.to_string_lossy().into_owned())
+}
+
 /// Pročitaj korisnički odabran folder iz store-a. Sve greške → None (fallback).
 fn configured_folder(app: &AppHandle) -> Option<PathBuf> {
     let store = app.store("settings.json").ok()?;

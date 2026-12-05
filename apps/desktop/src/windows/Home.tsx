@@ -158,6 +158,28 @@ export default function Home() {
   const scheduleText = captureScheduleCopy(language);
   const quickText = quickCaptureCopy(language);
   const [quickFormat, setQuickFormat] = useState<QuickCaptureFormat>("default");
+  const [captureDestination, setCaptureDestination] = useState<string | null>(null);
+  const destinationRequest = useRef(0);
+  const refreshCaptureDestination = useCallback(async () => {
+    const request = ++destinationRequest.current;
+    try {
+      const destination = await ipc.getCaptureDestination();
+      if (request === destinationRequest.current) {
+        setCaptureDestination(typeof destination === "string" && destination.trim() ? destination : null);
+      }
+    } catch {
+      if (request === destinationRequest.current) setCaptureDestination(null);
+    }
+  }, []);
+  useEffect(() => {
+    const refresh = () => { void refreshCaptureDestination(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      destinationRequest.current += 1;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshCaptureDestination]);
   const windowText = windowCaptureCopy(language);
   const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
   const [desktopDraft, setDesktopDraft] = useState<RegionDraft | null>(null);
@@ -986,7 +1008,7 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
-        <details className="snapvere-quick-options">
+        <details className="snapvere-quick-options" onToggle={event => { if (event.currentTarget.open) void refreshCaptureDestination(); }}>
           <summary>{quickText.title}</summary>
           <div className="snapvere-quick-options-grid">
             <label>
@@ -998,8 +1020,16 @@ export default function Home() {
                 {QUICK_IMAGE_FORMATS.map(({value, label}) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
-              onClick={() => void openSettings("save")}><FolderOpen size={18} aria-hidden="true" />{quickText.location}</button>
+            <div className="snapvere-quick-destination">
+              <span>{quickText.location}</span>
+              <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+                aria-label={quickText.location} title={captureDestination ?? quickText.location}
+                onClick={() => void openSettings("save")}>
+                <FolderOpen size={18} aria-hidden="true" />
+                <span className="snapvere-quick-destination-path" dir="auto">{captureDestination ?? quickText.location}</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            </div>
             <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
               onClick={() => void openSettings("recording")}><SettingsIcon size={18} aria-hidden="true" />{quickText.cursor}</button>
             <label>

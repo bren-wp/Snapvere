@@ -1438,3 +1438,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-content:has(> .snapvere-workspace-header:not([hidden]) .snapvere-quick-options[open]) > .snapvere-home-gallery[data-library="false"]:not(:has(.snapvere-batch-workspace)) > .snapvere-manager-content { margin:12px 28px 0 30px; padding:0 24px 18px; }
   .snapvere-home-content:has(> .snapvere-workspace-header:not([hidden]) .snapvere-quick-options[open]) > .snapvere-home-gallery[data-library="false"]:not(:has(.snapvere-batch-workspace)) .snapvere-empty-gallery { min-height:310px; }
 }
+
+/* Reference 03: show the native effective save location, not sample text. */
+.snapvere-quick-destination { display:grid; gap:6px; min-width:0; align-self:end; font-size:12px; color:var(--brand-muted); }
+.snapvere-quick-destination button { justify-content:flex-start; text-align:start; }
+.snapvere-quick-destination-path { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (min-width:1440px) and (min-height:850px) {
+  .snapvere-quick-options[open] .snapvere-quick-destination { padding-inline:12px; font-size:15px; border-inline-start:1px solid var(--brand-border); }
+}

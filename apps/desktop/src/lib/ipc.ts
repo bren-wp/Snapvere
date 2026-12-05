@@ -67,6 +67,7 @@ export const ipc = {
     invoke<void>("set_app_language", { language }),
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
+  getCaptureDestination: () => invoke<string>("get_capture_destination"),
   getOverlayRecordingPreferences: () =>
     invoke<{ recordMic: boolean; recordSystemAudio: boolean; recordFormat: "mp4" | "gif" }>(
       "get_overlay_recording_preferences",

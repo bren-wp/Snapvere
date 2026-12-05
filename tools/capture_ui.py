@@ -125,6 +125,10 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "get_capture_destination") {
+        if (window.__SNAPVERE_TEST_DESTINATION_ERROR) throw new Error("Destination fixture unavailable");
+        return window.__SNAPVERE_TEST_DESTINATION ?? "/preview/Pictures/Snapvere";
+      }
       if (command === "load_smart_collections") {
         if (!importedCollections) {
           smartCollections = structuredClone(args.legacy);
@@ -727,6 +731,14 @@ with sync_playwright() as p:
     assert wide.get_by_role("heading", name="Start a capture", exact=True).is_visible()
     assert wide.get_by_role("heading", name="Recent captures", exact=True).is_visible()
     assert wide.get_by_role("button", name="View library", exact=True).is_visible()
+    destination = wide.get_by_role("button", name="Save location", exact=True)
+    destination.get_by_text("/preview/Pictures/Snapvere", exact=True).wait_for()
+    wide.evaluate("() => {window.__SNAPVERE_TEST_DESTINATION='/preview/Custom/Captures';window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("/preview/Custom/Captures", exact=True).wait_for()
+    wide.evaluate("() => {window.__SNAPVERE_TEST_DESTINATION_ERROR=true;window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("Save location", exact=True).wait_for()
+    wide.evaluate("() => {delete window.__SNAPVERE_TEST_DESTINATION_ERROR;delete window.__SNAPVERE_TEST_DESTINATION;window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("/preview/Pictures/Snapvere", exact=True).wait_for()
     assert wide.locator(".snapvere-quick-options-grid").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 4 && el.scrollWidth <= el.clientWidth + 2")
     assert wide.locator(".snapvere-home-gallery").evaluate("(el) => el.querySelector('.snapvere-manager-content').getBoundingClientRect().top < el.querySelector('.snapvere-gallery-controls').getBoundingClientRect().top")
     english_screenshot(wide, path=str(OUTPUT / "home-wide-quick-options.png"))

@@ -162,6 +162,7 @@ pub fn run() {
             commands::get_media_name_template,
             commands::set_media_name_template,
             commands::get_capture_preferences,
+            commands::get_capture_destination,
             commands::get_overlay_recording_preferences,
             commands::set_overlay_audio_preference,
             commands::list_monitors,
