@@ -531,3 +531,32 @@ test("quarantine copy rejects inherited property names and falls back safely",as
     assert.ok(Object.values(quarantineCopy(code)).every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("recording control draft translations match active source copy",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-recording-controls-candidates.json",import.meta.url),"utf8"));
+  const {proAudioCopy}=await import("../src/lib/proAudioCopy.ts");
+  const {proTimelineCopy}=await import("../src/lib/proTimelineCopy.ts");
+  const {recordingSetupCopy}=await import("../src/lib/recordingSetupCopy.ts");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    audio:[...proAudioCopy("en")],
+    timeline:[...proTimelineCopy("en")],
+    setup:Object.values(recordingSetupCopy("en"))
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  const keys=Object.values(draft.groups).flat();
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,keys.length);
+    for(const [index,value] of values.entries()){
+      assert.equal(typeof value,"string");
+      assert.ok(value.trim(),code+": "+keys[index]);
+      // Shared technical nouns such as Monitor are valid in some languages.
+      if(index!==9) assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
+    }
+    assert.match(values[2],/MP4/);
+    assert.match(values[2],/0\s*%/);
+    assert.match(values[2],/100\s*%/);
+    assert.match(values[11],/2×/);
+  }
+});
