@@ -388,3 +388,5 @@ PH2-CAP-002: explicit selected-window and delayed active-window actions use xcap
 PH2-CAP-003: Home cross-monitor physical-coordinate rectangle selection, native bounded intersection/row composition and existing durable Gallery registration; mixed-DPI/negative-origin synthetic geometry regression plus renderer contract test. No cross-monitor graphical drag overlay, no synchronized capture or physical QA claim. Exact-head tests pending.
 
 PH2-CAP-004: interactive Home monitor-map drag selection in physical coordinates, with numeric correction and explicit capture. Not a full-desktop overlay; geometry unit test and renderer drag fixture added, exact-head CI pending.
+
+PH2-MEDIA-001 / PH2-QA-002: strict decimal byte-range parser and checked native read bounds; Linux CI independently decodable sparse MP4 >4 GiB with native HEAD/range/origin/revocation integration test. Local generator decoded 60 frames beyond the 4 GiB boundary. Not proof of a real large recording, physical native WebView playback or Windows large-file acceptance. Exact-head tests pending.
