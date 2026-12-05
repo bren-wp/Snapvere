@@ -949,6 +949,32 @@ with sync_playwright() as p:
     editor.keyboard.press("Control+z")
     editor.keyboard.press("Control+y")
     editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
+    # Transform the actual flattened canvas, including opaque redaction.
+    panel = editor.locator("details").filter(has_text="Output transformations")
+    panel.locator("summary").click()
+    dims = editor.locator("canvas").evaluate("(c) => ({w:c.width,h:c.height})")
+    panel.get_by_role("spinbutton", name="X (px)", exact=True).fill(str(int(dims["w"]*.25)))
+    panel.get_by_role("spinbutton", name="Y (px)", exact=True).fill(str(int(dims["h"]*.25)))
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).first.fill("20")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).first.fill("10")
+    panel.get_by_label("Rotation", exact=True).select_option("90")
+    panel.get_by_label("Flip horizontally", exact=True).check()
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).last.fill("40")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).last.fill("80")
+    panel.get_by_role("button", name="Preview output", exact=True).click()
+    rendered = panel.get_by_role("img", name="Preview output", exact=True)
+    rendered.wait_for()
+    rendered.evaluate("(img) => img.decode()")
+    result = rendered.evaluate("""img => {
+      const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+      const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+      const data=ctx.getImageData(0,0,c.width,c.height).data;
+      return {width:c.width,height:c.height,opaqueBlack:data.every((v,i)=>v===(i%4===3?255:0))};
+    }""")
+    assert result == {"width":40,"height":80,"opaqueBlack":True}, result
+    assert editor.evaluate(pixel) == [0,0,0,255]
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    assert rendered.count() == 0
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.

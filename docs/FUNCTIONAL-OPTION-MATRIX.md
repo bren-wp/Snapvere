@@ -398,3 +398,5 @@ PH2-CAP-005: manual two-PNG scroll capture stitching in Home batch mode; lossles
 ## Phase 3/6 — PR #86
 
 See [Phase 3 execution ledger](PHASE-3-EXECUTION-LEDGER.md) for all seven workstreams and individual status. Actual increment: rendered-pixel eyedropper, validated persistent color/thickness/zoom, opt-in separate project recovery draft and explicit undoable restore, OCR header/decode dimension safeguards; native scroll formatting correction. All new tests await exact-head CI. Native video editing, portable project journal, complete OCR and direct sharing acceptance remain open. No release.
+
+PH3-EDITOR-002: actual output crop/resize/right-angle rotate/horizontal and vertical mirror from flattened redacted canvas, shared preview/Save/Save As/Copy path. Source and editable layers unchanged; output settings session-only. Geometry/render and real renderer PNG fixture added; exact-head CI and native output acceptance pending.

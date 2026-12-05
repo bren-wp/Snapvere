@@ -64,3 +64,37 @@ test("eyedropper reads a single rendered pixel, including opaque redaction", asy
   ctx.getImageData = () => ({data:Uint8ClampedArray.from([255,0,0,0])});
   assert.equal(sampleEditorColor(ctx,{x:2,y:3}),null);
 });
+
+test("output crop, rotation and resize validate exact bounded geometry", async () => {
+  const {defaultTransform,outputGeometry} = await import("../src/lib/editorTransform.ts");
+  const d=defaultTransform();
+  assert.deepEqual(outputGeometry(d,120,80),{x:0,y:0,width:120,height:80,rotation:0,flipX:false,flipY:false,outputWidth:120,outputHeight:80});
+  assert.deepEqual(outputGeometry({...d,x:"10",y:"20",width:"50",height:"30",rotation:90,flipX:true},120,80),
+    {x:10,y:20,width:50,height:30,rotation:90,flipX:true,flipY:false,outputWidth:30,outputHeight:50});
+  assert.equal(outputGeometry({...d,rotation:270,outputWidth:"42",outputHeight:"17"},120,80).outputHeight,17);
+  for(const bad of [{x:"121"},{width:"0"},{x:"-1"},{width:"1e2"},{height:"81"},{rotation:45},
+    {outputWidth:"32769"},{outputWidth:"10000",outputHeight:"10000"},{outputHeight:"0"}]){
+    assert.equal(outputGeometry({...d,...bad},120,80),null);
+  }
+  assert.equal(outputGeometry(d,0,80),null);
+});
+
+test("output renderer uses only flattened source and releases temporary canvas", async () => {
+  const {defaultTransform,transformedPng}=await import("../src/lib/editorTransform.ts");
+  const source={width:120,height:80,toDataURL:()=> "data:image/png;base64,identity"};
+  assert.equal(transformedPng(source,defaultTransform()),"data:image/png;base64,identity");
+  const calls=[];
+  const ctx={translate:(...a)=>calls.push(["translate",...a]),scale:(...a)=>calls.push(["scale",...a]),
+    rotate:(...a)=>calls.push(["rotate",...a]),drawImage:(...a)=>calls.push(["draw",...a])};
+  const output={width:0,height:0,getContext:()=>ctx,toDataURL:()=> "data:image/png;base64,transformed"};
+  const old=Object.getOwnPropertyDescriptor(globalThis,"document");
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>output}});
+  try {
+    assert.equal(transformedPng(source,{...defaultTransform(),x:"10",y:"20",width:"50",height:"30",rotation:90,flipX:true,outputWidth:"60",outputHeight:"100"}),"data:image/png;base64,transformed");
+    assert.deepEqual(calls,[["translate",30,50],["scale",-1,1],["rotate",Math.PI/2],["draw",source,10,20,50,30,-50,-30,100,60]]);
+    assert.equal(ctx.imageSmoothingEnabled,false);
+    assert.equal(output.width,0); assert.equal(output.height,0);
+  } finally {
+    if(old) Object.defineProperty(globalThis,"document",old); else delete globalThis.document;
+  }
+});

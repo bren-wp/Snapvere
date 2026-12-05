@@ -28,6 +28,8 @@ import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
 import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readProject, writeProject, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
 import { RECOVERY_COPY } from "../lib/editorRecoveryCopy";
+import { defaultTransform, outputGeometry, transformedPng } from "../lib/editorTransform";
+import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
@@ -102,6 +104,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
   const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
   const [zoom, setZoom] = useState(preferences.zoom);
+  const [transform, setTransform] = useState(defaultTransform);
+  const [outputPreview, setOutputPreview] = useState<string | null>(null);
+  const outputText = transformCopy(language);
+  const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
@@ -115,6 +121,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     baseImg.current = null;
     fingerprint.current = null;
     setAutosave(false);
+    setTransform(defaultTransform());
+    setOutputPreview(null);
     setRecoveryNotice("");
     setPendingText(null);
     setHistory(emptyLayerHistory());
@@ -180,6 +188,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     })();
     return () => { active = false; };
   }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
+
+  useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
 
   // ── koordinate (CSS px → canvas px) ──
   const toCanvas = (e: React.MouseEvent): Point => {
@@ -312,9 +322,15 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !baseImg.current) throw new Error("Image unavailable");
     renderEditorLayers(ctx, baseImg.current, annotations);
-    const png = canvas.toDataURL("image/png");
+    const png = transformedPng(canvas, transform);
     if (!png.startsWith("data:image/png;base64,")) throw new Error("PNG export failed");
     return png.slice("data:image/png;base64,".length);
+  };
+  const previewOutput = () => {
+    if (!beginOperation("export")) return;
+    try { setOutputPreview("data:image/png;base64," + exportBase64()); }
+    catch { setNotice(outputText.invalid); }
+    finally { endOperation(); }
   };
   const onSave = async () => {
     if (!beginOperation("save")) return;
@@ -488,6 +504,45 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
             </label>
             {recoveryNotice && <p role="status" className="text-xs text-muted">{recoveryNotice}</p>}
           </div>
+          <details className="rounded-lg border border-border p-2 text-xs">
+            <summary className="cursor-pointer font-semibold">{outputText.title}</summary>
+            <p className="mt-2 text-muted">{outputText.hint}</p>
+            <p className="mt-1 text-muted">{outputText.blank}</p>
+            <fieldset disabled={!ready || operation !== null} className="mt-2 grid gap-2">
+              <legend>{outputText.crop}</legend>
+              <div className="grid grid-cols-2 gap-1">
+                {(["x","y","width","height"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col">{key === "width" ? "W" : key === "height" ? "H" : key.toUpperCase()} (px)
+                    <input type="number" step={1} min={0} value={transform[key]}
+                      onChange={event => setTransform(previous => ({...previous,[key]:event.target.value}))}
+                      className="min-w-0 rounded border border-border bg-bg p-1" />
+                  </label>
+                ))}
+              </div>
+              <label>{outputText.rotation}
+                <select value={transform.rotation} onChange={event => setTransform(previous => ({...previous,rotation:Number(event.target.value)}))}
+                  className="block w-full rounded border border-border bg-bg p-1">
+                  {[0,90,180,270].map(value => <option key={value} value={value}>{value}°</option>)}
+                </select>
+              </label>
+              <label><input type="checkbox" checked={transform.flipX} onChange={event => setTransform(previous => ({...previous,flipX:event.target.checked}))} /> {outputText.flipX}</label>
+              <label><input type="checkbox" checked={transform.flipY} onChange={event => setTransform(previous => ({...previous,flipY:event.target.checked}))} /> {outputText.flipY}</label>
+              <fieldset className="grid grid-cols-2 gap-1">
+                <legend>{outputText.resize}</legend>
+                {(["outputWidth","outputHeight"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col">{key === "outputWidth" ? "W" : "H"} (px)
+                    <input type="number" step={1} min={1} value={transform[key]} placeholder={output ? String(output[key]) : ""}
+                      onChange={event => setTransform(previous => ({...previous,[key]:event.target.value}))}
+                      className="min-w-0 rounded border border-border bg-bg p-1" />
+                  </label>
+                ))}
+              </fieldset>
+              <p role="status">{output ? `${output.outputWidth} × ${output.outputHeight} px` : outputText.invalid}</p>
+              <button type="button" className="snapvere-btn-secondary" disabled={!output} onClick={previewOutput}>{outputText.preview}</button>
+              <button type="button" className="snapvere-btn-secondary" onClick={() => setTransform(defaultTransform())}>{outputText.reset}</button>
+            </fieldset>
+            {outputPreview && <img className="mt-2 max-h-40 w-full object-contain" src={outputPreview} alt={outputText.preview} />}
+          </details>
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";
             const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);

@@ -14,10 +14,10 @@ Status P = existing/partial implementation, O = open implementation, U = unverif
 
 | Requirement | Status | Implementation/evidence lead | Remaining acceptance |
 |---|---|---|---|
-| Crop | O | Editor.tsx | Non-destructive crop with output verification |
-| Resize | O | Editor.tsx | Pixel resize and output dimensions |
-| Rotate | O | Editor.tsx | Actual rotation of image and layers |
-| Flip | O | Editor.tsx | Actual mirrored output |
+| Crop | P | editorTransform.ts; Editor output controls | Numeric export crop; renderer and native acceptance pending |
+| Resize | P | editorTransform.ts | Actual export dimensions; renderer/native acceptance pending |
+| Rotate | P | editorTransform.ts | Right-angle flattened export; editable layer transforms pending |
+| Flip | P | editorTransform.ts | Horizontal/vertical flattened export; native acceptance pending |
 | Draw | P | canvas.ts; Editor.tsx | Native output |
 | Pencil | P | pen tool | Dedicated pencil semantics not established |
 | Brush | P | pen tool | Distinct brush behavior and pressure |
@@ -179,3 +179,9 @@ Status P = existing/partial implementation, O = open implementation, U = unverif
 - PH3-PROJECT-001: explicit opt-in per source for autosave of committed editable layers into separate source-bound recovery slot, asynchronous fingerprint cached per loaded image/path, stale effect cancelled, explicit Recover draft adds an undoable history entry. Existing explicit save slot and source file untouched. Recovery status and failure visible, all twelve active locale labels provided. This is WebView localStorage, not native crash-safe journal, portable format, encrypted store or persistent undo history. Draft may replace previous draft after user opts in; no promise of recovery before async fingerprint finishes.
 - PH3-OCR-001: bound OCR header allocation/dimensions and reject decoded/header mismatch before pixel loop; existing 32 MiB, 12M pixel, cancellation, local-only and source digest safeguards retained. Native execution pending. No new OCR provider or accuracy claim.
 - No video editing render engine, new codec, RustSec remediation, full locale activation, physical P2P test or release in this increment. Existing physical devices previously offline; not rechecked this cycle. Do not equate browser previews or short sparse fixture with physical acceptance.
+
+## Continuation — actual image output transformations
+
+- HEAD 66682be frontend job 145687555055 passed 217 tests including all three editor recovery/preference/eyedropper regressions. Visual workflow 47524405131, web and HTTPS completed successfully. Unified 47524405108 native Windows/Linux still running at initial inspection; RustSec and isolated Wayland/PipeWire passed, six advisory warnings remain.
+- PH3-EDITOR-002: add numeric source crop, independent output width/height, 0/90/180/270-degree rotation and both-axis flip. A single bounded canvas draw processes the flattened and already redacted canvas; preview, Save, Save As and Copy use the same output PNG path. 50M pixel / 32768 dimension caps, invalid geometry fails closed, identity path avoids extra canvas, temporary output canvas released. Nearest-neighbor scaling (not high-quality resampling). No source file or layer coordinates changed. Actual preview can be reset and invalidated on committed edits/geometry changes. Twelve active-language control sets. Two unit tests for geometry and render calls, real Chromium fixture for masked crop/rotation/flip/resize to 40x80 opaque-black PNG. Native exported file and physical WebView acceptance pending. Output settings are session-only, not stored in v1 project or layer undo history; not a full transformation editor.
+- No new dependencies/permissions, no native video rendering, persistent batch scheduler, additional OCR provider or P2P protocol changes. Phase 1–3 requirements and all release gates remain open.
