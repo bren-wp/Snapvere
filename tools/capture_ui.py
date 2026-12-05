@@ -533,7 +533,7 @@ with sync_playwright() as p:
     sign_in.click()
     cloud.get_by_label("Email", exact=True).fill("preview@example.invalid")
     cloud.get_by_label("Password", exact=True).fill("isolated preview password")
-    cloud.get_by_role("button", name="Sign in", exact=True).click()
+    cloud.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).click()
     cloud.get_by_role("heading", name="Two-factor authentication", exact=True).wait_for()
     cloud.get_by_label("Authenticator or recovery code", exact=True).wait_for()
     assert cloud.get_by_label("Password", exact=True).count() == 0
@@ -614,7 +614,7 @@ with sync_playwright() as p:
     sign_in.click()
     cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
     cloud.get_by_label("Password",exact=True).fill("isolated preview password")
-    cloud.get_by_role("button",name="Sign in",exact=True).click()
+    cloud.locator(".snapvere-signin-form").get_by_role("button",name="Sign in",exact=True).click()
     cloud.get_by_role("heading",name="My account",exact=True).wait_for()
     assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
     assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
@@ -725,8 +725,26 @@ with sync_playwright() as p:
     wide.locator(".snapvere-quick-options summary").click()
     assert wide.get_by_label("Full-screen capture mode", exact=True).is_visible()
     english_screenshot(wide, path=str(OUTPUT / "home-wide-quick-options.png"))
-    # Owner references 07/08: capture actual empty workspace states.
+    # Owner references 09/10: capture real isolated renderer states.
     wide_nav = wide.get_by_role("navigation", name="Library")
+    wide_nav.get_by_role("button", name="Library", exact=True).click()
+    wide_library = wide.locator('.snapvere-home-gallery[data-library="true"]')
+    assert wide_library.get_by_role("button", name="Import media", exact=True).is_visible()
+    assert wide_library.locator(".snapvere-library-import").evaluate("(el) => el.getBoundingClientRect().height >= 48")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-library.png"))
+    wide_nav.get_by_role("button", name="Capture", exact=True).click()
+    wide.locator(".snapvere-quick-options summary").click()
+    wide.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
+    wide_dialog = wide.get_by_role("dialog")
+    wide_dialog.get_by_label("Password", exact=True).wait_for()
+    assert wide_dialog.locator(".snapvere-account-tabs").get_by_role("button", name="Sign in", exact=True).get_attribute("aria-current") == "page"
+    assert wide_dialog.locator(".snapvere-dialog-identity svg").evaluate("(el) => el.getBoundingClientRect().width === 70")
+    assert wide_dialog.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).is_disabled()
+    assert wide_dialog.evaluate("(el) => {const r=el.getBoundingClientRect();return Math.abs(r.width-578)<2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-sign-in.png"))
+    wide.keyboard.press("Escape")
+    wide_dialog.wait_for(state="hidden")
+    # Owner references 07/08: capture actual empty workspace states.
     wide_nav.get_by_role("button", name="My collections", exact=True).click()
     wide.get_by_role("heading", name="No collections yet", exact=True).wait_for()
     assert wide.locator(".snapvere-manual-workspace .snapvere-collection-empty").evaluate("(el) => el.getBoundingClientRect().width > 1000")

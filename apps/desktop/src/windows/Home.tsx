@@ -1165,6 +1165,12 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
+            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
+            </button>
             <select value={order} aria-label={galleryText.sort} title={galleryText.sort}
               disabled={proExportBusy} className="snapvere-btn-secondary max-w-full rounded-full px-3 py-2 text-sm"
               onChange={event => { if (isGalleryOrder(event.target.value)) changeOrder(event.target.value); }}>
@@ -1225,12 +1231,6 @@ export default function Home() {
             >
               <ClipboardPaste size={16} aria-hidden="true" />
               <span>{clipboardText.action}</span>
-            </button>
-            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
-              aria-label={importText.action} title={importText.action}
-              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
-              <FolderOpen size={16} aria-hidden="true" />
-              <span>{importText.action}</span>
             </button>
             <span role="status" className="text-xs text-muted">{dropBusy ? dragText.importing : dragText.drop}</span>
           </div>
