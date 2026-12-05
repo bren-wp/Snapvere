@@ -15,15 +15,15 @@ from PIL import Image, ImageChops, ImageStat
 # Application/window-state coverage, not the separately deployed marketing site.
 REQUIRED = (
     "home.png", "home-clipboard-import-error.png", "home-compact.png", "home-hover.png", "home-focus.png",
-    "home-light.png", "home-hover-light.png",
+    "home-legacy-light-host.png", "home-hover-legacy-light-host.png",
     "settings.png", "settings-hotkeys.png", "settings-capture.png",
     "settings-recording.png", "settings-recording-gif-disabled.png",
     "settings-save.png", "settings-privacy.png", "settings-about.png",
-    "settings-light.png", "settings-theme-switched-light.png",
-    "settings-hotkeys-light.png", "settings-capture-light.png",
-    "settings-recording-light.png", "settings-save-light.png",
-    "settings-privacy-light.png", "settings-about-light.png",
-    "editor.png", "editor-light.png", "capture-overlay.png",
+    "settings-legacy-light-host.png", "settings-general-dark.png",
+    "settings-hotkeys-legacy-light-host.png", "settings-capture-legacy-light-host.png",
+    "settings-recording-legacy-light-host.png", "settings-save-legacy-light-host.png",
+    "settings-privacy-legacy-light-host.png", "settings-about-legacy-light-host.png",
+    "editor.png", "editor-legacy-light-host.png", "capture-overlay.png",
     "recbar-palette.png", "recbar-stop-error.png",
 )
 # Native Window/WebView2, gallery/player, and non-default control states are
@@ -31,7 +31,7 @@ REQUIRED = (
 NATIVE_ONLY = (
     "recbar-recording", "recbar-paused", "recbar-error", "recbar-finishing",
     "recdraw", "recframe", "gallery-populated", "viewer-image", "viewer-video",
-    "save-as-dialog", "capture-cancel-dialog", "settings-light",
+    "save-as-dialog", "capture-cancel-dialog", "settings-general",
     "home-hover-focus-disabled", "editor-active-hover-focus",
 )
 

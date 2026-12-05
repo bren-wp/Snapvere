@@ -5,7 +5,7 @@ import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { ipc } from "../lib/ipc";
 import { LANGUAGES, type Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
@@ -102,6 +102,15 @@ export default function Settings() {
         (Object.keys(DEFAULTS) as (keyof AppSettings)[]).map(async (key) => [key, await st.get(key)] as const),
       );
       const loaded = normalizeSettings(Object.fromEntries(values));
+      // Migrate only the retired appearance preference, without resetting the store.
+      if (values.some(([key, value]) => key === "theme" && value === "light")) {
+        try {
+          await st.set("theme", loaded.theme);
+          await st.save();
+        } catch (error) {
+          setNotice(`${t("Could not save setting:")} ${String(error)}`);
+        }
+      }
       // Ako je zeljeni hotkey zauzet, jezgra registrira fallback — prikazi STVARNO stanje.
       try {
         const [capture, record] = await ipc.activeHotkeys();
@@ -216,23 +225,6 @@ export default function Settings() {
     }
   }, [linuxGifOnly, store, s.recordFormat, s.recordFps]);
 
-  const applyTheme = (theme: "dark" | "light") => {
-    if (!store) {
-      setNotice(t("Settings are not ready yet. Try again."));
-      return;
-    }
-    set("theme", theme);
-    document.documentElement.setAttribute("data-theme", theme);
-    try {
-      localStorage.setItem("snapvere-theme", theme);
-    } catch {
-      setNotice(t("Theme could not be saved."));
-    }
-    void emit("snapvere:theme-changed", theme).catch((error) => {
-      console.error("Could not notify other windows of theme change", error);
-    });
-  };
-
   const applyProProfile = async (profile: Profile) => {
     if (!STUDIO_ENABLED || !store) throw new Error("Settings are unavailable");
     for (const key of PROFILE_KEYS) await store.set(key, profile[key]);
@@ -340,16 +332,6 @@ export default function Settings() {
           {status && <BrandNotice className="mb-4">{status}</BrandNotice>}
         {tab === "general" && (
           <Section title={t("General")}>
-            <Row label={t("Theme")} hint={t("Light or dark interface scheme.")}>
-              <Segmented
-                value={s.theme}
-                options={[
-                  { v: "dark", l: t("Dark") },
-                  { v: "light", l: t("Light") },
-                ]}
-                onChange={(v) => applyTheme(v as "dark" | "light")}
-              />
-            </Row>
             <Row label={t("Language")} hint={t("Choose the interface language.")}>
               <select
                 value={language}

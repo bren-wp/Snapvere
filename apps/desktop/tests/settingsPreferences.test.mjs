@@ -31,7 +31,7 @@ test("settings keep explicitly chosen values within supported ranges", () => {
   assert.deepEqual(
     [out.theme, out.format, out.recordFormat, out.quality, out.recordQuality, out.recordFps,
       out.recordMaxSeconds, out.recordMic, out.recordCursor, out.saveFolder],
-    ["light", "webp", "gif", 50, 66, 50, 7200, true, false, "D:/Videos/Snapvere"],
+    ["dark", "webp", "gif", 50, 66, 50, 7200, true, false, "D:/Videos/Snapvere"],
   );
 });
 
@@ -88,4 +88,19 @@ test("shared settings controls wrap narrow layouts and expose shortcut diagnosti
   assert.match(controls,/role="status" aria-live="polite"/);
   assert.match(styles,/\.snapvere-preference-row > div:first-child \{ flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; \}/);
   assert.match(styles,/:where\(button, input, select, textarea, a\[href\], summary, \[role="button"\]\):focus-visible/);
+});
+
+test("legacy appearance preferences cannot re-enable light mode", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const theme of ["light", "dark", null, undefined, "system"]) {
+    assert.equal(normalizeSettings({ theme, hotkey: "Ctrl+F9" }).theme, "dark");
+    assert.equal(normalizeSettings({ theme, hotkey: "Ctrl+F9" }).hotkey, "Ctrl+F9");
+  }
+  const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(main, /setAttribute\("data-theme", "dark"\)/);
+  assert.doesNotMatch(main, /snapvere:theme-changed/);
+  assert.doesNotMatch(settings, /applyTheme|t\("Light"\)/);
+  assert.doesNotMatch(css, /\[data-theme="light"\]/);
 });

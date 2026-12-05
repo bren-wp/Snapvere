@@ -870,19 +870,14 @@ with sync_playwright() as p:
         )
     settings.screenshot(path=str(OUTPUT / "settings-languages.png"))
 
-    # Theme is a shared product state, not just a Settings-page paint change.
-    # Exercise the user-facing segmented control and verify an already-open Home
-    # WebView updates as well, without a reload.
+    # Dark is invariant, including already-open windows; no obsolete toggle.
     settings.get_by_role("navigation").get_by_role(
         "button", name="General settings", exact=True
     ).click()
-    settings.get_by_role("button", name="Light", exact=True).click()
-    page.wait_for_function("() => document.documentElement.dataset.theme === 'light'",
-                           timeout=10000)
-    settings.screenshot(path=str(OUTPUT / "settings-theme-switched-light.png"))
-    settings.get_by_role("button", name="Dark", exact=True).click()
-    page.wait_for_function("() => document.documentElement.dataset.theme === 'dark'",
-                           timeout=10000)
+    assert settings.get_by_role("button", name="Light", exact=True).count() == 0
+    assert settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    settings.screenshot(path=str(OUTPUT / "settings-general-dark.png"))
 
     # A failed native Stop must not hide the HUD or permanently disable its controls.
     hud = app.new_page()
@@ -1029,7 +1024,7 @@ with sync_playwright() as p:
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
-    # The same real React screens must also be exercised with light-mode tokens.
+    # A light OS preference and legacy light storage must still render the dark app.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},
                                 device_scale_factor=1, color_scheme="light", reduced_motion="reduce")
@@ -1041,27 +1036,28 @@ with sync_playwright() as p:
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).wait_for(timeout=30000)
-    light_home.wait_for_function("() => document.documentElement.dataset.theme === 'light'")
+    light_home.wait_for_function("() => document.documentElement.dataset.theme === 'dark'")
+    assert light_home.evaluate("() => localStorage.getItem('snapvere-theme')") == "dark"
     style = light_home.evaluate("""() => ({
       border: getComputedStyle(document.documentElement).getPropertyValue('--brand-border').trim(),
       brandbar: getComputedStyle(document.querySelector('.snapvere-app-brandbar')).backgroundColor,
       primaryText: getComputedStyle(document.querySelector('.snapvere-action-card--primary')).color
     })""")
-    assert style["border"] == "rgba(77, 66, 110, 0.2)", style
-    assert style["brandbar"].startswith("rgba(255, 255, 255,"), style
+    assert style["border"] == "rgba(164, 141, 255, 0.19)", style
+    assert not style["brandbar"].startswith("rgba(255, 255, 255,"), style
     assert style["primaryText"] == "rgb(255, 255, 255)", style
     assert not light_home.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
-    light_home.screenshot(path=str(OUTPUT / "home-light.png"))
+    light_home.screenshot(path=str(OUTPUT / "home-legacy-light-host.png"))
     light_home.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
     light_dialog = light_home.get_by_role("dialog")
     light_dialog.get_by_label("Password", exact=True).wait_for()
-    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-light.png"))
+    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-legacy-light-host.png"))
     light_dialog.get_by_role("button", name="Close", exact=True).click()
     light_dialog.wait_for(state="hidden")
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).hover()
-    light_home.screenshot(path=str(OUTPUT / "home-hover-light.png"))
+    light_home.screenshot(path=str(OUTPUT / "home-hover-legacy-light-host.png"))
 
     light_settings = light.new_page()
     light_settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")
@@ -1074,32 +1070,24 @@ with sync_playwright() as p:
         ).click()
         light_settings.wait_for_timeout(180)
         if tab == "General":
-            # Select the visible preference via the real Segmented control. The
-            # mock store does not guarantee cross-process preference persistence;
-            # never photograph a light theme with Dark still selected.
-            light_settings.get_by_role("button", name="Light", exact=True).click()
-            assert light_settings.get_by_role(
-                "button", name="Light", exact=True
-            ).get_attribute("aria-pressed") == "true", (
-                "Selecting Light must update the segmented control state"
-            )
-        light_settings.screenshot(path=str(OUTPUT / ("settings-" + tab.lower() + "-light.png")))
+            assert light_settings.get_by_role("button", name="Light", exact=True).count() == 0
+        assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+        light_settings.screenshot(path=str(OUTPUT / ("settings-" + tab.lower() + "-legacy-light-host.png")))
         assert not light_settings.evaluate(
             "() => document.documentElement.scrollWidth > innerWidth + 2"
-        ), f"Light Settings overflows in {tab}"
+        ), f"Legacy light host Settings overflows in {tab}"
     light_settings.get_by_role("navigation").get_by_role(
         "button", name="General settings", exact=True
     ).click()
-    # Native theme preference is stored via IPC; exercise the actual Settings control.
-    light_settings.get_by_role("button", name="Light", exact=True).click()
-    assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "light"
-    light_settings.screenshot(path=str(OUTPUT / "settings-light.png"))
+    assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    light_settings.screenshot(path=str(OUTPUT / "settings-legacy-light-host.png"))
 
     light_editor = light.new_page()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")
     light_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900",
                                    timeout=20000)
-    light_editor.screenshot(path=str(OUTPUT / "editor-light.png"))
+    assert light_editor.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    light_editor.screenshot(path=str(OUTPUT / "editor-legacy-light-host.png"))
     light.close()
     app.close()
     compact = browser.new_context(viewport={"width": 920, "height": 650},
@@ -1162,7 +1150,7 @@ with sync_playwright() as p:
                 )
                 gallery.wait_for_function(
                     "(theme) => document.documentElement.dataset.theme === theme",
-                    arg=theme,
+                    arg="dark",
                 )
                 image_card = gallery.get_by_role("group", name="Parity capture", exact=True)
                 video_card = gallery.get_by_role("group", name="Parity recording", exact=True)
@@ -1497,7 +1485,7 @@ with sync_playwright() as p:
 
     # Synthetic DPR layout sweep: a browser device-scale factor is NOT Windows
     # per-monitor DPI awareness or native WebView2 hardware QA. It does catch
-    # obvious scaling/overflow regressions across both themes.
+    # obvious scaling/overflow regressions across both host color schemes.
     dpi_results = []
     for dpi in (100, 125, 150, 200):
         scale = dpi / 100.0
@@ -1535,7 +1523,7 @@ with sync_playwright() as p:
                     ).wait_for(timeout=30000)
                 view.wait_for_function(
                     "(expected) => document.documentElement.dataset.theme === expected",
-                    arg=theme, timeout=10000,
+                    arg="dark", timeout=10000,
                 )
                 overflow = view.evaluate(
                     "() => document.documentElement.scrollWidth > innerWidth + 2"

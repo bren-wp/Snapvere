@@ -27,10 +27,17 @@ def verify(root=ROOT):
     ids = set()
     names = set()
     paths = set()
+    screens = set()
     for entry in entries:
         name, relative = entry["source_name"], entry["path"]
         require(entry["id"] not in ids and name not in names and relative not in paths,
                 "Duplicate reference identifier, name or path")
+        screen = entry.get("screen")
+        require(isinstance(screen, str) and screen.strip() and screen not in screens,
+                f"Missing or duplicate visual screen classification: {relative}")
+        require(isinstance(entry.get("purpose"), str) and entry["purpose"].strip(),
+                f"Missing reference state: {relative}")
+        screens.add(screen)
         ids.add(entry["id"])
         names.add(name)
         paths.add(relative)

@@ -6,7 +6,7 @@
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 /* Tailwind 4 CSS-first tokens replace unused tailwind.config.ts.
-   Inline variables ensure changing data-theme or a viewer's scoped accent
+   Inline variables ensure a viewer's scoped accent
    does not freeze the colors to the root element's initial theme. */
 @theme inline {
   --color-bg: rgb(var(--snapvere-bg));
@@ -61,6 +61,7 @@
 
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --brand-bg: #151831;
   --brand-surface: #10172c;
   --brand-elevated: #1c2441;
@@ -81,28 +82,6 @@
   --snapvere-accent-soft: 50 33 91;
   --snapvere-danger: 255 69 58;
   --snapvere-warn: 255 214 10;
-}
-
-[data-theme="light"] {
-  /* Brand materials must change with the theme, not just Tailwind's rgb tokens. */
-  --brand-bg: #f6f7f9;
-  --brand-surface: #ffffff;
-  --brand-elevated: #f0f0f2;
-  --brand-accent: #5f38c2;
-  --brand-accent-hi: #5f38c2;
-  --brand-text: #1c1c1e;
-  --brand-muted: #6e6e73;
-  --brand-border: rgba(77, 66, 110, 0.2);
-  --snapvere-bg: 246 247 249;
-  --snapvere-surface: 255 255 255;
-  --snapvere-elevated: 240 240 242;
-  --snapvere-border: 209 209 214;
-  --snapvere-muted: 110 110 115;
-  --snapvere-text: 28 28 30;
-  --snapvere-accent: 95 56 194; /* accessible light theme accent */
-  --snapvere-accent-soft: 235 225 255;
-  --snapvere-danger: 255 59 48;
-  --snapvere-warn: 255 179 0;
 }
 
 html,
@@ -196,26 +175,6 @@ body.hud {
   pointer-events: none;
   z-index: -1;
 }
-[data-theme="light"] .lg {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.3) 40%),
-    rgba(250, 250, 252, 0.92);
-  box-shadow:
-    0 16px 48px rgba(0, 0, 0, 0.18),
-    0 4px 12px rgba(0, 0, 0, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -14px 28px rgba(0, 0, 0, 0.05);
-}
-[data-theme="light"] .lg::after {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.9),
-    rgba(255, 255, 255, 0.2) 45%,
-    rgba(0, 0, 0, 0.04) 60%,
-    rgba(255, 255, 255, 0.3)
-  );
-}
-
 /* Capsule toolbar (glavni liquid-glass bar) */
 .lg-bar {
   display: flex;
@@ -325,7 +284,7 @@ body.hud {
 }
 
 /* ── Preglednik galerije ──────────────────────────────────────
-   Uvijek taman (konvencija za pregled medija), i kad je app u light temi. */
+   Always dark, with its scoped media controls. */
 .viewer {
   --snapvere-text: 245 245 247;
   --snapvere-muted: 152 152 159;
@@ -334,27 +293,6 @@ body.hud {
   --snapvere-warn: 255 214 10;
   color: rgb(var(--snapvere-text));
 }
-[data-theme="light"] .viewer .lg {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 40%),
-    rgba(34, 34, 38, 0.86);
-  box-shadow:
-    0 16px 48px rgba(0, 0, 0, 0.5),
-    0 4px 12px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 0 22px rgba(255, 255, 255, 0.06),
-    inset 0 -14px 28px rgba(0, 0, 0, 0.18);
-}
-[data-theme="light"] .viewer .lg::after {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.55),
-    rgba(255, 255, 255, 0.1) 40%,
-    rgba(255, 255, 255, 0) 60%,
-    rgba(255, 255, 255, 0.18)
-  );
-}
-
 /* Klizač glasnoće: ispunjeni dio do --p */
 .vw-range {
   -webkit-appearance: none;
@@ -511,7 +449,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 .snapvere-settings-sidebar button[aria-current="page"] { box-shadow: inset 3px 0 0 rgb(var(--snapvere-accent)); }
 .snapvere-editor-toolbar { background: rgba(20,20,22,.68); border-bottom: 1px solid var(--brand-border); }
-[data-theme="light"] .snapvere-editor-toolbar { background: rgba(248,248,250,.95); }
 @media (max-width: 940px) { .snapvere-app-brandbar-end { gap: 8px; } .snapvere-app-context { display: none; } }
 @media (max-width: 700px) { .snapvere-app-brandbar { padding-inline: 14px; } }
 @media (prefers-reduced-motion: reduce) {
@@ -568,19 +505,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-app-brandbar { background: rgba(11,16,34,.92); min-height: 76px; }
 .snapvere-app-shell { background: linear-gradient(148deg,#151831, #101629 80%); }
 .snapvere-app-toolbar { background: rgba(16,23,44,.84); }
-/* Keep light materials after the final dark shell declarations to prevent
-   a later equal-specificity selector from reintroducing a dark toolbar. */
-[data-theme="light"] .snapvere-app-brandbar {
-  background: rgba(255,255,255,.96);
-  border-bottom-color: var(--brand-border);
-}
-[data-theme="light"] .snapvere-app-toolbar {
-  background: rgba(240,240,242,.75);
-}
 .snapvere-btn-primary { background-color: #7045d4; border-color: #9570ed; }
 .snapvere-btn-primary:hover { background-color: #875cf2; }
-[data-theme="light"] .snapvere-app-shell { background: rgb(var(--snapvere-bg)); }
-
 /* v0.2.11: web-aligned workspace hierarchy.
    Use the same --brand-* palette, radii and responsive rhythm as the
    first-party landing page; leave overlay/HUD pixel coordinates untouched. */
@@ -675,13 +601,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-preference-row > div:first-child { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .snapvere-preference-row > div:last-child { max-width: 100%; }
 .snapvere-preference-row :where(input, select, button) { max-width: 100%; }
-[data-theme="light"] .snapvere-workspace-header {
-  background: linear-gradient(135deg, rgba(118,72,235,.08), rgba(255,255,255,.92));
-}
-[data-theme="light"] .snapvere-action-card:not(.snapvere-action-card--primary) {
-  background: rgba(255,255,255,.82);
-}
-[data-theme="light"] .snapvere-gallery-filters { background: rgba(255,255,255,.75); }
 @media (max-width: 1050px) {
   .snapvere-gallery-controls { align-items: stretch; flex-wrap: wrap; }
   .snapvere-gallery-tools { justify-content: space-between; flex-basis: 100%; }
@@ -720,8 +639,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   background: radial-gradient(circle at 50% 24%, rgba(118,72,235,.12), transparent 60%), rgb(var(--snapvere-bg));
 }
 .snapvere-editor-stage canvas { border: 1px solid var(--brand-border); }
-[data-theme="light"] .snapvere-editor-toolbar { background: rgba(255,255,255,.96); }
-[data-theme="light"] .snapvere-editor-tool-rail { background: rgb(var(--snapvere-surface)); }
 @media (max-width: 900px) {
   .snapvere-editor-heading { min-width: 110px; }
   .snapvere-editor-toolbar { gap: 8px; padding: 8px 10px; }
@@ -776,20 +693,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   border-color: #f2cf93;
   outline-offset: 2px;
 }
-[data-theme="light"] .snapvere-pro-header {
-  background: linear-gradient(115deg, rgba(236, 225, 251, .96), rgba(254, 249, 237, .96));
-  border-bottom-color: rgba(130, 92, 34, .28);
-}
-[data-theme="light"] .snapvere-pro-header .snapvere-section-eyebrow,
-[data-theme="light"] .snapvere-pro-ribbon-label {
-  color: #77501b;
-}
-[data-theme="light"] .snapvere-pro-ribbon { border-color: rgba(130, 92, 34, .3); }
-[data-theme="light"] .snapvere-pro-ribbon-action {
-  color: #4b3470;
-  background: rgba(255, 255, 255, .74);
-  border-color: rgba(130, 92, 34, .3);
-}
 @media (max-width: 560px) {
   .snapvere-pro-ribbon-label { flex-basis: 100%; }
   .snapvere-pro-ribbon-action { flex: 1; }
@@ -821,16 +724,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   font-weight: 800;
   letter-spacing: .10em;
 }
-[data-theme="light"] .snapvere-pro-shell .snapvere-app-brandbar {
-  background: linear-gradient(105deg, #f3eafc, #fff6e4);
-  border-bottom-color: rgba(133, 91, 31, .3);
-}
-[data-theme="light"] .snapvere-pro-shell .snapvere-app-wordmark,
-[data-theme="light"] .snapvere-pro-edition-mark { color: #754719; }
-[data-theme="light"] .snapvere-pro-edition-mark {
-  background: rgba(185, 132, 56, .12);
-  border-color: rgba(133, 91, 31, .4);
-}
 @media (max-width: 600px) {
   .snapvere-pro-shell .snapvere-app-brandbar-end { flex-wrap: wrap; justify-content: flex-end; }
   .snapvere-pro-edition-mark { font-size: 9px; }
@@ -857,8 +750,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   letter-spacing: .03em;
 }
 .snapvere-pro-insights strong { color: rgb(var(--snapvere-text)); font-variant-numeric: tabular-nums; }
-[data-theme="light"] .snapvere-pro-insights { border-color: rgba(130, 92, 34, .22); background: rgba(228, 184, 108, .1); }
-[data-theme="light"] .snapvere-pro-insights-title { color: #77501b; }
 @media (max-width: 620px) {
   .snapvere-pro-insights { gap: 6px 12px; }
   .snapvere-pro-insights-title { flex-basis: 100%; }

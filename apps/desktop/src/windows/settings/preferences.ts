@@ -8,7 +8,7 @@ export function frameRateOptions(format: RecordFormat): readonly number[] {
 }
 
 export interface AppSettings {
-  theme: "dark" | "light";
+  theme: "dark";
   hotkey: string;
   recordHotkey: string;
   format: ImageFormat;
@@ -50,7 +50,7 @@ export function normalizeSettings(input: unknown): AppSettings {
   if (!input || typeof input !== "object") return { ...DEFAULTS };
   const value = input as Record<string, unknown>;
   const next: AppSettings = { ...DEFAULTS };
-  if (value.theme === "dark" || value.theme === "light") next.theme = value.theme;
+  // Legacy light preferences are deliberately normalized to the approved dark theme.
   if (typeof value.hotkey === "string" && value.hotkey.length <= 100 && value.hotkey.trim()) next.hotkey = value.hotkey;
   if (typeof value.recordHotkey === "string" && value.recordHotkey.length <= 100 && value.recordHotkey.trim()) next.recordHotkey = value.recordHotkey;
   if (value.format === "png" || value.format === "jpg" || value.format === "webp") next.format = value.format;
