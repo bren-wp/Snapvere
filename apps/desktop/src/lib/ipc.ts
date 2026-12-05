@@ -142,6 +142,10 @@ export const ipc = {
     invoke<number>("set_blur_regions", { sessionId, rects, viewportWidth, viewportHeight }),
 
   // ── editor ──
+  storeEditorProject: (source: string, recovery: boolean, payload: string) =>
+    invoke<void>("store_editor_project", { source, recovery, payload }),
+  loadEditorProject: (source: string, recovery: boolean, previous: boolean) =>
+    invoke<string | null>("load_editor_project", { source, recovery, previous }),
   saveEditedImage: (base64Png: string, format: ImageFormat, quality: number) =>
     invoke<Screenshot>("save_edited_image", { base64Png, format, quality }),
   /** Rust opens the OS Save As picker. True = exported; false = user cancelled. */

@@ -79,6 +79,16 @@ TAURI_PREVIEW = r"""
       callback({ event: "snapvere:capture", id: 1, payload });
     },
     async invoke(command, args) {
+      // Preview-only IPC contract fixture; native SQLite tests prove persistence.
+      if (command === "store_editor_project" || command === "load_editor_project") {
+        if (!/^[a-f0-9]{64}$/.test(args.source)) throw new Error("Invalid project fixture");
+        const key = "snapvere-preview-native-project." + args.source + "." + args.recovery;
+        if (command === "load_editor_project") return localStorage.getItem(key + (args.previous ? ".previous" : ""));
+        const prior = localStorage.getItem(key);
+        if (prior !== null && prior !== args.payload) localStorage.setItem(key + ".previous", prior);
+        localStorage.setItem(key, args.payload);
+        return null;
+      }
       if (command === "plugin:event|listen") {
         eventCallbacks.set(args.event, args.handler);
         return 1;
@@ -976,7 +986,7 @@ with sync_playwright() as p:
     editor.get_by_role("button", name="Save project").click()
     editor.get_by_text("Project saved", exact=True).wait_for()
     panel.get_by_role("button", name="Reset output", exact=True).click()
-    assert rendered.count() == 0
+    rendered.wait_for(state="detached")
     editor.get_by_role("button", name="Open project").click()
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
@@ -985,7 +995,10 @@ with sync_playwright() as p:
     assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
     editor.get_by_title("Redo (Ctrl+Y)", exact=True).click()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
-    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
+    editor.get_by_role("button", name="Recover previous saved project", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},

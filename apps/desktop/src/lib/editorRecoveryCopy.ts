@@ -86,3 +86,18 @@ export const RECOVERY_COPY: Record<Language, readonly [string,string,string,stri
     "Osnutka za obnovitev ni bilo mogoče shraniti"
   ]
 };
+
+export const PREVIOUS_PROJECT_COPY: Record<Language, string> = {
+  "en": "Recover previous saved project",
+  "hr": "Oporavi prethodni spremljeni projekt",
+  "de": "Vorheriges gespeichertes Projekt wiederherstellen",
+  "es": "Recuperar proyecto guardado anterior",
+  "fr": "Récupérer le projet enregistré précédent",
+  "it": "Recupera il progetto salvato precedente",
+  "pt": "Recuperar projeto guardado anterior",
+  "nl": "Vorig opgeslagen project herstellen",
+  "pl": "Odzyskaj poprzedni zapisany projekt",
+  "cs": "Obnovit předchozí uložený projekt",
+  "sk": "Obnoviť predchádzajúci uložený projekt",
+  "sl": "Obnovi prejšnji shranjeni projekt"
+};

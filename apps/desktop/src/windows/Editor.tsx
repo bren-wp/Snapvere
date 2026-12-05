@@ -28,7 +28,7 @@ import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
 import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
-import { RECOVERY_COPY } from "../lib/editorRecoveryCopy";
+import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
 import { defaultTransform, outputGeometry, transformedPng, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
@@ -52,6 +52,15 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
 ];
 
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
+
+// Serialize native project operations within the editor; stale autosave
+// effects check their cancellation flag before dispatching.
+let projectIO: Promise<unknown> = Promise.resolve();
+function queueProjectIO<T>(task: () => Promise<T>): Promise<T> {
+  const result = projectIO.then(task);
+  projectIO = result.catch(() => undefined);
+  return result;
+}
 
 let counter = 0;
 const uid = () => `a${++counter}`;
@@ -106,7 +115,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
   const [zoom, setZoom] = useState(preferences.zoom);
   const setTransform = (change: TransformDraft | ((previous: TransformDraft) => TransformDraft)) => {
-    if (!operationLock.current) setHistory(previous => commitProject(previous, {
+    if (operationLock.current) return;
+    setOutputPreview(null);
+    setHistory(previous => commitProject(previous, {
       ...previous.present,
       transform: typeof change === "function" ? change(previous.present.transform) : change,
     }));
@@ -180,18 +191,23 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const image = baseImg.current;
     if (!image) return;
     let active = true;
-    void (async () => {
-      try {
-        const source = await sourceFingerprint(image, pathB64);
-        if (!active || image !== baseImg.current) return;
-        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        localStorage.setItem(projectHistoryKey(source, true), raw);
-        setRecoveryNotice(recoverySaved);
-      } catch {
-        if (active) setRecoveryNotice(recoveryFailed);
-      }
-    })();
-    return () => { active = false; };
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const source = await sourceFingerprint(image, pathB64);
+          if (!active || image !== baseImg.current) return;
+          const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+          await queueProjectIO(async () => {
+            if (!active || image !== baseImg.current) return;
+            await ipc.storeEditorProject(source, true, raw);
+            if (active && image === baseImg.current) setRecoveryNotice(recoverySaved);
+          });
+        } catch {
+          if (active) setRecoveryNotice(recoveryFailed);
+        }
+      })();
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
   }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
 
   useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
@@ -290,7 +306,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoProject); setSelected(new Set()); } };
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
-  const handleProject = async (action: "save" | "open" | "recover") => {
+  const handleProject = async (action: "save" | "open" | "recover" | "previous") => {
     if (!beginOperation("project")) return;
     try {
       const image = baseImg.current;
@@ -300,10 +316,12 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       const key = projectHistoryKey(source, action === "recover");
       if (action === "save") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        localStorage.setItem(key, raw);
-        setNotice(projectSaved);
+        await queueProjectIO(() => ipc.storeEditorProject(source, false, raw));
+        if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const raw = localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source));
+        const native = await queueProjectIO(() => ipc.loadEditorProject(source, action === "recover", action === "previous"));
+        if (image !== baseImg.current) return;
+        const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
         for (const layer of [...loaded.past, loaded.present, ...loaded.future].flatMap(state => state.layers)) {
@@ -316,7 +334,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "recover" ? recoveryUnavailable : action === "open" ? noProject : t("Could not save screenshot:"));
+      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -503,6 +521,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               onClick={() => void handleProject("open")}>{openProjectLabel}</button>
             <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
               onClick={() => void handleProject("recover")}>{recoverLabel}</button>
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("previous")}>{PREVIOUS_PROJECT_COPY[language]}</button>
             <label className="flex items-start gap-1 text-xs">
               <input type="checkbox" checked={autosave} disabled={!ready || operation !== null}
                 onChange={event => setAutosave(event.target.checked)} />{autosaveLabel}

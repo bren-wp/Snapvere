@@ -159,6 +159,8 @@ pub fn run() {
             commands::capture_desktop_region,
             commands::list_capture_windows,
             commands::capture_window,
+            commands::store_editor_project,
+            commands::load_editor_project,
             commands::save_edited_image,
             commands::save_image_as,
             commands::copy_base64_to_clipboard,

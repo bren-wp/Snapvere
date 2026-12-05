@@ -1455,6 +1455,43 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
         });
 }
 
+/// Store a bounded local project snapshot; no filesystem paths accepted.
+#[tauri::command]
+pub async fn store_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    recovery: bool,
+    payload: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn load_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    recovery: bool,
+    previous: bool,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).load_editor_project(&source, recovery, previous);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Spremi sliku iz editora (base64 PNG s canvasa) u galeriju.
 #[tauri::command]
 pub fn save_edited_image(

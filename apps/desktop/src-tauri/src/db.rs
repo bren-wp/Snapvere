@@ -14,6 +14,7 @@ mod batch_metadata;
 mod collections;
 mod cross_moves;
 mod duplicates;
+mod editor_projects;
 mod manual_collections;
 mod media_index;
 mod naming;
@@ -245,6 +246,7 @@ impl Db {
         media_index::ensure(&tx)?;
         cross_moves::ensure(&tx)?;
         ocr::ensure(&tx)?;
+        editor_projects::ensure(&tx)?;
         tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
         Ok(())

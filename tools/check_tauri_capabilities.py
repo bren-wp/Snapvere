@@ -122,6 +122,8 @@ protected_ipc = {
     "import_local_image": ["home"],
     "drag_gallery_media": ["home"],
     "save_edited_image": ["overlay", "editor"],
+    "store_editor_project": ["editor"],
+    "load_editor_project": ["editor"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
     "remove_smart_collection": ["home"],
