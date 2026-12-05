@@ -15,7 +15,21 @@ const labels: Record<Language, readonly [string,string,string,string,string,stri
   sk:["Predvoľby nahrávania","Podrobnosti profilu","Uložené profily","Výber položiek a rozsahu","Hromadné akcie","Export a súhrn","Žiadne načítané položky","Vyberte snímky z knižnice alebo importujte médiá."],
   sl:["Prednastavitve snemanja","Podrobnosti profila","Shranjeni profili","Izbira elementov in obsega","Paketna dejanja","Izvoz in povzetek","Ni naloženih elementov","Izberite zajeme iz knjižnice ali uvozite predstavnostne datoteke."],
 };
+const batchIntro: Record<Language, string> = {
+  en:"Apply actions to multiple captures, such as tagging, exporting, moving or deleting files.",
+  hr:"Primijenite radnje na više snimki, poput označavanja, izvoza, premještanja ili brisanja datoteka.",
+  de:"Wenden Sie Aktionen wie Markieren, Exportieren, Verschieben oder Löschen auf mehrere Aufnahmen an.",
+  es:"Aplica acciones a varias capturas, como etiquetar, exportar, mover o eliminar archivos.",
+  fr:"Appliquez des actions à plusieurs captures : étiquetage, exportation, déplacement ou suppression.",
+  it:"Applica azioni a più acquisizioni, come aggiungere tag, esportare, spostare o eliminare file.",
+  pt:"Aplique ações a várias capturas, como etiquetar, exportar, mover ou eliminar ficheiros.",
+  nl:"Pas acties toe op meerdere opnamen, zoals taggen, exporteren, verplaatsen of verwijderen.",
+  pl:"Wykonuj działania na wielu materiałach, takie jak tagowanie, eksport, przenoszenie lub usuwanie plików.",
+  cs:"Provádějte akce s více snímky, například označování, export, přesun nebo odstranění souborů.",
+  sk:"Vykonávajte akcie s viacerými snímkami, napríklad označovanie, export, presun alebo odstránenie súborov.",
+  sl:"Izvedite dejanja na več zajemih, na primer označevanje, izvoz, premikanje ali brisanje datotek.",
+};
 export function profileBatchWorkspaceCopy(language: Language) {
   const [presets,details,saved,scope,actions,summary,empty,emptyHint]=labels[language];
-  return {presets,details,saved,scope,actions,summary,empty,emptyHint};
+  return {presets,details,saved,scope,actions,summary,empty,emptyHint,intro:batchIntro[language]};
 }

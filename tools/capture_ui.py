@@ -771,6 +771,15 @@ with sync_playwright() as p:
     assert batch.get_by_role("button", name="Export to folder", exact=True).is_disabled()
     assert batch.get_by_role("region", name="Select items & scope").locator(".snapvere-batch-controls").evaluate("(el) => getComputedStyle(el).display === 'grid' && el.scrollWidth <= el.clientWidth + 2")
     assert batch.locator(".snapvere-batch-columns").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 3")
+    assert wide_nav.get_by_role("button", name="Batch workspace", exact=True).get_attribute("aria-current") == "page"
+    assert wide_nav.get_by_role("button", name="Library", exact=True).get_attribute("aria-current") is None
+    scope = batch.get_by_role("region", name="Select items & scope")
+    assert scope.get_by_role("button", name="Import media", exact=True).is_visible()
+    assert scope.get_by_role("button", name="Open capture folder", exact=True).is_visible()
+    assert wide.get_by_role("button", name="Import media", exact=True).count() == 1
+    assert batch.evaluate("(el) => el.getBoundingClientRect().top < el.parentElement.querySelector('.snapvere-gallery-controls').getBoundingClientRect().top")
+    assert batch.locator(".snapvere-batch-columns").evaluate("(el) => {const r=[...el.children].map(c=>c.getBoundingClientRect());return r.length===3 && r.every(a=>a.height>=600 && Math.abs(a.top-r[0].top)<2 && Math.abs(a.height-r[0].height)<2) && r[0].right<r[1].left && r[1].right<r[2].left && el.scrollWidth<=el.clientWidth+2;}")
+    assert scope.locator(".snapvere-batch-import-actions").evaluate("(el) => el.getBoundingClientRect().bottom <= el.parentElement.querySelector('.snapvere-batch-empty').getBoundingClientRect().top")
     english_screenshot(wide, path=str(OUTPUT / "home-wide-batch-workspace.png"))
     wide_nav.get_by_role("button", name="Move recovery copies", exact=True).click()
     recovery = wide.locator("details.snapvere-reference-tools").filter(has=wide.get_by_text("Move recovery copies", exact=True))

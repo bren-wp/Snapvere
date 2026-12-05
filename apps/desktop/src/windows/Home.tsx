@@ -885,7 +885,7 @@ export default function Home() {
         <nav className="snapvere-home-nav" aria-label={t("Library")}>
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
-              aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
+              aria-current={workspace === id && !(id === "library" && dedicatedBatchWorkspace && proBatchMode) ? "page" : undefined} aria-label={label} title={label}
               onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
@@ -894,7 +894,7 @@ export default function Home() {
             <div className="snapvere-home-nav-divider" />
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
               onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-current={workspace === "library" && proBatchMode && dedicatedBatchWorkspace ? "page" : undefined} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
               disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
@@ -1105,7 +1105,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
 
-      <div className="snapvere-home-gallery" data-library={workspace === "library"} hidden={workspace !== "studio" && workspace !== "library"}>
+      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={workspace !== "studio" && workspace !== "library"}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -1167,12 +1167,12 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
-            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+            {!(workspace === "library" && proBatchMode && dedicatedBatchWorkspace) && <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
               aria-label={importText.action} title={importText.action}
               className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
               <FolderOpen size={16} aria-hidden="true" />
               <span>{importText.action}</span>
-            </button>
+            </button>}
             <select value={order} aria-label={galleryText.sort} title={galleryText.sort}
               disabled={proExportBusy} className="snapvere-btn-secondary max-w-full rounded-full px-3 py-2 text-sm"
               onChange={event => { if (isGalleryOrder(event.target.value)) changeOrder(event.target.value); }}>
@@ -1213,7 +1213,7 @@ export default function Home() {
             >
               <RefreshCw size={16} aria-hidden="true" />
             </button>
-            <button
+            {!(workspace === "library" && proBatchMode && dedicatedBatchWorkspace) && <button
               type="button"
               onClick={() => void openCaptureFolder()}
               aria-label={t("Open capture folder")}
@@ -1222,7 +1222,7 @@ export default function Home() {
             >
               <FolderOpen size={16} aria-hidden="true" />
               <span>{t("Open capture folder")}</span>
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => void importFromClipboard()}
@@ -1249,11 +1249,30 @@ export default function Home() {
         </section>
       )}
       {STUDIO_ENABLED && proBatchMode && proBatchSummary && (
-        <section className="snapvere-batch-workspace mx-5 mb-3" data-compact-library={workspace === "library" && !dedicatedBatchWorkspace} aria-label={proText.batchTools}>
+        <section className="snapvere-batch-workspace mx-5 mb-3" data-compact-library={workspace === "library" && !dedicatedBatchWorkspace} data-dedicated-batch={workspace === "library" && dedicatedBatchWorkspace} aria-label={proText.batchTools}>
           <h2>{proText.batchTools}</h2>
+          {dedicatedBatchWorkspace && workspace === "library" && <p className="snapvere-batch-intro">{batchWorkspaceCopy.intro}</p>}
           <div className="snapvere-batch-columns">
           <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.scope}>
-            <h3>{batchWorkspaceCopy.scope}</h3>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">1. </span>}{batchWorkspaceCopy.scope}</h3>
+            {dedicatedBatchWorkspace && workspace === "library" && <div className="snapvere-batch-import-actions">
+              <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
+            </button>
+              <button
+              type="button"
+              onClick={() => void openCaptureFolder()}
+              aria-label={t("Open capture folder")}
+              title={t("Open capture folder")}
+              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm"
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{t("Open capture folder")}</span>
+            </button>
+            </div>}
             {visible.length === 0 && !loading && !galleryError && <div className="snapvere-batch-empty">
               <FolderOpen size={42} aria-hidden="true" />
               <strong>{batchWorkspaceCopy.empty}</strong><p>{batchWorkspaceCopy.emptyHint}</p>
@@ -1303,7 +1322,7 @@ export default function Home() {
             </div>
           </section>
           <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.actions}>
-            <h3>{batchWorkspaceCopy.actions}</h3>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">2. </span>}{batchWorkspaceCopy.actions}</h3>
             <div className="snapvere-batch-controls">
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
@@ -1357,7 +1376,7 @@ export default function Home() {
             </div>
           </section>
           <section className="snapvere-batch-panel snapvere-batch-summary" aria-label={batchWorkspaceCopy.summary}>
-            <h3>{batchWorkspaceCopy.summary}</h3>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">3. </span>}{batchWorkspaceCopy.summary}</h3>
             <div className="snapvere-batch-count" aria-live="polite">
               <strong>{proText.count(proSelected.size)}</strong>
               <span className="text-muted">{proText.loadedSelectionSize}: {formatMediaSize(proBatchSummary.sizeBytes, language)}</span>
@@ -1404,7 +1423,7 @@ export default function Home() {
         </div>
       )}
       {/* galerija */}
-      <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5">
+      <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5" data-batch-empty={workspace === "library" && dedicatedBatchWorkspace && proBatchMode && !loading && !galleryError && visible.length === 0 && !hasMore && !hiddenRecent}>
         {hiddenRecent && (
           <section className="snapvere-recent-media" aria-label={galleryText.recentSaved}>
             <div className="min-w-0 flex-1">

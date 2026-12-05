@@ -1385,3 +1385,25 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-profile-card-metadata { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; min-width:0; }
 .snapvere-profile-card-metadata > span { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid var(--brand-border); border-radius:14px; font-size:13px; font-weight:500; color:var(--brand-text); }
 .snapvere-profile-card-metadata svg { flex:none; }
+
+/* Reference 02: dedicated batch workspace takes precedence over the Library
+   toolbar. Preserve the real filter and selection controls below the panels. */
+.snapvere-home-gallery[data-dedicated-batch="true"] > .snapvere-batch-workspace { order:-1; }
+.snapvere-home-gallery[data-dedicated-batch="true"] > .snapvere-manager-content[data-batch-empty="true"] { display:none; }
+.snapvere-batch-intro { color:var(--brand-muted); font-size:clamp(14px,1.15vw,18px); line-height:1.5; margin-bottom:22px; }
+.snapvere-batch-import-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:12px; }
+.snapvere-batch-import-actions > button { justify-content:center; min-height:44px; border-radius:14px; white-space:normal; overflow-wrap:anywhere; }
+.snapvere-batch-import-actions > button svg { flex:none; }
+.snapvere-batch-import-actions > .snapvere-library-import { background:var(--brand-accent); border-color:var(--brand-accent-hi); color:white; }
+@media (min-width:1440px) and (min-height:850px) {
+  .snapvere-batch-workspace[data-dedicated-batch="true"] { margin:24px 24px 18px 28px; padding:24px 20px 30px; border-radius:26px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] > h2 { font-size:34px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-columns { grid-template-columns:minmax(0,1.08fr) minmax(0,1.12fr) minmax(0,1fr); gap:14px; align-items:stretch; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-panel { min-height:600px; padding:18px; gap:16px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-panel h3 { font-size:clamp(19px,1.45vw,23px); }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-empty { min-height:280px; border-radius:18px; padding:22px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-empty svg { width:68px; height:68px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-empty strong { font-size:21px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-count { min-height:80px; padding:18px; }
+  .snapvere-batch-workspace[data-dedicated-batch="true"] .snapvere-batch-summary > button:last-child { min-height:52px; border-radius:14px; }
+}

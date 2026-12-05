@@ -33,3 +33,7 @@ This mode verifies the preserved original files before comparing, reports missin
 ## Reference 01 profile geometry
 
 The reference shows vertically stacked profile cards in a wider left panel and a narrower details panel. Standalone profile preview now follows that ordering and exposes actual preset format, frame rate and input states. All eight real presets and six existing private slots are retained rather than manufacturing the three named example profiles. Browser regression verifies the stack, panel ordering, card height, metadata and overflow. Native Home navigation, named profile creation/destination/default workflow and exact RGB comparison remain open; the Settings-authorized standalone window is not the reference Home window.
+
+## Reference 02 dedicated batch layout
+
+The dedicated Batch workspace now precedes the Library toolbar, uses a single active navigation entry, moves the existing import and open-folder commands into the first panel above the empty state, and uses three measured-proportion panels at wide viewports. Search, filters and other Library actions remain reachable below. The duplicate capture empty state is suppressed only after an empty successful load with no more pages or hidden recent item. The compact Library selection state is unaffected. Browser checks cover panel geometry, navigation state and command placement. The reference's ordered action queue, rename/convert controls and exact native raster match remain unimplemented; no fake queue or batch execution controls are displayed.
