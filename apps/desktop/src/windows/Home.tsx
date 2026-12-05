@@ -802,8 +802,8 @@ export default function Home() {
       const settingsWindow = new WebviewWindow("settings", {
         url: `index.html#settings?tab=${tab}`,
         title: `Snapvere — ${t("Settings")}`,
-        width: 860,
-        height: 660,
+        width: tab === "profiles" ? 1280 : 860,
+        height: tab === "profiles" ? 850 : 660,
         center: true,
       });
       // WebView2 creation errors are asynchronous; never leave a rejected

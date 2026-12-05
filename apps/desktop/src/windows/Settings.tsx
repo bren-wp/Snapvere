@@ -65,6 +65,9 @@ export default function Settings() {
     const requested = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
     return requested === "recording" || requested === "save" || requested === "about" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
   });
+  // A direct Home launch opens the profiles workspace without the general Settings sidebar.
+  // Reuse the one existing privileged native window and store; no additional store grants.
+  const [standaloneProfiles, setStandaloneProfiles] = useState(() => STUDIO_ENABLED && tab === "profiles");
   const [s, setS] = useState<AppSettings>(DEFAULTS);
   const [store, setStore] = useState<Store | null>(null);
   const [autostart, setAutostart] = useState(false);
@@ -87,7 +90,12 @@ export default function Settings() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<"capture" | "recording" | "profiles" | "save" | "about">("snapvere:settings-tab", ({ payload }) => {
-      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || (STUDIO_ENABLED && payload === "profiles")) setTab(payload);
+      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || (STUDIO_ENABLED && payload === "profiles")) {
+        setStandaloneProfiles(payload === "profiles");
+        setTab(payload);
+        setNotice(null);
+        setStatus(null);
+      }
     }).then((stop) => {
       if (disposed) stop(); else unlisten = stop;
     }).catch((error) => console.error("Could not navigate to settings tab", error));
@@ -299,9 +307,14 @@ export default function Settings() {
   };
 
   return (
-    <WindowFrame title="Settings">
-      <div className="snapvere-settings-layout flex min-h-0 flex-1">
-        <nav
+    <WindowFrame title="Settings" headerActions={standaloneProfiles ? (
+      <button type="button" className="snapvere-btn-secondary snapvere-profile-settings-link"
+        onClick={() => { setStandaloneProfiles(false); setTab("recording"); setNotice(null); setStatus(null); }}>
+        <SlidersHorizontal size={18} aria-hidden="true" />{t("Settings")}
+      </button>
+    ) : undefined}>
+      <div className="snapvere-settings-layout flex min-h-0 flex-1" data-standalone-profiles={standaloneProfiles}>
+        {!standaloneProfiles && <nav
           aria-label={t("Settings")}
           onKeyDown={onSidebarKeyDown}
           className="snapvere-settings-sidebar flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-white/10 bg-elevated/20 p-3"
@@ -328,7 +341,7 @@ export default function Settings() {
               </button>
             </Fragment>
           ))}
-        </nav>
+        </nav>}
 
         <div className="snapvere-settings-content min-h-0 flex-1 overflow-auto p-6">
           {tab !== "profiles" && <div className="snapvere-settings-heading">

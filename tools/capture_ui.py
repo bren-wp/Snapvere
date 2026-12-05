@@ -875,6 +875,23 @@ with sync_playwright() as p:
     primary.focus()
     assert primary.evaluate("(el) => document.activeElement === el"), "Home focus was lost"
     page.screenshot(path=str(OUTPUT / "home-focus.png"))
+    # The Home profiles deep link uses the same privileged native label but
+    # renders the full-width profile workspace, not a nested Settings section.
+    standalone_profiles = app.new_page()
+    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
+    standalone_profiles.goto("http://127.0.0.1:1420/#settings?tab=profiles", wait_until="networkidle")
+    standalone_region = standalone_profiles.get_by_role("region", name="Recording profiles", exact=True)
+    standalone_region.get_by_role("button", name="Presentation", exact=False).wait_for()
+    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).count() == 0
+    assert standalone_profiles.locator('.snapvere-settings-layout[data-standalone-profiles="true"]').is_visible()
+    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 2")
+    assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
+    english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
+    standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
+    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).is_visible()
+    assert standalone_profiles.get_by_role("region", name="Video output", exact=True).is_visible()
+    standalone_profiles.close()
+
     settings = app.new_page()
     settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")
     settings.get_by_role("navigation").get_by_role("button", name="General").wait_for(timeout=30000)

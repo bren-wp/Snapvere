@@ -1333,3 +1333,17 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-profile-details dd .snapvere-dialog-input { width:min(180px,100%); max-width:100%; min-width:0; color:var(--brand-text); }
 .snapvere-profile-details dd input[type="checkbox"] { width:20px; height:20px; accent-color:var(--brand-accent); }
 .snapvere-profile-details dd :focus-visible { outline:2px solid var(--brand-accent-hi); outline-offset:2px; }
+
+/* Standalone native profiles route: keep the existing Settings WebView identity
+   while giving the actual profile editor its own full-width workspace. */
+.snapvere-profile-settings-link { display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border-radius:12px; }
+.snapvere-settings-layout[data-standalone-profiles="true"] { flex-direction:column; }
+.snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-settings-content { padding:clamp(16px,2.4vw,36px); }
+.snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-recording-profiles { max-width:1440px; margin-inline:auto; }
+.snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-title { font-size:clamp(26px,3vw,40px); }
+.snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-panel { padding:clamp(14px,1.5vw,24px); }
+@media (min-width: 1120px) {
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-columns { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:20px; }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card { min-height:94px; }
+}
