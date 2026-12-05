@@ -116,7 +116,7 @@ def local():
             shutil.copyfile(root / "deploy/snpv.re" / name, public / name)
         for name in ("index.html", "direct.html", "direct.mjs", "direct.css", "share.css", "share.js", "robots.txt"):
             target = "viewer.html" if name == "index.html" else name
-            shutil.copyfile(root / "snpv.re" / name, public / target)
+            shutil.copyfile(root / "services/sharing" / name, public / target)
         env = dict(os.environ, SNAPVERE_SHARE_STORAGE=str(private),
                    SNAPVERE_TEST_LEGACY_UPLOADS="0", SNAPVERE_REQUIRE_APCU="1")
         proc, base = start(public, env, "index.php")

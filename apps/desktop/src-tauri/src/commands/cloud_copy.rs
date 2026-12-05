@@ -285,8 +285,7 @@ pub(super) fn revoke_all() {
     }
     // Standalone Cloud uploads need not belong to a copy session either.
     gallery_helpers::revoke_cloud_share();
-    // The standalone Cloud download shares the same native sink but need
-    // not have a Cloud copy session. Revoke it under the same lock order.
+    // Revoke all staged Cloud copy downloads under the same lock order.
     crate::update_download::cloud_abort_all();
 }
 
@@ -307,8 +306,8 @@ fn with_authority_epoch_in<T>(
     epoch: u64,
     operation: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    // Lock order: Cloud session -> Cloud sink. A revoked picker can never
-    // publish a sink after logout, even if its native dialog was still open.
+    // Lock order: Cloud session -> transfer publication. A revoked confirmation must
+    // never publish a transfer handle after logout.
     let _slot = lock(sessions);
     if authority.load(Ordering::Acquire) != epoch {
         return Err("Cloud authorization ended during confirmation".into());
@@ -334,7 +333,10 @@ mod tests {
         let sessions = Mutex::new(None);
         let epoch = AtomicU64::new(1);
         assert_eq!(
-            with_authority_epoch_in(&sessions, &epoch, 1, || Ok(42)),
+            with_authority_epoch_in(&sessions, &epoch, 1, || {
+                assert!(sessions.try_lock().is_err());
+                Ok(42)
+            }),
             Ok(42)
         );
         epoch.fetch_add(1, Ordering::AcqRel);

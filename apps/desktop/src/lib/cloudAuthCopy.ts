@@ -3,7 +3,8 @@ import type {Language} from "./i18n";
 export type CloudAccountSection="account"|"profile"|"cloud"|"storage"|"subscription"|"security"|"devices"|"backup"|"privacy";
 export type CloudWorkspaceMode=CloudAccountSection|"login"|"register"|"recovery"|"legacy"|"legacy-login"|"mfa"|"verify"|"reset"|"reset-mfa"|"legacy-reset";
 const accountSections:readonly CloudAccountSection[]=["account","profile","cloud","storage","subscription","security","devices","backup","privacy"];
-export const isCloudAccountSection=(mode:CloudWorkspaceMode):mode is CloudAccountSection=>accountSections.includes(mode as CloudAccountSection);
+// Keep the legacy mode decodable but never expose it as an account destination.
+export const isCloudAccountSection=(mode:CloudWorkspaceMode):mode is Exclude<CloudAccountSection,"cloud">=>mode!=="cloud"&&accountSections.includes(mode as CloudAccountSection);
 const centerCopy:Record<Language,readonly [string,string,string,string,string,string,string,string,string,string,string]>={
  en:["My account","Overview","Profile","Cloud library","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy","Sign out"],
  hr:["Moj račun","Pregled","Profil","Cloud biblioteka","Pohrana","Pretplata","Sigurnost","Povezani uređaji","Sigurnosno kopiranje i sinkronizacija","Privatnost","Odjava"],
@@ -20,7 +21,7 @@ const centerCopy:Record<Language,readonly [string,string,string,string,string,st
 };
 export const cloudCenterTitle=(language:Language)=>centerCopy[language][0];
 export const cloudCenterSignOut=(language:Language)=>centerCopy[language][10];
-export const cloudCenterSections=(language:Language)=>accountSections.map((mode,index)=>[mode,centerCopy[language][index+1]] as const);
+export const cloudCenterSections=(language:Language)=>accountSections.map((mode,index)=>[mode,centerCopy[language][index+1]] as const).filter(([mode])=>isCloudAccountSection(mode));
 const copy:Record<Language,readonly [string,string,string,string,string,string,string,string,string]>={
  en:["Account","Sign in","Create account","Forgot password?","Account recovery","Two-factor authentication","Sign in with account ID","Remember me","Signed in, but this device could not be remembered."],
  hr:["Račun","Prijava","Izradi račun","Zaboravljena lozinka?","Oporavak računa","Dvofaktorska autentifikacija","Prijava pomoću ID-a računa","Zapamti me","Prijava je uspjela, ali uređaj nije moguće zapamtiti."],

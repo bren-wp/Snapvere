@@ -359,6 +359,69 @@ pub(crate) fn gallery_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(base.join("Snapvere"))
 }
 
+fn screenshot_cursor_enabled(app: &AppHandle) -> bool {
+    cfg!(windows)
+        && app
+            .store("settings.json")
+            .ok()
+            .and_then(|store| store.get("screenshotCursor"))
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn get_screenshot_cursor(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<bool>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Ok(None);
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    Ok(Some(
+        store
+            .get("screenshotCursor")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    ))
+}
+
+#[tauri::command]
+pub fn set_screenshot_cursor(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Err("Screenshot cursor inclusion is unavailable on this platform".into());
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous = store.get("screenshotCursor");
+    store.set("screenshotCursor", enabled);
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set("screenshotCursor", value);
+        } else {
+            store.delete("screenshotCursor");
+        }
+        return Err(estr(error));
+    }
+    Ok(())
+}
+
+/// Read only the effective destination used by capture persistence, without
+/// exposing arbitrary settings keys, creating directories or changing preferences.
+#[tauri::command]
+pub fn get_capture_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<String, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(gallery_dir(&app)?.to_string_lossy().into_owned())
+}
+
 /// Pročitaj korisnički odabran folder iz store-a. Sve greške → None (fallback).
 fn configured_folder(app: &AppHandle) -> Option<PathBuf> {
     let store = app.store("settings.json").ok()?;
@@ -1066,7 +1129,8 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         lock(&app.state::<AppState>().frozen).begin_recording_setup(token);
         info
     } else {
-        let (info, img) = capture::capture_at(cx, cy).map_err(estr)?;
+        let (info, img) =
+            capture::capture_at(cx, cy, screenshot_cursor_enabled(app)).map_err(estr)?;
         let state = app.state::<AppState>();
         let mut frozen = lock(&state.frozen);
         frozen.begin(token);
@@ -1332,8 +1396,13 @@ pub async fn capture_fullscreen(
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
             let img = match (monitor_id, all_monitor_ids) {
-                (Some(_), None) => capture::capture_monitor(&expected_monitors[0]),
-                (None, Some(_)) => capture::capture_all(&expected_monitors),
+                (Some(_), None) => capture::capture_monitor(
+                    &expected_monitors[0],
+                    screenshot_cursor_enabled(&handle),
+                ),
+                (None, Some(_)) => {
+                    capture::capture_all(&expected_monitors, screenshot_cursor_enabled(&handle))
+                }
                 _ => return Err("Invalid display selection".into()),
             }
             .map_err(estr)?;
@@ -1367,8 +1436,12 @@ pub async fn capture_desktop_region(
     }
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_desktop_region", || {
-            let image =
-                capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
+            let image = capture::capture_desktop_region(
+                &expected_monitors,
+                region,
+                screenshot_cursor_enabled(&app),
+            )
+            .map_err(estr)?;
             let state = app.state::<AppState>();
             save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
         })
@@ -1436,7 +1509,8 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
         .name("snapvere-capture-full".into())
         .spawn(move || {
             let res = logging::guard("capture_fullscreen", || {
-                let img = capture::capture_primary().map_err(estr)?;
+                let img =
+                    capture::capture_primary(screenshot_cursor_enabled(&app)).map_err(estr)?;
                 let state = app.state::<AppState>();
                 save_to_gallery(
                     &app,
@@ -2710,6 +2784,65 @@ pub async fn trim_gallery_gif(
     .map_err(estr)?
 }
 
+// Source hashing is bounded and runs off the UI thread. No raw path accepted.
+fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    let state = app.state::<AppState>();
+    let shot = lock(&state.db)
+        .get(id)
+        .map_err(estr)?
+        .ok_or("Media unavailable")?;
+    if shot.format != "mp4" || shot.size_bytes == 0 || shot.size_bytes > 16 * 1024 * 1024 * 1024 {
+        return Err("Unsupported video review source".into());
+    }
+    let (_, file) = media_path(app, id)?;
+    let (_, digest) =
+        crate::media_journal::digest_opened_file(file, shot.size_bytes, shot.size_bytes)?;
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
+    Ok(digest)
+}
+
+#[tauri::command]
+pub async fn store_video_review(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    review: crate::db::video_reviews::VideoReview,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).store_video_review(&id, &digest, review);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn load_video_review(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<Option<crate::db::video_reviews::VideoReview>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).load_video_review(&id, &digest);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Issue a short-lived native stream capability for a registered MP4.
 #[tauri::command]
 pub async fn open_video_stream(
@@ -3225,41 +3358,6 @@ pub fn stop_cloud_copy_session(
     require_window_label(window.label(), &["home"])?;
     cloud_copy::stop(&session);
     Ok(())
-}
-
-/// Export a selected Cloud original through a native folder picker.
-#[tauri::command]
-pub async fn begin_cloud_download(
-    window: tauri::WebviewWindow,
-    app: AppHandle,
-    id: String,
-    format: String,
-    size: u64,
-    sha256: String,
-) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["home"])?;
-    crate::update_download::cloud_name(&id, &format, size, &sha256)?;
-    let epoch = cloud_copy::authority_epoch();
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let _guard = image_export::SaveAsGuard::acquire()?;
-        let selected = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Snapvere Cloud")
-            .blocking_pick_folder();
-        let Some(selected) = selected else {
-            return Ok(None);
-        };
-        let folder = selected.into_path().map_err(estr)?;
-        let pinned = crate::pinned_directory::PinnedDirectory::open(&folder)?;
-        cloud_copy::with_authority_epoch(epoch, || {
-            crate::update_download::cloud_begin(pinned, &id, &format, size, &sha256).map(Some)
-        })
-    })
-    .await
-    .map_err(estr)?
 }
 
 #[tauri::command]

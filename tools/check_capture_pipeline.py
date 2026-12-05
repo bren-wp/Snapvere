@@ -7,6 +7,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = (ROOT / "apps/desktop/src/windows/Overlay.tsx").read_text(encoding="utf-8")
 BACKEND = (ROOT / "apps/desktop/src-tauri/src/commands.rs").read_text(encoding="utf-8")
 IPC = (ROOT / "apps/desktop/src/lib/ipc.ts").read_text(encoding="utf-8")
+TRAY = (ROOT / "apps/desktop/src-tauri/src/tray.rs").read_text(encoding="utf-8")
+TRAY_CLICK = TRAY.split("fn on_tray_event(", 1)[1].split("#[cfg(test)]", 1)[0]
+assert "MouseButton::Left" in TRAY_CLICK and "MouseButtonState::Up" in TRAY_CLICK
+assert "commands::dispatch_region_capture(tray.app_handle(), CaptureMode::Shot)" in TRAY_CLICK, \
+    "Left tray click must invoke the same native region capture dispatcher as Print Screen"
+assert "show_home_native" not in TRAY_CLICK, "Left tray click must not open the main window"
+assert ".show_menu_on_left_click(false)" in TRAY, "Left click must not open the tray menu"
 
 assert "getFrozenRgba" in OVERLAY, "Overlay must request real in-memory framebuffer"
 assert "getFrozenFrame" in OVERLAY, "The memory PNG fallback must stay available"
@@ -24,7 +31,7 @@ assert "invoke<ArrayBuffer>" in IPC and "get_frozen_rgba" in IPC
 # Build names at runtime so the verification script does not itself contain
 # forbidden legacy product names in the tracked source.
 legacy_terms = ("rv" + "geshot", "not" + "brec")
-folders = ("apps", "site", "docs", "tools", ".github")
+folders = ("apps", "branding", "services", "deploy", "docs", "tools", ".github")
 text_exts = (".rs", ".ts", ".tsx", ".js", ".css", ".json", ".md", ".html",
              ".yml", ".yaml", ".xml", ".toml", ".svg", ".py", ".txt")
 checked = 0

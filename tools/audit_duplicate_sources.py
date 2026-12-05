@@ -17,8 +17,8 @@ DIRECTORIES = (
     ROOT / "apps/desktop/src-tauri/native",
     ROOT / "apps/desktop/src-tauri/examples",
     ROOT / "deploy",
-    ROOT / "snpv.re",
-    ROOT / "site",
+    ROOT / "services/sharing",
+    ROOT / "branding/web",
     ROOT / "tools",
 )
 EXTENSIONS = {".rs", ".ts", ".tsx", ".c", ".h", ".mjs", ".py", ".css", ".sh", ".php", ".js"}

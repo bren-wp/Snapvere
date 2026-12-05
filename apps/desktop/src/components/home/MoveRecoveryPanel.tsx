@@ -1,5 +1,7 @@
 // Snapvere by Brendigo
 import { useRef, useState } from "react";
+import { RefreshCw, FolderOpen, Layers, History } from "lucide-react";
+import { referenceToolsCopy } from "../../lib/referenceToolsCopy";
 import { ipc } from "../../lib/ipc";
 import type { Language } from "../../lib/i18n";
 import type { RetainedMove } from "../../lib/types";
@@ -23,6 +25,7 @@ export const moveRecoveryTitle = (language: Language) => labels[language][0];
 
 export default function MoveRecoveryPanel({language, disabled, expanded}: {language: Language; disabled: boolean; expanded?: boolean}) {
   const [title, refresh, next, exportCopy, empty, saved, failed] = labels[language];
+  const copy = referenceToolsCopy(language);
   const [records, setRecords] = useState<RetainedMove[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -37,23 +40,36 @@ export default function MoveRecoveryPanel({language, disabled, expanded}: {langu
   };
   const page = (after = "") => run(async () => {
     const result = await ipc.listMoveRecovery(after);
+    if (!Array.isArray(result)) throw new Error("Invalid recovery catalog");
     setRecords(result);
   });
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
-  return <details open={expanded} className="mt-2 rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">{title}</summary>
-    <div className="mt-2 flex gap-2">
-      <button type="button" className={button} disabled={disabled || busy} onClick={() => void page()}>{refresh}</button>
+  return <details open={expanded} className="snapvere-reference-tools">
+    <summary className="snapvere-collection-title">{title}</summary>
+    <p className="snapvere-collection-intro">{copy.recoveryHint}</p>
+    <div className="snapvere-reference-toolbar">
+      <button type="button" className="snapvere-btn-primary snapvere-reference-command" disabled={disabled || busy} onClick={() => void page()}><RefreshCw size={22} aria-hidden="true" />{refresh}</button>
       {records?.length === 50 && <button type="button" className={button} disabled={disabled || busy}
         onClick={() => void page(records[49].token)}>{next}</button>}
     </div>
-    {records?.length === 0 && <p className="mt-2 text-xs text-muted">{empty}</p>}
+    <section className="snapvere-reference-status" aria-label={copy.loaded}>
+      <Layers size={32} aria-hidden="true" />
+      <div><p>{copy.loaded}</p><strong>{records === null || message === failed ? "—" : records.length.toLocaleString(language)}</strong></div>
+    </section>
+    <section className="snapvere-reference-results" aria-label={copy.recovery}>
+      <h2>{copy.recovery}</h2>
+      {records?.length === 0 && message !== failed && <div className="snapvere-reference-empty">
+        <span className="snapvere-reference-art"><FolderOpen size={54} aria-hidden="true" /><History size={24} aria-hidden="true" /></span>
+        <h3>{empty}</h3><p>{copy.recoveryHint}</p>
+        <button type="button" className="snapvere-btn-secondary snapvere-reference-command" disabled={disabled || busy} onClick={() => void page()}><RefreshCw size={22} aria-hidden="true" />{refresh}</button>
+      </div>}
     {records?.map(record => <div key={record.token} className="mt-2 rounded-lg border border-border p-2">
       <p className="break-all text-xs" title={record.originalPath}>{record.originalPath}</p>
       <p className="break-all text-xs text-muted">{record.destination}</p>
       <button type="button" className={button + " mt-2"} disabled={disabled || busy}
         onClick={() => void run(async () => { if (await ipc.exportMoveRecovery(record.token)) setMessage(saved); })}>{exportCopy}</button>
     </div>)}
-    {message && <p role="status" className="mt-2 text-xs">{message}</p>}
+    </section>
+    {message && <p role={message === failed ? "alert" : "status"} className="mt-2 text-sm">{message}</p>}
   </details>;
 }

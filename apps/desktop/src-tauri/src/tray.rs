@@ -238,7 +238,8 @@ fn on_tray_event(tray: &TrayIcon, event: TrayIconEvent) {
         ..
     } = event
     {
-        let _ = commands::show_home_native(tray.app_handle().clone());
+        // Reuse the Print Screen dispatcher, including its capture-session guard.
+        commands::dispatch_region_capture(tray.app_handle(), CaptureMode::Shot);
     }
 }
 

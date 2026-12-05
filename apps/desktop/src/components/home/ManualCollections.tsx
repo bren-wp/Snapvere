@@ -1,5 +1,8 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
+import { Folder, Layers, Search, Tag } from "lucide-react";
+import { collectionWorkspaceCopy } from "../../lib/collectionWorkspaceCopy";
+import CollectionEmptyArt from "./CollectionEmptyArt";
 import { ipc, type ManualCollection } from "../../lib/ipc";
 import type { Language } from "../../lib/i18n";
 import type { GalleryFilter } from "../../lib/galleryPaging";
@@ -27,6 +30,7 @@ export default function ManualCollections({ language, activeFilter, disabled, se
   onApply: (id: string | null) => void; onChanged: () => Promise<void>;
 }) {
   const [title, nameLabel, create, open, remove, add, unassign, failure, confirm, all] = labels[language];
+  const workspaceCopy = collectionWorkspaceCopy(language);
   const [entries, setEntries] = useState<ManualCollection[]>([]);
   const [name, setName] = useState("");
   const [ready, setReady] = useState(false);
@@ -56,17 +60,28 @@ export default function ManualCollections({ language, activeFilter, disabled, se
   };
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   const blocked = disabled || busy || !ready;
-  return <details open={expanded} className="rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">{title} · {entries.length}/100</summary>
-    <div className="mt-2 flex flex-wrap items-center gap-2">
+  return <details open={expanded} className="snapvere-collection-workspace snapvere-manual-workspace">
+    <summary className="snapvere-collection-title">{title} · {entries.length}/100</summary>
+    <p className="snapvere-collection-intro">{workspaceCopy.manualIntro}</p>
+    <div className="snapvere-collection-form">
+      <span className="snapvere-collection-form-icon" aria-hidden="true"><Folder size={28} /></span>
       <input aria-label={nameLabel} placeholder={nameLabel} value={name} maxLength={48}
         disabled={blocked} onChange={event => setName(event.target.value)}
-        className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-      <button type="button" className={button} disabled={blocked || !name.trim() || entries.length >= 100}
+        className="snapvere-collection-name min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+      <button type="button" className="snapvere-btn-primary snapvere-collection-submit" disabled={blocked || !name.trim() || entries.length >= 100}
         onClick={() => void run(async () => { await ipc.createManualCollection(name.trim()); setName(""); })}>{create}</button>
       {activeFilter.startsWith("collection:") && <button type="button" className={button}
         disabled={blocked} onClick={() => onApply(null)}>{all}</button>}
     </div>
+    {ready && !error && entries.length === 0 && <section className="snapvere-collection-empty" aria-label={workspaceCopy.manualEmpty}>
+      <CollectionEmptyArt folder />
+      <h2>{workspaceCopy.manualEmpty}</h2><p>{workspaceCopy.manualHint}</p>
+      <div className="snapvere-collection-benefits">
+        <span><Layers size={24} aria-hidden="true" />{workspaceCopy.organized}</span>
+        <span><Search size={24} aria-hidden="true" />{workspaceCopy.find}</span>
+        <span><Tag size={24} aria-hidden="true" />{workspaceCopy.group}</span>
+      </div>
+    </section>}
     <div className="mt-2 grid gap-2">
       {entries.map(entry => <div key={entry.id} className="flex flex-wrap items-center gap-1 rounded-lg border border-border p-2">
         <button type="button" className={button + " min-w-0 truncate"} title={entry.name}

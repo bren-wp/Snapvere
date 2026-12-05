@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import {useEffect,useState} from "react";
+import { Mail, LockKeyhole, Eye, EyeOff } from "lucide-react";
 import {cloudRememberTitle,cloudMfaTitle,cloudLegacyLoginTitle,type CloudWorkspaceMode} from "../../lib/cloudAuthCopy";
 import CloudPasswordRecovery, {LegacyCloudPasswordRecovery} from "./CloudPasswordRecovery";
 import CloudRegistration from "./CloudRegistration";
@@ -49,7 +50,7 @@ type Props={language:Language;disabled:boolean;connected:boolean;token:string;ac
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal,requireDevice?:boolean,remember?:boolean)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud",onModeChange,rememberAvailable,onSessionInvalidated}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="login",onModeChange,rememberAvailable,onSessionInvalidated}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
@@ -82,15 +83,14 @@ export default function CloudAccountPanel({language,disabled,connected,token,acc
  return <section aria-label={title} className="space-y-3">
   <fieldset disabled={disabled} className="min-w-0">
    {!connected?<div className="space-y-2">
-    {(mode==="login"||mode==="legacy-login")&&<form onSubmit={event=>{event.preventDefault();if(mode==="legacy-login")submitLegacyLogin();else submitLogin();}}>
+    {(mode==="login"||mode==="legacy-login")&&<form className={mode==="login"?"snapvere-signin-form":undefined} onSubmit={event=>{event.preventDefault();if(mode==="legacy-login")submitLegacyLogin();else submitLogin();}}>
      {mode==="legacy-login"&&<label className="block">{accountLabel}<input className={field} value={account} onChange={e=>setAccount(e.target.value)} required maxLength={32} autoComplete="off"/></label>}
-     <label className="block">{emailLabel}<input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></label>
-     <label className="block">{passwordLabel}<input className={field} type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/></label>
-     <button type="button" aria-pressed={showPassword} className={button} onClick={()=>setShowPassword(value=>!value)}>{passwordVisibility[language][showPassword?1:0]}</button>
+     <label className="block">{emailLabel}<span className="snapvere-auth-input"><Mail size={20} aria-hidden="true"/><input className={field} type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} autoComplete="email"/></span></label>
+     <div><label className="block" htmlFor="snapvere-signin-password">{passwordLabel}</label><div className="snapvere-auth-input"><LockKeyhole size={20} aria-hidden="true"/><input id="snapvere-signin-password" className={field} type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={12} maxLength={72} autoComplete="current-password"/><button type="button" aria-pressed={showPassword} aria-label={passwordVisibility[language][showPassword?1:0]} title={passwordVisibility[language][showPassword?1:0]} className="snapvere-auth-password-toggle" onClick={()=>setShowPassword(value=>!value)}>{showPassword?<EyeOff size={20} aria-hidden="true"/>:<Eye size={20} aria-hidden="true"/>}</button></div></div>
      {mode==="legacy-login"&&<><label className="block">{mfaPrompt[language]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} maxLength={32} autoComplete="one-time-code"/></label>
      <p className="mt-1 text-xs text-muted">{sessionCopy[language]}</p></>}
      {mode==="login"&&rememberAvailable&&<label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{cloudRememberTitle(language)}</label>}
-     <button className={button} disabled={(mode==="legacy-login"&&!validCloudAccount(account.trim()))||!email||!validCloudPassword(password)}>{mode==="legacy-login"?cloudLegacyLoginTitle(language):signIn}</button>
+     <button className={mode==="login"?"snapvere-btn-primary snapvere-auth-submit":button} disabled={(mode==="legacy-login"&&!validCloudAccount(account.trim()))||!email||!validCloudPassword(password)}>{mode==="legacy-login"?cloudLegacyLoginTitle(language):signIn}</button>
     </form>}
     {mode==="mfa"&&pending&&<form aria-label={cloudMfaTitle(language)} onSubmit={event=>{event.preventDefault();submitMfa();}}>
      <label className="block">{cloudSecurityCopy[language][4]}<input className={field} type="password" value={mfa} onChange={e=>setMfa(e.target.value)} required maxLength={32} autoComplete="one-time-code"/></label>

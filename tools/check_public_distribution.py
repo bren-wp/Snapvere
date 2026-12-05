@@ -7,7 +7,6 @@ from urllib.parse import urlparse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "site"
 APP = ROOT / "apps/desktop"
 TAURI = APP / "src-tauri"
 
@@ -42,14 +41,7 @@ assert [line for line in rtf_paragraphs if line and line != "}"] == [
 for clause in ("COMMERCIAL END-USER LICENSE AGREEMENT", "MIT", "commercial", "Brendigo"):
     assert clause.lower() in rtf.lower(), f"Missing EULA clause: {clause}"
 
-page = (SITE / "license/index.html").read_text(encoding="utf-8")
-for clause in ("Commercial license agreement", "Permitted use",
-               "Existing MIT and third-party licenses", "Warranties and liability"):
-    assert clause.lower() in page.lower(), f"Missing published license clause: {clause}"
-assert "/license/" in (SITE / "sitemap.xml").read_text(encoding="utf-8")
-for name in ("index.html", "download/index.html", "download/tauri/index.html",
-             "download/legacy/index.html", "privacy/index.html"):
-    assert 'href="/license/"' in (SITE / name).read_text(encoding="utf-8"), name
+# Public website licensing pages are maintained outside this desktop repository.
 settings_source = (APP / "src/windows/Settings.tsx").read_text(encoding="utf-8")
 about_source = (APP / "src/windows/settings/AboutSettings.tsx").read_text(encoding="utf-8")
 assert 'import AboutSettings from "./settings/AboutSettings";' in settings_source
@@ -61,18 +53,12 @@ assert "https://update.snapvere.com/stable.json" in feed_source
 assert "https://snapvere.com/download/tauri/" in feed_source
 assert "https://update.snapvere.com https://snpv.re;" in config["app"]["security"]["csp"]
 
-for base, suffixes in ((SITE, {".html", ".js", ".css"}), (APP / "src", {".html", ".ts", ".tsx", ".css"})):
+for base, suffixes in ((ROOT / "services/sharing", {".html", ".js", ".css"}), (APP / "src", {".html", ".ts", ".tsx", ".css"})):
     for file in base.rglob("*"):
         if file.suffix not in suffixes:
             continue
         content = file.read_text(encoding="utf-8").lower()
         for domain in ("github.com", "github.io", "githubusercontent.com"):
-            if domain == "github.com" and domain in content and file == SITE / "download/tauri/index.html":
-                assert content.count(domain) == 1 and \
-                    'href="https://github.com/bren-wp/Snapvere/releases"' in file.read_text("utf-8"), (
-                        "Tauri page may link only to official repository releases"
-                    )
-                continue
             assert domain not in content, (
                 f"GitHub references must not appear in the public UI: {file.relative_to(ROOT)}"
             )

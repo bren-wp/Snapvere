@@ -1,9 +1,12 @@
 // Snapvere by Brendigo
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image, Check, X } from "lucide-react";
+import { useLanguage } from "../lib/LanguageProvider";
+import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import type { Store } from "@tauri-apps/plugin-store";
-import type { AppSettings } from "../windows/settings/preferences";
+import { frameRateOptions, type AppSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
-import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, type Profile } from "../lib/proProfiles";
+import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, updateProfileSlot, type Profile, type PresetName } from "../lib/proProfiles";
 import { proProfileCopy } from "../lib/proProfileCopy";
 
 export default function ProRecordingProfiles({ store, current, linux, language, apply }: {
@@ -11,67 +14,152 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
   language: Language; apply: (settings: Profile) => Promise<void>;
 }) {
   const copy = proProfileCopy(language);
+  const { t } = useLanguage();
+  const workspaceCopy = profileBatchWorkspaceCopy(language);
+  const [selectedPreset,setSelectedPreset] = useState<PresetName>("tutorial");
+  const [draft, setDraft] = useState<Partial<Profile>>({});
+  const selected = safeProfile({ ...presetProfile(selectedPreset, linux), ...draft }, linux) ?? presetProfile(selectedPreset, linux);
+  const edit = (patch: Partial<Profile>) => {
+    const next = safeProfile({ ...selected, ...patch }, linux);
+    if (next) setDraft(next);
+  };
+  const lock=useRef(false);
+  const [slotsReady, setSlotsReady] = useState(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
+    setSlotsReady(false);
     if (store) void store.get(PRO_PROFILE_KEY)
-      .then(value => { if (active) setSlots(profileSlots(value)); })
+      .then(value => { if (active) { setSlots(profileSlots(value)); setSlotsReady(true); } })
       .catch(() => { if (active) setStatus(copy.failed); });
     return () => { active = false; };
   }, [store]);
   const perform = async (fn: () => Promise<string>) => {
-    if (busy) return;
+    if (lock.current) return;
+    lock.current=true;
     setBusy(true);
     setStatus("");
     try { setStatus(await fn()); } catch { setStatus(copy.failed); }
-    finally { setBusy(false); }
+    finally { lock.current=false; setBusy(false); }
   };
-  const persist = async (next: (Profile | null)[]) => {
+  const persist = async (index: number, profile: Profile | null) => {
     if (!store) throw new Error("Store is not available");
+    const previous = await store.get(PRO_PROFILE_KEY);
+    const next = updateProfileSlot(previous, index, profile);
     await store.set(PRO_PROFILE_KEY, next);
     await store.save();
-    setSlots(next);
+    setSlots(profileSlots(next));
   };
   return (
-    <div className="mt-5 rounded-xl border border-border bg-elevated/30 p-4">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-sm font-semibold text-text">{copy.title}</h3>
-        <span className="rounded-md border border-accent/40 px-2 py-0.5 text-xs font-semibold text-accent">PRO</span>
+    <section className="snapvere-recording-profiles" aria-label={copy.title}>
+      <h3 className="snapvere-profile-title">{copy.title}</h3>
+      <p className="snapvere-profile-intro">{copy.description}</p>
+      <div className="snapvere-profile-columns">
+        <div className="snapvere-profile-panel">
+          <h4>{workspaceCopy.presets} · {PRO_PRESET_NAMES.length}</h4>
+          <div className="snapvere-profile-list">
+            {PRO_PRESET_NAMES.map(p => {
+              const profile=presetProfile(p,linux);
+              const Icon=profile.recordFormat==="gif"?Image:Video;
+              return <button type="button" key={p} disabled={!store || busy}
+                aria-pressed={selectedPreset===p} onClick={() => { setSelectedPreset(p); setDraft({}); }}
+                className="snapvere-profile-card">
+                <span className="snapvere-profile-card-icon"><Icon size={24} aria-hidden="true" /></span>
+                <span className="snapvere-profile-card-copy"><strong>{copy[p]}</strong>
+                  <span>{t("Quality")} {profile.recordQuality}</span>
+                </span>
+                <span className="snapvere-profile-card-metadata">
+                  <span><Icon size={17} aria-hidden="true" />{profile.recordFormat.toUpperCase()}</span>
+                  <span><Gauge size={17} aria-hidden="true" />{profile.recordFps} FPS</span>
+                  {([
+                    [profile.recordSystemAudio, "Record system audio", AudioLines],
+                    [profile.recordMic, "Record microphone", Mic],
+                    [profile.recordCursor, "Include the mouse cursor", MousePointer2],
+                  ] as const).map(([enabled, label, StatusIcon]) => (
+                    <span key={label} title={t(label)}>
+                      <StatusIcon size={17} aria-hidden="true" />
+                      <span className="sr-only">{t(label)}: {enabled ? "✓" : "✗"}</span>
+                      {enabled ? <Check size={15} aria-hidden="true" /> : <X size={15} aria-hidden="true" />}
+                    </span>
+                  ))}
+                </span>
+              </button>;
+            })}
+          </div>
+        </div>
+        <div className="snapvere-profile-panel snapvere-profile-details" aria-label={workspaceCopy.details}>
+          <h4>{workspaceCopy.details}</h4>
+          <strong>{copy[selectedPreset]}</strong>
+          <dl>
+            <div><dt><Video size={18} aria-hidden="true" />{t("Format")}</dt><dd>
+              <select aria-label={t("Format")} className="snapvere-dialog-input" disabled={!store || busy || linux}
+                value={selected.recordFormat} onChange={event => edit({ recordFormat: event.target.value as Profile["recordFormat"] })}>
+                {(["mp4", "gif"] as const).map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+              </select>
+            </dd></div>
+            <div><dt><Monitor size={18} aria-hidden="true" />{t("Frame rate")}</dt><dd>
+              <select aria-label={t("Frame rate")} className="snapvere-dialog-input" disabled={!store || busy}
+                value={selected.recordFps} onChange={event => edit({ recordFps: Number(event.target.value) })}>
+                {frameRateOptions(selected.recordFormat).map(fps => <option key={fps} value={fps}>{fps} FPS</option>)}
+              </select>
+            </dd></div>
+            <div><dt><Gauge size={18} aria-hidden="true" />{t("Quality")}</dt><dd>
+              <input aria-label={t("Quality")} type="number" min={30} max={100} step={1} className="snapvere-dialog-input"
+                disabled={!store || busy} value={selected.recordQuality}
+                onChange={event => edit({ recordQuality: event.target.valueAsNumber })} />
+            </dd></div>
+            {([
+              ["recordCursor", "Include the mouse cursor", MousePointer2],
+              ["recordMic", "Record microphone", Mic],
+              ["recordSystemAudio", "Record system audio", AudioLines],
+            ] as const).map(([key, label, Icon]) => <div key={key}>
+              <dt><Icon size={18} aria-hidden="true" />{t(label)}</dt>
+              <dd><input type="checkbox" aria-label={t(label)} checked={selected[key]}
+                disabled={!store || busy || linux || (key !== "recordCursor" && selected.recordFormat === "gif")}
+                onChange={event => edit({ [key]: event.target.checked })} /></dd>
+            </div>)}
+            <div><dt>{t("Stop after")}</dt><dd>
+              <select aria-label={t("Stop after")} className="snapvere-dialog-input" disabled={!store || busy}
+                value={selected.recordMaxSeconds} onChange={event => edit({ recordMaxSeconds: Number(event.target.value) })}>
+                {[{ value: 0, label: t("Until stopped") }, { value: 300, label: `5 ${t("min")}` },
+                  { value: 1800, label: `30 ${t("min")}` }, { value: 7200, label: `2 ${t("h")}` }]
+                  .map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </dd></div>
+          </dl>
+          <button type="button" className="snapvere-btn-primary snapvere-profile-apply" disabled={!store || busy}
+            onClick={() => void perform(async () => { await apply(selected); return copy.applied; })}>{copy.apply}</button>
+        </div>
       </div>
-      <p className="mb-3 text-xs leading-relaxed text-muted">{copy.description}</p>
-      <div className="flex flex-wrap gap-2">
-        {PRO_PRESET_NAMES.map(p => (
-          <button type="button" key={p} disabled={!store || busy}
-            onClick={() => void perform(async () => { await apply(presetProfile(p,linux)); return copy.applied; })}
-            className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:border-accent disabled:opacity-50">{copy[p]}</button>
-        ))}
-      </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+      <div className="snapvere-profile-panel snapvere-profile-saved">
+        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slots.filter(Boolean).length}/{slots.length}</h4>
+        <div className="snapvere-profile-slots" aria-busy={!!store && !slotsReady && !status}>
         {slots.map((item,i) => (
-          <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2">
-            <span className="text-xs text-muted">{i+1} · {item ? "✓" : copy.empty}</span>
+          <div key={i} className="snapvere-profile-slot">
+            <span className="text-sm text-muted">{i+1} · {item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!store||busy}
+              <button type="button" disabled={!store||busy||!slotsReady}
                 onClick={() => void perform(async () => {
                   const profile = safeProfile(current,linux);
                   if (!profile) throw new Error("Invalid profile");
-                  const next=[...slots];next[i]=profile;await persist(next);return copy.saved;
+                  await persist(i,profile);return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.save}</button>
-              <button type="button" disabled={!item||!store||busy}
+              <button type="button" disabled={!item||!store||busy||!slotsReady}
                 onClick={() => void perform(async () => { const data=safeProfile(item,linux);if(!data)throw new Error("Invalid profile");await apply(data);return copy.applied; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.apply}</button>
-              <button type="button" disabled={!item||!store||busy}
-                onClick={() => void perform(async () => { const next=[...slots];next[i]=null;await persist(next);return copy.cleared; })}
+              <button type="button" disabled={!item||!store||busy||!slotsReady}
+                onClick={() => void perform(async () => { await persist(i,null);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
             </div>
           </div>
         ))}
+        </div>
       </div>
       {linux && <p className="mt-3 text-xs text-muted">{copy.linux}</p>}
       {status && <p className="mt-3 text-xs text-muted" role="status" aria-live="polite">{status}</p>}
-    </div>
+    </section>
   );
 }

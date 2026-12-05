@@ -16,3 +16,22 @@ const labels: Record<Language, readonly [string, string, string, string, string,
   sl: ["Pregled odseka", "Nastavi začetek", "Nastavi konec", "Ponavljaj odsek", "Počisti obseg", "Samo predogled — vir nespremenjen"],
 };
 export const proTimelineCopy = (language: Language) => labels[language] ?? labels.en;
+
+const savedLabels: Record<Language, readonly [string,string,string,string,string,string]> = {
+  en:["Save review range","Open saved range","Review range saved","Saved range opened","No saved range","Could not access saved review range"],
+  hr:["Spremi raspon pregleda","Otvori spremljeni raspon","Raspon pregleda spremljen","Spremljeni raspon otvoren","Nema spremljenog raspona","Nije moguće pristupiti spremljenom rasponu"],
+  de:["Prüfbereich speichern","Gespeicherten Bereich öffnen","Prüfbereich gespeichert","Gespeicherter Bereich geöffnet","Kein gespeicherter Bereich","Zugriff auf gespeicherten Prüfbereich fehlgeschlagen"],
+  es:["Guardar intervalo","Abrir intervalo guardado","Intervalo guardado","Intervalo abierto","No hay intervalo guardado","No se pudo acceder al intervalo guardado"],
+  fr:["Enregistrer la plage","Ouvrir la plage enregistrée","Plage enregistrée","Plage ouverte","Aucune plage enregistrée","Impossible d’accéder à la plage enregistrée"],
+  it:["Salva intervallo","Apri intervallo salvato","Intervallo salvato","Intervallo aperto","Nessun intervallo salvato","Impossibile accedere all’intervallo salvato"],
+  pt:["Guardar intervalo","Abrir intervalo guardado","Intervalo guardado","Intervalo aberto","Sem intervalo guardado","Não foi possível aceder ao intervalo guardado"],
+  nl:["Bereik opslaan","Opgeslagen bereik openen","Bereik opgeslagen","Bereik geopend","Geen opgeslagen bereik","Opgeslagen bereik niet toegankelijk"],
+  pl:["Zapisz zakres","Otwórz zapisany zakres","Zakres zapisany","Zapisany zakres otwarty","Brak zapisanego zakresu","Nie można uzyskać dostępu do zapisanego zakresu"],
+  cs:["Uložit rozsah","Otevřít uložený rozsah","Rozsah uložen","Uložený rozsah otevřen","Žádný uložený rozsah","Nelze otevřít uložený rozsah"],
+  sk:["Uložiť rozsah","Otvoriť uložený rozsah","Rozsah uložený","Uložený rozsah otvorený","Žiadny uložený rozsah","Nedá sa otvoriť uložený rozsah"],
+  sl:["Shrani obseg","Odpri shranjeni obseg","Obseg shranjen","Shranjeni obseg odprt","Ni shranjenega obsega","Dostop do shranjenega obsega ni mogoč"],
+};
+export function savedReviewCopy(language:Language) {
+  const [save,open,saved,opened,empty,error]=savedLabels[language];
+  return {save,open,saved,opened,empty,error};
+}

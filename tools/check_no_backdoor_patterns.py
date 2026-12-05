@@ -12,7 +12,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "apps/desktop/src-tauri"
 DESKTOP = ROOT / "apps/desktop/src"
-SITE = ROOT / "site"
+SHARING = ROOT / "services/sharing"
 MANIFEST = ROOT / "apps/desktop/package.json"
 
 SUSPICIOUS_NATIVE = re.compile(
@@ -155,17 +155,17 @@ dangerous_scripts = {
 assert not dangerous_scripts, f"Unreviewed install lifecycle scripts: {dangerous_scripts}"
 assert not manifest.get("optionalDependencies"), "Unexpected optional native packages"
 
-# The public website may not load third-party analytics or record behavior.
+# The retained public sharing interface may not load third-party analytics or record behavior.
 # This check is source-level defense-in-depth, not a proof about host access logs.
-assert not (SITE / "analytics.js").exists(), "The removed analytics module must stay deleted"
-for path in SITE.rglob("*"):
-    if path.suffix not in {".html", ".js", ".css"}:
+assert not (SHARING / "analytics.js").exists(), "The removed analytics module must stay deleted"
+for path in (SHARING / name for name in ("index.html", "direct.html", "share.js", "share-history.js", "direct.mjs", "share.css", "direct.css")):
+    if path.suffix not in {".html", ".js", ".mjs", ".css"}:
         continue
     source = path.read_text(encoding="utf-8").lower()
     for marker in ("googletagmanager", "google-analytics", "snapveretrack",
                    "gaid", "data-consent-open", "sendbeacon(",
                    "gtag(", "analytics_storage"):
-        assert marker not in source, f"Website telemetry marker {marker} in {path}"
+        assert marker not in source, f"Sharing telemetry marker {marker} in {path}"
     assert not re.search(r"(?:xmlhttprequest|websocket|eventsource)\s*\(", source), path
 
 assert count >= 40, f"Native/frontend scan unexpectedly covered only {count} files"
@@ -178,13 +178,13 @@ share = (DESKTOP / "lib/shareCapture.ts").read_text(encoding="utf-8")
 assert 'https://snpv.re/api/v1/shares' in share
 assert 'credentials: "omit"' in share and 'redirect: "error"' in share
 print("No unreviewed process spawning or network calls; explicit sharing, update feed and fixed OS credential provider reviewed")
-print("No third-party analytics or website interaction telemetry is permitted")
+print("No third-party analytics or sharing interaction telemetry is permitted")
 
 # The reviewed desktop sender imports the same direct-only protocol as the
 # public viewer. Its sole network request is encrypted rendezvous JSON.
 direct_sender = (DESKTOP / "lib/directShare.ts").read_text(encoding="utf-8")
-direct_protocol = (ROOT / "snpv.re/direct.mjs").read_text(encoding="utf-8")
-assert 'from "../../../../snpv.re/direct.mjs"' in direct_sender
+direct_protocol = (ROOT / "services/sharing/direct.mjs").read_text(encoding="utf-8")
+assert 'from "../../../../services/sharing/direct.mjs"' in direct_sender
 assert len(re.findall(r"\bfetch\s*\(", direct_protocol)) == 1
 assert 'fetch(desktop?"https://snpv.re/api/v1/direct-signal":"/api/v1/direct-signal"' in direct_protocol
 assert "body:JSON.stringify(payload)" in direct_protocol

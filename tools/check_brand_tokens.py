@@ -4,8 +4,11 @@
 import re
 from pathlib import Path
 
+from check_brand_references import verify as verify_brand_references
+
 ROOT = Path(__file__).resolve().parents[1]
-SITE = (ROOT / "site/styles.css").read_text(encoding="utf-8")
+verify_brand_references(ROOT)
+SITE = (ROOT / "branding/web/styles.css").read_text(encoding="utf-8")
 APP = (ROOT / "apps/desktop/src/styles.css").read_text(encoding="utf-8")
 TOKENS = ("bg", "surface", "elevated", "accent", "accent-hi", "text",
           "muted", "border", "card-radius", "control-radius")
@@ -21,15 +24,15 @@ for token in TOKENS:
         f"Brand design mismatch for --brand-{token}: "
         f"web={value(SITE, token)!r}, app={value(APP, token)!r}")
 
-for relative in ("index.html", "download/index.html", "privacy/index.html", "license/index.html"):
-    html = (ROOT / "site" / relative).read_text(encoding="utf-8")
+for relative in ("services/sharing/index.html", "services/sharing/direct.html", "deploy/update.snapvere.com/index.php"):
+    html = (ROOT / relative).read_text(encoding="utf-8")
     assert re.search(
         r'<a class="brand"[^>]*>[\s\S]*?SNAPVERE\s*</a>', html
     ), f"Missing identical visible SNAPVERE wordmark in {relative}"
 
 frame = (ROOT / "apps/desktop/src/components/WindowFrame.tsx").read_text(encoding="utf-8")
 mark = (ROOT / "apps/desktop/src/components/BrandMark.tsx").read_text(encoding="utf-8")
-logo = (ROOT / "site/favicon.svg").read_text(encoding="utf-8")
+logo = (ROOT / "branding/web/favicon.svg").read_text(encoding="utf-8")
 assert "SNAPVERE" in frame and "Capture. Edit. Done." in frame
 assert 'viewBox="0 0 128 128"' in mark and 'viewBox="0 0 128 128"' in logo
 assert "snapvere-app-brandbar" in frame

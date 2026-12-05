@@ -560,3 +560,25 @@ test("recording control draft translations match active source copy",async()=>{
     assert.match(values[11],/2×/);
   }
 });
+
+test("reference recovery, indexing and recording candidate labels match live source", async () => {
+  const draft = JSON.parse(readFileSync(new URL("../../../tools/localization-reference-tools-candidates.json", import.meta.url), "utf8"));
+  const {referenceToolsCopy} = await import("../src/lib/referenceToolsCopy.ts");
+  assert.equal(draft.status, "draft-not-enabled");
+  assert.deepEqual(draft.keys, Object.values(referenceToolsCopy("en")));
+  assert.deepEqual(Object.keys(draft.locales), ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for (const [code, values] of Object.entries(draft.locales)) {
+    assert.equal(normalizeLanguage(code), "en");
+    assert.equal(values.length, draft.keys.length);
+    for (const [index, value] of values.entries()) {
+      assert.equal(typeof value, "string");
+      assert.ok(value.trim(), code + ": " + draft.keys[index]);
+      assert.notEqual(value, draft.keys[index], code + ": untranslated " + draft.keys[index]);
+    }
+  }
+  for (const {code} of LANGUAGES) {
+    const values = Object.values(referenceToolsCopy(code));
+    assert.equal(values.length, draft.keys.length);
+    assert.ok(values.every(value => typeof value === "string" && value.trim()));
+  }
+});

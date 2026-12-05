@@ -5,7 +5,6 @@ import {ipc} from "../lib/ipc";
 import {syncCloudCapture,CLOUD_MAX} from "../lib/cloudSync";
 import {cloudLinkChange,cloudAccountId} from "../lib/cloudAccount";
 import {publishCloudShare} from "../lib/cloudShare";
-import {cloudMediaLinkLabels} from "./home/CloudMediaLinkPanel";
 import type {Language} from "../lib/i18n";
 import type {Screenshot} from "../lib/types";
 
@@ -22,6 +21,20 @@ const labels:Record<string,readonly [string,string,string,string,string,string,s
   cs:["Uložit do Snapvere Cloud","Přístupový token Cloud","Nahrát / pokračovat","Zastavit","Příprava…","Uloženo v Cloud","Přenos zastaven nebo selhal. Zkuste znovu se stejným účtem."],
   sk:["Uložiť do Snapvere Cloud","Prístupový token Cloud","Nahrať / pokračovať","Zastaviť","Príprava…","Uložené v Cloud","Prenos zastavený alebo zlyhal. Skúste znova s rovnakým účtom."],
   sl:["Shrani v Snapvere Cloud","Dostopni žeton Cloud","Naloži / nadaljuj","Ustavi","Priprava…","Shranjeno v Cloud","Prenos ustavljen ali neuspešen. Poskusite znova z istim računom."],
+};
+const cloudMediaLinkLabels:Record<Language,readonly [string,string,string,string,string,string,string]>={
+ en:["Share link","Anyone with the link can download this file for up to 24 hours. Creating a link replaces the previous one.","Create link","Revoke link","Copy link","Copied","Link revoked"],
+ hr:["Podijeli poveznicu","Svatko s poveznicom može preuzeti datoteku do 24 sata. Nova poveznica zamjenjuje prethodnu.","Stvori poveznicu","Opozovi poveznicu","Kopiraj poveznicu","Kopirano","Poveznica opozvana"],
+ de:["Link teilen","Jeder mit dem Link kann die Datei bis zu 24 Stunden herunterladen. Ein neuer Link ersetzt den bisherigen.","Link erstellen","Link widerrufen","Link kopieren","Kopiert","Link widerrufen"],
+ es:["Compartir enlace","Cualquier persona con el enlace puede descargar el archivo hasta 24 horas. Un enlace nuevo sustituye al anterior.","Crear enlace","Revocar enlace","Copiar enlace","Copiado","Enlace revocado"],
+ fr:["Partager un lien","Toute personne disposant du lien peut télécharger le fichier pendant 24 heures au maximum. Un nouveau lien remplace l’ancien.","Créer un lien","Révoquer le lien","Copier le lien","Copié","Lien révoqué"],
+ it:["Condividi link","Chiunque abbia il link può scaricare il file per un massimo di 24 ore. Un nuovo link sostituisce il precedente.","Crea link","Revoca link","Copia link","Copiato","Link revocato"],
+ pt:["Partilhar ligação","Qualquer pessoa com a ligação pode descarregar o ficheiro durante até 24 horas. Uma nova ligação substitui a anterior.","Criar ligação","Revogar ligação","Copiar ligação","Copiado","Ligação revogada"],
+ nl:["Link delen","Iedereen met de link kan het bestand maximaal 24 uur downloaden. Een nieuwe link vervangt de vorige.","Link maken","Link intrekken","Link kopiëren","Gekopieerd","Link ingetrokken"],
+ pl:["Udostępnij link","Każdy z linkiem może pobierać plik przez maksymalnie 24 godziny. Nowy link zastępuje poprzedni.","Utwórz link","Unieważnij link","Kopiuj link","Skopiowano","Link unieważniony"],
+ cs:["Sdílet odkaz","Kdokoli s odkazem může soubor stáhnout až 24 hodin. Nový odkaz nahradí předchozí.","Vytvořit odkaz","Zneplatnit odkaz","Kopírovat odkaz","Zkopírováno","Odkaz zneplatněn"],
+ sk:["Zdieľať odkaz","Ktokoľvek s odkazom môže súbor stiahnuť až 24 hodín. Nový odkaz nahradí predchádzajúci.","Vytvoriť odkaz","Zrušiť odkaz","Kopírovať odkaz","Skopírované","Odkaz zrušený"],
+ sl:["Deli povezavo","Vsak s povezavo lahko prenese datoteko največ 24 ur. Nova povezava nadomesti prejšnjo.","Ustvari povezavo","Prekliči povezavo","Kopiraj povezavo","Kopirano","Povezava preklicana"]
 };
 const shareLabels:Record<Language,readonly [string,string]>={
  en:["Upload and create link","File saved, but link creation was not confirmed. Retry or revoke the link."],

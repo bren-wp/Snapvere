@@ -1,6 +1,6 @@
 // Snapvere by Brendigo
 import { readProject, projectStorageKey, recoveryStorageKey } from "./editorProject.ts";
-import { defaultTransform, outputGeometry, type TransformDraft } from "./editorTransform.ts";
+import { defaultTransform, outputGeometry, isImageEffect, type TransformDraft } from "./editorTransform.ts";
 import type { EditorLayer } from "./editorLayers";
 
 export type ProjectState = { layers: EditorLayer[]; transform: TransformDraft };
@@ -38,7 +38,9 @@ function invalid(): never { throw new Error("Invalid or oversized project histor
 function validateState(v: unknown, source: string, width: number, height: number): ProjectState {
   if (!record(v) || Object.keys(v).sort().join(",") !== "layers,transform" || !record(v.transform)) invalid();
   const d = v.transform;
-  if (Object.keys(d).sort().join(",") !== "flipX,flipY,height,outputHeight,outputWidth,rotation,width,x,y") invalid();
+  const keys = Object.keys(d).sort().join(",");
+  if (keys !== "flipX,flipY,height,outputHeight,outputWidth,rotation,width,x,y" &&
+      (keys !== "effect,flipX,flipY,height,outputHeight,outputWidth,rotation,width,x,y" || !isImageEffect(d.effect))) invalid();
   for (const key of ["x","y","width","height","outputWidth","outputHeight"]) {
     if (typeof d[key] !== "string" || (d[key] as string).length > 10) invalid();
   }

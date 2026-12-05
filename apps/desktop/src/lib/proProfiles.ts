@@ -26,6 +26,19 @@ export function profileSlots(raw: unknown): (Profile | null)[] {
   // Keep the first three positions unchanged for users upgrading from Pro v0.2.28.
   return Array.from({ length: 6 }, (_, i) => safeProfile(entries[i]));
 }
+// Replace only the explicitly selected slot; retain unknown and future entries.
+export function updateProfileSlot(raw: unknown, index: number, profile: Profile | null): unknown[] {
+  if (!Number.isInteger(index) || index < 0 || index >= 6) throw new Error("Invalid profile slot");
+  if (raw != null && !Array.isArray(raw)) throw new Error("Invalid profile catalog");
+  const entries: unknown[] = Array.isArray(raw) ? [...raw] : [];
+  const previous = entries[index];
+  if (previous != null && !safeProfile(previous)) throw new Error("Unrecognized stored profile");
+  const validated = profile === null ? null : safeProfile(profile);
+  if (profile !== null && !validated) throw new Error("Invalid profile");
+  while (entries.length < 6) entries.push(null);
+  entries[index] = validated;
+  return entries;
+}
 export function presetProfile(name: PresetName, linux = false): Profile {
   const settings: Record<PresetName, Partial<Profile>> = {
     tutorial: { recordFormat:"mp4",recordFps:30,recordQuality:95,recordCursor:true,recordMic:true,recordSystemAudio:false,recordMaxSeconds:1800 },

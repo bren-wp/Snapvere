@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = {".py", ".rs", ".ts", ".tsx", ".js", ".mjs", ".php", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
 SCOPE = ("apps/desktop/src/", "apps/desktop/src-tauri/src/",
          "apps/desktop/src-tauri/native/", "apps/desktop/src-tauri/examples/",
-         "apps/desktop/tests/", "tools/", "deploy/", "snpv.re/", "site/")
+         "apps/desktop/tests/", "tools/", "deploy/", "services/sharing/", "branding/web/")
 KEYWORDS = set("""
 if else elif for while do switch case default break continue return throw try
 catch finally class struct enum trait impl fn function async await match let const

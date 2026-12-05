@@ -7,7 +7,6 @@ No deployment credentials, keys, user recordings or unpublished manifests are in
 """
 import argparse
 import hashlib
-import shutil
 import json
 import os
 import re
@@ -107,65 +106,23 @@ def build(release, out, assets_dir=None):
         update_files["README.txt"] = ROOT / "deploy/update.snapvere.com/README.txt"
         share = ROOT / "deploy/snpv.re"
         share_files = {n:share/n for n in ("index.php","service.php","direct-signal.php","resume.php","maintenance.php",".htaccess","README.txt")}
-        share_files.update({"viewer.html":ROOT/"snpv.re/index.html",
-                            "share.css":ROOT/"snpv.re/share.css",
-                            "share.js":ROOT/"snpv.re/share.js",
-                            "share-history.js":ROOT/"snpv.re/share-history.js",
-                            "direct.html":ROOT/"snpv.re/direct.html",
-                            "direct.mjs":ROOT/"snpv.re/direct.mjs",
-                            "direct.css":ROOT/"snpv.re/direct.css",
-                            "robots.txt":ROOT/"snpv.re/robots.txt"})
+        share_files.update({"viewer.html":ROOT/"services/sharing/index.html",
+                            "share.css":ROOT/"services/sharing/share.css",
+                            "share.js":ROOT/"services/sharing/share.js",
+                            "share-history.js":ROOT/"services/sharing/share-history.js",
+                            "direct.html":ROOT/"services/sharing/direct.html",
+                            "direct.mjs":ROOT/"services/sharing/direct.mjs",
+                            "direct.css":ROOT/"services/sharing/direct.css",
+                            "robots.txt":ROOT/"services/sharing/robots.txt"})
         for n in (".htaccess", "index.php", "api.php", "core.php", "accounts.php", "sync.php", "billing.php", "billing_events.php", "stripe-webhook.php", "admin.php", "manage.php", "provision.php", "operator.php", "enrollment.php", "recovery.php", "identity.php", "sessions.php", "password_reset.php", "registration.php", "trash.php", "mfa.php", "email_identity.php", "links.php", "shared.php", "shared.js", "cloud.js", "cloud.css", "register.php", "register.js", "forgot.php", "forgot.js"):
             share_files["cloud/" + n] = share / "cloud" / n
-        for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2"):
-            share_files[n] = ROOT/"site"/n
+        for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2","fonts/LICENSE.txt"):
+            share_files[n] = ROOT/"branding/web"/n
         archive(out/"snpv.re-English.zip",share_files)
         archive(out/"update.snapvere.com-English.zip",update_files)
-        if assets_dir is not None:
-            build_official(release, assets_dir, tmp / "official", out)
         print(f"Root-ready web packages, published catalog v{catalog['version']}")
 
 
-def build_official(release, assets_dir, staging, out):
-    catalog = release_catalog(release)
-    if tuple(map(int, catalog["version"].split("."))) < (1, 0, 2):
-        raise ValueError("Current unified desktop release required")
-    metadata = {a["name"]: a for a in release["assets"]}
-    shutil.copytree(ROOT / "site", staging)
-    target = staging / "files/current"
-    target.mkdir(parents=True, exist_ok=False)
-    cards, checksums = [], []
-    labels = {
-        "Snapvere-Portable.exe": ("Windows", "Portable app"),
-        "Snapvere-Setup.exe": ("Windows", "Installer"),
-        "Snapvere-Setup.msi": ("Windows", "MSI installer"),
-        "Snapvere-Update.exe": ("Windows", "Update existing NSIS installation"),
-        "Snapvere-Linux-amd64.deb": ("Linux preview", "Debian package"),
-        "Snapvere-Linux-x86_64.AppImage": ("Linux preview", "AppImage"),
-    }
-    for name in package_names_for_version(catalog["version"]):
-        source, info = assets_dir / name, metadata[name]
-        if source.is_symlink() or not source.is_file() or source.stat().st_size != info["size"]:
-            raise ValueError("Missing or incorrect release package: " + name)
-        dest = target / name
-        shutil.copyfile(source, dest)
-        with dest.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if info["digest"] != "sha256:" + digest:
-            raise ValueError("Release integrity check failed: " + name)
-        checksums.append(f"{digest}  {name}")
-        platform, label = labels[name]
-        cards.append(f'<article class="ecosystem-card"><p class="kicker">{platform}</p><h3>{label}</h3><p>{info["size"]/1048576:.1f} MiB</p><a class="btn btn--primary" href="/files/current/{name}" download>Download</a><details><summary>SHA-256 checksum</summary><code>{digest}</code></details></article>')
-    (target / "SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", encoding="ascii")
-    section = (f'<h2>Current release · v{catalog["version"]}</h2><p class="ecosystem-muted">All desktop tools are free. Packages are unsigned unless separately confirmed. Linux packages are previews with limited recording and audio support. Checksums verify file integrity, not publisher identity.</p><div class="ecosystem-release-grid">' + "".join(cards) + '</div><p><a href="/files/current/SHA256SUMS.txt">Download SHA-256 checksums</a></p>')
-    for relative in ("download/index.html", "download/tauri/index.html"):
-        path = staging / relative
-        original = path.read_text(encoding="utf-8")
-        updated, count = re.subn(r"<!-- CURRENT_RELEASE_START -->.*?<!-- CURRENT_RELEASE_END -->", lambda _: section, original, flags=re.S)
-        if count != 1:
-            raise ValueError("Missing or duplicate current release section")
-        path.write_text(updated, encoding="utf-8")
-    archive(out / "snapvere.com-English.zip", {p.relative_to(staging).as_posix():p for p in staging.rglob("*") if p.is_file()})
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)

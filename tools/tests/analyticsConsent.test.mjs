@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-// Lock down the public website's zero-telemetry policy.
+// Lock down the retained sharing surface's zero-telemetry and CSP policy.
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -9,27 +9,24 @@ import test from "node:test";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 
-test("no analytics script or tracking consent button on any website page", () => {
-  assert.equal(existsSync(join(root, "site/analytics.js")), false);
-  for (const path of [
-    "site/index.html", "site/download/index.html",
-    "site/privacy/index.html", "site/license/index.html",
-    "site/download/tauri/index.html",
-  ]) {
-    assert.doesNotMatch(read(path), /analytics\.js|data-consent-open|googletagmanager/i, path);
+test("retired domain-root sources and marketing hosting configuration stay absent", () => {
+  for (const path of ["site", "snpv.re", "netlify.toml"]) {
+    assert.equal(existsSync(join(root, path)), false, path);
   }
 });
 
-test("download and FAQ interaction events are never tracked", () => {
-  for (const path of ["site/app.js", "site/download.js", "site/config.js"]) {
-    assert.doesNotMatch(read(path), /snapvereTrack|gtag\(|gaId|track\(|sendBeacon|dataLayer/i, path);
+test("sharing viewer and direct transfer do not embed analytics or tracking", () => {
+  for (const path of ["index.html", "direct.html", "share.js", "share-history.js", "direct.mjs"]) {
+    assert.doesNotMatch(read("services/sharing/" + path), /analytics\.js|data-consent-open|googletagmanager|snapvereTrack|gtag\(|gaId|sendBeacon|dataLayer/i, path);
   }
 });
 
-test("website CSP disallows third-party networks and scripts", () => {
-  for (const config of [read("site/_headers"), read("netlify.toml")]) {
-    assert.match(config, /connect-src 'self';/);
-    assert.match(config, /script-src 'self' 'sha256-/);
-    assert.doesNotMatch(config, /googletagmanager|google-analytics|unsafe-eval|connect-src \*|script-src \*/i);
+test("PHP and Node sharing CSP prohibit external scripts and unreviewed connections", () => {
+  for (const path of ["deploy/snpv.re/service.php", "services/sharing/server.mjs"]) {
+    const source = read(path);
+    assert.match(source, /default-src 'none'; script-src 'self';/);
+    assert.match(source, /connect-src 'self';/);
+    assert.match(source, /frame-ancestors 'none';/);
+    assert.doesNotMatch(source, /unsafe-eval|connect-src \*|script-src \*/i);
   }
 });

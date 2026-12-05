@@ -2,14 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LANGUAGES } from "../src/lib/i18n.ts";
-import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule } from "../src/lib/captureSchedule.ts";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy } from "../src/lib/captureSchedule.ts";
 
 test("single and delayed captures invoke the real capture callback once", async () => {
-  for (const mode of ["single", "delayed"]) {
+  for (const mode of ["single", "delayed", "delayed5"]) {
     const events = [];
     await runCaptureSchedule(mode, async () => { events.push("capture"); return 1; },
       shot => events.push("saved:" + shot), async ms => events.push(ms));
-    assert.deepEqual(events, mode === "single" ? ["capture","saved:1"] : [3000,"capture","saved:1"]);
+    assert.deepEqual(events, mode === "single" ? ["capture","saved:1"] : [mode === "delayed5" ? 5000 : 3000,"capture","saved:1"]);
   }
 });
 
@@ -45,6 +45,8 @@ test("invalid schedule fails before capture and all active locales have copy", a
     assert.ok(Object.values(copy).every(value => typeof value === "string" && value.trim()));
     assert.match(copy.delayed, /3/);
     assert.match(copy.burst, /3/);
+    assert.match(copy.delayed5, /5/);
+    assert.ok(Object.values(quickCaptureCopy(code)).every(value => value.trim()));
   }
 });
 
@@ -84,4 +86,13 @@ test("display map pointer conversion handles letterboxing, negative origins and 
   assert.equal(desktopPointer(bounds, viewport, {x: Infinity, y: 0}), null);
   const narrow = {x: 20, y: 10, width: 100, height: 192};
   assert.deepEqual(desktopPointer(bounds, narrow, {x: 70, y: 106}), {x: -100, y: 600});
+});
+
+test("full-screen format override does not replace persisted defaults", () => {
+  for (const format of ["png", "jpg", "webp"]) {
+    assert.equal(resolveQuickCaptureFormat("default", format), format);
+    assert.equal(resolveQuickCaptureFormat(format, "png"), format);
+  }
+  assert.equal(isQuickCaptureFormat("constructor"), false);
+  assert.throws(() => resolveQuickCaptureFormat("bmp", "png"), /Invalid capture format/);
 });

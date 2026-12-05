@@ -8,14 +8,17 @@ on:
       - main
     paths:
       - 'tools/capture_ui.py'
+      - 'tools/measure_brand_references.py'
+      - 'tools/test_measure_brand_references.py'
+      - 'apps/desktop/src-tauri/**'
+      - 'tools/compare_ui_references.py'
+      - 'tools/test_compare_ui_references.py'
+      - 'tools/check_brand_references.py'
+      - 'branding/**'
       - '.github/workflows/screenshots.yml'
       - 'apps/desktop/src/**'
-      - 'site/**/*.html'
-      - 'site/styles.css'
-      - 'site/favicon.svg'
-      - 'site/config.js'
       - 'deploy/**'
-      - 'snpv.re/**'
+      - 'services/sharing/**'
       - 'tools/test_web_responsive.py'
   workflow_dispatch:
 # Only the newest commit needs screenshot previews. Rapid UI changes must not
@@ -49,6 +52,9 @@ jobs:
           cd ../..
           python -m pip install "playwright>=1.55,<2" "Pillow>=10,<13"
           python -m playwright install --with-deps chromium
+      - name: Allocate isolated screenshot directory
+        shell: bash
+        run: echo "SNAPVERE_PREVIEW_OUTPUT=$RUNNER_TEMP/snapvere-ui-previews" >> "$GITHUB_ENV"
       - name: Generate isolated preview catalog signing key
         shell: bash
         run: |
@@ -57,14 +63,13 @@ jobs:
           openssl pkey -in "$key" -pubout -outform DER -out "$RUNNER_TEMP/snapvere-preview-catalog.der"
           echo "SNAPVERE_PREVIEW_PRIVATE_KEY=$key" >> "$GITHUB_ENV"
           echo "VITE_SNAPVERE_UPDATE_PUBLIC_KEY=$(python -c 'import sys; print(open(sys.argv[1],"rb").read()[-32:].hex())' "$RUNNER_TEMP/snapvere-preview-catalog.der")" >> "$GITHUB_ENV"
-      - name: Serve real frontend and website
+      - name: Serve real desktop frontend
         shell: bash
         run: |
           (cd apps/desktop && npm run dev -- --host 127.0.0.1 > /tmp/snapvere-vite.log 2>&1 &)
-          (cd site && python -m http.server 4173 --bind 127.0.0.1 > /tmp/snapvere-site.log 2>&1 &)
           python - <<'PY'
           import time, urllib.request
-          for url in ['http://127.0.0.1:1420/', 'http://127.0.0.1:4173/']:
+          for url in ['http://127.0.0.1:1420/']:
               for attempt in range(40):
                   try:
                       urllib.request.urlopen(url, timeout=2).read(200)
@@ -75,20 +80,14 @@ jobs:
           PY
       - name: Test strict screenshot reference comparator
         run: python -m unittest discover -s tools -p test_compare_ui_references.py
+      - name: Measure exact RGB samples from all eleven original references
+        run: |
+          python -m unittest discover -s tools -p test_measure_brand_references.py
+          python tools/measure_brand_references.py --out docs/visual-audit/reference-measurements.json
       - name: Screenshot rendered screens
         run: python tools/capture_ui.py
       - name: Inventory real React previews and explicitly report native Windows coverage gaps
-        run: python tools/compare_ui_references.py --inventory --actual-dir docs/screenshots --report-dir docs/visual-audit
-      - name: Measure exact visual differences from the deployed Snapvere website
-        continue-on-error: true
-        run: python tools/compare_live_site.py
-      - name: Upload live-site visual comparison evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Snapvere-Live-Site-Comparison
-          path: docs/visual-audit/
-          if-no-files-found: warn
+        run: python tools/compare_ui_references.py --inventory --actual-dir "$SNAPVERE_PREVIEW_OUTPUT" --report-dir docs/visual-audit
       - name: Check responsive public web templates
         run: python tools/test_web_responsive.py
       - name: Upload responsive evidence
@@ -98,10 +97,20 @@ jobs:
           name: Snapvere-Web-Responsive-Audit
           path: docs/web-visual-audit/
           if-no-files-found: warn
+      - name: Upload reference measurements and preview coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-Reference-Measurements
+          path: |
+            docs/visual-audit/reference-measurements.json
+            docs/visual-audit/ui-reference-report.json
+          if-no-files-found: warn
       - name: Upload screenshot previews
         uses: actions/upload-artifact@v4
         with:
           name: Snapvere-UI-Screenshots
           path: |
-            docs/screenshots/*.png
-            site/screenshots/*.png
+            ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/*.png
+            ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/home-wide-geometry.json
+          if-no-files-found: error

@@ -57,7 +57,7 @@ import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { allDisplaysCopy } from "../lib/allDisplaysCopy";
-import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, type CaptureSchedule } from "../lib/captureSchedule";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy, QUICK_IMAGE_FORMATS, type QuickCaptureFormat, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -69,6 +69,7 @@ import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import BatchMetadataActions from "../components/home/BatchMetadataActions";
+import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
@@ -90,6 +91,7 @@ export default function Home() {
   const clipboardText = clipboardImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
+  const batchWorkspaceCopy = profileBatchWorkspaceCopy(language);
   const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
@@ -100,7 +102,7 @@ export default function Home() {
   const accountDialog = useRef<HTMLDialogElement>(null);
   const openCloud = (mode: CloudWorkspaceMode) => {
     // Reopen the current surface during an in-flight operation; switching
-    // away from Cloud Library must not unmount an active native copy session.
+    // away from Backup & sync must not unmount an active native copy session.
     if (!cloudOperationRunning) setCloudMode(mode);
     setCloudVisited(true);
     setCloudOpen(true);
@@ -130,6 +132,7 @@ export default function Home() {
     setRecentSaved(previous => latestRegisteredMedia(previous, shot));
   }, []);
   const [proBatchMode, setProBatchMode] = useState(false);
+  const [dedicatedBatchWorkspace, setDedicatedBatchWorkspace] = useState(false);
   const [proSelected, setProSelected] = useState<Set<string>>(() => new Set());
   const [proExportBusy, setProExportBusy] = useState(false);
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
@@ -153,6 +156,54 @@ export default function Home() {
   const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
   const [captureSchedule, setCaptureSchedule] = useState<CaptureSchedule>("single");
   const scheduleText = captureScheduleCopy(language);
+  const quickText = quickCaptureCopy(language);
+  const [quickFormat, setQuickFormat] = useState<QuickCaptureFormat>("default");
+  const [screenshotCursor, setScreenshotCursor] = useState<boolean | null>(null);
+  const [cursorSaving, setCursorSaving] = useState(false);
+  const cursorSaveLock = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void ipc.getScreenshotCursor().then(value => {
+      if (active) setScreenshotCursor(typeof value === "boolean" ? value : null);
+    }).catch(() => { if (active) setScreenshotCursor(null); });
+    return () => { active = false; };
+  }, []);
+  const changeScreenshotCursor = async (enabled: boolean) => {
+    if (cursorSaveLock.current || screenshotCursor === null || captureBusy) return;
+    cursorSaveLock.current = true;
+    setCursorSaving(true);
+    try {
+      await ipc.setScreenshotCursor(enabled);
+      setScreenshotCursor(enabled);
+    } catch {
+      setToast(t("Could not save setting:"));
+    } finally {
+      cursorSaveLock.current = false;
+      setCursorSaving(false);
+    }
+  };
+  const [captureDestination, setCaptureDestination] = useState<string | null>(null);
+  const destinationRequest = useRef(0);
+  const refreshCaptureDestination = useCallback(async () => {
+    const request = ++destinationRequest.current;
+    try {
+      const destination = await ipc.getCaptureDestination();
+      if (request === destinationRequest.current) {
+        setCaptureDestination(typeof destination === "string" && destination.trim() ? destination : null);
+      }
+    } catch {
+      if (request === destinationRequest.current) setCaptureDestination(null);
+    }
+  }, []);
+  useEffect(() => {
+    const refresh = () => { void refreshCaptureDestination(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      destinationRequest.current += 1;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshCaptureDestination]);
   const windowText = windowCaptureCopy(language);
   const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
   const [desktopDraft, setDesktopDraft] = useState<RegionDraft | null>(null);
@@ -619,7 +670,8 @@ export default function Home() {
       await win.hide();
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
-      const { format, quality } = await readCapturePreferences();
+      const { format: persistedFormat, quality } = await readCapturePreferences();
+      const format = resolveQuickCaptureFormat(quickFormat, persistedFormat);
       await runCaptureSchedule(mode,
         () => ipc.captureFullscreen(format, quality, snapshot, monitorId, allMonitorIds),
         shot => { saved++; noteSaved(shot); });
@@ -785,7 +837,7 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "about" = "capture") => {
+  const openSettings = async (tab: "capture" | "recording" | "profiles" | "save" | "about" = "capture") => {
     try {
       const existing = await WebviewWindow.getByLabel("settings");
       if (existing) {
@@ -797,8 +849,8 @@ export default function Home() {
       const settingsWindow = new WebviewWindow("settings", {
         url: `index.html#settings?tab=${tab}`,
         title: `Snapvere — ${t("Settings")}`,
-        width: 860,
-        height: 660,
+        width: tab === "profiles" ? 1280 : 860,
+        height: tab === "profiles" ? 850 : 660,
         center: true,
       });
       // WebView2 creation errors are asynchronous; never leave a rejected
@@ -829,6 +881,7 @@ export default function Home() {
   const [accountTitle, signInTitle] = cloudAccountTitles(language);
   const registerTitle = cloudRegistrationTitle(language);
   const dialogTitle = cloudConnected ? cloudCenterTitle(language) : cloudMode === "register" ? registerTitle : cloudMode === "recovery" ? cloudPasswordRecoveryTitle(language) : cloudMode === "legacy" ? cloudAccountRecoveryTitle(language) : cloudMode === "legacy-login" ? cloudLegacyLoginTitle(language) : cloudMode === "mfa" || cloudMode === "reset-mfa" ? cloudMfaTitle(language) : cloudMode === "verify" ? cloudVerifyTitle(language) : cloudMode === "reset" ? cloudResetTitle(language) : cloudMode === "legacy-reset" ? cloudLegacyResetTitle(language) : signInTitle;
+  const accountEntry = !cloudConnected && (cloudMode === "login" || cloudMode === "register");
   const accountHeader = STUDIO_ENABLED ? (
     <div className="snapvere-home-account">
       {cloudConnected ? (
@@ -847,7 +900,7 @@ export default function Home() {
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
-        className="snapvere-account-dialog" aria-labelledby="snapvere-account-title"
+        className="snapvere-account-dialog" data-auth-entry={accountEntry} aria-label={dialogTitle}
         onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
         onKeyDown={event => {
           if (event.key !== "Tab") return;
@@ -862,8 +915,8 @@ export default function Home() {
           }
         }}>
         <header className="snapvere-account-dialog-header">
-          <BrandMark className="snapvere-app-logo" />
-          <h2 id="snapvere-account-title">{dialogTitle}</h2>
+          <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>
+          {!accountEntry && <h2>{dialogTitle}</h2>}
           <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
             aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
         </header>
@@ -878,17 +931,17 @@ export default function Home() {
         <nav className="snapvere-home-nav" aria-label={t("Library")}>
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
-              aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => setWorkspace(id)}>
+              aria-current={workspace === id && !(id === "library" && dedicatedBatchWorkspace && proBatchMode) ? "page" : undefined} aria-label={label} title={label}
+              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
           {STUDIO_ENABLED && <>
             <div className="snapvere-home-nav-divider" />
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
-              onClick={() => void openSettings("recording")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools}
-              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
+              onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-current={workspace === "library" && proBatchMode && dedicatedBatchWorkspace ? "page" : undefined} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
+              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
           {linuxQuarantine && (
@@ -930,6 +983,11 @@ export default function Home() {
         <main className="snapvere-home-content" ref={workspaceContent}>
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
+        <div className="snapvere-capture-intro">
+          <p className="snapvere-section-eyebrow">{t("Capture")}</p>
+          <h2>{quickText.start}</h2>
+          <p>{quickText.intro}</p>
+        </div>
         <div role="group" aria-label={t("Capture actions")} className="snapvere-workspace-actions">
           <button
             type="button"
@@ -974,19 +1032,53 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label htmlFor="fullscreen-capture-mode" className="text-xs text-muted">{scheduleText.label}</label>
-          <select id="fullscreen-capture-mode" value={captureSchedule} disabled={captureBusy || captureMonitors.length > 0}
-            onChange={event => {
-              if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value);
-            }}
-            className="snapvere-btn-secondary rounded-lg px-3 py-1.5 text-sm disabled:opacity-50">
-            <option value="single">{scheduleText.single}</option>
-            <option value="delayed">{scheduleText.delayed}</option>
-            <option value="burst">{scheduleText.burst}</option>
-          </select>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <details className="snapvere-quick-options" onToggle={event => { if (event.currentTarget.open) void refreshCaptureDestination(); }}>
+          <summary>{quickText.title}</summary>
+          <div className="snapvere-quick-options-grid">
+            <label>
+              <span>{quickText.format}</span>
+              <select aria-label={quickText.format} value={quickFormat}
+                disabled={captureBusy || captureMonitors.length > 0}
+                onChange={event => { if (isQuickCaptureFormat(event.target.value)) setQuickFormat(event.target.value); }}>
+                <option value="default">{quickText.defaultFormat}</option>
+                {QUICK_IMAGE_FORMATS.map(({value, label}) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <div className="snapvere-quick-destination">
+              <span>{quickText.location}</span>
+              <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+                aria-label={quickText.location} title={captureDestination ?? quickText.location}
+                onClick={() => void openSettings("save")}>
+                <FolderOpen size={18} aria-hidden="true" />
+                <span className="snapvere-quick-destination-path" dir="auto">{captureDestination ?? quickText.location}</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="snapvere-quick-cursor">
+              <label className="snapvere-quick-cursor-toggle">
+                <span>{quickText.screenshotCursor}</span>
+                <input type="checkbox" role="switch" aria-label={quickText.screenshotCursor}
+                  checked={screenshotCursor === true} disabled={screenshotCursor === null || cursorSaving || captureBusy}
+                  onChange={event => void changeScreenshotCursor(event.target.checked)} />
+              </label>
+              <small>{quickText.cursorScope}</small>
+              <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+                onClick={() => void openSettings("recording")}>{quickText.cursor}</button>
+            </div>
+            <label>
+              <span>{quickText.countdown}</span>
+              <select id="fullscreen-capture-mode" aria-label={scheduleText.label} value={captureSchedule}
+                disabled={captureBusy || captureMonitors.length > 0}
+                onChange={event => { if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value); }}>
+                <option value="single">{scheduleText.single}</option>
+                <option value="delayed">{scheduleText.delayed}</option>
+                <option value="delayed5">{scheduleText.delayed5}</option>
+                <option value="burst">{scheduleText.burst}</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <div className="snapvere-window-capture-actions mt-2 flex flex-wrap items-center gap-2">
           <button type="button" disabled={captureBusy} onClick={() => void chooseCaptureWindow()}
             className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.selected}</button>
           <button type="button" disabled={captureBusy} onClick={() => void captureSelectedWindow(null)}
@@ -1059,8 +1151,8 @@ export default function Home() {
           <ProSavedWorkspace expanded={workspace === "smart"} language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
             unavailable={collectionsError}
             saveDisabled={filter.startsWith("collection:")}
-            onSave={async name => {
-              const selection = activeSelection.snapshot();
+            onSave={async (name, rule) => {
+              const selection = rule === undefined ? activeSelection.snapshot() : { query: "", filter: rule };
               if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
               setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
             }}
@@ -1081,7 +1173,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
 
-      <div className="snapvere-home-gallery" hidden={workspace !== "studio" && workspace !== "library"}>
+      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={workspace !== "studio" && workspace !== "library"}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -1143,6 +1235,12 @@ export default function Home() {
             ))}
           </div>
           <div className="snapvere-gallery-actions">
+            {!(workspace === "library" && proBatchMode && dedicatedBatchWorkspace) && <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
+            </button>}
             <select value={order} aria-label={galleryText.sort} title={galleryText.sort}
               disabled={proExportBusy} className="snapvere-btn-secondary max-w-full rounded-full px-3 py-2 text-sm"
               onChange={event => { if (isGalleryOrder(event.target.value)) changeOrder(event.target.value); }}>
@@ -1164,7 +1262,7 @@ export default function Home() {
             </div>
             {STUDIO_ENABLED && (
               <button type="button"
-                onClick={() => { if (!proExportLock.current) { setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
+                onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(false); setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
                 disabled={proExportBusy}
                 aria-pressed={proBatchMode}
                 className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm"
@@ -1183,7 +1281,7 @@ export default function Home() {
             >
               <RefreshCw size={16} aria-hidden="true" />
             </button>
-            <button
+            {!(workspace === "library" && proBatchMode && dedicatedBatchWorkspace) && <button
               type="button"
               onClick={() => void openCaptureFolder()}
               aria-label={t("Open capture folder")}
@@ -1192,7 +1290,7 @@ export default function Home() {
             >
               <FolderOpen size={16} aria-hidden="true" />
               <span>{t("Open capture folder")}</span>
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => void importFromClipboard()}
@@ -1204,18 +1302,12 @@ export default function Home() {
               <ClipboardPaste size={16} aria-hidden="true" />
               <span>{clipboardText.action}</span>
             </button>
-            <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
-              aria-label={importText.action} title={importText.action}
-              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
-              <FolderOpen size={16} aria-hidden="true" />
-              <span>{importText.action}</span>
-            </button>
             <span role="status" className="text-xs text-muted">{dropBusy ? dragText.importing : dragText.drop}</span>
           </div>
         </div>
       </section>
 
-      {STUDIO_ENABLED && proInsights && !proBatchMode && (
+      {STUDIO_ENABLED && proInsights && visible.length > 0 && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
           <span>{proText.insightsImages}: <strong>{proInsights.images}</strong></span>
@@ -1225,12 +1317,35 @@ export default function Home() {
         </section>
       )}
       {STUDIO_ENABLED && proBatchMode && proBatchSummary && (
-        <div className="mx-5 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-elevated/85 px-4 py-3 text-sm">
-          <div className="basis-full flex flex-wrap items-center gap-x-4 gap-y-1" aria-live="polite">
-            <span className="font-medium">{proText.count(proSelected.size)}</span>
-            <span className="text-muted">{proText.loadedSelectionSize}: {formatMediaSize(proBatchSummary.sizeBytes, language)}</span>
-            {proBatchSummary.hidden > 0 && <span>{proText.hiddenSelection}: {proBatchSummary.hidden}</span>}
-          </div>
+        <section className="snapvere-batch-workspace mx-5 mb-3" data-compact-library={workspace === "library" && !dedicatedBatchWorkspace} data-dedicated-batch={workspace === "library" && dedicatedBatchWorkspace} aria-label={proText.batchTools}>
+          <h2>{proText.batchTools}</h2>
+          {dedicatedBatchWorkspace && workspace === "library" && <p className="snapvere-batch-intro">{batchWorkspaceCopy.intro}</p>}
+          <div className="snapvere-batch-columns">
+          <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.scope}>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">1. </span>}{batchWorkspaceCopy.scope}</h3>
+            {dedicatedBatchWorkspace && workspace === "library" && <div className="snapvere-batch-import-actions">
+              <button type="button" onClick={() => void importFromFile()} disabled={captureBusy || dropBusy}
+              aria-label={importText.action} title={importText.action}
+              className="snapvere-btn-secondary snapvere-library-import inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50">
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{importText.action}</span>
+            </button>
+              <button
+              type="button"
+              onClick={() => void openCaptureFolder()}
+              aria-label={t("Open capture folder")}
+              title={t("Open capture folder")}
+              className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm"
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              <span>{t("Open capture folder")}</span>
+            </button>
+            </div>}
+            {visible.length === 0 && !loading && !galleryError && <div className="snapvere-batch-empty">
+              <FolderOpen size={42} aria-hidden="true" />
+              <strong>{batchWorkspaceCopy.empty}</strong><p>{batchWorkspaceCopy.emptyHint}</p>
+            </div>}
+            <div className="snapvere-batch-controls">
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || visible.length === 0}
             onClick={() => setProSelected(current => selectProBatch(current, visible, "all"))}>{proText.selectLoaded}</button>
@@ -1272,6 +1387,11 @@ export default function Home() {
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
+            </div>
+          </section>
+          <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.actions}>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">2. </span>}{batchWorkspaceCopy.actions}</h3>
+            <div className="snapvere-batch-controls">
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
             onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
@@ -1321,6 +1441,15 @@ export default function Home() {
                 }}>{proText.removeIncompatible}</button>
             </div>
           )}
+            </div>
+          </section>
+          <section className="snapvere-batch-panel snapvere-batch-summary" aria-label={batchWorkspaceCopy.summary}>
+            <h3>{dedicatedBatchWorkspace && workspace === "library" && <span aria-hidden="true">3. </span>}{batchWorkspaceCopy.summary}</h3>
+            <div className="snapvere-batch-count" aria-live="polite">
+              <strong>{proText.count(proSelected.size)}</strong>
+              <span className="text-muted">{proText.loadedSelectionSize}: {formatMediaSize(proBatchSummary.sizeBytes, language)}</span>
+              {proBatchSummary.hidden > 0 && <span>{proText.hiddenSelection}: {proBatchSummary.hidden}</span>}
+            </div>
           {proExportReport && (
             <details className="basis-full rounded-lg border border-border px-3 py-2">
               <summary className="cursor-pointer">
@@ -1343,7 +1472,9 @@ export default function Home() {
             onClick={() => void exportProSelection()}>
             {proExportBusy ? proText.exporting : proText.export}
           </button>
-        </div>
+          </section>
+          </div>
+        </section>
       )}
       {/* Keep older results visible after a failed refresh, but clearly label
           them as stale and provide an explicit retry action. */}
@@ -1360,7 +1491,14 @@ export default function Home() {
         </div>
       )}
       {/* galerija */}
-      <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5">
+      <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5" data-batch-empty={workspace === "library" && dedicatedBatchWorkspace && proBatchMode && !loading && !galleryError && visible.length === 0 && !hasMore && !hiddenRecent}>
+        <div className="snapvere-recent-heading">
+          <h2>{quickText.recent}</h2>
+          <button type="button" className="snapvere-btn-secondary" disabled={proExportBusy}
+            onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(false); setWorkspace("library"); } }}>
+            {quickText.library}<ArrowUpRight size={17} aria-hidden="true" />
+          </button>
+        </div>
         {hiddenRecent && (
           <section className="snapvere-recent-media" aria-label={galleryText.recentSaved}>
             <div className="min-w-0 flex-1">
@@ -1388,7 +1526,8 @@ export default function Home() {
             </div>
           </div>
         ) : visible.length === 0 ? (
-          <EmptyGallery onCapture={captureRegion} hasQuery={!!query.trim() || filter !== "all"} />
+          <EmptyGallery onCapture={captureRegion} onRecord={recordArea} onFull={() => void captureFull()}
+            hasQuery={!!query.trim() || filter !== "all"} disabled={captureBusy} />
         ) : (
           <div className={layout === "grid" ? "snapvere-manager-grid" : "snapvere-manager-list"}>
             {visible.map((s) => (

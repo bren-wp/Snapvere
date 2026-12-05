@@ -103,13 +103,13 @@ export function auditSymbols(sources) {
 }
 
 function main(){
-  const files=execFileSync("git",["ls-files","-z","--","apps/desktop/src","snpv.re/direct.mjs"],{cwd:root,encoding:"utf8"})
+  const files=execFileSync("git",["ls-files","-z","--","apps/desktop/src","services/sharing/direct.mjs"],{cwd:root,encoding:"utf8"})
     .split("\0").filter(file=>/\.(tsx?|jsx?|mjs)$/.test(file)&&!file.endsWith(".d.ts"));
   const sources=new Map(files.map(file=>[file,fs.readFileSync(path.join(root,file),"utf8")]));
   const result=auditSymbols(sources);
   if(!result.modules||!result.ipcWrapperCount)throw new Error("Missing production audit inputs");
   const revision=execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim();
-  execFileSync("git",["diff","--quiet",revision,"--","apps/desktop/src","snpv.re/direct.mjs"],{cwd:root});
+  execFileSync("git",["diff","--quiet",revision,"--","apps/desktop/src","services/sharing/direct.mjs"],{cwd:root});
   process.stdout.write(JSON.stringify({revision,...result},null,2)+"\n");
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main();

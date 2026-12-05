@@ -1,0 +1,47 @@
+# Visual acceptance
+
+Status: reference ingestion is not visual acceptance. No RGB parity or native capture claim follows from merely importing the references.
+
+For every approved reference, record the reference ID, original dimensions, state, locale, platform, DPI, fixture content, implementation, actual screenshot, differing pixel count and RGB metrics. Produce reference/actual/diff/overlay/report artifacts. Compare like-for-like under deterministic platform-specific rendering. Target zero unapproved differences; dynamic masks must be narrowly documented and cannot conceal app deviations.
+
+Test the original 1586 × 992 reference dimensions and 1280 × 720, 1366 × 768, 1920 × 1080, 2560 × 1440 at supported 100%, 125%, 150% and 200% DPI. For dimensions or platforms without owner reference images, use responsive acceptance tests and explicitly approved platform-specific baselines, not fabricated owner references.
+
+Check layout, sizes, typography, colors, gradients, icon geometry, state-specific controls, empty states, hover/focus/disabled states, clipping, overlap and long translations. Reference images remain immutable unless the owner explicitly approves an update. Actual installed-application English screenshots are required for marketing.
+
+Do not mark an unimplemented, untested or non-comparable screen accepted. Existing CI must preserve reference integrity and eventually require actual native visual regression evidence before stable release.
+
+## Classified reference variants
+
+All eleven original images have been visually inspected and classified in the manifest. Reference 03 (Capture with Quick options) and reference 11 (combined Capture and Library) are distinct approved source layouts, not interchangeable screenshots of a single state. Reference 05 includes a separately decorated Settings window and a visible background Home window; reference 10 contains a modal over the combined layout. Native composition, DPI and deterministic fixture state must be recorded before pixel comparison. Reference 06 and other example values are illustrative fixtures, never live statistics.
+
+No approved screenshot for the standalone Image Studio, Video Studio, or instant annotation toolbar is included in this set. Those layouts are proposals until separately approved. The legacy light-host browser checks now assert dark rendering, rather than treating light application screenshots as approved baselines.
+
+## Official reference comparison
+
+Place genuine captures of the comparable native UI states in a separate directory, named `reference-01.png` through `reference-11.png`. Record capture environment and commit independently. Run:
+
+```sh
+python tools/compare_ui_references.py --official --actual-dir /path/to/native-captures --report-dir /path/to/visual-audit
+```
+
+This mode verifies the preserved original files before comparing, reports missing captures explicitly, rejects dimensions that differ, produces RGB difference images, and requires exact equality for every one of the eleven images. It does not certify native capture provenance, functional acceptance or unreferenced screens. Do not copy the baseline into the actual directory or treat a green browser-preview inventory as this acceptance.
+
+## Measured reference colors and fresh preview evidence
+
+`python tools/measure_brand_references.py --out artifacts/reference-measurements.json` verifies all 11 original images and measures exact RGB distributions, medians, means and extrema. It also samples explicitly selected unscaled surface rectangles in references 03 and 11. These are composited raster measurements, not inferred CSS design tokens or a native acceptance certificate. The visual CI publishes these measurements separately and captures into a new runner-local directory so tracked historical PNGs cannot count as new screenshots.
+
+## Reference 01 profile geometry
+
+The reference shows vertically stacked profile cards in a wider left panel and a narrower details panel. Standalone profile preview now follows that ordering and exposes actual preset format, frame rate and input states. All eight real presets and six existing private slots are retained rather than manufacturing the three named example profiles. Browser regression verifies the stack, panel ordering, card height, metadata and overflow. Native Home navigation, named profile creation/destination/default workflow and exact RGB comparison remain open; the Settings-authorized standalone window is not the reference Home window.
+
+## Reference 02 dedicated batch layout
+
+The dedicated Batch workspace now precedes the Library toolbar, uses a single active navigation entry, moves the existing import and open-folder commands into the first panel above the empty state, and uses three measured-proportion panels at wide viewports. Search, filters and other Library actions remain reachable below. The duplicate capture empty state is suppressed only after an empty successful load with no more pages or hidden recent item. The compact Library selection state is unaffected. Browser checks cover panel geometry, navigation state and command placement. The reference's ordered action queue, rename/convert controls and exact native raster match remain unimplemented; no fake queue or batch execution controls are displayed.
+
+## Reference 03 expanded Capture composition
+
+Expanded Quick options now reveals the capture introduction and places a bordered Recent captures area before the full Library controls, with a working View library command. Its four-column layout preserves the existing session-only full-screen format/schedule controls and settings links. The closed composition remains reference 11. No fictitious save path or screenshot cursor switch was introduced; actual screenshot cursor support and native reference geometry/RGB acceptance remain open. The browser test checks panel order, navigation and four-column overflow, not exact pixel equality.
+
+Reference 03 destination follow-up: Home reads the effective native gallery path through an origin-checked, read-only command using the same directory resolver as capture persistence. Settings remains the only editor of the saved destination. Focus and Quick options opening refresh the displayed path; failed reads clear the previous path rather than inventing a default. Browser fixtures cover refresh and error presentation, not physical filesystem acceptance. Screenshot cursor inclusion still requires native implementation; the existing recording cursor settings link remains accurately labeled.
+
+Reference 03 screenshot cursor: Windows monitor screenshots now optionally composite the real OS cursor using the existing recording cursor decoder with RGBA-aware blending. The persisted screenshotCursor preference defaults off, is isolated from recording and is writable only by Home through a typed boolean command. Region captures composite before opening the frozen overlay; fullscreen, selected monitors, combined desktop region and tray capture use the same setting. Linux and individual window screenshots do not yet support this integration; the UI labels the supported scope. Hidden or undecodable cursors are not fabricated; physical Windows cursor shape, DPI, backend exclusion, and multi-monitor timing require native acceptance. Added native blend tests and mocked UI preference checks; exact reference acceptance remains open.

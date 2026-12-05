@@ -61,7 +61,7 @@ jobs:
       - name: Verify unified and historical release inventories
         run: python tools/test_release_inventory.py
       - name: Test private sharing service
-        run: node --test snpv.re/server.test.mjs snpv.re/direct.test.mjs
+        run: node --test services/sharing/server.test.mjs services/sharing/direct.test.mjs
       - name: Verify update website and all edition download routes
         run: python tools/test_update_site.py
       - name: Verify differential update reconstruction and rejection of corrupted patches
@@ -145,10 +145,6 @@ jobs:
         run: python tools/check_tailwind4.py
       - name: Fail on unsafe dynamic HTML/code execution in public JavaScript
         run: python tools/check_frontend_security.py
-      - name: Verify least-privilege public website CSP and inline script hashes
-        run: python tools/check_site_csp.py
-      - name: Verify first-party downloads, HTML links and checksums
-        run: python tools/check_website.py
       - name: Verify installer EULA and block public GitHub links
         run: python tools/check_public_distribution.py
       - name: Verify all frontend IPC commands are registered by Rust
@@ -199,13 +195,13 @@ jobs:
         run: python tools/check_desktop_only.py
       - name: Check capture overlay pipeline and legacy brand references
         run: python tools/check_capture_pipeline.py
-      - name: Parse site and app config
+      - name: Parse sharing scripts and app config
         run: |
-          node --check site/app.js
-          node --check site/download.js
-          node --check site/config.js
+          node --check services/sharing/share.js
+          node --check services/sharing/direct.mjs
+          node --check services/sharing/server.mjs
           python -m json.tool apps/desktop/src-tauri/tauri.conf.json > /dev/null
-      - name: Regression-test downloads, analytics consent and edition isolation
+      - name: Regression-test sharing privacy, link lifecycle and recovery
         run: node --test tools/tests/*.test.mjs
       - name: Verify public surfaces are Snapvere branded
         shell: bash

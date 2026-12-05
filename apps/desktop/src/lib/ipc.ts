@@ -67,6 +67,9 @@ export const ipc = {
     invoke<void>("set_app_language", { language }),
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
+  getCaptureDestination: () => invoke<string>("get_capture_destination"),
+  getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),
+  setScreenshotCursor: (enabled: boolean) => invoke<void>("set_screenshot_cursor", { enabled }),
   getOverlayRecordingPreferences: () =>
     invoke<{ recordMic: boolean; recordSystemAudio: boolean; recordFormat: "mp4" | "gif" }>(
       "get_overlay_recording_preferences",
@@ -216,7 +219,6 @@ export const ipc = {
   beginCloudCopyDownload: (session:string,id:string,format:string,size:number,sha256:string) => invoke<string|null>("begin_cloud_copy_download", {session,id,format,size,sha256}),
   revokeCloudCopyAuthority: () => invoke<void>("revoke_cloud_copy_authority"),
   stopCloudCopySession: (session:string) => invoke<void>("stop_cloud_copy_session", {session}),
-  beginCloudDownload: (id:string, format:string, size:number, sha256:string) => invoke<string|null>("begin_cloud_download", {id,format,size,sha256}),
   writeCloudDownload: (token:string, offset:number, block:string) => invoke<void>("write_cloud_download", {token,offset,block}),
   finishCloudDownload: (token:string) => invoke<void>("finish_cloud_download", {token}),
   abortCloudDownload: (token:string) => invoke<void>("abort_cloud_download", {token}),
@@ -231,6 +233,9 @@ export const ipc = {
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
   trimGalleryGif: (id: string, startCs: number, endCs: number, operationId: string) =>
     invoke<boolean>("trim_gallery_gif", { id, startCs, endCs, operationId }),
+  storeVideoReview: (id: string, review: { duration: number; start: number; end: number }) =>
+    invoke<void>("store_video_review", { id, review }),
+  loadVideoReview: (id: string) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),

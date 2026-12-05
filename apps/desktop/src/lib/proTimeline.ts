@@ -25,3 +25,47 @@ export function reviewLoopTarget(
   if (!enabled || !validReviewRange(range, duration) || !Number.isFinite(time)) return null;
   return time < range.start || time >= range.end ? range.start : null;
 }
+
+
+/** Registered-media metadata binding, not a cryptographic content fingerprint.
+ * Only review instructions are persisted; no source path, bytes or stream token. */
+type ReviewSource = {id:string; sizeBytes:number; createdAt:number; width:number; height:number; format:string};
+function reviewIdentity(source: ReviewSource) {
+  const {id,sizeBytes,createdAt,width,height,format}=source;
+  if (!id || id.length>128 || !/^[a-zA-Z0-9_-]+$/.test(id) || format !== "mp4" ||
+      ![sizeBytes,createdAt,width,height].every(Number.isSafeInteger) ||
+      sizeBytes<=0 || createdAt<0 || width<=0 || height<=0) throw new Error("Invalid video source");
+  return {id,sizeBytes,createdAt,width,height,format};
+}
+function reviewKey(source: ReviewSource): string {
+  return "snapvere.video-review.v1."+reviewIdentity(source).id;
+}
+
+/** Explicit save only: never replace an existing saved range when preview
+ * is opened, cleared, retried or a different media item is selected. */
+export function saveVideoReview(source: ReviewSource, duration:number, range:ReviewRange,
+    store?:Pick<Storage,"setItem">): void {
+  const identity=reviewIdentity(source);
+  if (!validReviewRange(range,duration)) throw new Error("Invalid video review range");
+  const raw=JSON.stringify({version:1,source:identity,duration,range:{start:range.start,end:range.end}});
+  (store ?? localStorage).setItem(reviewKey(source),raw);
+}
+
+/** Refuse stale metadata, changed duration, oversized or malformed records. */
+export function loadVideoReview(source: ReviewSource,duration:number,
+    store?:Pick<Storage,"getItem">): ReviewRange|null {
+  const identity=reviewIdentity(source);
+  if (!Number.isFinite(duration) || duration<MIN_REVIEW_SECONDS) throw new Error("Invalid video duration");
+  const raw=(store ?? localStorage).getItem(reviewKey(source));
+  if (raw===null) return null;
+  if (raw.length>2048) throw new Error("Invalid saved video review");
+  const record=JSON.parse(raw);
+  if (!record || record.version!==1 || Object.keys(record).sort().join(",")!=="duration,range,source,version" ||
+      !record.source || Object.keys(record.source).sort().join(",")!=="createdAt,format,height,id,sizeBytes,width" ||
+      !Object.entries(identity).every(([key,value])=>record.source[key]===value) ||
+      typeof record.duration!=="number" || !Number.isFinite(record.duration) ||
+      Math.abs(record.duration-duration)>0.001 ||
+      !record.range || Object.keys(record.range).sort().join(",")!=="end,start" ||
+      !validReviewRange(record.range,duration)) throw new Error("Invalid or changed video review source");
+  return {start:record.range.start,end:record.range.end};
+}

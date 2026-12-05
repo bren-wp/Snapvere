@@ -3,14 +3,14 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'snpv.re/**'
+      - 'services/sharing/**'
       - 'apps/desktop/src/lib/directShare.ts'
       - 'tools/test_direct_browser.py'
       - '.github/workflows/direct-browser.yml'
   push:
     branches: [main]
     paths:
-      - 'snpv.re/**'
+      - 'services/sharing/**'
       - 'apps/desktop/src/lib/directShare.ts'
       - 'tools/test_direct_browser.py'
       - '.github/workflows/direct-browser.yml'

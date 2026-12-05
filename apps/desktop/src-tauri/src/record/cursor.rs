@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, RGBQUAD,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorInfo, GetIconInfo, CURSORINFO, CURSOR_SHOWING, HICON, ICONINFO,
@@ -55,44 +55,26 @@ impl CursorPainter {
         origin_x: i32,
         origin_y: i32,
     ) {
+        self.draw_ordered(frame, frame_w, frame_h, origin_x, origin_y, false);
+    }
+
+    pub(crate) fn draw_rgba(&mut self, frame: &mut [u8], width: u32, height: u32, x: i32, y: i32) {
+        self.draw_ordered(frame, width, height, x, y, true);
+    }
+
+    fn draw_ordered(
+        &mut self,
+        frame: &mut [u8],
+        frame_w: u32,
+        frame_h: u32,
+        origin_x: i32,
+        origin_y: i32,
+        rgba: bool,
+    ) {
         let Some((bmp, pos)) = self.current() else {
             return;
         };
-        let fw = frame_w as i32;
-        let fh = frame_h as i32;
-
-        // Gornji-lijevi ugao slike kursora u koordinatama framea.
-        let x0 = pos.x - origin_x - bmp.hot_x;
-        let y0 = pos.y - origin_y - bmp.hot_y;
-
-        for row in 0..bmp.h {
-            let fy = y0 + row;
-            if fy < 0 || fy >= fh {
-                continue;
-            }
-            for col in 0..bmp.w {
-                let fx = x0 + col;
-                if fx < 0 || fx >= fw {
-                    continue;
-                }
-                let s = ((row * bmp.w + col) * 4) as usize;
-                let a = bmp.px[s + 3] as u32;
-                if a == 0 {
-                    continue;
-                }
-                let d = ((fy * fw + fx) * 4) as usize;
-                if a == 255 {
-                    frame[d..d + 3].copy_from_slice(&bmp.px[s..s + 3]);
-                    continue;
-                }
-                // src-over blend po kanalu (BGRA, alpha nije premultiplicirana).
-                for c in 0..3 {
-                    let src = bmp.px[s + c] as u32;
-                    let dst = frame[d + c] as u32;
-                    frame[d + c] = ((src * a + dst * (255 - a)) / 255) as u8;
-                }
-            }
-        }
+        blend_cursor(frame, frame_w, frame_h, origin_x, origin_y, &bmp, pos, rgba);
     }
 
     /// Trenutni kursor (iz keša ili svježe dekodiran) + pozicija na ekranu.
@@ -120,6 +102,50 @@ impl CursorPainter {
         }
         let bmp = self.cache.get(&key)?.clone()?;
         Some((bmp, ci.ptScreenPos))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blend_cursor(
+    frame: &mut [u8],
+    width: u32,
+    height: u32,
+    origin_x: i32,
+    origin_y: i32,
+    bmp: &CursorBitmap,
+    pos: POINT,
+    rgba: bool,
+) {
+    let Some(bytes) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return;
+    };
+    if frame.len() != bytes {
+        return;
+    }
+    let x0 = i64::from(pos.x) - i64::from(origin_x) - i64::from(bmp.hot_x);
+    let y0 = i64::from(pos.y) - i64::from(origin_y) - i64::from(bmp.hot_y);
+    for row in 0..bmp.h {
+        let y = y0 + i64::from(row);
+        if y < 0 || y >= i64::from(height) {
+            continue;
+        }
+        for col in 0..bmp.w {
+            let x = x0 + i64::from(col);
+            if x < 0 || x >= i64::from(width) {
+                continue;
+            }
+            let s = (row as usize * bmp.w as usize + col as usize) * 4;
+            let d = (y as usize * width as usize + x as usize) * 4;
+            let a = u32::from(bmp.px[s + 3]);
+            for c in 0..3 {
+                let src = u32::from(bmp.px[s + if rgba { 2 - c } else { c }]);
+                let dst = u32::from(frame[d + c]);
+                frame[d + c] = ((src * a + dst * (255 - a)) / 255) as u8;
+            }
+        }
     }
 }
 
@@ -231,7 +257,7 @@ fn bitmap_size(hbm: HBITMAP) -> Option<(i32, i32)> {
             Some(&mut bm as *mut _ as *mut _),
         )
     };
-    if n == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+    if n == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 || bm.bmWidth > 4096 || bm.bmHeight > 8192 {
         return None;
     }
     Some((bm.bmWidth, bm.bmHeight))
@@ -265,7 +291,7 @@ unsafe fn dib_bgra(dc: HDC, hbm: HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
         &mut bi,
         DIB_RGB_COLORS,
     );
-    (ok != 0).then_some(px)
+    (ok == h).then_some(px)
 }
 
 /// Pročitaj 1bpp masku visine `h_total` i vrati `rows` redaka počevši od `y_off`
@@ -281,7 +307,16 @@ unsafe fn mono_rows(
 ) -> Option<Vec<bool>> {
     // 1bpp DIB: redovi su poravnati na 4 bajta.
     let stride = (((w + 31) / 32) * 4) as usize;
-    let mut bi = header(w, h_total, 1);
+    // A one-bit DIB requires two palette entries; BITMAPINFO alone has only one.
+    #[repr(C)]
+    struct MonoInfo {
+        info: BITMAPINFO,
+        extra_color: RGBQUAD,
+    }
+    let mut bi = MonoInfo {
+        info: header(w, h_total, 1),
+        extra_color: RGBQUAD::default(),
+    };
     let mut raw = vec![0u8; stride * h_total as usize];
     let ok = GetDIBits(
         dc,
@@ -289,10 +324,10 @@ unsafe fn mono_rows(
         0,
         h_total as u32,
         Some(raw.as_mut_ptr() as *mut _),
-        &mut bi,
+        (&mut bi as *mut MonoInfo).cast::<BITMAPINFO>(),
         DIB_RGB_COLORS,
     );
-    if ok == 0 {
+    if ok != h_total {
         return None;
     }
 
@@ -306,4 +341,43 @@ unsafe fn mono_rows(
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_respects_rgba_bgra_and_negative_origin() {
+        let bmp = CursorBitmap {
+            w: 2,
+            h: 1,
+            hot_x: 1,
+            hot_y: 0,
+            px: vec![1, 2, 3, 255, 40, 80, 120, 255],
+        };
+        let mut rgba = vec![0, 0, 0, 255];
+        let mut bgra = rgba.clone();
+        let pos = POINT { x: -1920, y: 0 };
+        blend_cursor(&mut rgba, 1, 1, -1920, 0, &bmp, pos, true);
+        blend_cursor(&mut bgra, 1, 1, -1920, 0, &bmp, pos, false);
+        assert_eq!(rgba, [120, 80, 40, 255]);
+        assert_eq!(bgra, [40, 80, 120, 255]);
+    }
+
+    #[test]
+    fn cursor_blend_preserves_alpha_and_rejects_bad_frame() {
+        let bmp = CursorBitmap {
+            w: 1,
+            h: 1,
+            hot_x: 0,
+            hot_y: 0,
+            px: vec![0, 0, 200, 128],
+        };
+        let mut frame = vec![100, 100, 100, 255];
+        blend_cursor(&mut frame, 1, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
+        assert_eq!(frame, [150, 49, 49, 255]);
+        blend_cursor(&mut frame, 2, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
+        assert_eq!(frame, [150, 49, 49, 255]);
+    }
 }

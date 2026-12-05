@@ -173,3 +173,59 @@ test("photographic blur is distinct from legacy pixelation in persisted projects
   assert.deepEqual(readProject(writeProject([pixel,soft],source,10,10),source,10,10),[pixel,soft]);
   assert.throws(()=>writeProject([{...soft,points:[{x:2,y:2},{x:2,y:5}]}],source,10,10));
 });
+
+test("social image presets center crop exact aspect ratios without stretching", async () => {
+  const {SOCIAL_IMAGE_PRESETS, socialImageTransform, outputGeometry}=await import("../src/lib/editorTransform.ts");
+  for (const [w,h] of [[1920,1080],[1080,1920],[1237,957],[320,240]]) {
+    for (const preset of SOCIAL_IMAGE_PRESETS) {
+      const draft=socialImageTransform(preset.id,w,h);
+      const g=outputGeometry(draft,w,h);
+      assert.equal(g.width*preset.height,g.height*preset.width);
+      assert.equal(g.outputWidth,preset.width);
+      assert.equal(g.outputHeight,preset.height);
+      assert.equal(g.x,Math.floor((w-g.width)/2));
+      assert.equal(g.y,Math.floor((h-g.height)/2));
+      assert.ok(g.width+preset.ratioWidth>w || g.height+preset.ratioHeight>h);
+      assert.equal(g.rotation,0);
+    }
+  }
+  for(const [id,w,h] of [["invalid",1920,1080],["vertical",1,1],["vertical",Infinity,1080],["vertical",50000,50000]]) {
+    assert.equal(socialImageTransform(id,w,h),null);
+  }
+});
+test("social output geometry is persisted, undoable and never replaces redaction layers", async () => {
+  const {socialImageTransform}=await import("../src/lib/editorTransform.ts");
+  const {emptyProjectHistory,commitProject,undoProject,redoProject,writeProjectHistory,readProjectHistory}=await import("../src/lib/editorHistory.ts");
+  const initial=emptyProjectHistory();
+  const annotated=commitProject(initial,{...initial.present,layers});
+  const social=commitProject(annotated,{...annotated.present,transform:socialImageTransform("vertical",1920,1080)});
+  assert.equal(social.present.layers,annotated.present.layers);
+  assert.deepEqual(undoProject(social).present,annotated.present);
+  assert.deepEqual(redoProject(undoProject(social)).present,social.present);
+  assert.deepEqual(readProjectHistory(writeProjectHistory(social,source,1920,1080),source,1920,1080).present,social.present);
+});
+
+test("RGB effects retain black redaction pixels, alpha, and deterministic color output", async () => {
+  const {applyImageEffect}=await import("../src/lib/editorTransform.ts");
+  for (const [effect,expected] of [
+    ["grayscale",[84,84,84,128]],["sepia",[112,100,78,128]],["contrast",[93,68,43,128]]
+  ]) {
+    const pixels=new Uint8ClampedArray([0,0,0,255,100,80,60,128]);
+    applyImageEffect(pixels,effect);
+    assert.deepEqual([...pixels],[0,0,0,255,...expected]);
+  }
+  assert.throws(()=>applyImageEffect(new Uint8ClampedArray(3),"sepia"));
+  assert.throws(()=>applyImageEffect(new Uint8ClampedArray(4),"invert"));
+});
+test("optional image effects persist with legacy geometry and reject unknown effects", async () => {
+  const {emptyProjectHistory,commitProject,undoProject,writeProjectHistory,readProjectHistory}=await import("../src/lib/editorHistory.ts");
+  const initial=emptyProjectHistory();
+  const next=commitProject(initial,{...initial.present,transform:{...initial.present.transform,effect:"sepia"}});
+  const raw=writeProjectHistory(next,source,10,10);
+  assert.deepEqual(readProjectHistory(raw,source,10,10),next);
+  assert.deepEqual(undoProject(next).present,initial.present);
+  const old=writeProjectHistory(initial,source,10,10);
+  assert.deepEqual(readProjectHistory(old,source,10,10),initial);
+  const bad=JSON.parse(raw); bad.present.transform.effect="invert";
+  assert.throws(()=>readProjectHistory(JSON.stringify(bad),source,10,10));
+});

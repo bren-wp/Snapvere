@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "site"
 APP = ROOT / "apps/desktop/src"
 PATTERNS = {
     "JS dynamic code execution": re.compile(r"\b(?:eval|Function)\s*\("),
@@ -23,8 +22,8 @@ assert {p.name for p in cloud_scripts} >= {"cloud.js", "forgot.js", "register.js
     "Cloud browser security scan coverage dropped"
 )
 count = 0
-for base, extensions in ((SITE, {".js", ".mjs"}), (APP, {".ts", ".tsx", ".js", ".mjs"}),
-                         (ROOT / "snpv.re", {".js", ".mjs"}), (DEPLOY, {".js", ".mjs"})):
+for base, extensions in ((APP, {".ts", ".tsx", ".js", ".mjs"}),
+                         (ROOT / "services/sharing", {".js", ".mjs"}), (DEPLOY, {".js", ".mjs"})):
     # Include the actual shared browser protocol imported into the desktop.
     # Server modules are scanned too; none should use DOM injection or eval.
     for path in sorted(base.rglob("*")):

@@ -8,7 +8,7 @@ import unittest
 
 from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare_ui_references import compare, audit, REQUIRED
+from compare_ui_references import compare, audit, REQUIRED, compare_official_entries
 
 
 class ReferenceCompareTests(unittest.TestCase):
@@ -67,6 +67,39 @@ class ReferenceCompareTests(unittest.TestCase):
             row = audit(actual, None, root / "report", 16, True)
             self.assertFalse(row["exact_reference_match_for_supplied_previews"])
             self.assertEqual(row["missing_required_previews"], [])
+
+    def test_official_comparison_requires_every_reference_and_zero_rgb_delta(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            branding, actual, report = root / "branding", root / "actual", root / "report"
+            originals = branding / "references" / "originals"
+            originals.mkdir(parents=True)
+            actual.mkdir()
+            entries = []
+            for n in range(1, 12):
+                id = f"{n:02}"
+                name = f"reference-{id}.png"
+                entries.append({"id": id, "screen": f"screen-{id}",
+                                "purpose": "test fixture", "sha256": "fixture",
+                                "path": f"references/originals/{name}"})
+                Image.new("RGB", (2, 2), (10, 20, 30)).save(originals / name)
+                if n != 11:
+                    Image.new("RGB", (2, 2), (10, 20, 30)).save(actual / name)
+            result = compare_official_entries(entries, branding, actual, report, 16)
+            self.assertFalse(result["all_official_rgb_exact"])
+            self.assertEqual(result["comparisons"][-1]["status"], "missing_actual_capture")
+            Image.new("RGB", (2, 2), (11, 20, 30)).save(actual / "reference-11.png")
+            result = compare_official_entries(entries, branding, actual, report, 16)
+            self.assertFalse(result["all_official_rgb_exact"])
+            self.assertEqual(result["comparisons"][-1]["changed_pixels"], 4)
+            self.assertEqual(result["comparisons"][-1]["significant_pixels"], 0)
+            Image.new("RGB", (2, 2), (10, 20, 30)).save(actual / "reference-11.png")
+            result = compare_official_entries(entries, branding, actual, report, 16)
+            self.assertTrue(result["all_official_rgb_exact"])
+            self.assertFalse(result["native_capture_provenance_verified"])
+            self.assertFalse(result["native_functional_acceptance_verified"])
+            with self.assertRaises(ValueError):
+                compare_official_entries(entries, branding, originals, report, 16)
 
 
 if __name__ == "__main__":

@@ -32,8 +32,8 @@ import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, 
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
 import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
-import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, type TransformDraft } from "../lib/editorTransform";
-import { transformCopy } from "../lib/editorTransformCopy";
+import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, SOCIAL_IMAGE_PRESETS, socialImageTransform, isImageEffect, type TransformDraft } from "../lib/editorTransform";
+import { transformCopy, socialImageCopy, imageEffectCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import { PORTABLE_PROJECT_COPY } from "../lib/portableProjectCopy";
 import WindowFrame from "../components/WindowFrame";
@@ -132,6 +132,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
   const [outputPreview, setOutputPreview] = useState<string | null>(null);
   const outputText = transformCopy(language);
+  const socialText = socialImageCopy(language);
+  const effectText = imageEffectCopy(language);
   const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
 
@@ -590,6 +592,32 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
                   </label>
                 ))}
               </fieldset>
+              <fieldset className="grid gap-1">
+                <legend>{socialText.title}</legend>
+                <p className="text-muted">{socialText.hint}</p>
+                {SOCIAL_IMAGE_PRESETS.map(preset => {
+                  const draft = ready && baseImg.current ? socialImageTransform(preset.id, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
+                  return <button key={preset.id} type="button" className="snapvere-btn-secondary rounded p-2 text-start"
+                    disabled={!draft || operation !== null} onClick={() => { if (draft) setTransform(previous => previous.effect ? {...draft,effect:previous.effect} : draft); }}>
+                    {preset.label} · {preset.width} × {preset.height}
+                  </button>;
+                })}
+              </fieldset>
+              <label>{effectText.title}
+                <select aria-label={effectText.title} value={transform.effect ?? "original"}
+                  className="block w-full rounded border border-border bg-bg p-1"
+                  onChange={event => {
+                    const value=event.target.value;
+                    setTransform(previous => {
+                      if (isImageEffect(value)) return {...previous,effect:value};
+                      if (value !== "original") return previous;
+                      const next={...previous}; delete next.effect; return next;
+                    });
+                  }}>
+                  {(["original","grayscale","sepia","contrast"] as const).map(value =>
+                    <option key={value} value={value}>{effectText[value]}</option>)}
+                </select>
+              </label>
               <p role="status">{output ? `${output.outputWidth} × ${output.outputHeight} px` : outputText.invalid}</p>
               <button type="button" className="snapvere-btn-secondary" disabled={!output} onClick={previewOutput}>{outputText.preview}</button>
               <button type="button" className="snapvere-btn-secondary" onClick={() => setTransform(defaultTransform())}>{outputText.reset}</button>

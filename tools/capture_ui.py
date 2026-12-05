@@ -12,7 +12,10 @@ from playwright.sync_api import sync_playwright
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "docs" / "screenshots"
+OUTPUT = Path(os.environ["SNAPVERE_PREVIEW_OUTPUT"]).resolve() if "SNAPVERE_PREVIEW_OUTPUT" in os.environ else ROOT / "docs" / "screenshots"
+# CI always supplies an isolated path. Never inventory a previous run or tracked preview.
+if "SNAPVERE_PREVIEW_OUTPUT" in os.environ and OUTPUT.exists():
+    raise RuntimeError(f"Preview output must be a new directory: {OUTPUT}")
 OUTPUT.mkdir(parents=True, exist_ok=True)
 
 TAURI_PREVIEW = r"""
@@ -62,7 +65,7 @@ TAURI_PREVIEW = r"""
     metadata: { currentWindow: { label: "home" }, windows: [{ label: "home" }] },
     convertFileSrc(path) {
       if (String(path).endsWith("parity-broken-thumb.png")) return "data:image/png;base64,broken";
-      return window.__SNAPVERE_EDITOR_IMAGE || "http://127.0.0.1:4173/screenshots/home.png";
+      return window.__SNAPVERE_EDITOR_IMAGE || __EDITOR_IMAGE_FIXTURE__;
     },
     transformCallback(cb) { const id = nextCallback++; callbacks.set(id, cb); return id; },
     unregisterCallback(id) { callbacks.delete(id); },
@@ -122,6 +125,16 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "get_screenshot_cursor") return new URL(window.location.href).searchParams.has("previewLinux") ? null : (window.__SNAPVERE_TEST_SCREENSHOT_CURSOR ?? false);
+      if (command === "set_screenshot_cursor") {
+        if (window.__SNAPVERE_TEST_CURSOR_ERROR) throw new Error("Cursor preference fixture unavailable");
+        window.__SNAPVERE_TEST_SCREENSHOT_CURSOR = args.enabled;
+        return null;
+      }
+      if (command === "get_capture_destination") {
+        if (window.__SNAPVERE_TEST_DESTINATION_ERROR) throw new Error("Destination fixture unavailable");
+        return window.__SNAPVERE_TEST_DESTINATION ?? "/preview/Pictures/Snapvere";
+      }
       if (command === "load_smart_collections") {
         if (!importedCollections) {
           smartCollections = structuredClone(args.legacy);
@@ -172,6 +185,7 @@ TAURI_PREVIEW = r"""
         (window.__SNAPVERE_TEST_NATIVE_DRAGS ||= []).push([...args.ids]);
         return null;
       }
+      if (command === "list_move_recovery") return [];
       if (command === "index_media_library") {
         const history = window.__SNAPVERE_TEST_INDEX_PAGES ||= [];
         history.push(args?.cursor ?? null);
@@ -269,7 +283,7 @@ TAURI_PREVIEW = r"""
       if (command === "capture_fullscreen" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
         (window.__SNAPVERE_TEST_FULLSCREEN ||= []).push({
           monitorId: args.monitorId ?? null, allMonitorIds: args.allMonitorIds ?? null,
-          expectedMonitors: args.expectedMonitors
+          expectedMonitors: args.expectedMonitors, format: args.format
         });
         const approvedIds = args.monitorId === 22 ? [22] : [11,22];
         if ((args.monitorId !== 22 && JSON.stringify(args.allMonitorIds) !== "[11,22]") ||
@@ -361,19 +375,22 @@ with sync_playwright() as p:
     app = browser.new_context(viewport={"width": 1120, "height": 740},
                               device_scale_factor=1, color_scheme="dark", reduced_motion="reduce")
     # Re-use an actual SNAPVERE screenshot as the editor's image fixture.
-    editor_source = ROOT / "site/screenshots/home.png"
+    editor_source = ROOT / "docs/screenshots/v1.0.9/home.png"
     assert editor_source.is_file(), "SNAPVERE editor preview fixture is missing"
     editor_uri = "data:image/png;base64," + b64encode(editor_source.read_bytes()).decode("ascii")
+    TAURI_PREVIEW = TAURI_PREVIEW.replace("__EDITOR_IMAGE_FIXTURE__", json.dumps(editor_uri))
     app.add_init_script("window.__SNAPVERE_EDITOR_IMAGE = " + json.dumps(editor_uri))
     app.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     page = app.new_page()
+    page.on("pageerror", lambda error: print(f"Desktop preview page error: {error}", flush=True))
+    page.on("console", lambda message: print(f"Desktop preview console error: {message.text}", flush=True) if message.type == "error" else None)
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
     page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     # Exercise the actual Home renderer against explicit native IPC contracts.
     # This fixture does not establish real multiple-display capture or DPI behavior.
     displays = app.new_page()
     displays.goto("http://127.0.0.1:1420/?previewMultiDisplay=1", wait_until="networkidle")
-    display_button = displays.get_by_role("button", name="Full screen", exact=True)
+    display_button = displays.get_by_role("group", name="Capture actions").get_by_role("button", name="Full screen", exact=True)
     display_button.click()
     chooser = displays.get_by_role("group", name="Full screen", exact=True)
     chooser.get_by_role("button", name="All displays", exact=True).wait_for()
@@ -401,7 +418,10 @@ with sync_playwright() as p:
         selected[0]["expectedMonitors"][0]
     ]
     # Explicit delayed/burst modes exercise the same native command contract.
+    displays.locator(".snapvere-quick-options summary").click()
     mode = displays.get_by_label("Full-screen capture mode", exact=True)
+    quick_format = displays.get_by_label("Full-screen image format", exact=True)
+    quick_format.select_option("webp")
     mode.select_option("delayed")
     display_button.click()
     chooser.get_by_role("button", name="Main display", exact=False).click()
@@ -416,6 +436,13 @@ with sync_playwright() as p:
     assert all(shot["monitorId"] == 22 and shot["allMonitorIds"] is None
                and shot["expectedMonitors"] == selected[0]["expectedMonitors"]
                for shot in series[2:])
+    assert all(shot["format"] == "webp" for shot in series[2:])
+    quick_format.select_option("default")
+    mode.select_option("delayed5")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 7")
+    displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
     mode.select_option("single")
     display_button.click()
     chooser.get_by_role("button", name="Cross-monitor region", exact=True).click()
@@ -516,7 +543,7 @@ with sync_playwright() as p:
     sign_in.click()
     cloud.get_by_label("Email", exact=True).fill("preview@example.invalid")
     cloud.get_by_label("Password", exact=True).fill("isolated preview password")
-    cloud.get_by_role("button", name="Sign in", exact=True).click()
+    cloud.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).click()
     cloud.get_by_role("heading", name="Two-factor authentication", exact=True).wait_for()
     cloud.get_by_label("Authenticator or recovery code", exact=True).wait_for()
     assert cloud.get_by_label("Password", exact=True).count() == 0
@@ -592,17 +619,17 @@ with sync_playwright() as p:
     page.route(api_url+"account",lambda route:route.fulfill(status=200,json=account_fixture))
     page.route(api_url+"account_profile",lambda route:route.fulfill(status=200,json=profile_fixture))
     page.route(api_url+"session_logout",lambda route:route.fulfill(status=200,json={"updated":True}))
-    pending_lists=[]
-    page.route(api_url+"list",lambda route:pending_lists.append(route))
+    unexpected_lists=[]
+    page.route(api_url+"list",lambda route:(unexpected_lists.append(route.request.url),route.abort()))
     sign_in.click()
     cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
     cloud.get_by_label("Password",exact=True).fill("isolated preview password")
-    cloud.get_by_role("button",name="Sign in",exact=True).click()
+    cloud.locator(".snapvere-signin-form").get_by_role("button",name="Sign in",exact=True).click()
     cloud.get_by_role("heading",name="My account",exact=True).wait_for()
     assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
     assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
     assert nav.get_by_role("button",name="Cloud library",exact=True).count()==0
-    for name in ("Overview","Profile","Cloud library","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"):
+    for name in ("Overview","Profile","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"):
         cloud.get_by_role("button",name=name,exact=True).wait_for()
     cloud.get_by_role("button",name="Profile",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
@@ -613,9 +640,9 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Privacy",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
     cloud.get_by_text("preview-test-policy",exact=True).wait_for()
-    cloud.get_by_role("button",name="Cloud library",exact=True).click()
-    with page.expect_request(api_url+"list"):
-        cloud.get_by_role("button",name="Load library",exact=True).click()
+    assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
+    assert cloud.get_by_role("button",name="Load library",exact=True).count()==0
+    assert not unexpected_lists, "Account views must not fetch the retired desktop catalog"
     with page.expect_request(api_url+"session_logout"):
         cloud.get_by_role("button",name="Sign out",exact=True).click()
     cloud.get_by_role("heading",name="Sign in",exact=True).wait_for()
@@ -623,11 +650,6 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Close",exact=True).click()
     cloud.wait_for(state="hidden")
     assert header_account.get_by_role("button",name="Sign in",exact=True).is_visible()
-    for route in pending_lists:
-        try:
-            route.abort()
-        except Exception:
-            pass  # The sign-out AbortController may already have canceled it.
     for action in ("email_device_login","account","account_profile","session_logout","list"):
         page.unroute(api_url+action)
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
@@ -682,6 +704,131 @@ with sync_playwright() as p:
         assert cloud.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), (width, height)
         cloud.get_by_role("button", name="Close", exact=True).click()
         cloud.wait_for(state="hidden")
+    # Fresh wide Chromium evidence for the combined Capture/Library reference.
+    # This is a geometry regression, NOT a native reference match.
+    wide = app.new_page()
+    wide.set_viewport_size({"width": 1586, "height": 950})
+    wide.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    empty = wide.locator(".snapvere-empty-gallery")
+    empty.get_by_role("heading", name="No captures yet").wait_for()
+    assert empty.get_by_role("button").all_text_contents() == ["Capture region", "Record screen", "Full screen"]
+    wide_geometry = wide.evaluate("""() => {
+      const rect = selector => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return {x:r.x,y:r.y,width:r.width,height:r.height};
+      };
+      return {sidebar:rect('.snapvere-home-nav'),header:rect('.snapvere-app-brandbar'),
+              primary:rect('.snapvere-action-card--primary'),empty:rect('.snapvere-empty-gallery'),
+              logo:rect('.snapvere-app-logo'),actions:rect('.snapvere-empty-gallery-actions'),
+              quick:rect('.snapvere-quick-options')};
+    }""")
+    assert wide_geometry["sidebar"]["width"] == 310, wide_geometry
+    assert wide_geometry["header"]["height"] >= 84, wide_geometry
+    assert wide_geometry["primary"]["height"] >= 116, wide_geometry
+    assert wide_geometry["empty"]["width"] > 1000, wide_geometry
+    assert wide_geometry["logo"]["width"] == 56 and wide_geometry["logo"]["height"] == 56, wide_geometry
+    assert wide_geometry["quick"]["height"] <= 44, wide_geometry
+    assert wide_geometry["actions"]["y"] + wide_geometry["actions"]["height"] <= 950, wide_geometry
+    assert wide.evaluate("() => {const e=document.querySelector('.snapvere-home-content');return e.scrollWidth<=e.clientWidth+2;}"), wide_geometry
+    (OUTPUT / "home-wide-geometry.json").write_text(json.dumps(wide_geometry, indent=2), encoding="utf-8")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-reference-layout.png"))
+    wide.locator(".snapvere-quick-options summary").click()
+    assert wide.get_by_label("Full-screen capture mode", exact=True).is_visible()
+    cursor = wide.get_by_role("switch", name="Include cursor", exact=True)
+    cursor.wait_for()
+    cursor.check()
+    assert cursor.is_checked()
+    assert wide.evaluate("() => window.__SNAPVERE_TEST_SCREENSHOT_CURSOR === true")
+    cursor.uncheck()
+    assert not cursor.is_checked()
+    assert wide.evaluate("() => window.__SNAPVERE_TEST_SCREENSHOT_CURSOR === false")
+    assert wide.get_by_role("heading", name="Start a capture", exact=True).is_visible()
+    assert wide.get_by_role("heading", name="Recent captures", exact=True).is_visible()
+    assert wide.get_by_role("button", name="View library", exact=True).is_visible()
+    destination = wide.get_by_role("button", name="Save location", exact=True)
+    destination.get_by_text("/preview/Pictures/Snapvere", exact=True).wait_for()
+    wide.evaluate("() => {window.__SNAPVERE_TEST_DESTINATION='/preview/Custom/Captures';window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("/preview/Custom/Captures", exact=True).wait_for()
+    wide.evaluate("() => {window.__SNAPVERE_TEST_DESTINATION_ERROR=true;window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("Save location", exact=True).wait_for()
+    wide.evaluate("() => {delete window.__SNAPVERE_TEST_DESTINATION_ERROR;delete window.__SNAPVERE_TEST_DESTINATION;window.dispatchEvent(new Event('focus'));}")
+    destination.get_by_text("/preview/Pictures/Snapvere", exact=True).wait_for()
+    assert wide.locator(".snapvere-quick-options-grid").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 4 && el.scrollWidth <= el.clientWidth + 2")
+    assert wide.locator(".snapvere-home-gallery").evaluate("(el) => el.querySelector('.snapvere-manager-content').getBoundingClientRect().top < el.querySelector('.snapvere-gallery-controls').getBoundingClientRect().top")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-quick-options.png"))
+    wide.get_by_role("button", name="View library", exact=True).click()
+    assert wide.locator('.snapvere-home-gallery[data-library="true"]').is_visible()
+    # Owner references 09/10: capture real isolated renderer states.
+    wide_nav = wide.get_by_role("navigation", name="Library")
+    wide_nav.get_by_role("button", name="Library", exact=True).click()
+    wide_library = wide.locator('.snapvere-home-gallery[data-library="true"]')
+    assert wide_library.get_by_role("button", name="Import media", exact=True).is_visible()
+    assert wide_library.locator(".snapvere-library-import").evaluate("(el) => el.getBoundingClientRect().height >= 48")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-library.png"))
+    wide_library.get_by_role("button", name="Select captures", exact=True).click()
+    compact_batch = wide_library.locator('.snapvere-batch-workspace[data-compact-library="true"]')
+    assert compact_batch.is_visible()
+    assert compact_batch.get_by_role("button", name="Select loaded", exact=True).is_disabled()
+    assert compact_batch.get_by_role("button", name="Export to folder", exact=True).is_disabled()
+    assert compact_batch.locator(".snapvere-batch-columns").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 2 && el.scrollWidth <= el.clientWidth + 2")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-library-selection.png"))
+    wide_library.get_by_role("button", name="Done", exact=True).click()
+    wide_nav.get_by_role("button", name="Capture", exact=True).click()
+    wide.locator(".snapvere-quick-options summary").click()
+    wide.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
+    wide_dialog = wide.get_by_role("dialog")
+    wide_dialog.get_by_label("Password", exact=True).wait_for()
+    assert wide_dialog.locator(".snapvere-account-tabs").get_by_role("button", name="Sign in", exact=True).get_attribute("aria-current") == "page"
+    assert wide_dialog.locator(".snapvere-dialog-identity svg").evaluate("(el) => el.getBoundingClientRect().width === 70")
+    assert wide_dialog.evaluate("el => el.querySelector('.snapvere-account-tabs').getBoundingClientRect().bottom <= el.querySelector('.snapvere-auth-entry-title').getBoundingClientRect().top && el.querySelector('.snapvere-auth-entry-title').getBoundingClientRect().bottom <= el.querySelector('.snapvere-signin-form').getBoundingClientRect().top")
+    assert wide_dialog.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).is_disabled()
+    assert wide_dialog.evaluate("(el) => {const r=el.getBoundingClientRect();return Math.abs(r.width-578)<2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-sign-in.png"))
+    wide.keyboard.press("Escape")
+    wide_dialog.wait_for(state="hidden")
+    # Owner references 07/08: capture actual empty workspace states.
+    wide_nav.get_by_role("button", name="My collections", exact=True).click()
+    wide.get_by_role("heading", name="No collections yet", exact=True).wait_for()
+    assert wide.locator(".snapvere-manual-workspace .snapvere-collection-empty").evaluate("(el) => el.getBoundingClientRect().width > 1000")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-manual-collections.png"))
+    wide_nav.get_by_role("button", name="Smart collections", exact=True).click()
+    wide.get_by_role("heading", name="No smart collections yet", exact=True).wait_for()
+    assert wide.get_by_role("region", name="Quick rules").get_by_role("button").count() == 5
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-smart-collections.png"))
+    wide_nav.get_by_role("button", name="Batch workspace", exact=True).click()
+    batch = wide.get_by_role("region", name="Batch workspace", exact=True)
+    batch.get_by_text("No items loaded", exact=True).wait_for()
+    assert batch.get_by_role("region", name="Select items & scope").is_visible()
+    assert batch.get_by_role("region", name="Batch actions").is_visible()
+    assert batch.get_by_role("region", name="Export & summary").is_visible()
+    assert batch.get_by_role("button", name="Export to folder", exact=True).is_disabled()
+    assert batch.get_by_role("region", name="Select items & scope").locator(".snapvere-batch-controls").evaluate("(el) => getComputedStyle(el).display === 'grid' && el.scrollWidth <= el.clientWidth + 2")
+    assert batch.locator(".snapvere-batch-columns").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 3")
+    assert wide_nav.get_by_role("button", name="Batch workspace", exact=True).get_attribute("aria-current") == "page"
+    assert wide_nav.get_by_role("button", name="Library", exact=True).get_attribute("aria-current") is None
+    scope = batch.get_by_role("region", name="Select items & scope")
+    assert scope.get_by_role("button", name="Import media", exact=True).is_visible()
+    assert scope.get_by_role("button", name="Open capture folder", exact=True).is_visible()
+    assert wide.get_by_role("button", name="Import media", exact=True).count() == 1
+    assert batch.evaluate("(el) => el.getBoundingClientRect().top < el.parentElement.querySelector('.snapvere-gallery-controls').getBoundingClientRect().top")
+    assert batch.locator(".snapvere-batch-columns").evaluate("(el) => {const r=[...el.children].map(c=>c.getBoundingClientRect());return r.length===3 && r.every(a=>a.height>=600 && Math.abs(a.top-r[0].top)<2 && Math.abs(a.height-r[0].height)<2) && r[0].right<r[1].left && r[1].right<r[2].left && el.scrollWidth<=el.clientWidth+2;}")
+    assert scope.locator(".snapvere-batch-import-actions").evaluate("(el) => el.getBoundingClientRect().bottom <= el.parentElement.querySelector('.snapvere-batch-empty').getBoundingClientRect().top")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-batch-workspace.png"))
+    wide_nav.get_by_role("button", name="Move recovery copies", exact=True).click()
+    recovery = wide.locator("details.snapvere-reference-tools").filter(has=wide.get_by_text("Move recovery copies", exact=True))
+    assert recovery.get_by_role("region", name="Loaded recovery copies").get_by_text("—", exact=True).is_visible()
+    recovery.get_by_role("button", name="Refresh", exact=True).click()
+    recovery.get_by_role("heading", name="No retained recovery copies", exact=True).wait_for()
+    assert recovery.get_by_role("region", name="Loaded recovery copies").get_by_text("0", exact=True).is_visible()
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-move-recovery.png"))
+    wide_nav.get_by_role("button", name="Library indexing", exact=True).click()
+    index = wide.locator("details.snapvere-reference-tools").filter(has=wide.get_by_text("Library indexing", exact=True))
+    assert index.get_by_text("No scan in this session", exact=True).is_visible()
+    index.get_by_role("button", name="Index library", exact=True).click()
+    index.get_by_text("Indexing finished", exact=True).wait_for()
+    assert index.get_by_text("Processed: 2/2", exact=True).is_visible()
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-library-indexing.png"))
+    wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
     smart = page.locator("details").filter(has=page.get_by_text("Smart collections", exact=False))
@@ -695,6 +842,16 @@ with sync_playwright() as p:
     assert smart.get_by_role("textbox", name="Name", exact=True).input_value() == "Preview collection"
     smart.get_by_role("button", name="Remove: Preview collection", exact=True).click()
     smart.get_by_role("button", name="Preview collection", exact=True).wait_for(state="hidden")
+    smart.get_by_role("region", name="Quick rules").get_by_role("button", name="Images", exact=True).click()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Images rule")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("button", name="Images rule", exact=True).click()
+    assert page.get_by_role("group", name="Filter gallery").get_by_role("button", name="Images", exact=True).get_attribute("aria-pressed") == "true"
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Smart collections", exact=True).click()
+    smart.get_by_role("button", name="Remove: Images rule", exact=True).click()
+    smart.get_by_role("button", name="Images rule", exact=True).wait_for(state="hidden")
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
+    page.get_by_role("group", name="Filter gallery").get_by_role("button", name="All", exact=True).click()
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     clipboard_import = page.get_by_role("button", name="Import from clipboard", exact=True)
     clipboard_import.wait_for(timeout=10000)
@@ -769,6 +926,27 @@ with sync_playwright() as p:
     primary.focus()
     assert primary.evaluate("(el) => document.activeElement === el"), "Home focus was lost"
     page.screenshot(path=str(OUTPUT / "home-focus.png"))
+    # The Home profiles deep link uses the same privileged native label but
+    # renders the full-width profile workspace, not a nested Settings section.
+    standalone_profiles = app.new_page()
+    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
+    standalone_profiles.goto("http://127.0.0.1:1420/#settings?tab=profiles", wait_until="networkidle")
+    standalone_region = standalone_profiles.get_by_role("region", name="Recording profiles", exact=True)
+    standalone_region.get_by_role("button", name="Presentation", exact=False).wait_for()
+    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).count() == 0
+    assert standalone_profiles.locator('.snapvere-settings-layout[data-standalone-profiles="true"]').is_visible()
+    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1 && el.scrollWidth <= el.clientWidth + 2")
+    assert standalone_region.locator(".snapvere-profile-card").count() == 8
+    assert standalone_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
+    assert standalone_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
+    assert standalone_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
+    assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
+    english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
+    standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
+    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).is_visible()
+    assert standalone_profiles.get_by_role("region", name="Video output", exact=True).is_visible()
+    standalone_profiles.close()
+
     settings = app.new_page()
     settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")
     settings.get_by_role("navigation").get_by_role("button", name="General").wait_for(timeout=30000)
@@ -824,6 +1002,8 @@ with sync_playwright() as p:
     # Changing Recording to GIF should actually disable microphone/system audio
     # rather than merely drawing grey-looking controls.
     settings.get_by_role("navigation").get_by_role("button", name="Recording settings", exact=True).click()
+    assert settings.get_by_role("region", name="Video output", exact=True).is_visible()
+    assert settings.get_by_role("region", name="Inputs & options", exact=True).is_visible()
     settings.get_by_role("button", name="GIF", exact=True).click()
     assert settings.get_by_role("slider", name="Quality", exact=True).is_enabled(), (
         "GIF quality slider must control real native GIF output"
@@ -832,6 +1012,24 @@ with sync_playwright() as p:
     assert settings.get_by_role("switch", name="Record system audio").is_disabled()
     settings.screenshot(path=str(OUTPUT / "settings-recording-gif-disabled.png"))
     settings.get_by_role("button", name="MP4", exact=True).click()
+    settings.get_by_role("navigation").get_by_role("button", name="Recording profiles settings", exact=True).click()
+    profiles = settings.get_by_role("region", name="Recording profiles", exact=True)
+    assert settings.get_by_role("region", name="Video output", exact=True).count() == 0
+    profiles.get_by_role("button", name="Presentation", exact=False).click()
+    assert profiles.get_by_role("button", name="Presentation", exact=False).get_attribute("aria-pressed") == "true"
+    assert profiles.locator(".snapvere-profile-details").get_by_text("Presentation", exact=True).is_visible()
+    details = profiles.locator(".snapvere-profile-details")
+    details.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
+    details.get_by_role("combobox", name="Format", exact=True).select_option("gif")
+    assert details.get_by_role("checkbox", name="Record microphone", exact=True).is_disabled()
+    details.get_by_role("combobox", name="Format", exact=True).select_option("mp4")
+    details.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
+    profiles.get_by_role("button", name="Apply", exact=True).first.click()
+    profiles.get_by_text("Profile applied.", exact=True).wait_for()
+    profiles.scroll_into_view_if_needed()
+    english_screenshot(settings, path=str(OUTPUT / "settings-recording-profiles.png"))
+    settings.get_by_role("navigation").get_by_role("button", name="Recording settings", exact=True).click()
+    assert settings.get_by_role("combobox", name="Frame rate", exact=True).input_value() == "30"
     settings.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
     expected_version = json.loads(
         (ROOT / "apps/desktop/package.json").read_text(encoding="utf-8")
@@ -870,19 +1068,14 @@ with sync_playwright() as p:
         )
     settings.screenshot(path=str(OUTPUT / "settings-languages.png"))
 
-    # Theme is a shared product state, not just a Settings-page paint change.
-    # Exercise the user-facing segmented control and verify an already-open Home
-    # WebView updates as well, without a reload.
+    # Dark is invariant, including already-open windows; no obsolete toggle.
     settings.get_by_role("navigation").get_by_role(
         "button", name="General settings", exact=True
     ).click()
-    settings.get_by_role("button", name="Light", exact=True).click()
-    page.wait_for_function("() => document.documentElement.dataset.theme === 'light'",
-                           timeout=10000)
-    settings.screenshot(path=str(OUTPUT / "settings-theme-switched-light.png"))
-    settings.get_by_role("button", name="Dark", exact=True).click()
-    page.wait_for_function("() => document.documentElement.dataset.theme === 'dark'",
-                           timeout=10000)
+    assert settings.get_by_role("button", name="Light", exact=True).count() == 0
+    assert settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    settings.screenshot(path=str(OUTPUT / "settings-general-dark.png"))
 
     # A failed native Stop must not hide the HUD or permanently disable its controls.
     hud = app.new_page()
@@ -1028,8 +1221,46 @@ with sync_playwright() as p:
     portable.get_by_role("button", name="Import editable project", exact=True).click()
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
+    # Presets use the real flattened export pipeline; no simulated platform upload.
+    panel.get_by_role("button", name="Reels / Shorts · 9:16 · 1080 × 1920", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    assert panel.get_by_role("spinbutton", name="W (px)", exact=True).last.input_value() == "1080"
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    panel.get_by_role("button", name="Preview output", exact=True).click()
+    social = panel.get_by_role("img", name="Preview output", exact=True)
+    social.wait_for()
+    social.evaluate("(img) => img.decode()")
+    assert social.evaluate("img => [img.naturalWidth,img.naturalHeight]") == [1080,1920]
+    assert editor.evaluate(pixel) == [0,0,0,255], "Social preset altered source redaction"
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
+    editor.get_by_title("Redo (Ctrl+Y)", exact=True).click()
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    editor.get_by_role("button", name="Save project").click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    editor.get_by_role("button", name="Open project").click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    # Reuse known wholly-redacted crop to verify actual output effects.
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    panel.get_by_role("spinbutton", name="X (px)", exact=True).fill(str(int(dims["w"]*.25)))
+    panel.get_by_role("spinbutton", name="Y (px)", exact=True).fill(str(int(dims["h"]*.25)))
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).first.fill("20")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).first.fill("10")
+    for effect in ("grayscale", "sepia", "contrast"):
+        panel.get_by_label("Image effects", exact=True).select_option(effect)
+        panel.get_by_role("button", name="Preview output", exact=True).click()
+        rendered.wait_for()
+        rendered.evaluate("(img) => img.decode()")
+        assert rendered.evaluate("""img => {
+          const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+          const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+          return ctx.getImageData(0,0,c.width,c.height).data.every((v,i)=>v===(i%4===3?255:0));
+        }"""), effect
+    panel.get_by_label("Image effects", exact=True).select_option("original")
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
-    # The same real React screens must also be exercised with light-mode tokens.
+    # A light OS preference and legacy light storage must still render the dark app.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},
                                 device_scale_factor=1, color_scheme="light", reduced_motion="reduce")
@@ -1041,27 +1272,28 @@ with sync_playwright() as p:
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).wait_for(timeout=30000)
-    light_home.wait_for_function("() => document.documentElement.dataset.theme === 'light'")
+    light_home.wait_for_function("() => document.documentElement.dataset.theme === 'dark'")
+    assert light_home.evaluate("() => localStorage.getItem('snapvere-theme')") == "dark"
     style = light_home.evaluate("""() => ({
       border: getComputedStyle(document.documentElement).getPropertyValue('--brand-border').trim(),
       brandbar: getComputedStyle(document.querySelector('.snapvere-app-brandbar')).backgroundColor,
       primaryText: getComputedStyle(document.querySelector('.snapvere-action-card--primary')).color
     })""")
-    assert style["border"] == "rgba(77, 66, 110, 0.2)", style
-    assert style["brandbar"].startswith("rgba(255, 255, 255,"), style
+    assert style["border"] == "rgba(164, 141, 255, 0.19)", style
+    assert not style["brandbar"].startswith("rgba(255, 255, 255,"), style
     assert style["primaryText"] == "rgb(255, 255, 255)", style
     assert not light_home.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
-    light_home.screenshot(path=str(OUTPUT / "home-light.png"))
+    light_home.screenshot(path=str(OUTPUT / "home-legacy-light-host.png"))
     light_home.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
     light_dialog = light_home.get_by_role("dialog")
     light_dialog.get_by_label("Password", exact=True).wait_for()
-    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-light.png"))
+    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-legacy-light-host.png"))
     light_dialog.get_by_role("button", name="Close", exact=True).click()
     light_dialog.wait_for(state="hidden")
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).hover()
-    light_home.screenshot(path=str(OUTPUT / "home-hover-light.png"))
+    light_home.screenshot(path=str(OUTPUT / "home-hover-legacy-light-host.png"))
 
     light_settings = light.new_page()
     light_settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")
@@ -1074,32 +1306,24 @@ with sync_playwright() as p:
         ).click()
         light_settings.wait_for_timeout(180)
         if tab == "General":
-            # Select the visible preference via the real Segmented control. The
-            # mock store does not guarantee cross-process preference persistence;
-            # never photograph a light theme with Dark still selected.
-            light_settings.get_by_role("button", name="Light", exact=True).click()
-            assert light_settings.get_by_role(
-                "button", name="Light", exact=True
-            ).get_attribute("aria-pressed") == "true", (
-                "Selecting Light must update the segmented control state"
-            )
-        light_settings.screenshot(path=str(OUTPUT / ("settings-" + tab.lower() + "-light.png")))
+            assert light_settings.get_by_role("button", name="Light", exact=True).count() == 0
+        assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+        light_settings.screenshot(path=str(OUTPUT / ("settings-" + tab.lower() + "-legacy-light-host.png")))
         assert not light_settings.evaluate(
             "() => document.documentElement.scrollWidth > innerWidth + 2"
-        ), f"Light Settings overflows in {tab}"
+        ), f"Legacy light host Settings overflows in {tab}"
     light_settings.get_by_role("navigation").get_by_role(
         "button", name="General settings", exact=True
     ).click()
-    # Native theme preference is stored via IPC; exercise the actual Settings control.
-    light_settings.get_by_role("button", name="Light", exact=True).click()
-    assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "light"
-    light_settings.screenshot(path=str(OUTPUT / "settings-light.png"))
+    assert light_settings.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    light_settings.screenshot(path=str(OUTPUT / "settings-legacy-light-host.png"))
 
     light_editor = light.new_page()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")
     light_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900",
                                    timeout=20000)
-    light_editor.screenshot(path=str(OUTPUT / "editor-light.png"))
+    assert light_editor.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    light_editor.screenshot(path=str(OUTPUT / "editor-legacy-light-host.png"))
     light.close()
     app.close()
     compact = browser.new_context(viewport={"width": 920, "height": 650},
@@ -1162,7 +1386,7 @@ with sync_playwright() as p:
                 )
                 gallery.wait_for_function(
                     "(theme) => document.documentElement.dataset.theme === theme",
-                    arg=theme,
+                    arg="dark",
                 )
                 image_card = gallery.get_by_role("group", name="Parity capture", exact=True)
                 video_card = gallery.get_by_role("group", name="Parity recording", exact=True)
@@ -1378,47 +1602,18 @@ with sync_playwright() as p:
         json.dumps({"kind": "chromium-mocked-platform-contracts", "checks": parity_report}, indent=2) + "\n",
         encoding="utf-8",
     )
-    site = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
-    page = site.new_page()
-    page.goto("http://127.0.0.1:4173/", wait_until="networkidle")
-    page.screenshot(path=str(OUTPUT / "website.png"), full_page=False)
-    # Guard the new responsive split hero: marketing copy stays left of the
-    # genuine product image at desktop widths, and both stay within the viewport.
-    hero_title = page.locator(".hero__title").bounding_box()
-    hero_preview = page.locator(".snapvere-hero-product").bounding_box()
-    if not hero_title or not hero_preview or hero_title["x"] >= hero_preview["x"]:
-        raise RuntimeError("SNAPVERE desktop hero no longer uses the intended split layout")
-    if hero_preview["x"] + hero_preview["width"] > 1442:
-        raise RuntimeError("SNAPVERE desktop hero image overflows the viewport")
-    for address, filename in (("/download/", "download.png"), ("/privacy/", "privacy.png")):
-        subpage = site.new_page()
-        subpage.goto("http://127.0.0.1:4173" + address, wait_until="networkidle")
-        subpage.screenshot(path=str(OUTPUT / filename))
-    site.close()
-    mobile_site = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1)
-    mobile_page = mobile_site.new_page()
-    mobile_page.goto("http://127.0.0.1:4173/", wait_until="networkidle")
-    mobile_page.screenshot(path=str(OUTPUT / "website-mobile.png"), full_page=False)
-    # No horizontal overflow on narrow phones.
-    horizontal_overflow = mobile_page.evaluate(
-        "() => document.documentElement.scrollWidth > window.innerWidth + 2"
-    )
-    if horizontal_overflow:
-        raise RuntimeError("SNAPVERE mobile homepage has horizontal overflow")
-    for address, filename in (("/download/", "download-mobile.png"),
-                              ("/privacy/", "privacy-mobile.png")):
-        subpage = mobile_site.new_page()
-        subpage.goto("http://127.0.0.1:4173" + address, wait_until="networkidle")
-        subpage.screenshot(path=str(OUTPUT / filename))
-    mobile_site.close()
-
-    # Exercise the ACTUAL React screenshot overlay using a real website render
+    # Exercise the ACTUAL React screenshot overlay using the actual current desktop preview
     # transported through the same in-memory RGBA wire format as the Rust IPC.
     # This verifies a visible, non-black frozen frame without pretending that
     # the preview harness can exercise native Windows display capture.
-    preview_frame = "data:image/png;base64," + b64encode(
-        (OUTPUT / "website.png").read_bytes()
-    ).decode("ascii")
+    frame_context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1, color_scheme="dark", reduced_motion="reduce")
+    frame_context.add_init_script("window.__SNAPVERE_EDITOR_IMAGE = " + json.dumps(editor_uri))
+    frame_context.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
+    frame_page = frame_context.new_page()
+    frame_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    frame_page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    preview_frame = "data:image/png;base64," + b64encode(english_screenshot(frame_page)).decode("ascii")
+    frame_context.close()
     selection = browser.new_context(
         viewport={"width": 1440, "height": 900}, device_scale_factor=1,
         color_scheme="dark"
@@ -1497,7 +1692,7 @@ with sync_playwright() as p:
 
     # Synthetic DPR layout sweep: a browser device-scale factor is NOT Windows
     # per-monitor DPI awareness or native WebView2 hardware QA. It does catch
-    # obvious scaling/overflow regressions across both themes.
+    # obvious scaling/overflow regressions across both host color schemes.
     dpi_results = []
     for dpi in (100, 125, 150, 200):
         scale = dpi / 100.0
@@ -1535,7 +1730,7 @@ with sync_playwright() as p:
                     ).wait_for(timeout=30000)
                 view.wait_for_function(
                     "(expected) => document.documentElement.dataset.theme === expected",
-                    arg=theme, timeout=10000,
+                    arg="dark", timeout=10000,
                 )
                 overflow = view.evaluate(
                     "() => document.documentElement.scrollWidth > innerWidth + 2"
@@ -1597,11 +1792,5 @@ with Image.open(OUTPUT / "settings-recording.png") as windows_image, Image.open(
 for path in OUTPUT.glob("*.png"):
     if path.stat().st_size < 5000:
         raise RuntimeError(f"Screenshot output seems invalid: {path}")
-    print(f"Screenshot: {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
+    print(f"Screenshot: {path.name} ({path.stat().st_size} bytes)")
 
-# Website preview cards must always show the same current React UI captures.
-SITE_PREVIEWS = ROOT / "site" / "screenshots"
-SITE_PREVIEWS.mkdir(parents=True, exist_ok=True)
-for name in ("home.png", "settings.png", "editor.png"):
-    copyfile(OUTPUT / name, SITE_PREVIEWS / name)
-    print(f"Synced website preview: site/screenshots/{name}")

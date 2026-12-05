@@ -27,8 +27,5 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Landing build artefakt (generira se iz site/)
-snapvere-site.zip
-
 # Claude Code lokalni config (preview launcher)
 .claude/
