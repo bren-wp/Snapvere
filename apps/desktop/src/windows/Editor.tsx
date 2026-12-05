@@ -25,11 +25,12 @@ import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
-import { finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer } from "../lib/editorLayers";
+import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
+import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
 import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
-import { defaultTransform, outputGeometry, transformedPng, type TransformDraft } from "../lib/editorTransform";
+import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import { PORTABLE_PROJECT_COPY } from "../lib/portableProjectCopy";
@@ -111,6 +112,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const [history, setHistory] = useState(emptyProjectHistory);
   const {layers: annotations, transform} = history.present;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const alignmentCopy = ALIGNMENT_COPY[language];
   const draft = useRef<EditorLayer | null>(null);
   const drawing = useRef(false);
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
@@ -159,6 +161,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const img = new Image();
     img.onload = () => {
       if (!active || !canvasRef.current) return;
+      if (!validImageDimensions(img.naturalWidth,img.naturalHeight)) {
+        setNotice(t("The image could not be loaded. Check the saved file."));
+        return;
+      }
       baseImg.current = img;
       const c = canvasRef.current;
       c.width = img.naturalWidth;
@@ -585,6 +591,17 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
             </fieldset>
             {outputPreview && <img className="mt-2 max-h-40 w-full object-contain" src={outputPreview} alt={outputText.preview} />}
           </details>
+          {canAlignLayers(annotations,selected) && <div role="group" aria-label={alignmentCopy[0]} className="rounded border border-border p-2 text-xs">
+            <p className="mb-1 text-muted">{alignmentCopy[0]}</p>
+            <div className="grid grid-cols-2 gap-1">
+              {(["left","centerX","right","top","centerY","bottom"] as LayerAlignment[]).map((mode,index) =>
+                <button key={mode} type="button" disabled={operation !== null}
+                  className="snapvere-btn-secondary p-1 text-xs"
+                  onClick={()=> { if (!drawing.current && !drag.current && !pendingText) updateLayers(prev=>alignLayers(prev,selected,mode)); }}>
+                  {alignmentCopy[index+1]}
+                </button>)}
+            </div>
+          </div>}
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";
             const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);

@@ -1,18 +1,21 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { commitLayers, emptyLayerHistory, finishLayerPointer, moveLayers, redoLayers, undoLayers, reorderLayer, opaqueMaskBounds, renderEditorLayers } from "../src/lib/editorLayers.ts";
+import { finishLayerPointer, moveLayers, reorderLayer, opaqueMaskBounds, renderEditorLayers, alignLayers, canAlignLayers } from "../src/lib/editorLayers.ts";
+import { emptyProjectHistory, commitProject, undoProject, redoProject } from "../src/lib/editorHistory.ts";
 const layer = (id, tool = "rect") => ({ id, tool, color: "#f00", size: 2, points: [{x: 1, y: 1}, {x: 4, y: 4}] });
 test("history reverses movement and layer order without mutating original objects", () => {
   const original = [layer("a"), layer("b")];
-  const first = commitLayers(emptyLayerHistory(), original);
-  const second = commitLayers(first, moveLayers(original, new Set(["a", "b"]), 3, 5));
-  const third = commitLayers(second, reorderLayer(second.present, "a", 1));
-  assert.deepEqual(third.present.map(x => x.id), ["b", "a"]);
-  assert.deepEqual(undoLayers(third).present, second.present);
-  assert.deepEqual(redoLayers(undoLayers(third)).present, third.present);
-  assert.deepEqual(original[0].points[0], {x:1,y:1});
-  assert.equal(commitLayers(undoLayers(third), original).future.length, 0);
+  const initial = emptyProjectHistory();
+  const first = commitProject(initial,{...initial.present,layers:original});
+  const second = commitProject(first,{...first.present,layers:moveLayers(original,new Set(["a","b"]),3,5)});
+  const third = commitProject(second,{...second.present,layers:reorderLayer(second.present.layers,"a",1)});
+  assert.deepEqual(third.present.layers.map(x => x.id), ["b","a"]);
+  assert.deepEqual(undoProject(third).present,second.present);
+  assert.deepEqual(redoProject(undoProject(third)).present,third.present);
+  assert.deepEqual(original[0].points[0],{x:1,y:1});
+  const undone = undoProject(third);
+  assert.equal(commitProject(undone,{...undone.present,layers:original}).future.length,0);
 });
 test("opaque masks are clipped, rounded outward and not movable", () => {
   assert.deepEqual(opaqueMaskBounds({x:-2,y:1.7},{x:4.1,y:9},5,6),{x:0,y:1,width:5,height:5});
@@ -47,4 +50,39 @@ test("degenerate fractional masks and no-op moves do not create misleading edits
   const original=[layer("mask","redact"),{...layer("hidden"),hidden:true}];
   assert.equal(moveLayers(original,new Set(["mask","hidden"]),5,5),original);
   assert.equal(moveLayers(original,new Set(["missing"]),5,5),original);
+});
+
+test("six alignment operations preserve order, dimensions, protected masks and original layer objects",()=>{
+  const a=layer("a");
+  const b={...layer("b"),points:[{x:10,y:20},{x:16,y:26}]};
+  const mask=layer("mask","redact");
+  const pixel=layer("pixel","blur");
+  const hidden={...layer("hidden"),hidden:true};
+  const label={...layer("label","text"),text:"private",points:[{x:1,y:1}]};
+  const all=[a,mask,b,pixel,hidden,label];
+  const ids=new Set(all.map(v=>v.id));
+  assert.ok(canAlignLayers(all,ids));
+  assert.ok(!canAlignLayers(all,new Set(["a","mask","label"])));
+  const expected={
+    left:[1,1],centerX:[7,5.5],right:[13,10],
+    top:[1,1],centerY:[12,10.5],bottom:[23,20],
+  };
+  for (const [mode,positions] of Object.entries(expected)) {
+    const result=alignLayers(all,ids,mode);
+    const axis=["left","centerX","right"].includes(mode)?"x":"y";
+    assert.deepEqual([result[0].points[0][axis],result[2].points[0][axis]],positions,mode);
+    assert.deepEqual(result.map(v=>v.id),all.map(v=>v.id));
+    for (const index of [1,3,4,5]) assert.equal(result[index],all[index]);
+    assert.equal(result[0].points[1][axis]-result[0].points[0][axis],3);
+    assert.equal(result[2].points[1][axis]-result[2].points[0][axis],6);
+  }
+  assert.deepEqual(a.points,[{x:1,y:1},{x:4,y:4}]);
+  assert.equal(alignLayers(all,new Set(["a","mask"]),"left"),all);
+  const aligned=alignLayers(all,ids,"left");
+  assert.equal(alignLayers(aligned,ids,"left"),aligned);
+  const initial=emptyProjectHistory();
+  const before=commitProject(initial,{...initial.present,layers:all});
+  const after=commitProject(before,{...before.present,layers:aligned});
+  assert.equal(undoProject(after).present.layers,all);
+  assert.equal(redoProject(undoProject(after)).present.layers,aligned);
 });

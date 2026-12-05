@@ -154,3 +154,15 @@ test("portable fingerprint is independent of path and detects changed original p
     if(old) Object.defineProperty(globalThis,"document",old); else delete globalThis.document;
   }
 });
+
+test("editor source and output share dimension and allocation limits",async()=>{
+  const {validImageDimensions,defaultTransform,outputGeometry}=await import("../src/lib/editorTransform.ts");
+  for (const [w,h] of [[0,1],[1,0],[32769,1],[1,32769],[10000,10000],[NaN,1],[1,Infinity],[2.5,2]]) {
+    assert.equal(validImageDimensions(w,h),false);
+    assert.equal(outputGeometry(defaultTransform(),w,h),null);
+    assert.throws(()=>writeProject([],source,w,h));
+  }
+  assert.ok(validImageDimensions(7680,4320));
+  assert.ok(validImageDimensions(32768,1));
+  assert.ok(validImageDimensions(10000,5000));
+});

@@ -8,27 +8,63 @@ export type EditorLayer = Omit<Annotation, "tool"> & {
   hidden?: boolean;
 };
 
-export type LayerHistory = { past: EditorLayer[][]; present: EditorLayer[]; future: EditorLayer[][] };
-export const emptyLayerHistory = (): LayerHistory => ({ past: [], present: [], future: [] });
-export function commitLayers(history: LayerHistory, next: EditorLayer[]): LayerHistory {
-  if (next === history.present) return history;
-  return { past: [...history.past.slice(-39), history.present], present: next, future: [] };
-}
-export function undoLayers(history: LayerHistory): LayerHistory {
-  const previous = history.past[history.past.length - 1];
-  return previous ? { past: history.past.slice(0, -1), present: previous, future: [history.present, ...history.future] } : history;
-}
-export function redoLayers(history: LayerHistory): LayerHistory {
-  const next = history.future[0];
-  return next ? { past: [...history.past, history.present], present: next, future: history.future.slice(1) } : history;
-}
-
 export function moveLayers(layers: EditorLayer[], ids: ReadonlySet<string>, dx: number, dy: number): EditorLayer[] {
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return layers;
   if (!layers.some(layer => ids.has(layer.id) && layer.tool !== "redact" && !layer.hidden)) return layers;
   return layers.map(layer => ids.has(layer.id) && layer.tool !== "redact" && !layer.hidden
     ? { ...layer, points: layer.points.map(point => ({ x: point.x + dx, y: point.y + dy })) }
     : layer);
+}
+
+export type LayerAlignment = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
+
+function alignmentBounds(layer: EditorLayer) {
+  // Align geometric control-point bounds, not glyph or stroke extents.
+  // Never reposition secure masks, pixelation, hidden layers or text/step labels.
+  if (!["arrow","rect","ellipse","line","pen","marker"].includes(layer.tool) ||
+      layer.hidden || !layer.points.length ||
+      layer.points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const p of layer.points) {
+    left = Math.min(left,p.x); right = Math.max(right,p.x);
+    top = Math.min(top,p.y); bottom = Math.max(bottom,p.y);
+  }
+  return {left,right,top,bottom};
+}
+
+export function canAlignLayers(layers: EditorLayer[], ids: ReadonlySet<string>): boolean {
+  return layers.filter(layer => ids.has(layer.id) && alignmentBounds(layer)).length >= 2;
+}
+
+export function alignLayers(layers: EditorLayer[], ids: ReadonlySet<string>, alignment: LayerAlignment): EditorLayer[] {
+  const selected = layers.flatMap(layer => {
+    const bounds = ids.has(layer.id) ? alignmentBounds(layer) : null;
+    return bounds ? [{layer,bounds}] : [];
+  });
+  if (selected.length < 2) return layers;
+  const left = Math.min(...selected.map(v => v.bounds.left));
+  const right = Math.max(...selected.map(v => v.bounds.right));
+  const top = Math.min(...selected.map(v => v.bounds.top));
+  const bottom = Math.max(...selected.map(v => v.bounds.bottom));
+  const moved = new Map<string, EditorLayer>();
+  for (const {layer,bounds:b} of selected) {
+    let dx = 0, dy = 0;
+    switch (alignment) {
+      case "left": dx = left-b.left; break;
+      case "centerX": dx = (left+right-b.left-b.right)/2; break;
+      case "right": dx = right-b.right; break;
+      case "top": dy = top-b.top; break;
+      case "centerY": dy = (top+bottom-b.top-b.bottom)/2; break;
+      case "bottom": dy = bottom-b.bottom; break;
+      default: return layers;
+    }
+    if (!dx && !dy) continue;
+    const points = layer.points.map(p => ({x:p.x+dx,y:p.y+dy}));
+    if (points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+        Math.abs(p.x)>10_000_000 || Math.abs(p.y)>10_000_000)) return layers;
+    moved.set(layer.id,{...layer,points});
+  }
+  return moved.size ? layers.map(layer => moved.get(layer.id) ?? layer) : layers;
 }
 
 export function reorderLayer(layers: EditorLayer[], id: string, direction: -1 | 1): EditorLayer[] {

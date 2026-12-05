@@ -38,7 +38,7 @@ Status P = existing/partial implementation, O = open implementation, U = unverif
 | Undo/Redo | P | layer history | Durable history pending |
 | Zoom/Pan | P | Editor zoom/scroll | Pan gesture and native acceptance |
 | Grid | O | Editor | Grid rendering |
-| Alignment | O | Editor | Alignment operations |
+| Alignment | P | editorLayers.ts; Editor geometric alignment | Six control-point alignment modes; native/UI acceptance pending; text and masks excluded |
 | Image effects | O | Editor | Real effect pipeline |
 | Transparent export | P | PNG/WebP encoders | Alpha and JPEG behavior |
 | Export quality control | P | capture preferences; native encode | Per-export control and actual codec output |
@@ -204,3 +204,10 @@ Status P = existing/partial implementation, O = open implementation, U = unverif
 - HEAD c95ddff: unified 47526209428 Windows/Linux failed only observed rustfmt check at db/editor_projects.rs:206. Exact emitted line break applied; native project regressions did not execute on that HEAD. Frontend, RustSec, isolated Wayland and PipeWire passed; visual 47526209434, web and HTTPS completed successfully. Previous e632ec6 unified 47525693730 all six jobs passed; Linux 265 native tests passed, Windows 277 passed, both 3 ignored, zero failed. Native flattened_export_reencodes_pixels_without_input_text_metadata passed on both platforms. This confirms the tested native codec/pixel/metadata sentinel only, not exhaustive redaction.
 - PH3-PROJECT-004: portable .snapvere-project sidecar contains existing v2 editable history with path-independent fingerprint computed from decoded RGBA tiles and dimensions using a fixed domain label. Existing path-bound local v1/v2 identities unchanged. Matching original image must be opened separately; no embedded source bytes/path. Explicit native file pickers, Editor-only IPC, bounded pinned input and source stamp, existing envelope validator, frontend full layer/transform validator and secure exclusive output. No automatic import into saved slot; user explicitly saves if desired. Prior/current local slots unchanged. Cancellation does not modify state. Visible warning that editable projects may contain hidden layers and undo history, not safe redacted distribution. Twelve active locales translated. New native file roundtrip/no-clobber/mismatch/malformed/oversize test, frontend fingerprint roundtrip and renderer IPC fixture. Exact-head tests pending; physical transfer and native project crash acceptance still open. No source embedding, encryption or arbitrary external format support.
 - All Phase 1–3 requirements, 24 active languages, RustSec, complete video rendering, OCR, secure P2P, scheduler and release gates remain open.
+
+## Continuation — dead code and functional correction
+
+- DEAD-TS-001/002: remove retired layer-only history, migrate regression to production unified ProjectHistory, add exported-symbol and IPC-wrapper candidate audit and synthetic tests. See FULL-DEAD-CODE-AUDIT.md.
+- PH3-EDITOR-005: six geometric control-point alignment operations, at least two selected visible geometric layers, preserve order, dimensions, original objects and all redaction/pixelation masks, hidden layers and text/step labels. Out-of-schema movement rejected atomically; existing undo/redo records successful alignments. Twelve active locales translated. This aligns control points, not stroke/glyph bounds. Unit regression covers all six positions, protected layers, no-op and undo/redo; exact-head CI pending.
+- PH3-EDITOR-006: reuse same 32768 dimension and 50M pixel bounds for editor canvas before allocation, project read/fingerprint and output geometry; test invalid dimensions and valid limits. No change to source files. Browser decoder can still allocate before onload; not full decoder admission or resource acceptance.
+- Baseline 2cc9d2a frontend/preview/web/HTTPS passed, native packaging still running at inspection. All prior requirements remain open. No release.

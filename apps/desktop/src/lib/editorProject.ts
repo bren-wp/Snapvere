@@ -1,5 +1,6 @@
 // Snapvere by Brendigo
 import type { EditorLayer } from "./editorLayers";
+import { validImageDimensions } from "./editorTransform.ts";
 
 const MAX_PROJECT_CHARS = 512 * 1024;
 const MAX_LAYERS = 1000;
@@ -16,8 +17,7 @@ function invalid(): never { throw new Error("Invalid or incompatible image proje
 
 export function readProject(raw: string, source: string, width: number, height: number): EditorLayer[] {
   if (raw.length > MAX_PROJECT_CHARS || !/^[a-f0-9]{64}$/.test(source)
-    || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
-    || width < 1 || height < 1 || width * height > 50_000_000) invalid();
+    || !validImageDimensions(width,height)) invalid();
   const project: unknown = JSON.parse(raw);
   if (!record(project) || Object.keys(project).some(key => !["version", "source", "width", "height", "layers"].includes(key))
     || project.version !== 1 || project.source !== source || project.width !== width || project.height !== height
@@ -97,7 +97,7 @@ export function sampleEditorColor(ctx: CanvasRenderingContext2D, point: {x: numb
  */
 export async function fingerprintProjectSource(image: HTMLImageElement, pathReference: string): Promise<string> {
   const width = image.naturalWidth, height = image.naturalHeight;
-  if (!width || !height || width * height > 50_000_000) invalid();
+  if (!validImageDimensions(width,height)) invalid();
   const tile = document.createElement("canvas");
   const ctx = tile.getContext("2d", { willReadFrequently: true });
   if (!ctx || !globalThis.crypto?.subtle) throw new Error("Image project storage unavailable");

@@ -102,6 +102,16 @@ jobs:
       - name: Enforce production-only TypeScript module reachability
         working-directory: apps/desktop
         run: node ../../tools/check_dead_code.mjs
+      - name: Audit production exported symbols and IPC wrapper consumers
+        run: |
+          node --test tools/test_frontend_symbols.mjs
+          node tools/audit_frontend_symbols.mjs > audit-evidence/frontend-symbols.json
+      - name: Preserve exported-symbol candidate evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-frontend-symbol-review
+          path: audit-evidence/frontend-symbols.json
+          if-no-files-found: error
       - name: Verify all static UI translations and update messages in 12 locales
         run: node tools/check_translation_coverage.mjs
       - name: Verify locked Prettier CLI

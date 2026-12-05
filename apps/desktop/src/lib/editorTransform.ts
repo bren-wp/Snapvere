@@ -19,22 +19,22 @@ const MAX_DIM = 32768;
 function integer(text: string, fallback: number): number {
   return text === "" ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
 }
-function dimensions(w: number, h: number): boolean {
+export function validImageDimensions(w: number, h: number): boolean {
   return Number.isSafeInteger(w) && Number.isSafeInteger(h) &&
     w > 0 && h > 0 && w <= MAX_DIM && h <= MAX_DIM && w*h <= MAX_PIXELS;
 }
 export function outputGeometry(draft: TransformDraft, sourceWidth: number, sourceHeight: number): OutputGeometry | null {
-  if (!dimensions(sourceWidth, sourceHeight)) return null;
+  if (!validImageDimensions(sourceWidth, sourceHeight)) return null;
   const x = integer(draft.x, 0), y = integer(draft.y, 0);
   const width = integer(draft.width, sourceWidth-x), height = integer(draft.height, sourceHeight-y);
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0 ||
-      !dimensions(width,height) || x+width > sourceWidth || y+height > sourceHeight ||
+      !validImageDimensions(width,height) || x+width > sourceWidth || y+height > sourceHeight ||
       ![0,90,180,270].includes(draft.rotation) ||
       typeof draft.flipX !== "boolean" || typeof draft.flipY !== "boolean") return null;
   const swapped = draft.rotation === 90 || draft.rotation === 270;
   const w = swapped ? height : width, h = swapped ? width : height;
   const outputWidth = integer(draft.outputWidth, w), outputHeight = integer(draft.outputHeight, h);
-  if (!dimensions(outputWidth,outputHeight)) return null;
+  if (!validImageDimensions(outputWidth,outputHeight)) return null;
   return {x,y,width,height,rotation:draft.rotation,flipX:draft.flipX,flipY:draft.flipY,outputWidth,outputHeight};
 }
 
