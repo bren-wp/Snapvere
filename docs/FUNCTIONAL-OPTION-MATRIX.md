@@ -394,3 +394,7 @@ PH2-MEDIA-001 / PH2-QA-002: strict decimal byte-range parser and checked native 
 PH2-RECOVERY-001: pre-publication journal ownership/size checks preserve staged bytes and pending intents on conflicting registered path or mismatched journal size. Persistent SQLite reopen regressions use valid PNG content. Existing no-replace publication and final transactional checks retained; exact-head native tests pending.
 
 PH2-CAP-005: manual two-PNG scroll capture stitching in Home batch mode; lossless exact row overlap, fail closed for ambiguity and mismatch, save a new PNG via journal. Automatic scrolling acquisition and physical acceptance not implemented. New native tests pending.
+
+## Phase 3/6 — PR #86
+
+See [Phase 3 execution ledger](PHASE-3-EXECUTION-LEDGER.md) for all seven workstreams and individual status. Actual increment: rendered-pixel eyedropper, validated persistent color/thickness/zoom, opt-in separate project recovery draft and explicit undoable restore, OCR header/decode dimension safeguards; native scroll formatting correction. All new tests await exact-head CI. Native video editing, portable project journal, complete OCR and direct sharing acceptance remain open. No release.

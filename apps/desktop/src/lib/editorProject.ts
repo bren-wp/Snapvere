@@ -63,6 +63,35 @@ export function projectStorageKey(source: string): string {
   return "snapvere.image-project.v1." + source;
 }
 
+/** Separate recovery slot: never replace an explicitly saved project. */
+export function recoveryStorageKey(source: string): string {
+  return projectStorageKey(source).replace(".image-project.", ".image-recovery.");
+}
+
+export type EditorPreferences = { color: string; size: number; zoom: number };
+export const EDITOR_PREFERENCES_KEY = "snapvere.editor-preferences.v1";
+export function readEditorPreferences(raw: string | null): EditorPreferences {
+  const defaults = { color: "#ef4444", size: 6, zoom: 0 };
+  try {
+    const value: unknown = JSON.parse(raw ?? "null");
+    if (!record(value)) return defaults;
+    return {
+      color: typeof value.color === "string" && /^#[a-fA-F0-9]{6}$/.test(value.color) ? value.color : defaults.color,
+      size: finite(value.size, 2, 28) && Number.isInteger(value.size) ? value.size : defaults.size,
+      zoom: typeof value.zoom === "number" && [0,25,50,100,200,400,800].includes(value.zoom) ? value.zoom : defaults.zoom,
+    };
+  } catch { return defaults; }
+}
+
+/** Sample only a rendered, nontransparent canvas pixel, not the hidden source. */
+export function sampleEditorColor(ctx: CanvasRenderingContext2D, point: {x: number; y: number}): string | null {
+  const x = Math.floor(point.x), y = Math.floor(point.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= ctx.canvas.width || y >= ctx.canvas.height) return null;
+  const [r,g,b,a] = ctx.getImageData(x,y,1,1).data;
+  if (a === 0) return null;
+  return "#" + [r,g,b].map(value => value.toString(16).padStart(2,"0")).join("");
+}
+
 /** Hash the loaded original's decoded RGBA tiles, not edited pixels or a mutable path alone.
  * A tile costs at most 4 MiB of pixel data. No original/preview is persisted in the project.
  */

@@ -20,12 +20,12 @@ mod media_duplicates;
 mod media_import;
 mod media_index;
 mod media_recovery;
-mod scroll_stitch;
 mod ocr;
 mod platform_capabilities;
 mod pro_batch;
 mod record_preferences;
 mod record_windows;
+mod scroll_stitch;
 mod visual_similarity;
 
 use fullscreen_selection::valid_fullscreen_selection;

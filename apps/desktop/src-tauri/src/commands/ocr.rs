@@ -142,11 +142,21 @@ pub(super) fn recognize(
             return Err("Only full-image text can be indexed".into());
         }
         let (bytes, digest) = source(app, id)?;
-        let header = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        let mut header = image::ImageReader::new(std::io::Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(estr)?;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        limits.max_image_width = Some(32768);
+        limits.max_image_height = Some(32768);
+        header.limits(limits);
         let (width, height) = header.into_dimensions().map_err(estr)?;
-        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 12_000_000 {
+        if width == 0
+            || height == 0
+            || width > 32768
+            || height > 32768
+            || u64::from(width) * u64::from(height) > 12_000_000
+        {
             return Err("OCR supports images up to 12 million pixels".into());
         }
         let area = valid_region(region, width, height)?;
@@ -155,6 +165,9 @@ pub(super) fn recognize(
         }
         let image = gallery_helpers::decode_image_bytes(&bytes, bytes.len() as u64)?;
         drop(bytes);
+        if image.dimensions() != (width, height) {
+            return Err("Decoded OCR dimensions differ from header".into());
+        }
         let mut gray = Vec::with_capacity((area.width * area.height) as usize);
         for y in area.y..area.y + area.height {
             if ticket.stopped() {

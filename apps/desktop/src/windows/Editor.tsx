@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   MousePointer2,
+  Pipette,
   ArrowUpRight,
   Square,
   Circle,
@@ -25,7 +26,8 @@ import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
-import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
+import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readProject, writeProject, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { RECOVERY_COPY } from "../lib/editorRecoveryCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
@@ -33,6 +35,7 @@ import AnnotationTextDialog from "../components/AnnotationTextDialog";
 type Tool = EditorTool | "redact";
 const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "select", icon: MousePointer2, label: "Select" },
+  { id: "eyedropper", icon: Pipette, label: "Eyedropper" },
   { id: "arrow", icon: ArrowUpRight, label: "Arrow" },
   { id: "rect", icon: Square, label: "Rectangle" },
   { id: "ellipse", icon: Circle, label: "Ellipse" },
@@ -73,8 +76,23 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const [tool, setTool] = useState<Tool>("arrow");
-  const [color, setColor] = useState("#ef4444");
-  const [size, setSize] = useState(6);
+  const [preferences] = useState(() => {
+    try { return readEditorPreferences(localStorage.getItem(EDITOR_PREFERENCES_KEY)); }
+    catch { return readEditorPreferences(null); }
+  });
+  const [color, setColor] = useState(preferences.color);
+  const [size, setSize] = useState(preferences.size);
+  const [autosave, setAutosave] = useState(false);
+  const [recoveryNotice, setRecoveryNotice] = useState("");
+  const [autosaveLabel, recoverLabel, recoveryUnavailable, recoverySaved, recoveryFailed] = RECOVERY_COPY[language];
+  const fingerprint = useRef<{ image: HTMLImageElement; path: string; value: Promise<string> } | null>(null);
+  const sourceFingerprint = (image: HTMLImageElement, path: string) => {
+    if (fingerprint.current?.image === image && fingerprint.current.path === path) return fingerprint.current.value;
+    const value = fingerprintProjectSource(image, path);
+    fingerprint.current = { image, path, value };
+    void value.catch(() => { if (fingerprint.current?.value === value) fingerprint.current = null; });
+    return value;
+  };
 
   const [history, setHistory] = useState(emptyLayerHistory);
   const annotations = history.present;
@@ -83,7 +101,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const drawing = useRef(false);
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
   const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
-  const [zoom, setZoom] = useState(0);
+  const [zoom, setZoom] = useState(preferences.zoom);
   const step = useRef(0);
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
@@ -95,6 +113,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     let active = true;
     setReady(false);
     baseImg.current = null;
+    fingerprint.current = null;
+    setAutosave(false);
+    setRecoveryNotice("");
     setPendingText(null);
     setHistory(emptyLayerHistory());
     setSelected(new Set());
@@ -135,6 +156,31 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     if (ready) redraw();
   }, [ready, redraw]);
 
+  useEffect(() => {
+    try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify({color,size,zoom})); }
+    catch { /* Preferences are optional; editing remains available. */ }
+  }, [color,size,zoom]);
+
+  // Opt in per opened source. Never overwrite the explicit Save project slot.
+  useEffect(() => {
+    if (!ready || !autosave || (!history.past.length && !history.future.length && !annotations.length)) return;
+    const image = baseImg.current;
+    if (!image) return;
+    let active = true;
+    void (async () => {
+      try {
+        const source = await sourceFingerprint(image, pathB64);
+        if (!active || image !== baseImg.current) return;
+        const raw = writeProject(annotations, source, image.naturalWidth, image.naturalHeight);
+        localStorage.setItem(recoveryStorageKey(source), raw);
+        setRecoveryNotice(recoverySaved);
+      } catch {
+        if (active) setRecoveryNotice(recoveryFailed);
+      }
+    })();
+    return () => { active = false; };
+  }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
+
   // ── koordinate (CSS px → canvas px) ──
   const toCanvas = (e: React.MouseEvent): Point => {
     const c = canvasRef.current!;
@@ -159,7 +205,16 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       if (id && ids.has(id) && !e.shiftKey) drag.current = { start: p, ids, preview: annotations };
       return;
     }
-    if (tool === "eyedropper") return;
+    if (tool === "eyedropper") {
+      const ctx = canvasRef.current?.getContext("2d");
+      if (ctx) {
+        try {
+          const picked = sampleEditorColor(ctx, p);
+          if (picked) setColor(picked);
+        } catch { /* A non-readable canvas must not sample original pixels. */ }
+      }
+      return;
+    }
     if (tool === "text") {
       setPendingText({ id: uid(), tool: "text", color, size: size * 4, points: [p] });
       return;
@@ -220,12 +275,12 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoLayers); setSelected(new Set()); } };
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoLayers); setSelected(new Set()); } };
 
-  const handleProject = async (action: "save" | "open") => {
+  const handleProject = async (action: "save" | "open" | "recover") => {
     if (!beginOperation("project")) return;
     try {
       const image = baseImg.current;
       if (!image) throw new Error("Image unavailable");
-      const source = await fingerprintProjectSource(image, pathB64);
+      const source = await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
       const key = projectStorageKey(source);
       if (action === "save") {
@@ -233,8 +288,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         localStorage.setItem(key, raw);
         setNotice(projectSaved);
       } else {
-        const raw = localStorage.getItem(key);
-        if (raw === null) { setNotice(noProject); return; }
+        const raw = localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : key);
+        if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const layers = readProject(raw, source, image.naturalWidth, image.naturalHeight);
         for (const layer of layers) {
           counter = Math.max(counter, Number(layer.id.slice(1)));
@@ -246,7 +301,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "open" ? noProject : t("Could not save screenshot:"));
+      setNotice(action === "recover" ? recoveryUnavailable : action === "open" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -425,6 +480,13 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               onClick={() => void handleProject("save")}>{saveProjectLabel}</button>
             <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
               onClick={() => void handleProject("open")}>{openProjectLabel}</button>
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("recover")}>{recoverLabel}</button>
+            <label className="flex items-start gap-1 text-xs">
+              <input type="checkbox" checked={autosave} disabled={!ready || operation !== null}
+                onChange={event => setAutosave(event.target.checked)} />{autosaveLabel}
+            </label>
+            {recoveryNotice && <p role="status" className="text-xs text-muted">{recoveryNotice}</p>}
           </div>
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";

@@ -30,3 +30,37 @@ test("project rejects corrupt, oversized, duplicate or degenerate mask records",
   assert.throws(() => readProject(encode([{...layers[0], extra: "unexpected"}]), source, 10, 10));
   assert.throws(() => writeProject([{...layers[0], size: Infinity}], source, 10, 10));
 });
+
+test("recovery drafts have a separate source-bound key from explicit saves", async () => {
+  const { recoveryStorageKey } = await import("../src/lib/editorProject.ts");
+  assert.notEqual(recoveryStorageKey(source), projectStorageKey(source));
+  assert.equal(recoveryStorageKey(source), "snapvere.image-recovery.v1." + source);
+  assert.throws(() => recoveryStorageKey("../invalid"));
+  const slots = new Map([[projectStorageKey(source), writeProject(layers, source, 10, 10)]]);
+  slots.set(recoveryStorageKey(source), writeProject([layers[1]], source, 10, 10));
+  assert.deepEqual(readProject(slots.get(projectStorageKey(source)), source, 10, 10), layers);
+  assert.deepEqual(readProject(slots.get(recoveryStorageKey(source)), source, 10, 10), [layers[1]]);
+});
+
+test("persistent editor preferences validate malformed and out-of-range values", async () => {
+  const { readEditorPreferences } = await import("../src/lib/editorProject.ts");
+  assert.deepEqual(readEditorPreferences("{"), {color:"#ef4444",size:6,zoom:0});
+  assert.deepEqual(readEditorPreferences('{"color":"#12ab34","size":12,"zoom":200}'), {color:"#12ab34",size:12,zoom:200});
+  assert.deepEqual(readEditorPreferences('{"color":"url(x)","size":1000,"zoom":-1}'), {color:"#ef4444",size:6,zoom:0});
+});
+
+test("eyedropper reads a single rendered pixel, including opaque redaction", async () => {
+  const { sampleEditorColor } = await import("../src/lib/editorProject.ts");
+  let reads = 0;
+  const ctx = {canvas:{width:10,height:10},getImageData(x,y,w,h){
+    reads++; assert.deepEqual([x,y,w,h],[2,3,1,1]);
+    return {data:Uint8ClampedArray.from([0,0,0,255])};
+  }};
+  assert.equal(sampleEditorColor(ctx,{x:2.9,y:3.1}),"#000000");
+  assert.equal(sampleEditorColor(ctx,{x:-1,y:0}),null);
+  assert.equal(sampleEditorColor(ctx,{x:10,y:0}),null);
+  assert.equal(sampleEditorColor(ctx,{x:Infinity,y:0}),null);
+  assert.equal(reads,1);
+  ctx.getImageData = () => ({data:Uint8ClampedArray.from([255,0,0,0])});
+  assert.equal(sampleEditorColor(ctx,{x:2,y:3}),null);
+});

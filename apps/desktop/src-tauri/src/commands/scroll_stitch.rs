@@ -22,7 +22,9 @@ fn load_png(app: &AppHandle, id: &str) -> Result<RgbaImage, String> {
     }
     let digest = crate::media_journal::digest_bytes(&bytes);
     let state = app.state::<AppState>();
-    lock(&state.db).check_media_digest(id, &digest).map_err(estr)?;
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
     gallery_helpers::decode_image_bytes(&bytes, size)
 }
 

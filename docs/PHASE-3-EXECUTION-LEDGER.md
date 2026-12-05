@@ -1,0 +1,181 @@
+# Snapvere by Brendigo — Phase 3/6 execution ledger
+
+Scope: professional image editor, native video editor, offline OCR, secure sharing and batch processing. Same sole PR #86. Phases 1 and 2 remain OPEN, all 129 Phase 2 groups, 30 original phases, 24 languages and nine assets remain mandatory. No merge or release until applicable gates. English default, original brand, offline free local tools, no registration for local tools, preserve user data; no Dependabot/Renovate.
+
+## Verified baseline
+
+2026-12-05: main 5b2d2666c0d0808c42898e558729bb7e0fa1ab62; latest release v1.0.10 published 07:34:55 UTC with nine assets listed (not newly verified digests). Sole open PR #86, start HEAD 32edc49aa56d9f5d8a9f6a53f9556ddb08fdcd41, 31 commits, 61 files. Prior unified 47522692312 all six jobs passed. Linux job 145683377036 explicitly passed native_large_mp4_ranges_preserve_real_container_bytes; fixture logical_bytes 4295001047, media_offset 4294971420. Not a real multi-hour recording. Recovery-only run 47523115009 had no jobs at inspection. HEAD 32edc49 Windows formatting failure in scroll_stitch.rs and commands.rs module order; exact diff applied. Frontend/Wayland/PipeWire/web/HTTPS passed; Linux/RustSec/preview pending at initial inspection.
+
+Status P = existing/partial implementation, O = open implementation, U = unverified implementation/evidence, B = blocker. No group declared fully accepted. Each row requires exact implementation commit, passing tests and physical evidence where applicable. Source names are navigation leads, not proof. Prior evidence: [editor audit](AUDIT-2026-12-04-editor-phase4.md), [native OCR audit](AUDIT-2026-12-04-ocr-native-increment.md), [OCR/share audit](AUDIT-2026-12-04-ocr-sharing-phase5.md), [phase 1](PHASE-1-EXECUTION-LEDGER.md), [phase 2](PHASE-2-EXECUTION-LEDGER.md).
+
+## Permanent checklist (127 requirement groups)
+
+### 01 Professional Image Editor
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Crop | O | Editor.tsx | Non-destructive crop with output verification |
+| Resize | O | Editor.tsx | Pixel resize and output dimensions |
+| Rotate | O | Editor.tsx | Actual rotation of image and layers |
+| Flip | O | Editor.tsx | Actual mirrored output |
+| Draw | P | canvas.ts; Editor.tsx | Native output |
+| Pencil | P | pen tool | Dedicated pencil semantics not established |
+| Brush | P | pen tool | Distinct brush behavior and pressure |
+| Arrow | P | canvas.ts | Export acceptance |
+| Rectangle | P | canvas.ts | Export acceptance |
+| Ellipse | P | canvas.ts | Export acceptance |
+| Text | P | AnnotationTextDialog; canvas.ts | Font and export parity |
+| Highlight | P | marker tool | Export acceptance |
+| Pixelation | P | canvas.ts | Not secure redaction |
+| Blur | O | blur identifier currently pixelation | Actual distinct blur |
+| Secure Redaction | P | editorLayers.ts opaque last-pass mask; native flatten | Native exported pixels/metadata; no claims about project secrecy |
+| Color Picker | P | sampleEditorColor; Editor eyedropper | New UI regression; actual native WebView |
+| Custom Colors | P | Editor color input | Native UI |
+| Layers | P | editorLayers.ts | Complex editable projects |
+| Layer ordering | P | reorderLayer | Native UI |
+| Grouping | O | multi-select only | Persistent groups |
+| Object transformations | P | moveLayers | Resize/rotate handles |
+| Undo/Redo | P | layer history | Durable history pending |
+| Zoom/Pan | P | Editor zoom/scroll | Pan gesture and native acceptance |
+| Grid | O | Editor | Grid rendering |
+| Alignment | O | Editor | Alignment operations |
+| Image effects | O | Editor | Real effect pipeline |
+| Transparent export | P | PNG/WebP encoders | Alpha and JPEG behavior |
+| Export quality control | P | capture preferences; native encode | Per-export control and actual codec output |
+| Keyboard shortcuts | P | Editor key handler | Native focus and shortcuts |
+| Persistent editor preferences | P | editorProject.ts; Editor local preferences | New bounded color/size/zoom tests; full preferences pending |
+
+### 02 Non-Destructive Project Architecture
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Original media preservation | P | save_image_as exclusive publication | Original digest/native acceptance |
+| Editable layer storage | P | editorProject.ts | Source-bound storage |
+| Versioned project schema | P | v1 validation | Migration/forward compatibility |
+| Autosave | P | opt-in separate recovery slot | New renderer test; native durability |
+| Project recovery | P | Recover draft; explicit open | Browser storage only; crash tests |
+| Transactional Save | P | localStorage single-key replace | Native durable journal |
+| Save As | P | native image Save As | Project Save As separately missing |
+| Project import/export | O | source-bound browser storage only | Portable serialization and native picker |
+| Crash-safe recovery journal | O | draft slot not native journal | Transactional native project recovery |
+| Undo/Redo history | P | in-memory layer history | Persist history |
+| Portable project format | O | path-bound fingerprint | Portable format and source attachment policy |
+| Redaction removes hidden pixels, metadata and layers from distributed output | P | flatten canvas; native reencode | Independent native output inspection; project intentionally retains layers |
+
+### 03 Native Video Editing Engine
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Timeline | P | VideoStage/review controls; historical audit | Real editable timeline not just review |
+| Frame-accurate seeking | U | bounded streaming/review | Independent decoded frame test |
+| Trim | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Split | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Merge | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Crop | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Rotate | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Video speed | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Audio tracks | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Volume | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Mute | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Fade In/Fade Out | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Text overlays | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Annotations | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Subtitles | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Project save/load | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Project recovery | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| MP4 export | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| GIF export | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Export profiles | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Hardware encoding | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Software fallback | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Background rendering | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Progress | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Cancellation | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Transactional export | O | Recording/playback infrastructure is not video editing | Actual rendering, decoder/timebase and applicable audio/export tests |
+| Video thumbnails | P | gallery thumbnail pipeline | Native platform decoder acceptance |
+| Independent decoded video, frames, PTS, duration, A/V sync and segment selection | O | recording verifier only | Actual edited output |
+| Streaming/memory-bounded video rendering | O | streaming/video.rs is playback only | Render pipeline |
+| Multimedia library licenses | U | Cargo.lock; SBOM; license files | Full codec redistribution and dependency review |
+
+### 04 Advanced Native Offline OCR
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Full image OCR | P | commands/ocr.rs; linux_ocr.c | Native Linux; Windows provider missing |
+| Region OCR | P | OcrRegion; panel | Actual region corpus |
+| Multilingual OCR | P | six local model choices | Representative multilingual accuracy; simultaneous language support |
+| Offline model management | P | system model discovery | Model provenance/version/hash and Windows |
+| Text extraction | P | native Tesseract adapter | Accuracy corpus |
+| Copy Text | P | native clipboard | Native acceptance |
+| Searchable OCR text | P | db/ocr.rs; FTS | External change invalidation |
+| Text export | P | native no-clobber txt | Native output |
+| Persistent OCR cache | P | SQLite source digest/language | Precise model version and change detection |
+| Background OCR | P | blocking worker; cancellable single job | Persistent queue and progress |
+| Confidence scores | O | C adapter returns text only | Real word confidence |
+| Cancellation | P | batch ticket/monitor deadline | Cancellation during all stages |
+| Resource limits | P | 32 MiB/12M pixels; new header limits/dimension check | Malformed corpus and native memory profiling |
+| Representative multilingual corpus accuracy | U | historical three clean fixtures | Measured CER/WER and real corpus |
+| No unconsented third-party upload | P | local C ABI no network | Privacy and dependency audit |
+
+### 05 Complete Native Secure Sharing
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Native P2P file transfer | P | directShare.ts + native approved chunks + browser receiver | Actual separate machines; not native-only transport |
+| Authenticated sessions | P | direct.mjs encrypted signaling | Peer identity and threat model |
+| Explicit consent | P | begin_share_media native dialog | Physical confirmation |
+| Encrypted transport | P | WebRTC DTLS; encrypted signaling | Do not claim independent E2E proof |
+| Chunk integrity | P | gallery_helpers native chunk checks | Independent receiver full SHA-256 missing |
+| Transfer progress | P | acknowledged chunks | Physical sender/receiver |
+| Resume transfer | O | legacy hosted checkpoints not direct resume | Persistent authenticated P2P resume |
+| Retry | P | existing signaling/legacy flows | Direct transfer retry lifecycle |
+| Cancel | P | AbortSignal | Both endpoints and staging |
+| Expiration | P | session TTL | Actual expiry/restart |
+| Revocation | P | legacy/cloud revoke; native session close | Direct session remote revoke semantics |
+| Share permissions | P | native consent and scope | Recipient authorization review |
+| Secure staging | P | native source handle; receiver file picker | Interrupted receiver cleanup/recovery |
+| QR sharing | U | existing share surfaces | Actual QR decode and secure link |
+| Clipboard sharing | P | share UI | Physical clipboard link |
+| Local network sharing | P | WebRTC | Two machines same network |
+| External network sharing | P | signaling/STUN optional | NAT/firewall; TURN not established |
+| Separated computers and networks | B | physical devices availability not rechecked this cycle | Actual independent checksums |
+
+### 06 Professional Batch Processing
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Batch image conversion | P | pro_batch.rs | Real output/format |
+| Batch resize | P | pro_batch.rs presets | Custom dimensions and output |
+| Batch export | P | pro_batch.rs | Native no-clobber |
+| Batch rename | O | single rename exists | Batch rename with collision journal |
+| Batch OCR | O | single OCR ticket | Native queue/model and consent |
+| Batch metadata | P | db/batch_metadata.rs | Persistent transaction tests |
+| Batch watermark | O | no established implementation | User-selected text/image watermark |
+| Background job queue | P | batch_control.rs | Persistent multi-job queue |
+| Job progress | P | batch report/ticket | Real per-job progress |
+| Cancellation | P | batch_control.rs | Failure/restart tests |
+| Error recovery | P | media journal + batch reports | Persistent retry |
+| Persistent job history | O | no established durable batch history | SQLite history with privacy bounds |
+| Original preservation | P | exclusive publication and journal | All operation fault injection |
+
+### 07 Security & Performance Acceptance
+
+| Requirement | Status | Implementation/evidence lead | Remaining acceptance |
+|---|---|---|---|
+| Decoder/encoder/parser and library audit | P | FULL-SECURITY-AUDIT; existing bounds | Complete manual review and RustSec remediation |
+| Malformed/corrupt/large input | P | existing media tests; new OCR header check | Fuzz and native codec corpus |
+| Resource exhaustion | P | existing bounds | Measured CPU/RAM/GPU and concurrent pressure |
+| Interrupted operations | P | media journal | Project/render/share/batch fault injection |
+| OCR model security | P | fixed C ABI/system model choices | Provenance and model trust |
+| Video rendering security | O | render pipeline not implemented | Actual decoder/encoder trust boundaries |
+| Sharing security | P | native consent + bounded streaming | Threat model, receiver verification |
+| Temporary file security | P | pinned directory and exclusive publication | Full project/render/batch staging audit |
+| Measured benchmarks | U | prior formatter microbenchmark only | Native image/video/OCR/share/batch CPU/RAM/time |
+
+## Actual increment
+
+- PH3-CI-001: exact observed rustfmt diff in scroll_stitch.rs and alphabetical module order; no gate removed.
+- PH3-EDITOR-001: activate Eyedropper using the existing translated key and actual rendered canvas pixel, floor/validate coordinates; fully transparent pixels rejected. Opaque redaction sampled as black, never original behind it. Persist validated color, integer thickness and allowed zoom in one versioned preference slot. Three new unit tests across editorProject.test.mjs; actual renderer test checks masked pixel, color persistence and draft recovery. New CI pending.
+- PH3-PROJECT-001: explicit opt-in per source for autosave of committed editable layers into separate source-bound recovery slot, asynchronous fingerprint cached per loaded image/path, stale effect cancelled, explicit Recover draft adds an undoable history entry. Existing explicit save slot and source file untouched. Recovery status and failure visible, all twelve active locale labels provided. This is WebView localStorage, not native crash-safe journal, portable format, encrypted store or persistent undo history. Draft may replace previous draft after user opts in; no promise of recovery before async fingerprint finishes.
+- PH3-OCR-001: bound OCR header allocation/dimensions and reject decoded/header mismatch before pixel loop; existing 32 MiB, 12M pixel, cancellation, local-only and source digest safeguards retained. Native execution pending. No new OCR provider or accuracy claim.
+- No video editing render engine, new codec, RustSec remediation, full locale activation, physical P2P test or release in this increment. Existing physical devices previously offline; not rechecked this cycle. Do not equate browser previews or short sparse fixture with physical acceptance.

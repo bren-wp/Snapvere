@@ -904,8 +904,8 @@ with sync_playwright() as p:
         " && !document.body.textContent.includes('could not be loaded')", timeout=20000
     )
     tools = editor.get_by_role("group", name="Annotation tools")
-    assert tools.get_by_role("button").count() == 11
-    for name in ("Select", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
+    assert tools.get_by_role("button").count() == 12
+    for name in ("Select", "Eyedropper", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
                  "Pen", "Marker", "Pixelation (not secure redaction)", "Opaque redaction", "Text"):
         assert tools.get_by_role("button", name=name, exact=True).is_visible()
     assert editor.get_by_role("complementary", name="Layers").is_visible()
@@ -930,18 +930,26 @@ with sync_playwright() as p:
       return Array.from(c.getContext('2d').getImageData(Math.floor(c.width*.3), Math.floor(c.height*.3), 1, 1).data);
     }"""
     editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
+    tools.get_by_role("button", name="Eyedropper", exact=True).click()
+    editor.mouse.click(box["x"] + box["width"] * .30, box["y"] + box["height"] * .30)
+    assert editor.get_by_label("Color", exact=True).input_value() == "#000000"
     editor.get_by_role("button", name="Save project").click()
     editor.get_by_text("Project saved", exact=True).wait_for()
+    editor.get_by_label("Autosave recovery draft (local)", exact=True).check()
+    editor.get_by_text("Recovery draft saved", exact=True).wait_for()
     editor.reload(wait_until="networkidle")
     editor.get_by_role("button", name="Open project").wait_for()
     editor.wait_for_function("() => !Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Open project')?.disabled && document.querySelector('canvas')?.width >= 900")
     editor.get_by_role("button", name="Open project").click()
     editor.get_by_text("Project opened", exact=True).wait_for()
+    assert editor.get_by_label("Color", exact=True).input_value() == "#000000"
+    editor.get_by_role("button", name="Recover draft", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
     assert editor.evaluate(pixel) == [0, 0, 0, 255], "Reopened project lost opaque redaction"
     editor.keyboard.press("Control+z")
     editor.keyboard.press("Control+y")
     editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
-    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.')).forEach(k => localStorage.removeItem(k))")
+    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},
