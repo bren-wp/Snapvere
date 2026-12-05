@@ -2159,11 +2159,16 @@ mod gallery_tests {
                     "INSERT INTO observed_media_digests(media_id, digest) VALUES (?1, ?2)",
                     params![item.id, crate::media_journal::digest_bytes(bytes)],
                 )?;
-                if i % 10 == 0 {
-                    db.add_tag(&item.id, "project-alpha")?;
-                }
             }
             tx.commit()?;
+            // Exercise the real metadata transaction outside bulk fixture setup.
+            let tagged: Vec<String> = (0..10_000_u32)
+                .step_by(10)
+                .map(|i| format!("asset-{i:05}"))
+                .collect();
+            for batch in tagged.chunks(100) {
+                db.change_batch_tag(batch, "project-alpha", true)?;
+            }
         }
         let db = Db::open(&path)?;
         let mut cursor = None;
