@@ -1079,8 +1079,8 @@ export default function Home() {
           <ProSavedWorkspace expanded={workspace === "smart"} language={language} kind="collection" entries={collections} disabled={loading || proExportBusy || !collectionsReady}
             unavailable={collectionsError}
             saveDisabled={filter.startsWith("collection:")}
-            onSave={async name => {
-              const selection = activeSelection.snapshot();
+            onSave={async (name, rule) => {
+              const selection = rule === undefined ? activeSelection.snapshot() : { query: "", filter: rule };
               if (selection.filter !== "all" && selection.filter !== "images" && selection.filter !== "videos" && selection.filter !== "favorites") throw new Error("Unsupported smart filter");
               setCollections(await ipc.saveSmartCollection({ name: name.trim(), query: selection.query, filter: selection.filter }));
             }}

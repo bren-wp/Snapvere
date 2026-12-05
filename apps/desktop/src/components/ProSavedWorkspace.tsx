@@ -1,5 +1,10 @@
 // Snapvere by Brendigo
 import { useRef, useState } from "react";
+import { Filter, Clock, Image, Video, Star } from "lucide-react";
+import { useLanguage } from "../lib/LanguageProvider";
+import type { BaseGalleryFilter } from "../lib/galleryPaging";
+import { collectionWorkspaceCopy } from "../lib/collectionWorkspaceCopy";
+import CollectionEmptyArt from "./home/CollectionEmptyArt";
 import type { Language } from "../lib/i18n";
 import { SAVED_LIMIT } from "../lib/proSavedWorkspaces";
 
@@ -22,14 +27,19 @@ export const smartCollectionsTitle = (language: Language) => labels[language][0]
 
 export default function ProSavedWorkspace<T extends { name: string }>({ language, kind, entries, disabled, unavailable = false, saveDisabled = false, expanded, onSave, onApply, onDelete }: {
   language: Language; kind: "collection" | "export"; entries: readonly T[]; disabled: boolean; unavailable?: boolean; saveDisabled?: boolean; expanded?: boolean;
-  onSave: (name: string) => void | Promise<void>; onApply: (entry: T) => void; onDelete: (name: string) => void | Promise<void>;
+  onSave: (name: string, rule?: BaseGalleryFilter) => void | Promise<void>; onApply: (entry: T) => void; onDelete: (name: string) => void | Promise<void>;
 }) {
   const copy = labels[language] ?? labels.en;
+  const { t } = useLanguage();
+  const workspaceCopy = collectionWorkspaceCopy(language);
+  const [rule, setRule] = useState<BaseGalleryFilter | undefined>(undefined);
+  const rules = [{value:undefined,label:workspaceCopy.current,Icon:Filter}, {value:"all",label:t("All"),Icon:Clock}, {value:"images",label:t("Images"),Icon:Image}, {value:"videos",label:t("Videos"),Icon:Video}, {value:"favorites",label:workspaceCopy.favorites,Icon:Star}] as const;
   const [name, setName] = useState("");
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const blocked = disabled || busy;
+  const cannotSave = saveDisabled && rule === undefined;
   const mutate = async (operation: () => void | Promise<void>, clearName: boolean) => {
     if (lock.current || disabled) return;
     lock.current = true;
@@ -42,15 +52,23 @@ export default function ProSavedWorkspace<T extends { name: string }>({ language
   const title = copy[kind === "collection" ? 0 : 1];
   const buttonClass = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return (
-    <details open={expanded} className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">{title} · {entries.length}/{SAVED_LIMIT}</summary>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <input value={name} maxLength={48} disabled={blocked || saveDisabled} aria-label={copy[2]}
+    <details open={expanded} className={kind === "collection" ? "snapvere-collection-workspace snapvere-smart-workspace" : "basis-full rounded-lg border border-border px-3 py-2 text-sm"}>
+      <summary className={kind === "collection" ? "snapvere-collection-title" : "cursor-pointer font-medium"}>{title} · {entries.length}/{SAVED_LIMIT}</summary>
+      {kind === "collection" && <p className="snapvere-collection-intro">{workspaceCopy.smartIntro}</p>}
+      <div className={kind === "collection" ? "snapvere-collection-form" : "mt-2 flex flex-wrap items-center gap-2"}>
+        <input value={name} maxLength={48} disabled={blocked || cannotSave} aria-label={copy[2]}
           placeholder={copy[2]} onChange={event => { setName(event.target.value); setError(false); }}
-          className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-        <button type="button" className={buttonClass} disabled={blocked || saveDisabled || !name.trim() || entries.length >= SAVED_LIMIT}
-          onClick={() => void mutate(() => onSave(name), true)}>{copy[3]}</button>
+          className="snapvere-collection-name min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+        <button type="button" className={kind === "collection" ? "snapvere-btn-primary snapvere-collection-submit" : buttonClass} disabled={blocked || cannotSave || !name.trim() || entries.length >= SAVED_LIMIT}
+          onClick={() => void mutate(() => onSave(name, kind === "collection" ? rule : undefined), true)}>{copy[3]}</button>
       </div>
+      {kind === "collection" && <section className="snapvere-collection-rules" aria-label={workspaceCopy.rules}>
+        <h2><Filter size={24} aria-hidden="true" />{workspaceCopy.rules}</h2>
+        <div>{rules.map(({value,label,Icon}) => <button key={value ?? "current"} type="button" disabled={blocked} aria-pressed={rule === value} onClick={() => setRule(value)} className="snapvere-btn-secondary"><Icon size={24} aria-hidden="true" />{label}</button>)}</div>
+      </section>}
+      {kind === "collection" && !disabled && !unavailable && !error && entries.length === 0 && <section className="snapvere-collection-empty" aria-label={workspaceCopy.smartEmpty}>
+        <CollectionEmptyArt /><h2>{workspaceCopy.smartEmpty}</h2><p>{workspaceCopy.smartHint}</p>
+      </section>}
       <div className="mt-2 flex flex-wrap gap-2">
         {entries.map(entry => <div key={entry.name} className="flex max-w-full items-center gap-1 rounded-lg border border-border p-1">
           <button type="button" className={buttonClass + " min-w-0 truncate"} disabled={blocked}

@@ -724,6 +724,16 @@ with sync_playwright() as p:
     wide.locator(".snapvere-quick-options summary").click()
     assert wide.get_by_label("Full-screen capture mode", exact=True).is_visible()
     english_screenshot(wide, path=str(OUTPUT / "home-wide-quick-options.png"))
+    # Owner references 07/08: capture actual empty workspace states.
+    wide_nav = wide.get_by_role("navigation", name="Library")
+    wide_nav.get_by_role("button", name="My collections", exact=True).click()
+    wide.get_by_role("heading", name="No collections yet", exact=True).wait_for()
+    assert wide.locator(".snapvere-manual-workspace .snapvere-collection-empty").evaluate("(el) => el.getBoundingClientRect().width > 1000")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-manual-collections.png"))
+    wide_nav.get_by_role("button", name="Smart collections", exact=True).click()
+    wide.get_by_role("heading", name="No smart collections yet", exact=True).wait_for()
+    assert wide.get_by_role("region", name="Quick rules").get_by_role("button").count() == 5
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-smart-collections.png"))
     wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
@@ -738,6 +748,16 @@ with sync_playwright() as p:
     assert smart.get_by_role("textbox", name="Name", exact=True).input_value() == "Preview collection"
     smart.get_by_role("button", name="Remove: Preview collection", exact=True).click()
     smart.get_by_role("button", name="Preview collection", exact=True).wait_for(state="hidden")
+    smart.get_by_role("region", name="Quick rules").get_by_role("button", name="Images", exact=True).click()
+    smart.get_by_role("textbox", name="Name", exact=True).fill("Images rule")
+    smart.get_by_role("button", name="Save current", exact=True).click()
+    smart.get_by_role("button", name="Images rule", exact=True).click()
+    assert page.get_by_role("group", name="Filter gallery").get_by_role("button", name="Images", exact=True).get_attribute("aria-pressed") == "true"
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Smart collections", exact=True).click()
+    smart.get_by_role("button", name="Remove: Images rule", exact=True).click()
+    smart.get_by_role("button", name="Images rule", exact=True).wait_for(state="hidden")
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Library", exact=True).click()
+    page.get_by_role("group", name="Filter gallery").get_by_role("button", name="All", exact=True).click()
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     clipboard_import = page.get_by_role("button", name="Import from clipboard", exact=True)
     clipboard_import.wait_for(timeout=10000)
