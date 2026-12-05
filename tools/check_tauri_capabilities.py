@@ -115,6 +115,8 @@ protected_ipc = {
     "set_rec_hud_expanded": ["recbar"],
     "begin_region_capture": ["home"],
     "capture_fullscreen": ["home"],
+    "list_capture_windows": ["home"],
+    "capture_window": ["home"],
     "import_clipboard_image": ["home"],
     "import_local_image": ["home"],
     "drag_gallery_media": ["home"],

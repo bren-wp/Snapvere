@@ -26,7 +26,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { ipc } from "../lib/ipc";
+import { ipc, type WindowSnapshot } from "../lib/ipc";
+import { windowCaptureCopy } from "../lib/windowCaptureCopy";
 import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
@@ -148,6 +149,8 @@ export default function Home() {
   const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
   const [captureSchedule, setCaptureSchedule] = useState<CaptureSchedule>("single");
   const scheduleText = captureScheduleCopy(language);
+  const windowText = windowCaptureCopy(language);
+  const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
@@ -569,6 +572,7 @@ export default function Home() {
     let saved = 0;
     const mode = captureSchedule;
     try {
+      setCaptureWindows([]);
       if (monitorId === undefined && allMonitorIds === undefined) {
         const monitors = await ipc.listMonitors();
         if (!Array.isArray(monitors) || monitors.length === 0) throw new Error("No displays available");
@@ -602,6 +606,57 @@ export default function Home() {
       } else {
         setToast(t("Screen capture failed. Open Diagnostics for details."));
       }
+    } finally {
+      if (hidden) {
+        await win.show().catch(console.error);
+        await win.setFocus().catch(console.error);
+      }
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+  const chooseCaptureWindow = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    try {
+      setCaptureMonitors([]);
+      const windows = await ipc.listCaptureWindows();
+      setCaptureWindows(windows);
+      if (!windows.length) setToast(windowText.empty);
+    } catch (error) {
+      console.error("Window selection failed", error);
+      setCaptureWindows([]);
+      setToast(windowText.failed);
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+  const captureSelectedWindow = async (expected: WindowSnapshot | null) => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    const win = getCurrentWindow();
+    let hidden = false;
+    try {
+      setCaptureWindows([]);
+      setCaptureMonitors([]);
+      // Check availability before hiding the UI for active-window capture.
+      if (expected === null && !(await ipc.listCaptureWindows()).length) {
+        setToast(windowText.empty);
+        return;
+      }
+      const { format, quality } = await readCapturePreferences();
+      await win.hide();
+      hidden = true;
+      await new Promise<void>(resolve => setTimeout(resolve, expected ? 180 : 3000));
+      noteSaved(await ipc.captureWindow(format, quality, expected));
+      await load();
+      setToast(windowText.saved);
+    } catch (error) {
+      console.error("Native window capture failed", error);
+      setToast(windowText.failed);
     } finally {
       if (hidden) {
         await win.show().catch(console.error);
@@ -873,6 +928,24 @@ export default function Home() {
             <option value="burst">{scheduleText.burst}</option>
           </select>
         </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" disabled={captureBusy} onClick={() => void chooseCaptureWindow()}
+            className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.selected}</button>
+          <button type="button" disabled={captureBusy} onClick={() => void captureSelectedWindow(null)}
+            className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.active}</button>
+        </div>
+        {captureWindows.length > 0 && (
+          <div role="group" aria-label={windowText.selected} className="mt-2 flex max-h-48 flex-col gap-1 overflow-auto rounded-xl border border-border p-2">
+            {captureWindows.map(candidate => (
+              <button key={candidate.id} type="button" disabled={captureBusy}
+                onClick={() => void captureSelectedWindow(candidate)}
+                className="snapvere-btn-secondary truncate rounded-lg px-3 py-2 text-left text-sm">
+                {candidate.title} · {candidate.width}×{candidate.height}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCaptureWindows([])} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">{t("Cancel")}</button>
+          </div>
+        )}
         {captureMonitors.length > 0 && (
           <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
             {captureMonitors.length <= 16 && <button type="button" disabled={captureBusy}

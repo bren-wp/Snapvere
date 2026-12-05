@@ -499,6 +499,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-gallery-card {
   border: 1px solid var(--brand-border);
   border-radius: var(--brand-card-radius);
+  isolation: isolate;
   background: linear-gradient(145deg, rgba(118,72,235,.045), transparent 58%), rgb(var(--snapvere-surface));
 }
 .snapvere-gallery-card:hover,.snapvere-gallery-card:focus-visible { border-color: rgba(167,139,250,.55); }

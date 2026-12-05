@@ -1349,6 +1349,39 @@ pub async fn capture_fullscreen(
     .map_err(|e| format!("capture task: {e}"))?
 }
 
+#[tauri::command]
+pub async fn list_capture_windows(
+    window: tauri::WebviewWindow,
+) -> Result<Vec<capture::WindowSnapshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(|| capture::list_capture_windows().map_err(estr))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn capture_window(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    expected: Option<capture::WindowSnapshot>,
+    format: ImageFormat,
+    quality: u8,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if window.is_visible().map_err(estr)? {
+        return Err("Hide the capture controls before capturing a window".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        logging::guard("capture_window", || {
+            let image = capture::capture_window(expected.as_ref()).map_err(estr)?;
+            let state = app.state::<AppState>();
+            save_to_gallery(&app, &state, &image, CaptureSource::Window, format, quality)
+        })
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Tray put za full-screen capture — na radnoj dretvi, bez blokiranja menija.
 pub fn dispatch_capture_fullscreen(app: &AppHandle) {
     // Tray captures run without a webview: read the same persisted settings

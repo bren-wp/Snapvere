@@ -23,6 +23,10 @@ import type {
   Screenshot,
 } from "./types";
 
+export type WindowSnapshot = {
+  id: number; pid: number; title: string; x: number; y: number; width: number; height: number;
+};
+
 export type ManualCollection = { id: string; name: string; count: number };
 
 export type PreviewMark = {
@@ -93,6 +97,10 @@ export const ipc = {
   revealOverlay: (token: number) => invoke<void>("reveal_overlay", { token }),
   captureFullscreen: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], monitorId?: number, allMonitorIds?: number[]) =>
     invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId, allMonitorIds, expectedMonitors }),
+
+  listCaptureWindows: () => invoke<WindowSnapshot[]>("list_capture_windows"),
+  captureWindow: (format: ImageFormat, quality: number, expected: WindowSnapshot | null) =>
+    invoke<Screenshot>("capture_window", { format, quality, expected }),
 
   // ── snimanje ekrana ──
   startRecording: (

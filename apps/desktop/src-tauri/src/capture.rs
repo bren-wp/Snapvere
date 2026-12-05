@@ -14,6 +14,9 @@ use image::{imageops::FilterType, ImageEncoder, Rgb, RgbImage, RgbaImage};
 use xcap::Monitor;
 
 mod desktop_layout;
+mod window_capture;
+
+pub(crate) use window_capture::{capture_window, list_capture_windows, WindowSnapshot};
 
 use crate::models::{ImageFormat, MonitorInfo, Region};
 
