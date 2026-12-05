@@ -175,6 +175,7 @@ TAURI_PREVIEW = r"""
         (window.__SNAPVERE_TEST_NATIVE_DRAGS ||= []).push([...args.ids]);
         return null;
       }
+      if (command === "list_move_recovery") return [];
       if (command === "index_media_library") {
         const history = window.__SNAPVERE_TEST_INDEX_PAGES ||= [];
         history.push(args?.cursor ?? null);
@@ -743,6 +744,20 @@ with sync_playwright() as p:
     assert batch.get_by_role("button", name="Export to folder", exact=True).is_disabled()
     assert batch.locator(".snapvere-batch-columns").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 3")
     english_screenshot(wide, path=str(OUTPUT / "home-wide-batch-workspace.png"))
+    wide_nav.get_by_role("button", name="Move recovery copies", exact=True).click()
+    recovery = wide.locator("details.snapvere-reference-tools").filter(has=wide.get_by_text("Move recovery copies", exact=True))
+    assert recovery.get_by_role("region", name="Loaded recovery copies").get_by_text("—", exact=True).is_visible()
+    recovery.get_by_role("button", name="Refresh", exact=True).click()
+    recovery.get_by_role("heading", name="No retained recovery copies", exact=True).wait_for()
+    assert recovery.get_by_role("region", name="Loaded recovery copies").get_by_text("0", exact=True).is_visible()
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-move-recovery.png"))
+    wide_nav.get_by_role("button", name="Library indexing", exact=True).click()
+    index = wide.locator("details.snapvere-reference-tools").filter(has=wide.get_by_text("Library indexing", exact=True))
+    assert index.get_by_text("No scan in this session", exact=True).is_visible()
+    index.get_by_role("button", name="Index library", exact=True).click()
+    index.get_by_text("Indexing finished", exact=True).wait_for()
+    assert index.get_by_text("Processed: 2/2", exact=True).is_visible()
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-library-indexing.png"))
     wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
@@ -896,6 +911,8 @@ with sync_playwright() as p:
     # Changing Recording to GIF should actually disable microphone/system audio
     # rather than merely drawing grey-looking controls.
     settings.get_by_role("navigation").get_by_role("button", name="Recording settings", exact=True).click()
+    assert settings.get_by_role("region", name="Video output", exact=True).is_visible()
+    assert settings.get_by_role("region", name="Inputs & options", exact=True).is_visible()
     settings.get_by_role("button", name="GIF", exact=True).click()
     assert settings.get_by_role("slider", name="Quality", exact=True).is_enabled(), (
         "GIF quality slider must control real native GIF output"

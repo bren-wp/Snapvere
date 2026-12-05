@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import BrandNotice from "../components/BrandNotice";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info } from "lucide-react";
+import { SlidersHorizontal, Keyboard, Crop, Video, FolderOpen, ShieldCheck, Info, Volume2 } from "lucide-react";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -10,6 +10,7 @@ import { ipc } from "../lib/ipc";
 import { LANGUAGES, type Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
 import { printScreenCopy } from "../lib/printScreenHelp";
+import { referenceToolsCopy } from "../lib/referenceToolsCopy";
 import type { ImageFormat, RecordFormat, PlatformCapabilities, LinuxAudioSnapshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
 import ProRecordingProfiles from "../components/ProRecordingProfiles";
@@ -437,6 +438,8 @@ export default function Settings() {
 
         {tab === "recording" && (
           <Section title={t("Recording")}>
+            <section className="snapvere-recording-settings-card" aria-label={referenceToolsCopy(language).output}>
+              <h2><Video size={24} aria-hidden="true" />{referenceToolsCopy(language).output}</h2>
             <Row label={t("Format")} hint={t("MP4 supports video and audio; GIF is silent.")}>
               <Segmented
                 value={linuxGifOnly ? "gif" : s.recordFormat}
@@ -476,6 +479,9 @@ export default function Settings() {
                 className="w-48"
               />
             </Row>
+            </section>
+            <section className="snapvere-recording-settings-card" aria-label={referenceToolsCopy(language).inputs}>
+              <h2><Volume2 size={24} aria-hidden="true" />{referenceToolsCopy(language).inputs}</h2>
             <Row label={t("Include the mouse cursor")}>
               <Toggle
                 label={t("Include the mouse cursor")}
@@ -506,6 +512,7 @@ export default function Settings() {
                 onChange={(v) => set("recordSystemAudio", v)}
               />
             </Row>
+            </section>
             {STUDIO_ENABLED && platform?.os === "windows" && s.recordFormat === "mp4" && (
               <>
                 <Row label={proAudioCopy(language)[0]} hint={proAudioCopy(language)[2]}>

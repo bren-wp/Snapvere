@@ -1,5 +1,7 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
+import { Search, FolderSearch, Layers } from "lucide-react";
+import { referenceToolsCopy } from "../../lib/referenceToolsCopy";
 import type { Language } from "../../lib/i18n";
 import type { MediaIndexCursor } from "../../lib/types";
 import { ipc } from "../../lib/ipc";
@@ -39,6 +41,7 @@ export const libraryIndexTitle = (language: Language) => words[language][0];
 
 export default function LibraryIndexPanel({ language, disabled, expanded }: { language: Language; disabled: boolean; expanded?: boolean }) {
   const [title, start, stop, processed, hashes, fingerprints, unavailable, visualUnavailable, stopped, finished, failed] = words[language];
+  const copy = referenceToolsCopy(language);
   const [counts, setCounts] = useState<Counts>(empty);
   const [phase, setPhase] = useState<"idle" | "running" | "stopped" | "finished" | "failed">("idle");
   const lock = useRef(false);
@@ -74,13 +77,18 @@ export default function LibraryIndexPanel({ language, disabled, expanded }: { la
     finally { lock.current = false; }
   };
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
-  return <details open={expanded} className="rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">{title}</summary>
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <button type="button" className={button} disabled={disabled || phase === "running"} onClick={() => void run()}>{start}</button>
+  return <details open={expanded} className="snapvere-reference-tools">
+    <summary className="snapvere-collection-title">{title}</summary>
+    <p className="snapvere-collection-intro">{copy.indexHint}</p>
+    <div className="snapvere-reference-toolbar">
+      <button type="button" className="snapvere-btn-primary snapvere-reference-command" disabled={disabled || phase === "running"} onClick={() => void run()}><Search size={24} aria-hidden="true" />{start}</button>
       {phase === "running" && <button type="button" className={button} onClick={() => { stopRef.current = true; }}>{stop}</button>}
     </div>
-    {phase !== "idle" && <div aria-live="polite" className="mt-2 space-y-1 text-xs">
+    <section className="snapvere-index-status" aria-label={copy.indexStatus}>
+      <div className="snapvere-reference-art"><FolderSearch size={58} aria-hidden="true" /><Layers size={28} aria-hidden="true" /></div>
+      <div className="snapvere-index-details"><h2>{copy.indexStatus}</h2>
+      {phase === "idle" && <p>{copy.idle}</p>}
+    {phase !== "idle" && <div aria-live="polite" className="snapvere-index-counts">
       <progress className="w-full" max={Math.max(1, counts.total)} value={counts.processed} aria-label={processed} />
       <p>{processed}: {counts.processed.toLocaleString(language)}/{counts.total.toLocaleString(language)}</p>
       <p>{hashes}: {counts.observed.toLocaleString(language)} · {fingerprints}: {counts.visual.toLocaleString(language)}</p>
@@ -91,5 +99,7 @@ export default function LibraryIndexPanel({ language, disabled, expanded }: { la
         <p>{candidateLabels[language]}: {counts.candidateGroups.toLocaleString(language)} / {counts.candidateFiles.toLocaleString(language)}</p>}
       {phase === "failed" && <p role="alert" className="text-danger">{failed}</p>}
     </div>}
+      </div>
+    </section>
   </details>;
 }

@@ -1242,3 +1242,48 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-home-nav-button[aria-pressed="true"] { color:white; background:linear-gradient(125deg,#7045d4,#562aa9); }
 @media (max-width: 1150px) { .snapvere-batch-columns { grid-template-columns:minmax(0,1fr); } }
 @media (max-width: 850px) { .snapvere-profile-columns { grid-template-columns:minmax(0,1fr); } }
+
+
+/* References 04–06: use live catalog/scan state, not the sample paths or
+   statistics embedded in the immutable owner images. */
+.snapvere-home-panel > .snapvere-reference-tools { padding:0; border:0; background:transparent; min-width:0; }
+.snapvere-reference-tools > summary { font-size:clamp(25px,2.4vw,40px); font-weight:750; list-style:none; line-height:1.2; cursor:pointer; }
+.snapvere-reference-tools > summary::-webkit-details-marker { display:none; }
+.snapvere-reference-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:28px; }
+.snapvere-reference-command { display:inline-flex; align-items:center; justify-content:center; gap:12px; min-height:50px; border-radius:16px; padding:12px 24px; font-size:17px; font-weight:650; }
+.snapvere-reference-command:disabled { opacity:.5; }
+.snapvere-reference-status,.snapvere-reference-results,.snapvere-index-status {
+  min-width:0; border:1px solid var(--brand-border); border-radius:22px; background:linear-gradient(125deg,rgb(118 72 235 / .08),transparent 65%),var(--brand-surface); padding:24px;
+}
+.snapvere-reference-status { display:flex; align-items:center; gap:20px; margin-bottom:28px; }
+.snapvere-reference-status > svg { color:var(--brand-accent-hi); }
+.snapvere-reference-status p { color:var(--brand-muted); font-size:16px; }
+.snapvere-reference-status strong { font-size:28px; }
+.snapvere-reference-results h2,.snapvere-index-status h2 { font-size:clamp(20px,1.8vw,28px); font-weight:750; margin-bottom:18px; }
+.snapvere-reference-empty { min-height:320px; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:14px; text-align:center; }
+.snapvere-reference-empty h3 { font-weight:750; font-size:clamp(22px,2vw,30px); }
+.snapvere-reference-empty p { color:var(--brand-muted); font-size:16px; max-width:680px; }
+.snapvere-reference-art { position:relative; flex:none; display:grid; place-items:center; width:124px; height:106px; border:2px solid #b48bff; border-radius:20px; background:linear-gradient(135deg,#6750ac,#42277e); color:#d5c1ff; box-shadow:0 10px 38px rgb(118 72 235 / .25); }
+.snapvere-reference-art svg:last-child { position:absolute; bottom:-8px; right:-8px; padding:3px; border-radius:9px; background:#7045d4; color:white; }
+.snapvere-index-status { display:flex; align-items:center; gap:clamp(24px,4vw,64px); min-height:240px; }
+.snapvere-index-status > .snapvere-reference-art { margin:20px; }
+.snapvere-index-details { flex:1; min-width:0; border-inline-start:1px solid var(--brand-border); padding-inline-start:24px; }
+.snapvere-index-counts { display:grid; gap:14px; font-size:16px; overflow-wrap:anywhere; }
+.snapvere-index-counts progress { accent-color:var(--brand-accent); min-height:12px; }
+.snapvere-recording-settings-card { padding:18px; border:1px solid var(--brand-border); border-radius:18px; background:linear-gradient(125deg,rgb(118 72 235 / .055),transparent 70%),var(--brand-surface); }
+.snapvere-recording-settings-card h2 { display:flex; align-items:center; gap:14px; font-size:20px; font-weight:700; margin-bottom:16px; }
+.snapvere-recording-settings-card h2 svg { color:var(--brand-accent-hi); }
+.snapvere-recording-settings-card .snapvere-preference-row { padding-block:12px; }
+.snapvere-recording-settings-card .snapvere-preference-row:last-child { border-bottom:0; padding-bottom:0; }
+@media (min-width:1440px) and (min-height:850px) {
+  .snapvere-home-panel:has(> .snapvere-reference-tools) { padding:30px 28px 30px 40px; }
+  .snapvere-reference-empty { min-height:360px; }
+  .snapvere-index-status { min-height:280px; }
+}
+@media (max-width:680px) {
+  .snapvere-index-status { flex-direction:column; align-items:stretch; padding:16px; }
+  .snapvere-index-status > .snapvere-reference-art { align-self:center; margin:4px; }
+  .snapvere-index-details { border-inline-start:0; padding-inline-start:0; }
+  .snapvere-reference-results,.snapvere-reference-status { padding:16px; }
+  .snapvere-recording-settings-card { padding:12px; }
+}
