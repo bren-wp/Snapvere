@@ -922,9 +922,10 @@ with sync_playwright() as p:
         " && !document.body.textContent.includes('could not be loaded')", timeout=20000
     )
     tools = editor.get_by_role("group", name="Annotation tools")
-    assert tools.get_by_role("button").count() == 12
+    assert tools.get_by_role("button").count() == 13
     for name in ("Select", "Eyedropper", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
-                 "Pen", "Marker", "Pixelation (not secure redaction)", "Opaque redaction", "Text"):
+                 "Pen", "Marker", "Pixelation (not secure redaction)", "Blur (not secure redaction)",
+                 "Opaque redaction", "Text"):
         assert tools.get_by_role("button", name=name, exact=True).is_visible()
     assert editor.get_by_role("complementary", name="Layers").is_visible()
     assert editor.get_by_role("group", name="Annotation colors").get_by_role("button").count() == 7

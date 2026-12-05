@@ -112,3 +112,28 @@ test("failed photographic effect cannot bypass final opaque masks",()=>{
     assert.deepEqual(calls,[[[1,1,3,3],1,"#000"]]);
   } finally { if(original)Object.defineProperty(globalThis,"document",original);else delete globalThis.document; }
 });
+
+test("bounded blur agrees with independent two-dimensional premultiplied reference",async()=>{
+  const {blurPixels}=await import("../src/lib/editorBlur.ts");
+  let seed=123456;
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24;};
+  for(let w=1;w<=9;w++)for(let h=1;h<=9;h++)for(let r=1;r<=5;r++){
+    const source=Uint8ClampedArray.from({length:w*h*4},random);
+    const actual=source.slice(), expected=new Uint8ClampedArray(source.length);
+    blurPixels(actual,w,h,r,6-r);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      let count=0,a=0,pr=0,pg=0,pb=0;
+      for(let iy=Math.max(0,y-(6-r));iy<=Math.min(h-1,y+(6-r));iy++)
+        for(let ix=Math.max(0,x-r);ix<=Math.min(w-1,x+r);ix++){
+          const i=(iy*w+ix)*4;
+          count++;a+=source[i+3];pr+=source[i]*source[i+3];
+          pg+=source[i+1]*source[i+3];pb+=source[i+2]*source[i+3];
+        }
+      const i=(y*w+x)*4;
+      expected[i+3]=a/count;
+      if(expected[i+3]&&a){expected[i]=pr/a;expected[i+1]=pg/a;expected[i+2]=pb/a;}
+    }
+    for(let i=0;i<expected.length;i++)
+      assert.ok(Math.abs(actual[i]-expected[i])<=1,`Reference mismatch at ${w}x${h}, radius ${r}, channel ${i}`);
+  }
+});
