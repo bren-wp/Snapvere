@@ -1129,7 +1129,8 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         lock(&app.state::<AppState>().frozen).begin_recording_setup(token);
         info
     } else {
-        let (info, img) = capture::capture_at(cx, cy, screenshot_cursor_enabled(app)).map_err(estr)?;
+        let (info, img) =
+            capture::capture_at(cx, cy, screenshot_cursor_enabled(app)).map_err(estr)?;
         let state = app.state::<AppState>();
         let mut frozen = lock(&state.frozen);
         frozen.begin(token);
@@ -1508,7 +1509,8 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
         .name("snapvere-capture-full".into())
         .spawn(move || {
             let res = logging::guard("capture_fullscreen", || {
-                let img = capture::capture_primary(screenshot_cursor_enabled(&app)).map_err(estr)?;
+                let img =
+                    capture::capture_primary(screenshot_cursor_enabled(&app)).map_err(estr)?;
                 let state = app.state::<AppState>();
                 save_to_gallery(
                     &app,
