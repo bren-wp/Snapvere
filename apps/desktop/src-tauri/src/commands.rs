@@ -1364,7 +1364,8 @@ pub async fn capture_desktop_region(
     }
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_desktop_region", || {
-            let image = capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
+            let image =
+                capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
             let state = app.state::<AppState>();
             save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
         })

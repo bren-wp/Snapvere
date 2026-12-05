@@ -402,6 +402,23 @@ with sync_playwright() as p:
     display_button.click()
     chooser.get_by_role("button", name="Cross-monitor region", exact=True).click()
     region_picker = chooser.get_by_role("group", name="Cross-monitor region", exact=True)
+    # Drag across the real monitor map before refining the numeric selection.
+    region_map = region_picker.get_by_role("img", name="Cross-monitor region", exact=True)
+    region_map.scroll_into_view_if_needed()
+    endpoints = region_map.evaluate("""svg => {
+        const transform = svg.getScreenCTM();
+        return [[980, 100], [1580, 400]].map(([x,y]) => {
+            const p = new DOMPoint(x,y).matrixTransform(transform);
+            return {x:p.x,y:p.y};
+        });
+    }""")
+    displays.mouse.move(endpoints[0]["x"], endpoints[0]["y"])
+    displays.mouse.down()
+    displays.mouse.move(endpoints[1]["x"], endpoints[1]["y"], steps=8)
+    displays.mouse.up()
+    assert abs(int(region_picker.get_by_label("X (px)", exact=True).input_value()) + 300) <= 1
+    assert abs(int(region_picker.get_by_label("W (px)", exact=True).input_value()) - 600) <= 2
+    assert region_picker.get_by_role("button", name="Capture selected area", exact=True).is_enabled()
     for label, value in (("X (px)", "-100"), ("Y (px)", "20"), ("W (px)", "300"), ("H (px)", "150")):
         region_picker.get_by_label(label, exact=True).fill(value)
     region_picker.get_by_role("button", name="Capture selected area", exact=True).click()

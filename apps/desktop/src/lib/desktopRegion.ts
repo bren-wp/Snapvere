@@ -34,6 +34,35 @@ export function desktopBounds(monitors: MonitorInfo[]): DesktopRegion | null {
   return validRect(bounds) && width * height * 4 <= maxBytes ? bounds : null;
 }
 
+export type DesktopPoint = { x: number; y: number };
+
+/** Map the SVG's centered, aspect-preserving viewport to physical pixels.
+ * A pointer may leave the map during a captured drag; clamp it to the desktop.
+ */
+export function desktopPointer(
+  bounds: DesktopRegion,
+  viewport: DesktopRegion,
+  pointer: DesktopPoint,
+): DesktopPoint | null {
+  if (!validRect(bounds) || ![viewport.x, viewport.y, viewport.width, viewport.height,
+    pointer.x, pointer.y].every(Number.isFinite) || viewport.width <= 0 || viewport.height <= 0) return null;
+  const scale = Math.min(viewport.width / bounds.width, viewport.height / bounds.height);
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const left = viewport.x + (viewport.width - bounds.width * scale) / 2;
+  const top = viewport.y + (viewport.height - bounds.height * scale) / 2;
+  return {
+    x: bounds.x + Math.round(Math.max(0, Math.min(bounds.width, (pointer.x - left) / scale))),
+    y: bounds.y + Math.round(Math.max(0, Math.min(bounds.height, (pointer.y - top) / scale))),
+  };
+}
+
+export function desktopDragRegion(start: DesktopPoint, end: DesktopPoint): DesktopRegion {
+  return {
+    x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+    width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
+  };
+}
+
 export function regionDraft(rect: DesktopRegion): RegionDraft {
   return { x: String(rect.x), y: String(rect.y), width: String(rect.width), height: String(rect.height) };
 }
@@ -135,7 +164,22 @@ const copy: Record<Language, readonly [string, string, string, string, string]> 
   ]
 };
 
+const dragInstruction: Record<Language, string> = {
+  "en": "Drag across the display map, or adjust the coordinates below.",
+  "hr": "Povucite preko karte monitora ili prilagodite koordinate ispod.",
+  "de": "Ziehen Sie über die Bildschirmkarte oder passen Sie unten die Koordinaten an.",
+  "es": "Arrastre sobre el mapa de pantallas o ajuste las coordenadas de abajo.",
+  "fr": "Faites glisser sur le plan des écrans ou ajustez les coordonnées ci-dessous.",
+  "it": "Trascina sulla mappa dei monitor o modifica le coordinate sottostanti.",
+  "pt": "Arraste no mapa dos ecrãs ou ajuste as coordenadas abaixo.",
+  "nl": "Sleep over de schermkaart of pas de coördinaten hieronder aan.",
+  "pl": "Przeciągnij po mapie ekranów lub dostosuj współrzędne poniżej.",
+  "cs": "Táhněte po mapě obrazovek nebo upravte souřadnice níže.",
+  "sk": "Potiahnite po mape obrazoviek alebo upravte súradnice nižšie.",
+  "sl": "Povlecite po zemljevidu zaslonov ali prilagodite spodnje koordinate."
+};
+
 export function desktopRegionCopy(language: Language) {
   const [label, capture, saved, invalid, units] = copy[language];
-  return { label, capture, saved, invalid, units };
+  return { label, capture, saved, invalid, units, drag: dragInstruction[language] };
 }

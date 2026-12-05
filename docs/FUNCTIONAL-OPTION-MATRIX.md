@@ -386,3 +386,5 @@ Phase 2/6 PH2-CAP-001: single/default, 3-second delayed and three-shot fullscree
 PH2-CAP-002: explicit selected-window and delayed active-window actions use xcap native capture and existing journal registration; Windows/X11 conditional, Wayland excluded. Current CI and physical pixel/source isolation acceptance pending. See phase 2 ledger.
 
 PH2-CAP-003: Home cross-monitor physical-coordinate rectangle selection, native bounded intersection/row composition and existing durable Gallery registration; mixed-DPI/negative-origin synthetic geometry regression plus renderer contract test. No cross-monitor graphical drag overlay, no synchronized capture or physical QA claim. Exact-head tests pending.
+
+PH2-CAP-004: interactive Home monitor-map drag selection in physical coordinates, with numeric correction and explicit capture. Not a full-desktop overlay; geometry unit test and renderer drag fixture added, exact-head CI pending.

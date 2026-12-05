@@ -29,6 +29,7 @@ import {
 import { ipc, type WindowSnapshot } from "../lib/ipc";
 import { windowCaptureCopy } from "../lib/windowCaptureCopy";
 import { desktopBounds, desktopRegionCopy, parseDesktopRegion, regionDraft, type DesktopRegion, type RegionDraft } from "../lib/desktopRegion";
+import DesktopRegionMap from "../components/home/DesktopRegionMap";
 import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
@@ -1004,6 +1005,9 @@ export default function Home() {
             ))}
             {desktopDraft && <div role="group" aria-label={desktopText.label} className="w-full rounded-lg border border-border p-3">
               <p className="text-xs text-muted">{desktopText.units} · {desktopText.invalid}</p>
+              {availableDesktop && <DesktopRegionMap bounds={availableDesktop} monitors={captureMonitors}
+                selection={desktopSelection} label={desktopText.label} instruction={desktopText.drag}
+                disabled={captureBusy} onSelect={rect => setDesktopDraft(regionDraft(rect))} />}
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(["x", "y", "width", "height"] as const).map(key => (
                   <label key={key} className="flex min-w-0 flex-col gap-1 text-xs">

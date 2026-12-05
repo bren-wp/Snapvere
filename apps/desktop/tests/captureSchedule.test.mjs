@@ -67,3 +67,21 @@ test("cross-monitor selection validates physical coordinates and preserves negat
   assert.equal(desktopBounds([displays[0], {...displays[1], id: 11}]), null);
   for (const {code} of LANGUAGES) assert.ok(Object.values(desktopRegionCopy(code)).every(v => v.trim()));
 });
+
+test("display map pointer conversion handles letterboxing, negative origins and reverse drag", async () => {
+  const { desktopPointer, desktopDragRegion } = await import("../src/lib/desktopRegion.ts");
+  const bounds = {x: -1280, y: -360, width: 2360, height: 1920};
+  const viewport = {x: 100, y: 50, width: 590, height: 600};
+  assert.deepEqual(desktopPointer(bounds, viewport, {x: 100, y: 110}), {x: -1280, y: -360});
+  assert.deepEqual(desktopPointer(bounds, viewport, {x: 395, y: 350}), {x: -100, y: 600});
+  assert.deepEqual(desktopPointer(bounds, viewport, {x: 800, y: 900}), {x: 1080, y: 1560});
+  assert.deepEqual(desktopPointer(bounds, viewport, {x: -100, y: -100}), {x: -1280, y: -360});
+  const first = {x: -100, y: 20};
+  const last = {x: 200, y: 170};
+  assert.deepEqual(desktopDragRegion(last, first), {x: -100, y: 20, width: 300, height: 150});
+  assert.deepEqual(desktopDragRegion(first, last), desktopDragRegion(last, first));
+  assert.equal(desktopPointer(bounds, {...viewport, width: 0}, first), null);
+  assert.equal(desktopPointer(bounds, viewport, {x: Infinity, y: 0}), null);
+  const narrow = {x: 20, y: 10, width: 100, height: 192};
+  assert.deepEqual(desktopPointer(bounds, narrow, {x: 70, y: 106}), {x: -100, y: 600});
+});
