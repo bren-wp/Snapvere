@@ -581,3 +581,16 @@ test("Invalid Cloud status encoding is permanent, not a transport retry",async()
  },async()=>{throw Error("Unexpected retry");}),{name:"TypeError"});
  assert.equal(calls,1);
 });
+
+test("account navigation excludes the retired cloud catalog in every available locale", async () => {
+  const { LANGUAGES } = await import("../src/lib/i18n.ts");
+  const { cloudCenterSections, isCloudAccountSection, cloudCenterSignOut } = await import("../src/lib/cloudAuthCopy.ts");
+  assert.equal(isCloudAccountSection("cloud"), false);
+  for (const { code } of LANGUAGES) {
+    const sections = cloudCenterSections(code);
+    assert.deepEqual(sections.map(([id]) => id), ["account", "profile", "storage", "subscription", "security", "devices", "backup", "privacy"]);
+    assert.ok(sections.every(([, label]) => label.length > 0));
+    assert.ok(cloudCenterSignOut(code).length > 0);
+  }
+  assert.deepEqual(cloudCenterSections("en").map(([,label]) => label), ["Overview","Profile","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"]);
+});

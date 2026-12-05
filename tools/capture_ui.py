@@ -592,8 +592,8 @@ with sync_playwright() as p:
     page.route(api_url+"account",lambda route:route.fulfill(status=200,json=account_fixture))
     page.route(api_url+"account_profile",lambda route:route.fulfill(status=200,json=profile_fixture))
     page.route(api_url+"session_logout",lambda route:route.fulfill(status=200,json={"updated":True}))
-    pending_lists=[]
-    page.route(api_url+"list",lambda route:pending_lists.append(route))
+    unexpected_lists=[]
+    page.route(api_url+"list",lambda route:(unexpected_lists.append(route.request.url),route.abort()))
     sign_in.click()
     cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
     cloud.get_by_label("Password",exact=True).fill("isolated preview password")
@@ -602,7 +602,7 @@ with sync_playwright() as p:
     assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
     assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
     assert nav.get_by_role("button",name="Cloud library",exact=True).count()==0
-    for name in ("Overview","Profile","Cloud library","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"):
+    for name in ("Overview","Profile","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"):
         cloud.get_by_role("button",name=name,exact=True).wait_for()
     cloud.get_by_role("button",name="Profile",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
@@ -613,9 +613,9 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Privacy",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
     cloud.get_by_text("preview-test-policy",exact=True).wait_for()
-    cloud.get_by_role("button",name="Cloud library",exact=True).click()
-    with page.expect_request(api_url+"list"):
-        cloud.get_by_role("button",name="Load library",exact=True).click()
+    assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
+    assert cloud.get_by_role("button",name="Load library",exact=True).count()==0
+    assert not unexpected_lists, "Account views must not fetch the retired desktop catalog"
     with page.expect_request(api_url+"session_logout"):
         cloud.get_by_role("button",name="Sign out",exact=True).click()
     cloud.get_by_role("heading",name="Sign in",exact=True).wait_for()
@@ -623,11 +623,6 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Close",exact=True).click()
     cloud.wait_for(state="hidden")
     assert header_account.get_by_role("button",name="Sign in",exact=True).is_visible()
-    for route in pending_lists:
-        try:
-            route.abort()
-        except Exception:
-            pass  # The sign-out AbortController may already have canceled it.
     for action in ("email_device_login","account","account_profile","session_logout","list"):
         page.unroute(api_url+action)
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()

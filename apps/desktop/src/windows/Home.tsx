@@ -100,7 +100,7 @@ export default function Home() {
   const accountDialog = useRef<HTMLDialogElement>(null);
   const openCloud = (mode: CloudWorkspaceMode) => {
     // Reopen the current surface during an in-flight operation; switching
-    // away from Cloud Library must not unmount an active native copy session.
+    // away from Backup & sync must not unmount an active native copy session.
     if (!cloudOperationRunning) setCloudMode(mode);
     setCloudVisited(true);
     setCloudOpen(true);

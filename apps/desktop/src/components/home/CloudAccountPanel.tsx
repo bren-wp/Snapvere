@@ -49,7 +49,7 @@ type Props={language:Language;disabled:boolean;connected:boolean;token:string;ac
  execute:(action:(signal:AbortSignal)=>Promise<void>)=>Promise<void>;
  connect:(token:string,signal:AbortSignal,requireDevice?:boolean,remember?:boolean)=>Promise<void>;
  report:(message:string)=>void};
-export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="cloud",onModeChange,rememberAvailable,onSessionInvalidated}:Props){
+export default function CloudAccountPanel({language,disabled,connected,token,accountId,deviceSession,execute,connect,report,mode="login",onModeChange,rememberAvailable,onSessionInvalidated}:Props){
  const [title,signIn,activate,accountLabel,emailLabel,passwordLabel,inviteLabel,generate,save,confirmed,recoverySetup,recoveryLabel,previousLabel,enroll,send,codeLabel,verify]=labels[language];
  const [account,setAccount]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[invitation,setInvitation]=useState(""),[next,setNext]=useState(""),[saved,setSaved]=useState(false);
  const [recovery,setRecovery]=useState(""),[previous,setPrevious]=useState(""),[recoverySaved,setRecoverySaved]=useState(false),[proof,setProof]=useState(""),[code,setCode]=useState("");
