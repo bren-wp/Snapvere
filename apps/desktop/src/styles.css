@@ -1347,3 +1347,29 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .snapvere-settings-layout[data-standalone-profiles="true"] .snapvere-profile-card { min-height:94px; }
 }
+
+/* Reference 09: selection in Library is compact; dedicated Batch workspace
+   retains its three panels and the very same live operations and selection. */
+@media (min-width: 1440px) and (min-height: 850px) {
+  .snapvere-batch-workspace[data-compact-library="true"] { margin-inline:32px 28px; padding:16px 24px; border:1px solid var(--brand-border); border-radius:18px; background:var(--brand-surface); }
+  .snapvere-batch-workspace[data-compact-library="true"] > h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-columns { margin:0; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:10px 24px; align-items:start; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel { padding:0; border:0; background:transparent; border-radius:0; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel:first-child { grid-column:2; grid-row:1 / span 2; border-inline-start:1px solid var(--brand-border); padding-inline-start:24px; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel:first-child .snapvere-batch-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-empty { display:none; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel:nth-child(2) { grid-column:1; grid-row:2; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-summary { grid-column:1; grid-row:1; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-count { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:0; border:0; background:transparent; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-summary > button:last-child { align-self:start; margin:0; min-height:40px; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel h3 { font-size:15px; }
+  .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-controls > details { width:100%; min-height:42px; }
+}
+/* Reference 10: brand identity, account tabs, title, then live form.
+   Keep the server-driven MFA flow and recovery links unchanged. */
+.snapvere-auth-entry-title { font-size:clamp(22px,3vw,30px); line-height:1.2; text-align:center; font-weight:700; overflow-wrap:anywhere; margin-block:8px 4px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header { margin-bottom:26px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs { width:90%; margin-inline:auto; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs button { margin:0; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-auth-links { gap:8px 24px; }
+.snapvere-account-dialog[data-auth-entry="true"] .snapvere-auth-links button + button { border-inline-start:1px solid var(--brand-border); border-radius:0; padding-inline-start:24px; }

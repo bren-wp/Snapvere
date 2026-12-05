@@ -132,6 +132,7 @@ export default function Home() {
     setRecentSaved(previous => latestRegisteredMedia(previous, shot));
   }, []);
   const [proBatchMode, setProBatchMode] = useState(false);
+  const [dedicatedBatchWorkspace, setDedicatedBatchWorkspace] = useState(false);
   const [proSelected, setProSelected] = useState<Set<string>>(() => new Set());
   const [proExportBusy, setProExportBusy] = useState(false);
   const [proExportReport, setProExportReport] = useState<BatchExportReport | null>(null);
@@ -834,6 +835,7 @@ export default function Home() {
   const [accountTitle, signInTitle] = cloudAccountTitles(language);
   const registerTitle = cloudRegistrationTitle(language);
   const dialogTitle = cloudConnected ? cloudCenterTitle(language) : cloudMode === "register" ? registerTitle : cloudMode === "recovery" ? cloudPasswordRecoveryTitle(language) : cloudMode === "legacy" ? cloudAccountRecoveryTitle(language) : cloudMode === "legacy-login" ? cloudLegacyLoginTitle(language) : cloudMode === "mfa" || cloudMode === "reset-mfa" ? cloudMfaTitle(language) : cloudMode === "verify" ? cloudVerifyTitle(language) : cloudMode === "reset" ? cloudResetTitle(language) : cloudMode === "legacy-reset" ? cloudLegacyResetTitle(language) : signInTitle;
+  const accountEntry = !cloudConnected && (cloudMode === "login" || cloudMode === "register");
   const accountHeader = STUDIO_ENABLED ? (
     <div className="snapvere-home-account">
       {cloudConnected ? (
@@ -852,7 +854,7 @@ export default function Home() {
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
       {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
-        className="snapvere-account-dialog" data-auth-entry={!cloudConnected && (cloudMode === "login" || cloudMode === "register")} aria-labelledby="snapvere-account-title"
+        className="snapvere-account-dialog" data-auth-entry={accountEntry} aria-label={dialogTitle}
         onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
         onKeyDown={event => {
           if (event.key !== "Tab") return;
@@ -868,7 +870,7 @@ export default function Home() {
         }}>
         <header className="snapvere-account-dialog-header">
           <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>
-          <h2 id="snapvere-account-title">{dialogTitle}</h2>
+          {!accountEntry && <h2>{dialogTitle}</h2>}
           <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
             aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
         </header>
@@ -884,7 +886,7 @@ export default function Home() {
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
               aria-current={workspace === id ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => setWorkspace(id)}>
+              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
@@ -892,8 +894,8 @@ export default function Home() {
             <div className="snapvere-home-nav-divider" />
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
               onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-pressed={workspace === "library" && proBatchMode}
-              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
+              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
           {linuxQuarantine && (
@@ -1192,7 +1194,7 @@ export default function Home() {
             </div>
             {STUDIO_ENABLED && (
               <button type="button"
-                onClick={() => { if (!proExportLock.current) { setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
+                onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(false); setProBatchMode((prev) => !prev); setProSelected(new Set()); setProExportReport(null); } }}
                 disabled={proExportBusy}
                 aria-pressed={proBatchMode}
                 className="snapvere-btn-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm"
@@ -1247,7 +1249,7 @@ export default function Home() {
         </section>
       )}
       {STUDIO_ENABLED && proBatchMode && proBatchSummary && (
-        <section className="snapvere-batch-workspace mx-5 mb-3" aria-label={proText.batchTools}>
+        <section className="snapvere-batch-workspace mx-5 mb-3" data-compact-library={workspace === "library" && !dedicatedBatchWorkspace} aria-label={proText.batchTools}>
           <h2>{proText.batchTools}</h2>
           <div className="snapvere-batch-columns">
           <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.scope}>
