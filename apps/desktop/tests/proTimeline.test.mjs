@@ -32,3 +32,34 @@ test("all supported languages contain segment review copy", () => {
     assert.ok(copy.every(value => value.trim().length > 0));
   }
 });
+
+
+test("saved MP4 review ranges survive reopening without storing source bytes or paths", async () => {
+  const {saveVideoReview,loadVideoReview}=await import("../src/lib/proTimeline.ts");
+  const source={id:"capture-1",sizeBytes:4096,createdAt:1700000000000,width:1920,height:1080,format:"mp4",filePath:"private.mp4"};
+  const entries=new Map();
+  const store={getItem:key=>entries.get(key)??null,setItem:(key,value)=>entries.set(key,value)};
+  assert.equal(loadVideoReview(source,10,store),null);
+  const range={start:2,end:7};
+  saveVideoReview(source,10,range,store);
+  range.start=3;
+  assert.deepEqual(loadVideoReview(source,10,store),{start:2,end:7});
+  assert.equal(loadVideoReview({...source,id:"capture-2"},10,store),null);
+  const [key,raw]=[...entries][0];
+  assert.ok(!raw.includes("private.mp4"));
+  assert.throws(()=>loadVideoReview({...source,sizeBytes:4097},10,store));
+  assert.throws(()=>loadVideoReview(source,9,store));
+  assert.throws(()=>saveVideoReview(source,10,{start:7,end:2},store));
+  assert.equal(entries.get(key),raw);
+  for (const bad of ["null","{}",'{"version":2}',"x".repeat(2049),"{"]) {
+    entries.set(key,bad);
+    assert.throws(()=>loadVideoReview(source,10,store));
+  }
+  entries.set(key,raw);
+  assert.throws(()=>saveVideoReview(source,10,{start:1,end:3},{setItem(){throw Error("quota");}}),/quota/);
+  assert.deepEqual(loadVideoReview(source,10,store),{start:2,end:7});
+});
+test("all active languages include persistent review controls", async()=>{
+  const {savedReviewCopy}=await import("../src/lib/proTimelineCopy.ts");
+  for(const {code} of LANGUAGES) assert.ok(Object.values(savedReviewCopy(code)).every(v=>v.trim()));
+});
