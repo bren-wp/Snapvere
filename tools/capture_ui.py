@@ -371,6 +371,22 @@ with sync_playwright() as p:
          "scale": 1, "isPrimary": False},
         selected[0]["expectedMonitors"][0]
     ]
+    # Explicit delayed/burst modes exercise the same native command contract.
+    mode = displays.get_by_label("Full-screen capture mode", exact=True)
+    mode.select_option("delayed")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 3")
+    displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
+    mode.select_option("burst")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.get_by_text("Three screenshots saved.", exact=True).wait_for()
+    series = displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")
+    assert len(series) == 6
+    assert all(shot["monitorId"] == 22 and shot["allMonitorIds"] is None
+               and shot["expectedMonitors"] == selected[0]["expectedMonitors"]
+               for shot in series[2:])
     displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
     # No account network calls may occur merely by opening or switching surfaces.

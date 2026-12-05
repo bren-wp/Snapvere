@@ -380,3 +380,5 @@ New native Windows consent adapter: real Win32 modal with shared executable icon
 ## Phase 2/6 — PR #86 continuation
 
 See [permanent Phase 2 execution ledger](PHASE-2-EXECUTION-LEDGER.md) for all nine user-defined workstreams, source leads, acceptance statuses and physical blockers. Phase 1 remains open. This increment removes the arbitrary persisted recording four-hour clamp while preserving manual stop and u32 representation, fixes exact native rustfmt failure, and adds independent full-file decode/hash verification to the existing Linux native fixture gate. Local 2s/30s synthetic decoder fixtures passed, not native capture proof. No locale activation, security finding closure, production data mutation, merge or release. Current-head CI pending.
+
+Phase 2/6 PH2-CAP-001: single/default, 3-second delayed and three-shot fullscreen burst options exposed in Home; reuse authorized native screenshot and durable media registration, stop on first failure and retain earlier captures. Twelve localized label sets, unit and renderer IPC tests. No fixed-rate burst or hidden-execution cancellation; physical acceptance pending. See phase 2 ledger.

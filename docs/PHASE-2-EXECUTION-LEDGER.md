@@ -21,8 +21,8 @@ Status legend: P = existing/partial implementation or prior automated evidence, 
 | All Displays Capture | P | capture/desktop_layout.rs; commands.rs | Physical mixed DPI/rotation; sequential not synchronized |
 | Cross-monitor Region Capture | O | Historical native-media audit | Cross-display selection/crop and physical tests |
 | Scrolling Screenshot | O | Historical audit | Platform feasibility and supported implementation |
-| Timed Capture | O | Historical delayed capture gap | Implementation and timer tests |
-| Burst Capture | O | Historical repeat capture gap | Implementation and cancellation tests |
+| Timed Capture | P | Home captureSchedule; native fullscreen IPC | 3s delay implemented; CI and physical acceptance pending |
+| Burst Capture | P | Home captureSchedule; native fullscreen IPC | Three serial captures implemented; no cancel during hidden execution; CI and physical acceptance pending |
 | Clipboard Capture | P | commands/image_transport.rs; import_clipboard_image | Native clipboard acceptance |
 | Cursor Capture | P | capture.rs; recorder cursor paths | Confirm still screenshot cursor behavior separately |
 | Magnifier | P | Region overlay; historical region precision audit | Actual pixel comparisons |
@@ -197,3 +197,8 @@ Status legend: P = existing/partial implementation or prior automated evidence, 
 Keep exact commit/test evidence for every row. Update status only when implementation and test are established; distinguish virtual/fixture/native physical evidence. Add independent decoder reports for actual saved recordings; CPU/GPU/RAM, frame drops and A/V drift require capture telemetry and physical device instrumentation. Do not change data schemas or dependency locks merely to pass gates. No additional PR. No release yet.
 
 Prior references: [native media audit](AUDIT-2026-12-04-native-media-phase2.md), [recording customer report](AUDIT-2026-12-04-recording-customer-report.md), [media manager audit](AUDIT-2026-12-04-media-manager-phase3.md), [physical QA](QA-WINDOWS-DUAL-MONITOR-RECORDING.md), [Phase 1 ledger](PHASE-1-EXECUTION-LEDGER.md).
+
+## Continuation — timed and burst fullscreen capture
+
+- Exact prior HEAD `945023e467555d136fcb3a4c817a80e1781a7a6c`: all four workflows passed, unified [47518388118](https://github.com/bren-wp/Snapvere/actions/runs/47518388118) six jobs passed. Windows [job 145668962042](https://github.com/bren-wp/Snapvere/actions/runs/47518388118/job/145668962042) 268 Rust tests passed, zero failed, two ignored, including 10,000 mixed-file DB regression and long-duration normalization. Linux [job 145668961943](https://github.com/bren-wp/Snapvere/actions/runs/47518388118/job/145668961943) independently decoded native 12-frame H.264 fixtures at 10/240/480 FPS, not physical capture FPS. All phase 1 gates remain.
+- PH2-CAP-001: Home fullscreen mode selects single (default), delayed (3 seconds after compositor settle) or burst (three sequential captures, 350 ms minimum gap after each completed registration). Uses existing Home-only native capture command, exact selected monitor snapshot, per-shot journaled registration and existing capture lock. On first failure, stop and retain successful shots; refresh gallery and show partial-series message. No new native permission, raw filesystem access, concurrent framebuffers, fixed burst-rate promise or background capture. No user-configurable timer, cancellation while Home is hidden or active/selected window capture in this increment. Twelve active locales have actual strings; new locale drafts remain inactive. Four unit tests and real React fixture added; exact-head CI and physical QA pending. Checklist Timed/Burst moved from O to P, not accepted.

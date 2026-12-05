@@ -53,6 +53,7 @@ import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { allDisplaysCopy } from "../lib/allDisplaysCopy";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -145,6 +146,8 @@ export default function Home() {
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
+  const [captureSchedule, setCaptureSchedule] = useState<CaptureSchedule>("single");
+  const scheduleText = captureScheduleCopy(language);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
@@ -563,6 +566,8 @@ export default function Home() {
     setCaptureBusy(true);
     const win = getCurrentWindow();
     let hidden = false;
+    let saved = 0;
+    const mode = captureSchedule;
     try {
       if (monitorId === undefined && allMonitorIds === undefined) {
         const monitors = await ipc.listMonitors();
@@ -575,6 +580,7 @@ export default function Home() {
         expectedMonitors = monitors;
       }
       if (!expectedMonitors?.length) throw new Error("Display selection is missing");
+      const snapshot = expectedMonitors;
       setCaptureMonitors([]);
       // Hide our own gallery before the OS takes its framebuffer snapshot.
       // A short compositor delay prevents the disappearing WebView from being
@@ -583,12 +589,19 @@ export default function Home() {
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      noteSaved(await ipc.captureFullscreen(format, quality, expectedMonitors, monitorId, allMonitorIds));
+      await runCaptureSchedule(mode,
+        () => ipc.captureFullscreen(format, quality, snapshot, monitorId, allMonitorIds),
+        shot => { saved++; noteSaved(shot); });
       await load();
-      setToast(t("Full-screen screenshot saved."));
+      setToast(mode === "burst" ? scheduleText.saved : t("Full-screen screenshot saved."));
     } catch (e) {
       console.error("Local full-screen capture error", e);
-      setToast(t("Screen capture failed. Open Diagnostics for details."));
+      if (saved > 0) {
+        await load().catch(console.error);
+        setToast(scheduleText.interrupted);
+      } else {
+        setToast(t("Screen capture failed. Open Diagnostics for details."));
+      }
     } finally {
       if (hidden) {
         await win.show().catch(console.error);
@@ -847,6 +860,18 @@ export default function Home() {
             </span>
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label htmlFor="fullscreen-capture-mode" className="text-xs text-muted">{scheduleText.label}</label>
+          <select id="fullscreen-capture-mode" value={captureSchedule} disabled={captureBusy || captureMonitors.length > 0}
+            onChange={event => {
+              if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value);
+            }}
+            className="snapvere-btn-secondary rounded-lg px-3 py-1.5 text-sm disabled:opacity-50">
+            <option value="single">{scheduleText.single}</option>
+            <option value="delayed">{scheduleText.delayed}</option>
+            <option value="burst">{scheduleText.burst}</option>
+          </select>
         </div>
         {captureMonitors.length > 0 && (
           <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
