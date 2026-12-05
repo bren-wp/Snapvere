@@ -29,6 +29,7 @@ for (const file of shared) {
 // Only the production Vite/Tauri frontend entrypoint proves runtime reachability.
 const entrypoints = [path.join(src, "main.tsx")];
 const reachable = new Set();
+const unresolved = new Set();
 function visit(file) {
   if (reachable.has(file)) return;
   reachable.add(file);
@@ -42,6 +43,9 @@ function visit(file) {
       root + ".mjs", path.join(root, "index.ts"), path.join(root, "index.tsx")];
     const target = options.find((x) => allSet.has(x));
     if (target) visit(target);
+    else if (!options.concat([root + ".d.ts", root + ".d.mts", root + ".json"]).some(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile())) {
+      unresolved.add(path.relative(project, file) + ": " + spec);
+    }
   }
   function scan(node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
@@ -58,9 +62,13 @@ function visit(file) {
 }
 for (const p of entrypoints) visit(p);
 const orphaned = [...all, ...shared].filter((p) => !reachable.has(p)).map((p) => path.relative(project, p));
+if (unresolved.size) {
+  console.error("Unresolved production imports:\n" + [...unresolved].sort().join("\n"));
+  process.exitCode = 1;
+}
 if (orphaned.length) {
   console.error("Unused production TS modules (delete or wire them into the app):\n" + orphaned.join("\n"));
   process.exitCode = 1;
-} else {
+} else if (!unresolved.size) {
   console.log("Production dead-code graph OK: " + all.length + " TS/TSX modules and " + shared.length + " shared JS module reachable from main.tsx (tests excluded)");
 }
