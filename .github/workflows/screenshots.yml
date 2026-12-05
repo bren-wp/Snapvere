@@ -8,6 +8,9 @@ on:
       - main
     paths:
       - 'tools/capture_ui.py'
+      - 'tools/measure_brand_references.py'
+      - 'tools/test_measure_brand_references.py'
+      - 'apps/desktop/src-tauri/**'
       - 'tools/compare_ui_references.py'
       - 'tools/test_compare_ui_references.py'
       - 'tools/check_brand_references.py'
@@ -29,6 +32,8 @@ jobs:
   preview:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      SNAPVERE_PREVIEW_OUTPUT: ${{ runner.temp }}/snapvere-ui-previews
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,10 +79,14 @@ jobs:
           PY
       - name: Test strict screenshot reference comparator
         run: python -m unittest discover -s tools -p test_compare_ui_references.py
+      - name: Measure exact RGB samples from all eleven original references
+        run: |
+          python -m unittest discover -s tools -p test_measure_brand_references.py
+          python tools/measure_brand_references.py --out docs/visual-audit/reference-measurements.json
       - name: Screenshot rendered screens
         run: python tools/capture_ui.py
       - name: Inventory real React previews and explicitly report native Windows coverage gaps
-        run: python tools/compare_ui_references.py --inventory --actual-dir docs/screenshots --report-dir docs/visual-audit
+        run: python tools/compare_ui_references.py --inventory --actual-dir "$SNAPVERE_PREVIEW_OUTPUT" --report-dir docs/visual-audit
       - name: Check responsive public web templates
         run: python tools/test_web_responsive.py
       - name: Upload responsive evidence
@@ -87,8 +96,18 @@ jobs:
           name: Snapvere-Web-Responsive-Audit
           path: docs/web-visual-audit/
           if-no-files-found: warn
+      - name: Upload reference measurements and preview coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-Reference-Measurements
+          path: |
+            docs/visual-audit/reference-measurements.json
+            docs/visual-audit/ui-reference-report.json
+          if-no-files-found: warn
       - name: Upload screenshot previews
         uses: actions/upload-artifact@v4
         with:
           name: Snapvere-UI-Screenshots
-          path: docs/screenshots/*.png
+          path: ${{ env.SNAPVERE_PREVIEW_OUTPUT }}/*.png
+          if-no-files-found: error

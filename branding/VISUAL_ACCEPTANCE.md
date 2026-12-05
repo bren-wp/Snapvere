@@ -25,3 +25,7 @@ python tools/compare_ui_references.py --official --actual-dir /path/to/native-ca
 ```
 
 This mode verifies the preserved original files before comparing, reports missing captures explicitly, rejects dimensions that differ, produces RGB difference images, and requires exact equality for every one of the eleven images. It does not certify native capture provenance, functional acceptance or unreferenced screens. Do not copy the baseline into the actual directory or treat a green browser-preview inventory as this acceptance.
+
+## Measured reference colors and fresh preview evidence
+
+`python tools/measure_brand_references.py --out artifacts/reference-measurements.json` verifies all 11 original images and measures exact RGB distributions, medians, means and extrema. It also samples explicitly selected unscaled surface rectangles in references 03 and 11. These are composited raster measurements, not inferred CSS design tokens or a native acceptance certificate. The visual CI publishes these measurements separately and captures into a new runner-local directory so tracked historical PNGs cannot count as new screenshots.

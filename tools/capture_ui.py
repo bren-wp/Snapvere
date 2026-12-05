@@ -12,7 +12,10 @@ from playwright.sync_api import sync_playwright
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "docs" / "screenshots"
+OUTPUT = Path(os.environ["SNAPVERE_PREVIEW_OUTPUT"]).resolve() if "SNAPVERE_PREVIEW_OUTPUT" in os.environ else ROOT / "docs" / "screenshots"
+# CI always supplies an isolated path. Never inventory a previous run or tracked preview.
+if "SNAPVERE_PREVIEW_OUTPUT" in os.environ and OUTPUT.exists():
+    raise RuntimeError(f"Preview output must be a new directory: {OUTPUT}")
 OUTPUT.mkdir(parents=True, exist_ok=True)
 
 TAURI_PREVIEW = r"""
