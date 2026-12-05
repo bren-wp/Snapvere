@@ -10,6 +10,7 @@
 mod batch_control;
 mod cloud_copy;
 mod fullscreen_selection;
+mod gallery_cursor;
 mod gallery_helpers;
 mod image_export;
 mod media_copy;
@@ -26,6 +27,7 @@ mod record_windows;
 mod visual_similarity;
 
 use fullscreen_selection::valid_fullscreen_selection;
+pub use gallery_cursor::GalleryCursor;
 use platform_capabilities::installed_update_eligible;
 pub use platform_capabilities::PlatformCapabilities;
 use record_preferences::record_options;
@@ -279,8 +281,9 @@ pub fn get_overlay_recording_preferences(
             .unwrap_or(false)
     };
     let stored_format = store.get("recordFormat");
-    let record_format =
-        record_preferences::normalize_record_format(stored_format.as_ref().and_then(|v| v.as_str()));
+    let record_format = record_preferences::normalize_record_format(
+        stored_format.as_ref().and_then(|v| v.as_str()),
+    );
     let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
@@ -2074,31 +2077,6 @@ pub async fn get_gallery_revision(
     })
     .await
     .map_err(estr)?
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GalleryCursor {
-    created_at: i64,
-    id: String,
-    size_bytes: Option<i64>,
-}
-
-impl GalleryCursor {
-    fn validated(&self, order: &str) -> Result<(i64, &str), String> {
-        if self.id.is_empty() || self.id.len() > 128 {
-            return Err("Invalid gallery cursor".into());
-        }
-        let value = match order {
-            "newest" | "oldest" => self.created_at,
-            "largest" | "smallest" => self
-                .size_bytes
-                .filter(|size| *size >= 0)
-                .ok_or("Invalid gallery size cursor")?,
-            _ => return Err("Invalid gallery order".into()),
-        };
-        Ok((value, &self.id))
-    }
 }
 
 #[tauri::command]
