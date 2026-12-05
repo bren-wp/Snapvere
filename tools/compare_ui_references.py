@@ -12,6 +12,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 
+from check_brand_references import verify as verify_brand_references
+
 # Application/window-state coverage, not the separately deployed marketing site.
 REQUIRED = (
     "home.png", "home-clipboard-import-error.png", "home-compact.png", "home-hover.png", "home-focus.png",
@@ -107,16 +109,74 @@ def audit(actual_dir: Path, reference_dir: Path | None, report_dir: Path,
     return result
 
 
+def compare_official_entries(entries, branding_dir: Path, actual_dir: Path,
+                             report_dir: Path, threshold: int):
+    """Compare every classified reference, not only the captures that exist."""
+    originals = (branding_dir / "references" / "originals").resolve()
+    if actual_dir.resolve() == originals or actual_dir.resolve().is_relative_to(originals):
+        raise ValueError("Actual captures must be separate from the owner reference directory")
+    if report_dir.resolve() == originals or report_dir.resolve().is_relative_to(originals):
+        raise ValueError("Audit output must not modify the owner reference directory")
+    rows = []
+    for entry in entries:
+        reference = branding_dir / entry["path"]
+        actual = actual_dir / reference.name
+        row = {"reference_id": entry["id"], "screen": entry["screen"],
+               "state": entry["purpose"], "file": actual.name,
+               "reference_sha256": entry["sha256"]}
+        if not actual.is_file():
+            row["status"] = "missing_actual_capture"
+        elif actual.is_symlink() or actual.samefile(reference):
+            row["status"] = "actual_is_reference_or_symlink"
+        else:
+            row.update(compare(actual, reference, report_dir / "diffs", threshold))
+        rows.append(row)
+    report = {
+        "mode": "official-reference-comparison",
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "threshold": threshold,
+        "reference_count": len(entries),
+        "comparisons": rows,
+        "all_official_rgb_exact": bool(len(rows) == 11 and
+                                       all(row["status"] == "match" for row in rows)),
+        "native_capture_provenance_verified": False,
+        "native_functional_acceptance_verified": False,
+        "warning": "Exact RGB equality does not authenticate the capture source or prove runtime functionality.",
+    }
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "official-reference-report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return report
+
+
+def audit_official(actual_dir: Path, report_dir: Path, threshold: int):
+    root = Path(__file__).resolve().parents[1]
+    verify_brand_references(root)
+    branding_dir = root / "branding"
+    manifest = json.loads((branding_dir / "manifest.json").read_text(encoding="utf-8"))
+    return compare_official_entries(manifest["references"], branding_dir, actual_dir,
+                                    report_dir, threshold)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--actual-dir", type=Path, default=Path("docs/screenshots"))
     parser.add_argument("--reference-dir", type=Path, help="Approved user-provided PNG baselines")
     parser.add_argument("--report-dir", type=Path, default=Path("docs/visual-audit"))
     parser.add_argument("--threshold", type=int, default=16)
-    parser.add_argument("--inventory", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inventory", action="store_true")
+    mode.add_argument("--official", action="store_true", help="Compare all 11 preserved owner references by ID")
     args = parser.parse_args()
     if not 0 <= args.threshold <= 255:
         parser.error("--threshold must be from 0 to 255")
+    if args.official:
+        if args.reference_dir is not None:
+            parser.error("--official uses only the preserved owner references")
+        result = audit_official(args.actual_dir, args.report_dir, args.threshold)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0 if result["all_official_rgb_exact"] else 1
     if not args.inventory and args.reference_dir is None:
         parser.error("--reference-dir is required for comparisons; use --inventory for preview coverage")
     result = audit(args.actual_dir, args.reference_dir, args.report_dir,

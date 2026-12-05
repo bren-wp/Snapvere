@@ -12,7 +12,7 @@ Capture screenshots, record your screen, annotate images and keep everything org
 
 [**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Latest release](https://github.com/bren-wp/Snapvere/releases/latest)
 
-**Windows · Linux · Free local workspace · Light & dark themes**
+**Windows · Linux · Local workspace · Dark interface**
 
 <p><em>English interface previews from Snapvere 1.0.9 (application frontend, not installed-app screenshots).</em></p>
 <img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 English frontend capture workspace preview" width="900" />
@@ -50,8 +50,6 @@ Create tutorials, document a problem or demonstrate a process. Choose recording 
 ## A workspace that feels like yours
 
 <table>
-<tr><td width="50%"><img src="docs/screenshots/v1.0.9/home.png" alt="Dark appearance" /></td><td width="50%"><img src="docs/screenshots/v1.0.9/home-light.png" alt="Light appearance" /></td></tr>
-<tr><td align="center"><b>Dark appearance</b></td><td align="center"><b>Light appearance</b></td></tr>
 <tr><td><img src="docs/screenshots/v1.0.9/settings-hotkeys.png" alt="Keyboard shortcuts" /></td><td><img src="docs/screenshots/v1.0.9/settings-save.png" alt="Save preferences" /></td></tr>
 <tr><td align="center"><b>Quick keyboard shortcuts</b></td><td align="center"><b>Your preferred save location</b></td></tr>
 </table>

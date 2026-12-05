@@ -15,3 +15,13 @@ Do not mark an unimplemented, untested or non-comparable screen accepted. Existi
 All eleven original images have been visually inspected and classified in the manifest. Reference 03 (Capture with Quick options) and reference 11 (combined Capture and Library) are distinct approved source layouts, not interchangeable screenshots of a single state. Reference 05 includes a separately decorated Settings window and a visible background Home window; reference 10 contains a modal over the combined layout. Native composition, DPI and deterministic fixture state must be recorded before pixel comparison. Reference 06 and other example values are illustrative fixtures, never live statistics.
 
 No approved screenshot for the standalone Image Studio, Video Studio, or instant annotation toolbar is included in this set. Those layouts are proposals until separately approved. The legacy light-host browser checks now assert dark rendering, rather than treating light application screenshots as approved baselines.
+
+## Official reference comparison
+
+Place genuine captures of the comparable native UI states in a separate directory, named `reference-01.png` through `reference-11.png`. Record capture environment and commit independently. Run:
+
+```sh
+python tools/compare_ui_references.py --official --actual-dir /path/to/native-captures --report-dir /path/to/visual-audit
+```
+
+This mode verifies the preserved original files before comparing, reports missing captures explicitly, rejects dimensions that differ, produces RGB difference images, and requires exact equality for every one of the eleven images. It does not certify native capture provenance, functional acceptance or unreferenced screens. Do not copy the baseline into the actual directory or treat a green browser-preview inventory as this acceptance.

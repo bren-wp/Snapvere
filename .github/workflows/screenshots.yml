@@ -8,6 +8,10 @@ on:
       - main
     paths:
       - 'tools/capture_ui.py'
+      - 'tools/compare_ui_references.py'
+      - 'tools/test_compare_ui_references.py'
+      - 'tools/check_brand_references.py'
+      - 'branding/**'
       - '.github/workflows/screenshots.yml'
       - 'apps/desktop/src/**'
       - 'site/**/*.html'
