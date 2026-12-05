@@ -369,6 +369,72 @@ pub fn get_recording_profiles(
     Ok(serde_json::json!({ "current": current, "slots": slots }))
 }
 
+fn recognized_record_profile(value: &serde_json::Value) -> bool {
+    if !valid_record_profile(value, false) {
+        return false;
+    }
+    let Some(profile) = value.as_object() else {
+        return false;
+    };
+    if profile
+        .keys()
+        .any(|key| !RECORD_PROFILE_KEYS.contains(&key.as_str()) && key != "name")
+    {
+        return false;
+    }
+    match profile.get("name") {
+        None => true,
+        Some(name) => name.as_str().is_some_and(valid_record_profile_name),
+    }
+}
+
+fn valid_record_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name == name.trim()
+        && name.chars().count() <= 80
+        && !name.chars().any(char::is_control)
+}
+
+fn rename_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+    name: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    if index >= 6 || !valid_record_profile_name(&name) {
+        return Err("Invalid recording profile name".into());
+    }
+    let serde_json::Value::Array(mut entries) = catalog else {
+        return Err("Unrecognized recording profile catalog".into());
+    };
+    let entry = entries
+        .get_mut(index)
+        .filter(|entry| recognized_record_profile(entry))
+        .ok_or("Unrecognized stored recording profile")?;
+    entry["name"] = serde_json::Value::String(name);
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn rename_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    name: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let entries = rename_record_profile_slot(previous, index, name)?;
+    store.set(
+        RECORD_PROFILE_CATALOG,
+        serde_json::Value::Array(entries.clone()),
+    );
+    store.save().map_err(estr)?;
+    Ok(entries.into_iter().take(6).collect())
+}
+
 fn replace_record_profile_slot(
     catalog: serde_json::Value,
     index: usize,
@@ -383,12 +449,18 @@ fn replace_record_profile_slot(
         _ => return Err("Unrecognized recording profile catalog".into()),
     };
     if let Some(previous) = entries.get(index) {
-        if !previous.is_null() && !valid_record_profile(previous, false) {
+        if !previous.is_null() && !recognized_record_profile(previous) {
             return Err("Unrecognized stored recording profile".into());
         }
     }
     if entries.len() < 6 {
         entries.resize(6, serde_json::Value::Null);
+    }
+    let mut profile = profile;
+    if !profile.is_null() {
+        if let Some(name) = entries[index].get("name") {
+            profile["name"] = name.clone();
+        }
     }
     entries[index] = profile;
     Ok(entries)
@@ -467,6 +539,35 @@ fn recording_profile_validation_and_slot_preservation() {
     assert_eq!(next[6], opaque);
     assert!(replace_record_profile_slot(catalog.clone(), 1, serde_json::Value::Null).is_err());
     assert!(replace_record_profile_slot(catalog, 6, serde_json::Value::Null).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn recording_profile_names_preserve_legacy_values_and_unknown_entries() {
+    let profile = serde_json::json!({
+        "recordFormat": "gif",
+        "recordFps": 24,
+        "recordQuality": 80,
+        "recordCursor": false,
+        "recordMic": false,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 0
+    });
+    let opaque = serde_json::json!({"version": 2});
+    let catalog = serde_json::json!([profile.clone(), opaque.clone()]);
+    let named = rename_record_profile_slot(catalog.clone(), 0, "My tutorial".into()).unwrap();
+    assert_eq!(named[0]["name"], "My tutorial");
+    assert_eq!(named[0]["recordFps"], 24);
+    assert_eq!(named[1], opaque);
+    let updated =
+        replace_record_profile_slot(serde_json::Value::Array(named), 0, profile.clone()).unwrap();
+    assert_eq!(updated[0]["name"], "My tutorial");
+    assert!(rename_record_profile_slot(catalog.clone(), 1, "Other".into()).is_err());
+    assert!(rename_record_profile_slot(catalog.clone(), 0, " ".into()).is_err());
+    assert!(rename_record_profile_slot(catalog, 0, "a".repeat(81)).is_err());
+    let mut future = profile.clone();
+    future["version"] = serde_json::json!(2);
+    assert!(replace_record_profile_slot(serde_json::json!([future]), 0, profile).is_err());
 }
 
 /// Only the recording overlay can persist these two boolean recording toggles.

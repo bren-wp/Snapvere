@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { safeProfile, profileSlots, presetProfile, updateProfileSlot, PRO_PRESET_NAMES, PRO_PROFILE_KEY } from "../src/lib/proProfiles.ts";
+import { safeProfile, profileSlots, presetProfile, updateProfileSlot, profileSlotNames, validProfileName, PRO_PRESET_NAMES, PRO_PROFILE_KEY } from "../src/lib/proProfiles.ts";
 import { proProfileCopy } from "../src/lib/proProfileCopy.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
 test("Pro slots reject malformed data and never load untrusted format", () => {
@@ -68,4 +68,12 @@ test("editing one slot preserves legacy positions and opaque future entries", ()
   assert.throws(() => updateProfileSlot(existing, 6, null));
   assert.throws(() => updateProfileSlot(existing, 2, { recordFormat: "avi" }));
   assert.equal(updateProfileSlot(undefined, 5, presetProfile("compact")).length, 6);
+});
+
+test("profile names are bounded and preserve unnamed legacy slots", () => {
+  const original = presetProfile("tutorial");
+  assert.deepEqual(profileSlotNames([original, {...original, name: "My tutorial"}, {...original, name: " "}]), ["", "My tutorial", "", "", "", ""]);
+  assert.equal(validProfileName("Ž".repeat(80)), true);
+  assert.equal(validProfileName("a".repeat(81)), false);
+  assert.equal(validProfileName("bad\nname"), false);
 });

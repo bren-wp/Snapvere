@@ -26,6 +26,18 @@ export function profileSlots(raw: unknown): (Profile | null)[] {
   // Keep the first three positions unchanged for users upgrading from Pro v0.2.28.
   return Array.from({ length: 6 }, (_, i) => safeProfile(entries[i]));
 }
+// Optional names extend existing slots without resetting the catalog.
+export function validProfileName(name: unknown): name is string {
+  return typeof name === "string" && name.length > 0 && name === name.trim()
+    && Array.from(name).length <= 80 && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
+}
+export function profileSlotNames(raw: unknown): string[] {
+  const entries = Array.isArray(raw) ? raw : [];
+  return Array.from({ length: 6 }, (_, index) => {
+    const entry = entries[index];
+    return safeProfile(entry) && validProfileName(entry.name) ? entry.name : "";
+  });
+}
 // Replace only the explicitly selected slot; retain unknown and future entries.
 export function updateProfileSlot(raw: unknown, index: number, profile: Profile | null): unknown[] {
   if (!Number.isInteger(index) || index < 0 || index >= 6) throw new Error("Invalid profile slot");

@@ -164,6 +164,7 @@ pub fn run() {
             commands::get_capture_preferences,
             commands::get_recording_profiles,
             commands::save_recording_profile_slot,
+            commands::rename_recording_profile_slot,
             commands::apply_recording_profile,
             commands::get_capture_destination,
             commands::get_screenshot_cursor,

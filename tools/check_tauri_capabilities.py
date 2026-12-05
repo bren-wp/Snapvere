@@ -86,6 +86,7 @@ protected_ipc = {
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_recording_profiles": ["home", "settings"],
     "save_recording_profile_slot": ["home", "settings"],
+    "rename_recording_profile_slot": ["home", "settings"],
     "apply_recording_profile": ["home", "settings"],
     "get_capture_destination": ["home"],
     "get_screenshot_cursor": ["home"],

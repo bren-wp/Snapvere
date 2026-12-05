@@ -295,4 +295,21 @@ const strings: Record<Language, Texts> = Object.fromEntries(
 ]
   .map(([lang,values]) => [lang, Object.fromEntries(names.map((name,i) => [name,values[i]]))])
 ) as Record<Language, Texts>;
-export const proProfileCopy = (language: Language): Texts => strings[language] ?? strings.en;
+const nameLabels: Record<Language, readonly [string, string]> = {
+  en: ["Profile name", "Rename"],
+  hr: ["Naziv profila", "Preimenuj"],
+  de: ["Profilname", "Umbenennen"],
+  es: ["Nombre del perfil", "Cambiar nombre"],
+  fr: ["Nom du profil", "Renommer"],
+  it: ["Nome del profilo", "Rinomina"],
+  pt: ["Nome do perfil", "Mudar nome"],
+  nl: ["Profielnaam", "Naam wijzigen"],
+  pl: ["Nazwa profilu", "Zmień nazwę"],
+  cs: ["Název profilu", "Přejmenovat"],
+  sk: ["Názov profilu", "Premenovať"],
+  sl: ["Ime profila", "Preimenuj"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string } => {
+  const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename };
+};
