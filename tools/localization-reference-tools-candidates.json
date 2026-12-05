@@ -1,0 +1,136 @@
+{
+  "status": "draft-not-enabled",
+  "review": "AI-assisted; linguistic and native runtime review pending",
+  "keys": [
+    "Recovery copies",
+    "Refresh to inspect retained recovery copies. Export copies without removing the originals.",
+    "Loaded recovery copies",
+    "Scan and index your library so you can quickly search, filter, and find your captures.",
+    "Library status",
+    "No scan in this session",
+    "Video output",
+    "Inputs & options"
+  ],
+  "locales": {
+    "sv": [
+      "Återställningskopior",
+      "Uppdatera för att granska sparade återställningskopior. Exportera kopior utan att ta bort originalen.",
+      "Inlästa återställningskopior",
+      "Skanna och indexera biblioteket så att du snabbt kan söka efter, filtrera och hitta dina skärmbilder och inspelningar.",
+      "Biblioteksstatus",
+      "Ingen skanning under den här sessionen",
+      "Videoutmatning",
+      "Ingångar och alternativ"
+    ],
+    "da": [
+      "Gendannelseskopier",
+      "Opdater for at se bevarede gendannelseskopier. Eksportér kopier uden at fjerne originalerne.",
+      "Indlæste gendannelseskopier",
+      "Scan og indeksér biblioteket, så du hurtigt kan søge efter, filtrere og finde dine optagelser.",
+      "Biblioteksstatus",
+      "Ingen scanning i denne session",
+      "Videooutput",
+      "Input og indstillinger"
+    ],
+    "nb": [
+      "Gjenopprettingskopier",
+      "Oppdater for å se bevarte gjenopprettingskopier. Eksporter kopier uten å fjerne originalene.",
+      "Innlastede gjenopprettingskopier",
+      "Skann og indekser biblioteket slik at du raskt kan søke etter, filtrere og finne opptakene dine.",
+      "Bibliotekstatus",
+      "Ingen skanning i denne økten",
+      "Videoutdata",
+      "Inndata og alternativer"
+    ],
+    "fi": [
+      "Palautuskopiot",
+      "Päivitä nähdäksesi säilytetyt palautuskopiot. Vie kopiot poistamatta alkuperäisiä.",
+      "Ladatut palautuskopiot",
+      "Skannaa ja indeksoi kirjasto, jotta voit nopeasti hakea, suodattaa ja löytää tallenteesi.",
+      "Kirjaston tila",
+      "Ei skannausta tämän istunnon aikana",
+      "Videon tulostus",
+      "Tulolähteet ja asetukset"
+    ],
+    "et": [
+      "Taastekoopiad",
+      "Värskenda säilitatud taastekoopiate vaatamiseks. Ekspordi koopiad originaale eemaldamata.",
+      "Laaditud taastekoopiad",
+      "Skanni ja indekseeri teek, et saaksid jäädvustusi kiiresti otsida, filtreerida ja leida.",
+      "Teegi olek",
+      "Selles seansis pole skannitud",
+      "Videoväljund",
+      "Sisendid ja valikud"
+    ],
+    "lv": [
+      "Atkopšanas kopijas",
+      "Atsvaidziniet, lai apskatītu saglabātās atkopšanas kopijas. Eksportējiet kopijas, nenoņemot oriģinālus.",
+      "Ielādētās atkopšanas kopijas",
+      "Skenējiet un indeksējiet bibliotēku, lai ātri meklētu, filtrētu un atrastu savus ekrānuzņēmumus un ierakstus.",
+      "Bibliotēkas statuss",
+      "Šajā sesijā nav veikta skenēšana",
+      "Video izvade",
+      "Ievades un opcijas"
+    ],
+    "lt": [
+      "Atkūrimo kopijos",
+      "Atnaujinkite, kad peržiūrėtumėte išsaugotas atkūrimo kopijas. Eksportuokite kopijas nepašalindami originalų.",
+      "Įkeltos atkūrimo kopijos",
+      "Nuskaitykite ir indeksuokite biblioteką, kad galėtumėte greitai ieškoti, filtruoti ir rasti ekrano nuotraukas bei įrašus.",
+      "Bibliotekos būsena",
+      "Šiame seanse nuskaitymas neatliktas",
+      "Vaizdo išvestis",
+      "Įvestys ir parinktys"
+    ],
+    "hu": [
+      "Helyreállítási másolatok",
+      "Frissítse a listát a megőrzött helyreállítási másolatok megtekintéséhez. Exportálja a másolatokat az eredetiek eltávolítása nélkül.",
+      "Betöltött helyreállítási másolatok",
+      "Vizsgálja át és indexelje a könyvtárat, hogy gyorsan kereshessen, szűrhessen és megtalálhassa felvételeit.",
+      "Könyvtár állapota",
+      "Ebben a munkamenetben még nem történt vizsgálat",
+      "Videokimenet",
+      "Bemenetek és beállítások"
+    ],
+    "ro": [
+      "Copii de recuperare",
+      "Reîmprospătați lista pentru a vedea copiile de recuperare păstrate. Exportați copiile fără a elimina originalele.",
+      "Copii de recuperare încărcate",
+      "Scanați și indexați biblioteca pentru a căuta, filtra și găsi rapid capturile.",
+      "Starea bibliotecii",
+      "Nicio scanare în această sesiune",
+      "Ieșire video",
+      "Intrări și opțiuni"
+    ],
+    "bg": [
+      "Копия за възстановяване",
+      "Обновете списъка, за да прегледате запазените копия за възстановяване. Експортирайте копия, без да премахвате оригиналите.",
+      "Заредени копия за възстановяване",
+      "Сканирайте и индексирайте библиотеката, за да търсите, филтрирате и намирате бързо заснетите материали.",
+      "Състояние на библиотеката",
+      "Няма сканиране в тази сесия",
+      "Видеоизход",
+      "Входове и опции"
+    ],
+    "el": [
+      "Αντίγραφα ανάκτησης",
+      "Ανανεώστε τη λίστα για να δείτε τα διατηρημένα αντίγραφα ανάκτησης. Εξαγάγετε αντίγραφα χωρίς να αφαιρέσετε τα πρωτότυπα.",
+      "Φορτωμένα αντίγραφα ανάκτησης",
+      "Σαρώστε και δημιουργήστε ευρετήριο της βιβλιοθήκης για να αναζητάτε, να φιλτράρετε και να βρίσκετε γρήγορα τις λήψεις σας.",
+      "Κατάσταση βιβλιοθήκης",
+      "Δεν έγινε σάρωση σε αυτή τη συνεδρία",
+      "Έξοδος βίντεο",
+      "Είσοδοι και επιλογές"
+    ],
+    "uk": [
+      "Копії для відновлення",
+      "Оновіть список, щоб переглянути збережені копії для відновлення. Експортуйте копії, не видаляючи оригінали.",
+      "Завантажені копії для відновлення",
+      "Проскануйте та проіндексуйте бібліотеку, щоб швидко шукати, фільтрувати й знаходити знімки та записи.",
+      "Стан бібліотеки",
+      "У цьому сеансі сканування не виконувалося",
+      "Виведення відео",
+      "Входи та параметри"
+    ]
+  }
+}
