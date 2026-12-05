@@ -161,9 +161,25 @@ const quickCopy: Record<Language, readonly [string, string, string, string, stri
   sl: ["Hitre možnosti", "Oblika slike celotnega zaslona", "Uporabi privzeto obliko", "Mesto shranjevanja", "Kazalec v posnetkih", "Odštevanje in serija celotnega zaslona"],
 };
 
+const captureWorkspaceCopy: Record<Language, readonly [string,string,string,string]> = {
+  en:["Start a capture","Take a screenshot or record your screen, then find it in your library.","Recent captures","View library"],
+  hr:["Pokrenite snimanje","Snimite sliku ili video zaslona, a zatim ih pronađite u biblioteci.","Nedavne snimke","Otvori biblioteku"],
+  de:["Aufnahme starten","Erstellen Sie einen Screenshot oder eine Bildschirmaufnahme und finden Sie diese in Ihrer Bibliothek.","Letzte Aufnahmen","Bibliothek ansehen"],
+  es:["Iniciar una captura","Haz una captura o graba la pantalla y encuentra el resultado en tu biblioteca.","Capturas recientes","Ver biblioteca"],
+  fr:["Démarrer une capture","Effectuez une capture ou enregistrez votre écran, puis retrouvez le résultat dans votre bibliothèque.","Captures récentes","Voir la bibliothèque"],
+  it:["Avvia una cattura","Acquisisci un'immagine o registra lo schermo, poi trova il risultato nella libreria.","Acquisizioni recenti","Apri la libreria"],
+  pt:["Iniciar uma captura","Faça uma captura ou grave o ecrã e encontre o resultado na biblioteca.","Capturas recentes","Ver biblioteca"],
+  nl:["Start een opname","Maak een schermafbeelding of neem je scherm op en vind het resultaat in je bibliotheek.","Recente opnamen","Bibliotheek bekijken"],
+  pl:["Rozpocznij przechwytywanie","Zrób zrzut lub nagraj ekran, a następnie znajdź wynik w bibliotece.","Ostatnie materiały","Wyświetl bibliotekę"],
+  cs:["Zahájit snímání","Pořiďte snímek nebo nahrajte obrazovku a výsledek najděte v knihovně.","Nedávné snímky","Zobrazit knihovnu"],
+  sk:["Spustiť snímanie","Vytvorte snímku alebo nahrajte obrazovku a výsledok nájdite v knižnici.","Nedávne snímky","Zobraziť knižnicu"],
+  sl:["Začni zajem","Zajemi sliko ali posnemi zaslon in nato poišči rezultat v knjižnici.","Nedavni zajemi","Prikaži knjižnico"],
+};
+
 export function quickCaptureCopy(language: Language) {
   const [title, format, defaultFormat, location, cursor, countdown] = quickCopy[language];
-  return { title, format, defaultFormat, location, cursor, countdown };
+  const [start,intro,recent,library] = captureWorkspaceCopy[language];
+  return { title, format, defaultFormat, location, cursor, countdown, start, intro, recent, library };
 }
 
 /** Standard file-format names are invariant across locales. */

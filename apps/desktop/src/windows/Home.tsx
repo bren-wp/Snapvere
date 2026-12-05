@@ -937,6 +937,11 @@ export default function Home() {
         <main className="snapvere-home-content" ref={workspaceContent}>
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
+        <div className="snapvere-capture-intro">
+          <p className="snapvere-section-eyebrow">{t("Capture")}</p>
+          <h2>{quickText.start}</h2>
+          <p>{quickText.intro}</p>
+        </div>
         <div role="group" aria-label={t("Capture actions")} className="snapvere-workspace-actions">
           <button
             type="button"
@@ -1424,6 +1429,13 @@ export default function Home() {
       )}
       {/* galerija */}
       <div className="snapvere-manager-content min-h-0 flex-1 px-5 pb-5" data-batch-empty={workspace === "library" && dedicatedBatchWorkspace && proBatchMode && !loading && !galleryError && visible.length === 0 && !hasMore && !hiddenRecent}>
+        <div className="snapvere-recent-heading">
+          <h2>{quickText.recent}</h2>
+          <button type="button" className="snapvere-btn-secondary" disabled={proExportBusy}
+            onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(false); setWorkspace("library"); } }}>
+            {quickText.library}<ArrowUpRight size={17} aria-hidden="true" />
+          </button>
+        </div>
         {hiddenRecent && (
           <section className="snapvere-recent-media" aria-label={galleryText.recentSaved}>
             <div className="min-w-0 flex-1">

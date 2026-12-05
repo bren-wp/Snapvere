@@ -37,3 +37,7 @@ The reference shows vertically stacked profile cards in a wider left panel and a
 ## Reference 02 dedicated batch layout
 
 The dedicated Batch workspace now precedes the Library toolbar, uses a single active navigation entry, moves the existing import and open-folder commands into the first panel above the empty state, and uses three measured-proportion panels at wide viewports. Search, filters and other Library actions remain reachable below. The duplicate capture empty state is suppressed only after an empty successful load with no more pages or hidden recent item. The compact Library selection state is unaffected. Browser checks cover panel geometry, navigation state and command placement. The reference's ordered action queue, rename/convert controls and exact native raster match remain unimplemented; no fake queue or batch execution controls are displayed.
+
+## Reference 03 expanded Capture composition
+
+Expanded Quick options now reveals the capture introduction and places a bordered Recent captures area before the full Library controls, with a working View library command. Its four-column layout preserves the existing session-only full-screen format/schedule controls and settings links. The closed composition remains reference 11. No fictitious save path or screenshot cursor switch was introduced; actual screenshot cursor support and native reference geometry/RGB acceptance remain open. The browser test checks panel order, navigation and four-column overflow, not exact pixel equality.
