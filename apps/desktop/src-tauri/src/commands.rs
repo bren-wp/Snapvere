@@ -3032,17 +3032,6 @@ pub async fn restore_latest_quarantined_capture(
     }
 }
 
-#[tauri::command]
-pub fn add_tag(
-    window: tauri::WebviewWindow,
-    state: State<AppState>,
-    id: String,
-    tag: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    lock(&state.db).add_tag(&id, tag.trim()).map_err(estr)
-}
-
 /// Dodaj ili ukloni omiljeni medij bez mijenjanja datoteke.
 #[tauri::command]
 pub fn set_media_favorite(
@@ -3091,12 +3080,6 @@ pub async fn pro_export_batch(
 /// pa ga ovdje obično samo prikažemo. Sigurnosna mreža: ako je "home" ipak
 /// nestao (npr. stari build koji ga je uništavao na X), ponovo ga kreiramo —
 /// galerija se tako UVIJEK može otvoriti.
-#[tauri::command]
-pub fn show_home(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
-    require_window_label(window.label(), &["home", "settings"])?;
-    show_home_native(app)
-}
-
 /// Native startup, tray and capture recovery do not originate from a WebView.
 pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("home") {

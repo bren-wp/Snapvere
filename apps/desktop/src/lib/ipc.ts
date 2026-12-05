@@ -203,7 +203,6 @@ export const ipc = {
   exportMoveRecovery: (token: string) => invoke<boolean>("export_move_recovery", { token }),
   restoreLatestQuarantinedCapture: () =>
     invoke<boolean>("restore_latest_quarantined_capture"),
-  addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),
   setMediaFavorite: (id: string, favorite: boolean) => invoke<void>("set_media_favorite", { id, favorite }),
   changeBatchMediaTag: (ids: string[], tag: string, add: boolean) => invoke<void>("change_batch_media_tag", { ids, tag, add }),
 
@@ -245,7 +244,6 @@ export const ipc = {
     invoke<BatchExportReport>("pro_export_batch", { ids, preset }),
 
   // ── sustav ──
-  showHome: () => invoke<void>("show_home"),
   updateHotkey: (accelerator: string) =>
     invoke<void>("update_hotkey", { accelerator }),
   updateRecordHotkey: (accelerator: string) =>

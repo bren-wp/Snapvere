@@ -112,6 +112,17 @@ jobs:
           name: Snapvere-frontend-symbol-review
           path: audit-evidence/frontend-symbols.json
           if-no-files-found: error
+      - name: Require statically consumed IPC wrappers
+        run: |
+          python - <<'PY'
+          import json
+          with open("audit-evidence/frontend-symbols.json", encoding="utf-8") as source:
+              report = json.load(source)
+          assert not report["ipcWithoutDirectStaticUse"], report["ipcWithoutDirectStaticUse"]
+          assert not report["ipcReferenceEscapes"], report["ipcReferenceEscapes"]
+          assert not report["dynamicModuleReferences"], report["dynamicModuleReferences"]
+          print("No unused or unclassified static IPC wrappers")
+          PY
       - name: Verify all static UI translations and update messages in 12 locales
         run: node tools/check_translation_coverage.mjs
       - name: Verify locked Prettier CLI

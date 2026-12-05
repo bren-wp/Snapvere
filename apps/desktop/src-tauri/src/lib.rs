@@ -217,7 +217,6 @@ pub fn run() {
             commands::restore_latest_quarantined_capture,
             commands::list_move_recovery,
             commands::export_move_recovery,
-            commands::add_tag,
             commands::set_media_favorite,
             commands::change_batch_media_tag,
             commands::open_media,
@@ -235,7 +234,6 @@ pub fn run() {
             commands::protect_vault_passphrase,
             commands::unprotect_vault_passphrase,
             commands::pro_export_batch,
-            commands::show_home,
             commands::log_file_path,
             commands::open_capture_folder,
             commands::open_data_folder,
@@ -258,7 +256,7 @@ pub fn run() {
             shortcuts::active_hotkeys,
         ])
         // ── window lifecycle: X na glavnom prozoru SAKRIJE (tray app), ne uništi ──
-        // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home (tray klik,
+        // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home_native (tray klik,
         // hotkey, single-instance) više ne može vratiti. Pravi izlaz = tray "Quit".
         .on_webview_event(|webview, event| {
             if webview.label() != "home" {

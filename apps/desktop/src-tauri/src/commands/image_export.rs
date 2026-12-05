@@ -179,6 +179,16 @@ mod export_security_tests {
         assert!(validate_export_path(&jpeg_path, ImageFormat::Jpg).is_ok());
         assert_eq!(format_from_export_path(&jpeg).unwrap(), ImageFormat::Jpg);
         assert_eq!(format_from_export_path(&png).unwrap(), ImageFormat::Png);
+        for (name, format) in [
+            ("Screenshot.JPEG", ImageFormat::Jpg),
+            ("capture.jpg", ImageFormat::Jpg),
+            ("capture.webp", ImageFormat::Webp),
+        ] {
+            assert_eq!(format_from_export_path(Path::new(name)).unwrap(), format);
+        }
+        for name in ["capture", "capture.png.exe", "capture.exe"] {
+            assert!(format_from_export_path(Path::new(name)).is_err());
+        }
         assert!(format_from_export_path(&std::env::temp_dir().join("unsafe.exe")).is_err());
         assert!(validate_export_path(&png_path, ImageFormat::Webp).is_err());
         assert!(validate_export_path("relative-image.png", ImageFormat::Png).is_err());

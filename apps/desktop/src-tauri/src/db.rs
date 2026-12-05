@@ -991,29 +991,10 @@ impl Db {
         })
     }
 
-    /// Dodaj tag screenshotu (kreira tag ako ne postoji).
-    pub fn add_tag(&self, screenshot_id: &str, tag: &str) -> anyhow::Result<()> {
-        let tag = tag.trim();
-        anyhow::ensure!(!tag.is_empty(), "Tag cannot be empty");
-        anyhow::ensure!(tag.chars().count() <= 64, "Tag exceeds 64 characters");
-        anyhow::ensure!(
-            !tag.chars().any(char::is_control),
-            "Tag contains control characters"
-        );
-        let exists: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM screenshots WHERE id = ?1)",
-            params![screenshot_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(exists, "Screenshot does not exist");
-        self.conn
-            .execute("INSERT OR IGNORE INTO tags(name) VALUES (?1)", params![tag])?;
-        self.conn.execute(
-            r#"INSERT OR IGNORE INTO screenshot_tags(screenshot_id, tag_id)
-               VALUES (?1, (SELECT id FROM tags WHERE name = ?2))"#,
-            params![screenshot_id, tag],
-        )?;
-        Ok(())
+    // Test fixtures exercise the same transaction used by the live gallery.
+    #[cfg(test)]
+    fn add_tag(&self, screenshot_id: &str, tag: &str) -> anyhow::Result<()> {
+        self.change_batch_tag(&[screenshot_id.to_owned()], tag, true)
     }
 
     /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
