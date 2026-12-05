@@ -149,45 +149,6 @@ fn blend_cursor(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cursor_respects_rgba_bgra_and_negative_origin() {
-        let bmp = CursorBitmap {
-            w: 2,
-            h: 1,
-            hot_x: 1,
-            hot_y: 0,
-            px: vec![1, 2, 3, 255, 40, 80, 120, 255],
-        };
-        let mut rgba = vec![0, 0, 0, 255];
-        let mut bgra = rgba.clone();
-        let pos = POINT { x: -1920, y: 0 };
-        blend_cursor(&mut rgba, 1, 1, -1920, 0, &bmp, pos, true);
-        blend_cursor(&mut bgra, 1, 1, -1920, 0, &bmp, pos, false);
-        assert_eq!(rgba, [120, 80, 40, 255]);
-        assert_eq!(bgra, [40, 80, 120, 255]);
-    }
-
-    #[test]
-    fn cursor_blend_preserves_alpha_and_rejects_bad_frame() {
-        let bmp = CursorBitmap {
-            w: 1,
-            h: 1,
-            hot_x: 0,
-            hot_y: 0,
-            px: vec![0, 0, 200, 128],
-        };
-        let mut frame = vec![100, 100, 100, 255];
-        blend_cursor(&mut frame, 1, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
-        assert_eq!(frame, [150, 49, 49, 255]);
-        blend_cursor(&mut frame, 2, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
-        assert_eq!(frame, [150, 49, 49, 255]);
-    }
-}
-
 /// RAII za HDC koji smo posudili od sustava.
 struct ScreenDc(HDC);
 impl Drop for ScreenDc {
@@ -380,4 +341,43 @@ unsafe fn mono_rows(
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_respects_rgba_bgra_and_negative_origin() {
+        let bmp = CursorBitmap {
+            w: 2,
+            h: 1,
+            hot_x: 1,
+            hot_y: 0,
+            px: vec![1, 2, 3, 255, 40, 80, 120, 255],
+        };
+        let mut rgba = vec![0, 0, 0, 255];
+        let mut bgra = rgba.clone();
+        let pos = POINT { x: -1920, y: 0 };
+        blend_cursor(&mut rgba, 1, 1, -1920, 0, &bmp, pos, true);
+        blend_cursor(&mut bgra, 1, 1, -1920, 0, &bmp, pos, false);
+        assert_eq!(rgba, [120, 80, 40, 255]);
+        assert_eq!(bgra, [40, 80, 120, 255]);
+    }
+
+    #[test]
+    fn cursor_blend_preserves_alpha_and_rejects_bad_frame() {
+        let bmp = CursorBitmap {
+            w: 1,
+            h: 1,
+            hot_x: 0,
+            hot_y: 0,
+            px: vec![0, 0, 200, 128],
+        };
+        let mut frame = vec![100, 100, 100, 255];
+        blend_cursor(&mut frame, 1, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
+        assert_eq!(frame, [150, 49, 49, 255]);
+        blend_cursor(&mut frame, 2, 1, 0, 0, &bmp, POINT { x: 0, y: 0 }, true);
+        assert_eq!(frame, [150, 49, 49, 255]);
+    }
 }
