@@ -93,3 +93,8 @@ All 14 Node update-feed tests passed on connected Windows using exact cbd4d44 ch
 ## Phase 4 — native update admission boundary
 
 The native signed catalog validator now produces an owned admission value with private fields. Both download entry points consume that value instead of independently supplied package metadata. Installer staging rejects a signed delta admission before creating a directory; the manual download sink rejects installer admissions. The historical signed fixture checks the admitted metadata and, on Windows, verifies that a delta cannot create installer staging. No trust anchor or signing key changed. No installer rollback or physical acceptance is claimed; exact-head native CI remains required.
+
+
+### Phase 4 application ownership boundary
+
+The new native startup recovery lock prevents two participating desktop processes from opening the same gallery concurrently. It does not replace installer process coordination, version admission or rollback; external installers and older binaries do not participate. No update execution or signing policy changed.

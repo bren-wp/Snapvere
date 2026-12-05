@@ -417,3 +417,8 @@ PH3-EDITOR-007: actual distinct photographic blur with bounded CPU pixel process
 ### Phase 4 recovery/update gate
 
 Native signed update admission is now consumed by both native download routes; installer/delta cross-admission is rejected. Regression added; execution pending. The encrypted streaming backup, recovery catalog, scheduler, full transactional restore, native installer rollback and physical fault-injection gates remain incomplete.
+
+
+### Phase 4 cross-process recovery gate
+
+Native application startup now holds an OS-exclusive recovery file lock before database open and journal replay. Added distinct-process contention, reacquisition and safe-file regression tests; CI pending. This does not yet provide writer quiescence inside the active application, authenticated backup or transactional restore.

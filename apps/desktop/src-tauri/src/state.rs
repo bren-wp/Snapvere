@@ -147,15 +147,18 @@ pub struct AppState {
     /// Drži se i ovdje, ne samo u eventu, da prozor okvira može povući stanje ako se
     /// učita nakon što je snimanje već krenulo.
     pub rec_frame: Mutex<Option<RecFrameRect>>,
+    // Drop after the database and recorder; never remove the lock file.
+    _recovery_lock: crate::recovery_lock::RecoveryLock,
 }
 
 impl AppState {
-    pub fn new(db: Db) -> Self {
+    pub(crate) fn new(db: Db, recovery_lock: crate::recovery_lock::RecoveryLock) -> Self {
         Self {
             frozen: Mutex::new(FrozenFrames::default()),
             db: Mutex::new(db),
             recorder: Mutex::new(None),
             rec_frame: Mutex::new(None),
+            _recovery_lock: recovery_lock,
         }
     }
 }

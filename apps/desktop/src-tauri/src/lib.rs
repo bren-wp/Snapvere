@@ -16,6 +16,7 @@ mod models;
 mod native_consent;
 mod pinned_directory;
 mod record;
+mod recovery_lock;
 mod shortcuts;
 mod shutdown;
 mod startup;
@@ -81,6 +82,19 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             logging::init(&data_dir);
 
+            // Acquire before opening SQLite or running any migration/recovery.
+            let recovery_lock = match recovery_lock::RecoveryLock::acquire(&data_dir) {
+                Ok(guard) => guard,
+                Err(error) => {
+                    let warning =
+                        format!("Snapvere cannot acquire exclusive gallery access: {error}");
+                    log(&warning);
+                    #[cfg(windows)]
+                    show_database_error(&warning);
+                    return Err(warning.into());
+                }
+            };
+
             // Never silently replace a persistent gallery with a volatile DB:
             // it could make recordings and tags appear saved until next launch.
             let db_path = data_dir.join("snapvere.db");
@@ -97,7 +111,7 @@ pub fn run() {
                     return Err(e.to_string().into());
                 }
             };
-            app.manage(AppState::new(db));
+            app.manage(AppState::new(db, recovery_lock));
 
             // A resident process must have a working tray icon before startup is enabled.
             tray::build_tray(app.handle()).map_err(|error| {

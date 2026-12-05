@@ -32,3 +32,8 @@ Added explicit incremental generation mode to the offline POSIX recovery referen
 ## Phase 4 verification boundary
 
 The existing native snapshot fixture and Node.js encrypted catalog remain separate from a production backup engine. No native encrypted backup, portable-key recovery, scheduler or active application restore is enabled by the Phase 4 update admission change. Preserve previous generations and live user data. Native integration and physical recovery testing remain release gates.
+
+
+## Phase 4 — native cross-process recovery ownership
+
+The desktop now acquires an exclusive OS file lock in its application data directory before opening SQLite, migrating schema, or replaying existing media journals. The file remains in place across normal shutdown; the handle is held by AppState until after database/recorder teardown. Rust's standard File::try_lock requires Rust 1.89+ (existing MSRV 1.90), so no dependency or lockfile changes are needed. Redirected and multiply linked lock files are rejected; nonempty existing lock files are preserved. Windows denies delete sharing, Linux uses a pinned directory and no-follow open with owner-only permissions. Tests cover two distinct processes, reacquisition, nontruncation, and Linux link rejection; exact-head execution pending. The lock coordinates participating native processes only; older binaries, unrelated writers, hostile directory changes and application-wide writer quiescence remain outside this guarantee. No restore activation, encrypted backup, scheduler or production keys were added. Physical NTFS and crash/power-loss acceptance remain open.

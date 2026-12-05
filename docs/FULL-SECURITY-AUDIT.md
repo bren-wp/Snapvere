@@ -124,3 +124,8 @@ DEAD-IPC-003/004 remove two unused renderer entrypoints and duplicate nontransac
 ### Phase 4 native update boundary
 
 Native update staging now requires an owned admission from the native signature verifier, with private fields and explicit installer/delta channel separation. Added a Windows rejection regression for a signed delta at the installer staging boundary. Exact-head tests pending. Native encrypted backup, independent recovery authority, full restore and installer rollback remain open; no production credentials provisioned.
+
+
+## Phase 4 — native cross-process recovery ownership
+
+The desktop now acquires an exclusive OS file lock in its application data directory before opening SQLite, migrating schema, or replaying existing media journals. The file remains in place across normal shutdown; the handle is held by AppState until after database/recorder teardown. Rust's standard File::try_lock requires Rust 1.89+ (existing MSRV 1.90), so no dependency or lockfile changes are needed. Redirected and multiply linked lock files are rejected; nonempty existing lock files are preserved. Windows denies delete sharing, Linux uses a pinned directory and no-follow open with owner-only permissions. Tests cover two distinct processes, reacquisition, nontruncation, and Linux link rejection; exact-head execution pending. The lock coordinates participating native processes only; older binaries, unrelated writers, hostile directory changes and application-wide writer quiescence remain outside this guarantee. No restore activation, encrypted backup, scheduler or production keys were added. Physical NTFS and crash/power-loss acceptance remain open.
