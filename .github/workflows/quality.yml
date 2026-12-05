@@ -91,6 +91,8 @@ jobs:
           python tools/audit_repository_inventory.py --out audit-evidence/repository-inventory.json
       - name: Record gallery formatter microbenchmark and output parity
         run: node --experimental-strip-types tools/benchmark_media_formatting.mjs > audit-evidence/media-formatting-benchmark.json
+      - name: Record gallery date formatter benchmark and output parity
+        run: node --experimental-strip-types tools/benchmark_media_dates.mjs > audit-evidence/media-date-benchmark.json
       - name: Preserve clone-review evidence
         uses: actions/upload-artifact@v4
         with:
