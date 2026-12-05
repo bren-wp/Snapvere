@@ -3391,7 +3391,6 @@ mod export_safety_tests {
     }
 }
 
-
 #[cfg(test)]
 mod ipc_origin_tests {
     use super::require_window_label;

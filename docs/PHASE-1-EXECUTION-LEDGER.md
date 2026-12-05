@@ -104,3 +104,7 @@ The previously cancelled unified quality run 47511556635 and intermediate cancel
 - PH1-ARCH-004: extract frozen RGBA packet serialization and bounded clipboard validation into commands/image_transport.rs, moving existing four regression tests unchanged. Preserve exact bytes, dimension limits, caller checks, IPC handlers and data schema. No algorithm or speedup claim. Exact-head tests pending.
 - PH1-LOC-005: add 156 candidate translations for 13 recording controls across twelve target locales. Exact English source parity, nonempty copy, numeric/MP4/zoom semantics checked by regression. Common technical noun Monitor can legitimately match English. No activation or independent linguistic review; 12/24 remain active.
 - No dependency changes, physical benchmark, merge or release publication. Six RustSec warnings remain open.
+
+## Phase 2/6 opened without closing Phase 1
+
+Same PR #86; main still v1.0.10, v1.0.11 candidate. [Phase 2 ledger](PHASE-2-EXECUTION-LEDGER.md) tracks all nine workstreams while Phase 1 gates remain mandatory. Corrected exact extra blank line from CI 47517841675, no gate disabled. No merge, publication, RustSec remediation or 24-language activation claimed.

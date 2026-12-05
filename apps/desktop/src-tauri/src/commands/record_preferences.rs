@@ -22,6 +22,21 @@ fn extreme_persisted_fps_never_wraps() {
     assert_eq!(normalize_record_fps(u64::MAX), 480);
 }
 
+/// Preserve the user's explicit duration, including zero (manual stop).
+/// Clamp only at the existing RecordOptions u32 representation boundary.
+fn normalize_record_duration(raw: u64) -> u32 {
+    u32::try_from(raw).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+#[test]
+fn persisted_duration_preserves_long_recordings_and_manual_stop() {
+    for seconds in [0_u32, 2, 30, 1800, 7200, 8 * 3600, 24 * 3600, u32::MAX] {
+        assert_eq!(normalize_record_duration(u64::from(seconds)), seconds);
+    }
+    assert_eq!(normalize_record_duration(u64::MAX), u32::MAX);
+}
+
 /// Share the persisted format policy across the tray and overlay IPC.
 /// Linux must never inherit unsupported MP4 preferences from Windows.
 pub(super) fn normalize_record_format(raw: Option<&str>) -> RecordFormat {
@@ -68,7 +83,7 @@ pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
         o.capture_cursor = v;
     }
     if let Some(v) = store.get("recordMaxSeconds").and_then(|v| v.as_u64()) {
-        o.max_seconds = v.min(4 * 3600) as u32;
+        o.max_seconds = normalize_record_duration(v);
     }
     if let Some(v) = store.get("recordMic").and_then(|v| v.as_bool()) {
         o.mic = v;

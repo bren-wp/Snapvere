@@ -518,6 +518,7 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
           python ../../../tools/native/verify_recording_frames.py "$SNAPVERE_TEST_MP4_PATH"
+          python ../../../tools/native/verify_media_recording.py "$SNAPVERE_TEST_MP4_PATH" --width 64 --height 48 --min-seconds 1 --timeout 60
           export SNAPVERE_HIGH_RATE_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/snapvere-high-rate.XXXXXX")"
           cargo test --locked --features linux-native-media native_high_rate_encoder_probe -- --ignored --nocapture
           python ../../../tools/native/verify_high_rate_probe.py "$SNAPVERE_HIGH_RATE_PROBE_DIR"
