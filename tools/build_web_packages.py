@@ -47,7 +47,7 @@ def release_catalog(release):
     # Full-release inventory is verified above, but none of those binaries
     # are incremental updates. Never advertise a full/portable package here.
     return {"product": "snapvere-installed-delta-v1", "version": tag[1:],
-            "notes": "Latest published release. Dedicated updates are not yet published.",
+            "notes": "Latest published release. Use the official download center for manual installation when no authenticated update is offered.",
             "channel": "stable", "packages": []}
 
 def archive(path, files):
@@ -76,9 +76,19 @@ def prepare_published_update(release, assets_dir, fallback_manifest, update):
     data = json.loads(raw)
     if data.get("version") != tag[1:] or data.get("product") != "snapvere-tauri-windows":
         raise ValueError("Incorrect published update manifest")
-    envelope = data.get("installer_catalog")
-    if envelope is None:
-        raise ValueError("Current release has no authenticated installer catalog")
+    # Manual-only releases publish the complete download inventory but never
+    # authorize a binary in the installed-update feed without publisher trust.
+    expected = [{"name": name, "size": metadata[name]["size"],
+                 "sha256": metadata[name]["digest"][7:]}
+                for name in package_names_for_version(tag[1:])]
+    if data.get("channel") != "stable" or data.get("packages") != expected:
+        raise ValueError("Published manifest does not match the release inventory")
+    if "installer_catalog" not in data:
+        prepare(fallback_manifest, update)
+        return
+    envelope = data["installer_catalog"]
+    if not isinstance(envelope, dict):
+        raise ValueError("Malformed authenticated installer catalog")
     prepare_installer(envelope, assets_dir / "Snapvere-Update.exe", tag[1:], update,
                       os.environ.get("SNAPVERE_UPDATE_PUBLIC_KEY_HEX", ""),
                       os.environ.get("SNAPVERE_UPDATE_KEY_PIN", ""))

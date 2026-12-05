@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
 """Regression tests for the unified and historical public release inventories."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
 import unittest
-from build_web_packages import release_catalog, EXTRA
-from generate_update_manifest import PACKAGE_NAMES, package_names_for_version
+from build_web_packages import release_catalog, prepare_published_update, EXTRA
+from generate_update_manifest import PACKAGE_NAMES, package_names_for_version, write_manifest
 
 
 def fixture(version, names):
@@ -35,6 +39,42 @@ class ReleaseInventoryTests(unittest.TestCase):
                                    ("1.0.10", names), ("1.0.9", current)):
             with self.assertRaises(ValueError):
                 release_catalog(fixture(version, inventory))
+
+    def test_manual_release_without_keys_keeps_installed_feed_empty(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.10"
+            names = package_names_for_version(version)
+            for name in names:
+                (root / name).write_bytes(b"MZ" + b"x" * 1000000)
+            manifest = root / "Snapvere-update-stable.json"
+            write_manifest(version, manifest, root)
+            release = fixture(version, set(names) | EXTRA)
+            for asset in release["assets"]:
+                source = root / asset["name"]
+                if source.is_file():
+                    asset["size"] = source.stat().st_size
+                    asset["digest"] = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
+            fallback = root / "fallback.json"
+            fallback.write_text(json.dumps(release_catalog(release)), encoding="utf-8")
+            prepare_published_update(release, root, fallback, root / "update")
+            self.assertEqual(json.loads((root / "update/stable.json").read_bytes())["packages"], [])
+            self.assertFalse((root / "update/patches").exists())
+            self.assertNotIn("installer_catalog", json.loads(manifest.read_bytes()))
+            # A tampered manifest is not silently downgraded to informational.
+            original = manifest.read_bytes()
+            manifest.write_bytes(original + b" ")
+            with self.assertRaises(ValueError):
+                prepare_published_update(release, root, fallback, root / "bad")
+            # A present but malformed signed catalog must also fail closed.
+            data = json.loads(original)
+            data["installer_catalog"] = None
+            raw = json.dumps(data).encode()
+            manifest.write_bytes(raw)
+            asset = next(a for a in release["assets"] if a["name"] == manifest.name)
+            asset.update(size=len(raw), digest="sha256:" + hashlib.sha256(raw).hexdigest())
+            with self.assertRaises(ValueError):
+                prepare_published_update(release, root, fallback, root / "malformed")
 
     def test_reject_duplicate_and_unverified_asset(self):
         release = fixture("1.0.2", set(PACKAGE_NAMES) | EXTRA)
