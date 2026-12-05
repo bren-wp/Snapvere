@@ -25,10 +25,11 @@ import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
-import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
-import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readProject, writeProject, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer } from "../lib/editorLayers";
+import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
+import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
 import { RECOVERY_COPY } from "../lib/editorRecoveryCopy";
-import { defaultTransform, outputGeometry, transformedPng } from "../lib/editorTransform";
+import { defaultTransform, outputGeometry, transformedPng, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
 import WindowFrame from "../components/WindowFrame";
@@ -96,22 +97,27 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     return value;
   };
 
-  const [history, setHistory] = useState(emptyLayerHistory);
-  const annotations = history.present;
+  const [history, setHistory] = useState(emptyProjectHistory);
+  const {layers: annotations, transform} = history.present;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const draft = useRef<EditorLayer | null>(null);
   const drawing = useRef(false);
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
   const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
   const [zoom, setZoom] = useState(preferences.zoom);
-  const [transform, setTransform] = useState(defaultTransform);
+  const setTransform = (change: TransformDraft | ((previous: TransformDraft) => TransformDraft)) => {
+    if (!operationLock.current) setHistory(previous => commitProject(previous, {
+      ...previous.present,
+      transform: typeof change === "function" ? change(previous.present.transform) : change,
+    }));
+  };
   const [outputPreview, setOutputPreview] = useState<string | null>(null);
   const outputText = transformCopy(language);
   const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
-    if (!operationLock.current) setHistory(previous => commitLayers(previous, change(previous.present)));
+    if (!operationLock.current) setHistory(previous => commitProject(previous, {...previous.present, layers:change(previous.present.layers)}));
   };
 
   // Učitaj sliku iz proslijeđene (base64) putanje.
@@ -121,11 +127,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     baseImg.current = null;
     fingerprint.current = null;
     setAutosave(false);
-    setTransform(defaultTransform());
     setOutputPreview(null);
     setRecoveryNotice("");
     setPendingText(null);
-    setHistory(emptyLayerHistory());
+    setHistory(emptyProjectHistory());
     setSelected(new Set());
     step.current = 0;
     draft.current = null;
@@ -179,8 +184,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       try {
         const source = await sourceFingerprint(image, pathB64);
         if (!active || image !== baseImg.current) return;
-        const raw = writeProject(annotations, source, image.naturalWidth, image.naturalHeight);
-        localStorage.setItem(recoveryStorageKey(source), raw);
+        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+        localStorage.setItem(projectHistoryKey(source, true), raw);
         setRecoveryNotice(recoverySaved);
       } catch {
         if (active) setRecoveryNotice(recoveryFailed);
@@ -282,8 +287,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     setSelected(new Set([a.id]));
   };
 
-  const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoLayers); setSelected(new Set()); } };
-  const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoLayers); setSelected(new Set()); } };
+  const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoProject); setSelected(new Set()); } };
+  const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
   const handleProject = async (action: "save" | "open" | "recover") => {
     if (!beginOperation("project")) return;
@@ -292,21 +297,21 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       if (!image) throw new Error("Image unavailable");
       const source = await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
-      const key = projectStorageKey(source);
+      const key = projectHistoryKey(source, action === "recover");
       if (action === "save") {
-        const raw = writeProject(annotations, source, image.naturalWidth, image.naturalHeight);
+        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
         localStorage.setItem(key, raw);
         setNotice(projectSaved);
       } else {
-        const raw = localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : key);
+        const raw = localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
-        const layers = readProject(raw, source, image.naturalWidth, image.naturalHeight);
-        for (const layer of layers) {
+        const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
+        for (const layer of [...loaded.past, loaded.present, ...loaded.future].flatMap(state => state.layers)) {
           counter = Math.max(counter, Number(layer.id.slice(1)));
           if (layer.tool === "step") step.current = Math.max(step.current, Number(layer.text));
         }
         // Reopening never changes the original or silently discards current edits.
-        setHistory(previous => commitLayers(previous, layers));
+        setHistory(previous => restoreProject(previous, loaded));
         setSelected(new Set());
         setNotice(projectOpened);
       }
@@ -520,7 +525,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
                 ))}
               </div>
               <label>{outputText.rotation}
-                <select value={transform.rotation} onChange={event => setTransform(previous => ({...previous,rotation:Number(event.target.value)}))}
+                <select aria-label={outputText.rotation} value={transform.rotation} onChange={event => setTransform(previous => ({...previous,rotation:Number(event.target.value)}))}
                   className="block w-full rounded border border-border bg-bg p-1">
                   {[0,90,180,270].map(value => <option key={value} value={value}>{value}°</option>)}
                 </select>

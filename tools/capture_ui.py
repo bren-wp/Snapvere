@@ -973,9 +973,19 @@ with sync_playwright() as p:
     }""")
     assert result == {"width":40,"height":80,"opaqueBlack":True}, result
     assert editor.evaluate(pixel) == [0,0,0,255]
+    editor.get_by_role("button", name="Save project").click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
     panel.get_by_role("button", name="Reset output", exact=True).click()
     assert rendered.count() == 0
-    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
+    editor.get_by_role("button", name="Open project").click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
+    assert panel.get_by_role("spinbutton", name="W (px)", exact=True).last.input_value() == "40"
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    editor.get_by_title("Redo (Ctrl+Y)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
+    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},

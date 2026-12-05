@@ -117,6 +117,41 @@ mod export_security_tests {
     }
 
     #[test]
+    fn flattened_export_reencodes_pixels_without_input_text_metadata() -> anyhow::Result<()> {
+        let marker = b"private-source-metadata-sentinel";
+        let masked = image::RgbaImage::from_pixel(32, 32, image::Rgba([0, 0, 0, 255]));
+        let png = capture::encode_png_fast(&masked)?;
+        // Insert a valid PNG tEXt chunk immediately before IEND.
+        let mut chunk = b"tEXtComment\0".to_vec();
+        chunk.extend_from_slice(marker);
+        let mut crc = u32::MAX;
+        for byte in &chunk {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb88320 & 0_u32.wrapping_sub(crc & 1));
+            }
+        }
+        let mut input = png[..png.len() - 12].to_vec();
+        input.extend_from_slice(&((chunk.len() - 4) as u32).to_be_bytes());
+        input.extend_from_slice(&chunk);
+        input.extend_from_slice(&(!crc).to_be_bytes());
+        input.extend_from_slice(&png[png.len() - 12..]);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&input);
+        let decoded = decode_editor_png(&encoded).map_err(anyhow::Error::msg)?;
+        assert_eq!(decoded, masked);
+        for format in [ImageFormat::Png, ImageFormat::Jpg, ImageFormat::Webp] {
+            let output = capture::encode(&decoded, format, 92)?;
+            assert!(!output.windows(marker.len()).any(|part| part == marker));
+            let pixels = image::load_from_memory(&output)?.into_rgba8();
+            assert_eq!(pixels.dimensions(), (32, 32));
+            assert!(pixels.pixels().all(|pixel| {
+                pixel.0[3] == 255 && pixel.0[..3].iter().all(|channel| *channel <= 4)
+            }));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn save_as_is_restricted_to_authorized_windows() {
         assert!(validate_export_origin("editor").is_ok());
         assert!(validate_export_origin("overlay").is_ok());

@@ -98,3 +98,28 @@ test("output renderer uses only flattened source and releases temporary canvas",
     if(old) Object.defineProperty(globalThis,"document",old); else delete globalThis.document;
   }
 });
+
+test("v2 project history round-trips transforms and layers, preserving legacy source-bound slots", async () => {
+  const {emptyProjectHistory,commitProject,undoProject,redoProject,readProjectHistory,writeProjectHistory,projectHistoryKey,restoreProject}=await import("../src/lib/editorHistory.ts");
+  const h0=emptyProjectHistory();
+  const h1=commitProject(h0,{...h0.present,layers});
+  const h2=commitProject(h1,{...h1.present,transform:{...h1.present.transform,rotation:90,flipX:true}});
+  const undone=undoProject(h2);
+  assert.equal(undone.present.transform.rotation,0);
+  assert.deepEqual(redoProject(undone),h2);
+  const raw=writeProjectHistory(undone,source,10,10);
+  assert.deepEqual(readProjectHistory(raw,source,10,10),undone);
+  assert.deepEqual(restoreProject(h0,undone),undone);
+  assert.deepEqual(undoProject(restoreProject(h2,undone)).present,h2.present);
+  assert.deepEqual(readProjectHistory(writeProject(layers,source,10,10),source,10,10).present.layers,layers);
+  assert.notEqual(projectHistoryKey(source),projectStorageKey(source));
+  assert.notEqual(projectHistoryKey(source,true),projectHistoryKey(source));
+  assert.throws(()=>readProjectHistory(raw,"b".repeat(64),10,10));
+  const broken=JSON.parse(raw); broken.present.transform.rotation=45;
+  assert.throws(()=>readProjectHistory(JSON.stringify(broken),source,10,10));
+  assert.throws(()=>writeProjectHistory({...h2,present:{...h2.present,transform:{...h2.present.transform,width:"0"}}},source,10,10));
+  const invalid=commitProject(h2,{...h2.present,transform:{...h2.present.transform,width:"0"}});
+  const repaired=commitProject(invalid,h2.present);
+  assert.equal(readProjectHistory(writeProjectHistory(repaired,source,10,10),source,10,10).past.length,3);
+  assert.throws(()=>readProjectHistory(" ".repeat(600000),source,10,10));
+});
