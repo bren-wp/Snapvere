@@ -26,9 +26,9 @@ function update_catalog(string $path,string $trustedKey=UPDATE_PUBLIC_KEY_HEX): 
     }
     $installer=is_array($d)&&($d['product']??'')==='snapvere-installed-upgrade-v1';
     if (!is_array($d)||(!$installer&&($d['product']??'')!=='snapvere-installed-delta-v1')||
-        ($installer&&(!$authenticated||count($d['packages']??[])!==1))||
         ($d['channel']??'')!=='stable'||!update_version($d['version']??null)||
-        !is_array($d['packages']??null)||count($d['packages'])>2) return null;
+        !is_array($d['packages']??null)||!array_is_list($d['packages'])||count($d['packages'])>2||
+        ($installer&&(!$authenticated||count($d['packages'])!==1))) return null;
     if ($d['packages']!==[]&&!$authenticated) return null;
     $remaining=array_fill_keys(update_names(),true);
     foreach ($d['packages'] as $p) {
