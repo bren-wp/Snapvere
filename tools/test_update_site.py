@@ -60,6 +60,16 @@ foreach (['Snapvere-Pro-Update.exe','Snapvere-Pro-Linux-Update.svpatch','../bad'
  if (update_entry($d,'0.2.39','0.2.38',$name)!==null) exit(3);
 if (update_entry($d,'0.2.39','0.2.37','Snapvere-Update.exe')!==null) exit(4);
 """,str(verified/"catalog.php"),str(verified/"stable.json"),pin],check=True)
+    # Authenticated catalogs still require a valid package collection shape.
+    for product in ("snapvere-installed-upgrade-v1", "snapvere-installed-delta-v1"):
+        for packages in (None, 42, "invalid", {"unexpected": data["packages"][0]}):
+            malformed = json.dumps({**data, "product": product, "packages": packages})
+            message.write_bytes(b"Snapvere signed catalog v1\n" + malformed.encode())
+            malformed_sig = openssl("pkeyutl", "-sign", "-rawin", "-inkey", private, "-in", message)
+            (verified/"stable.json").write_text(json.dumps({"signed": malformed, "signature": malformed_sig.hex()}))
+            subprocess.run(["php", "-r",
+                            "require $argv[1]; if (update_catalog($argv[2],$argv[3])!==null) exit(1);",
+                            str(verified/"catalog.php"), str(verified/"stable.json"), pin], check=True)
     data["packages"][0]["name"]="Snapvere-Pro-Setup.exe"
     manifest.write_text(json.dumps(data))
     try: prepare(manifest,root/"invalid",root/"patches")
