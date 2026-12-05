@@ -159,12 +159,9 @@ mod tests {
         assert!(path.exists());
         rotate_if_oversize(&path, 2).unwrap();
         assert!(!path.exists());
-        assert_eq!(
-            std::fs::metadata(path.with_extension("log.1"))
-                .unwrap()
-                .len(),
-            MAX_LOG_BYTES - 1
-        );
+        let archived = path.with_extension("log.1");
+        let archived_len = std::fs::metadata(archived).unwrap().len();
+        assert_eq!(archived_len, MAX_LOG_BYTES - 1);
     }
 
     #[test]
