@@ -4,9 +4,9 @@ import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image } 
 import { useLanguage } from "../lib/LanguageProvider";
 import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import type { Store } from "@tauri-apps/plugin-store";
-import type { AppSettings } from "../windows/settings/preferences";
+import { frameRateOptions, type AppSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
-import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
+import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, updateProfileSlot, type Profile, type PresetName } from "../lib/proProfiles";
 import { proProfileCopy } from "../lib/proProfileCopy";
 
 export default function ProRecordingProfiles({ store, current, linux, language, apply }: {
@@ -17,7 +17,12 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
   const { t } = useLanguage();
   const workspaceCopy = profileBatchWorkspaceCopy(language);
   const [selectedPreset,setSelectedPreset] = useState<PresetName>("tutorial");
-  const selected = presetProfile(selectedPreset,linux);
+  const [draft, setDraft] = useState<Partial<Profile>>({});
+  const selected = safeProfile({ ...presetProfile(selectedPreset, linux), ...draft }, linux) ?? presetProfile(selectedPreset, linux);
+  const edit = (patch: Partial<Profile>) => {
+    const next = safeProfile({ ...selected, ...patch }, linux);
+    if (next) setDraft(next);
+  };
   const lock=useRef(false);
   const [slotsReady, setSlotsReady] = useState(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
@@ -39,11 +44,13 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
     try { setStatus(await fn()); } catch { setStatus(copy.failed); }
     finally { lock.current=false; setBusy(false); }
   };
-  const persist = async (next: (Profile | null)[]) => {
+  const persist = async (index: number, profile: Profile | null) => {
     if (!store) throw new Error("Store is not available");
+    const previous = await store.get(PRO_PROFILE_KEY);
+    const next = updateProfileSlot(previous, index, profile);
     await store.set(PRO_PROFILE_KEY, next);
     await store.save();
-    setSlots(next);
+    setSlots(profileSlots(next));
   };
   return (
     <section className="snapvere-recording-profiles" aria-label={copy.title}>
@@ -57,7 +64,7 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
               const profile=presetProfile(p,linux);
               const Icon=profile.recordFormat==="gif"?Image:Video;
               return <button type="button" key={p} disabled={!store || busy}
-                aria-pressed={selectedPreset===p} onClick={() => setSelectedPreset(p)}
+                aria-pressed={selectedPreset===p} onClick={() => { setSelectedPreset(p); setDraft({}); }}
                 className="snapvere-profile-card">
                 <span className="snapvere-profile-card-icon"><Icon size={24} aria-hidden="true" /></span>
                 <span className="snapvere-profile-card-copy"><strong>{copy[p]}</strong>
@@ -71,12 +78,41 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
           <h4>{workspaceCopy.details}</h4>
           <strong>{copy[selectedPreset]}</strong>
           <dl>
-            <div><dt><Video size={18} aria-hidden="true" />{t("Format")}</dt><dd>{selected.recordFormat.toUpperCase()}</dd></div>
-            <div><dt><Monitor size={18} aria-hidden="true" />{t("Frame rate")}</dt><dd>{selected.recordFps} FPS</dd></div>
-            <div><dt><Gauge size={18} aria-hidden="true" />{t("Quality")}</dt><dd>{selected.recordQuality}</dd></div>
-            <div><dt><MousePointer2 size={18} aria-hidden="true" />{t("Include the mouse cursor")}</dt><dd>{selected.recordCursor?"✓":"—"}</dd></div>
-            <div><dt><Mic size={18} aria-hidden="true" />{t("Record microphone")}</dt><dd>{selected.recordMic?"✓":"—"}</dd></div>
-            <div><dt><AudioLines size={18} aria-hidden="true" />{t("Record system audio")}</dt><dd>{selected.recordSystemAudio?"✓":"—"}</dd></div>
+            <div><dt><Video size={18} aria-hidden="true" />{t("Format")}</dt><dd>
+              <select aria-label={t("Format")} className="snapvere-dialog-input" disabled={!store || busy || linux}
+                value={selected.recordFormat} onChange={event => edit({ recordFormat: event.target.value as Profile["recordFormat"] })}>
+                {(["mp4", "gif"] as const).map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+              </select>
+            </dd></div>
+            <div><dt><Monitor size={18} aria-hidden="true" />{t("Frame rate")}</dt><dd>
+              <select aria-label={t("Frame rate")} className="snapvere-dialog-input" disabled={!store || busy}
+                value={selected.recordFps} onChange={event => edit({ recordFps: Number(event.target.value) })}>
+                {frameRateOptions(selected.recordFormat).map(fps => <option key={fps} value={fps}>{fps} FPS</option>)}
+              </select>
+            </dd></div>
+            <div><dt><Gauge size={18} aria-hidden="true" />{t("Quality")}</dt><dd>
+              <input aria-label={t("Quality")} type="number" min={30} max={100} step={1} className="snapvere-dialog-input"
+                disabled={!store || busy} value={selected.recordQuality}
+                onChange={event => edit({ recordQuality: event.target.valueAsNumber })} />
+            </dd></div>
+            {([
+              ["recordCursor", "Include the mouse cursor", MousePointer2],
+              ["recordMic", "Record microphone", Mic],
+              ["recordSystemAudio", "Record system audio", AudioLines],
+            ] as const).map(([key, label, Icon]) => <div key={key}>
+              <dt><Icon size={18} aria-hidden="true" />{t(label)}</dt>
+              <dd><input type="checkbox" aria-label={t(label)} checked={selected[key]}
+                disabled={!store || busy || linux || (key !== "recordCursor" && selected.recordFormat === "gif")}
+                onChange={event => edit({ [key]: event.target.checked })} /></dd>
+            </div>)}
+            <div><dt>{t("Stop after")}</dt><dd>
+              <select aria-label={t("Stop after")} className="snapvere-dialog-input" disabled={!store || busy}
+                value={selected.recordMaxSeconds} onChange={event => edit({ recordMaxSeconds: Number(event.target.value) })}>
+                {[{ value: 0, label: t("Until stopped") }, { value: 300, label: `5 ${t("min")}` },
+                  { value: 1800, label: `30 ${t("min")}` }, { value: 7200, label: `2 ${t("h")}` }]
+                  .map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </dd></div>
           </dl>
           <button type="button" className="snapvere-btn-primary snapvere-profile-apply" disabled={!store || busy}
             onClick={() => void perform(async () => { await apply(selected); return copy.applied; })}>{copy.apply}</button>
@@ -93,14 +129,14 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
                 onClick={() => void perform(async () => {
                   const profile = safeProfile(current,linux);
                   if (!profile) throw new Error("Invalid profile");
-                  const next=[...slots];next[i]=profile;await persist(next);return copy.saved;
+                  await persist(i,profile);return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.save}</button>
               <button type="button" disabled={!item||!store||busy||!slotsReady}
                 onClick={() => void perform(async () => { const data=safeProfile(item,linux);if(!data)throw new Error("Invalid profile");await apply(data);return copy.applied; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.apply}</button>
               <button type="button" disabled={!item||!store||busy||!slotsReady}
-                onClick={() => void perform(async () => { const next=[...slots];next[i]=null;await persist(next);return copy.cleared; })}
+                onClick={() => void perform(async () => { await persist(i,null);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
             </div>
           </div>

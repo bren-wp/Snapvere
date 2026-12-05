@@ -1327,3 +1327,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .snapvere-batch-panel:first-child .snapvere-batch-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr)); align-items:stretch; }
 .snapvere-batch-panel:first-child .snapvere-batch-controls > button, .snapvere-batch-panel:first-child .snapvere-batch-controls > select { width:100%; min-height:40px; border-radius:12px; }
 .snapvere-settings-content > .snapvere-recording-profiles { margin:0; }
+
+/* Editable recording profile details keep localized controls within the panel. */
+.snapvere-profile-details dd { min-width:0; max-width:100%; margin:0; }
+.snapvere-profile-details dd .snapvere-dialog-input { width:min(180px,100%); max-width:100%; min-width:0; color:var(--brand-text); }
+.snapvere-profile-details dd input[type="checkbox"] { width:20px; height:20px; accent-color:var(--brand-accent); }
+.snapvere-profile-details dd :focus-visible { outline:2px solid var(--brand-accent-hi); outline-offset:2px; }

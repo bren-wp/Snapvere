@@ -946,12 +946,18 @@ with sync_playwright() as p:
     profiles.get_by_role("button", name="Presentation", exact=False).click()
     assert profiles.get_by_role("button", name="Presentation", exact=False).get_attribute("aria-pressed") == "true"
     assert profiles.locator(".snapvere-profile-details").get_by_text("Presentation", exact=True).is_visible()
+    details = profiles.locator(".snapvere-profile-details")
+    details.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
+    details.get_by_role("combobox", name="Format", exact=True).select_option("gif")
+    assert details.get_by_role("checkbox", name="Record microphone", exact=True).is_disabled()
+    details.get_by_role("combobox", name="Format", exact=True).select_option("mp4")
+    details.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
     profiles.get_by_role("button", name="Apply", exact=True).first.click()
     profiles.get_by_text("Profile applied.", exact=True).wait_for()
     profiles.scroll_into_view_if_needed()
     english_screenshot(settings, path=str(OUTPUT / "settings-recording-profiles.png"))
     settings.get_by_role("navigation").get_by_role("button", name="Recording settings", exact=True).click()
-    assert settings.get_by_role("combobox", name="Frame rate", exact=True).input_value() == "24"
+    assert settings.get_by_role("combobox", name="Frame rate", exact=True).input_value() == "30"
     settings.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
     expected_version = json.loads(
         (ROOT / "apps/desktop/package.json").read_text(encoding="utf-8")
