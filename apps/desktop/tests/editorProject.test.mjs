@@ -204,3 +204,28 @@ test("social output geometry is persisted, undoable and never replaces redaction
   assert.deepEqual(redoProject(undoProject(social)).present,social.present);
   assert.deepEqual(readProjectHistory(writeProjectHistory(social,source,1920,1080),source,1920,1080).present,social.present);
 });
+
+test("RGB effects retain black redaction pixels, alpha, and deterministic color output", async () => {
+  const {applyImageEffect}=await import("../src/lib/editorTransform.ts");
+  for (const [effect,expected] of [
+    ["grayscale",[84,84,84,128]],["sepia",[112,100,78,128]],["contrast",[93,68,43,128]]
+  ]) {
+    const pixels=new Uint8ClampedArray([0,0,0,255,100,80,60,128]);
+    applyImageEffect(pixels,effect);
+    assert.deepEqual([...pixels],[0,0,0,255,...expected]);
+  }
+  assert.throws(()=>applyImageEffect(new Uint8ClampedArray(3),"sepia"));
+  assert.throws(()=>applyImageEffect(new Uint8ClampedArray(4),"invert"));
+});
+test("optional image effects persist with legacy geometry and reject unknown effects", async () => {
+  const {emptyProjectHistory,commitProject,undoProject,writeProjectHistory,readProjectHistory}=await import("../src/lib/editorHistory.ts");
+  const initial=emptyProjectHistory();
+  const next=commitProject(initial,{...initial.present,transform:{...initial.present.transform,effect:"sepia"}});
+  const raw=writeProjectHistory(next,source,10,10);
+  assert.deepEqual(readProjectHistory(raw,source,10,10),next);
+  assert.deepEqual(undoProject(next).present,initial.present);
+  const old=writeProjectHistory(initial,source,10,10);
+  assert.deepEqual(readProjectHistory(old,source,10,10),initial);
+  const bad=JSON.parse(raw); bad.present.transform.effect="invert";
+  assert.throws(()=>readProjectHistory(JSON.stringify(bad),source,10,10));
+});

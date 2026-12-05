@@ -1082,6 +1082,23 @@ with sync_playwright() as p:
     editor.get_by_role("button", name="Open project").click()
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_role("spinbutton", name="H (px)", exact=True).last.input_value() == "1920"
+    # Reuse known wholly-redacted crop to verify actual output effects.
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    panel.get_by_role("spinbutton", name="X (px)", exact=True).fill(str(int(dims["w"]*.25)))
+    panel.get_by_role("spinbutton", name="Y (px)", exact=True).fill(str(int(dims["h"]*.25)))
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).first.fill("20")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).first.fill("10")
+    for effect in ("grayscale", "sepia", "contrast"):
+        panel.get_by_label("Image effects", exact=True).select_option(effect)
+        panel.get_by_role("button", name="Preview output", exact=True).click()
+        rendered.wait_for()
+        rendered.evaluate("(img) => img.decode()")
+        assert rendered.evaluate("""img => {
+          const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+          const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+          return ctx.getImageData(0,0,c.width,c.height).data.every((v,i)=>v===(i%4===3?255:0));
+        }"""), effect
+    panel.get_by_label("Image effects", exact=True).select_option("original")
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # A light OS preference and legacy light storage must still render the dark app.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.

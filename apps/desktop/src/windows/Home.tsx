@@ -57,7 +57,7 @@ import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { allDisplaysCopy } from "../lib/allDisplaysCopy";
-import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy, type QuickCaptureFormat, type CaptureSchedule } from "../lib/captureSchedule";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy, QUICK_IMAGE_FORMATS, type QuickCaptureFormat, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -986,7 +986,7 @@ export default function Home() {
                 disabled={captureBusy || captureMonitors.length > 0}
                 onChange={event => { if (isQuickCaptureFormat(event.target.value)) setQuickFormat(event.target.value); }}>
                 <option value="default">{quickText.defaultFormat}</option>
-                <option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option>
+                {QUICK_IMAGE_FORMATS.map(({value, label}) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}

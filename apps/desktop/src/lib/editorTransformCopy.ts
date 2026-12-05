@@ -181,3 +181,22 @@ export function socialImageCopy(language: Language) {
   const [title,hint] = socialCopy[language];
   return {title,hint};
 }
+
+const effectCopy: Record<Language, readonly [string,string,string,string,string]> = {
+  en:["Image effects","Original colors","Grayscale","Sepia","High contrast"],
+  hr:["Efekti slike","Izvorne boje","Sivi tonovi","Sepija","Visoki kontrast"],
+  de:["Bildeffekte","Originalfarben","Graustufen","Sepia","Hoher Kontrast"],
+  es:["Efectos de imagen","Colores originales","Escala de grises","Sepia","Alto contraste"],
+  fr:["Effets d’image","Couleurs d’origine","Niveaux de gris","Sépia","Contraste élevé"],
+  it:["Effetti immagine","Colori originali","Scala di grigi","Seppia","Contrasto elevato"],
+  pt:["Efeitos de imagem","Cores originais","Escala de cinzentos","Sépia","Alto contraste"],
+  nl:["Beeldeffecten","Originele kleuren","Grijswaarden","Sepia","Hoog contrast"],
+  pl:["Efekty obrazu","Oryginalne kolory","Skala szarości","Sepia","Wysoki kontrast"],
+  cs:["Efekty obrazu","Původní barvy","Stupně šedi","Sépie","Vysoký kontrast"],
+  sk:["Efekty obrazu","Pôvodné farby","Odtiene sivej","Sépia","Vysoký kontrast"],
+  sl:["Slikovni učinki","Izvirne barve","Sivine","Sepija","Visok kontrast"],
+};
+export function imageEffectCopy(language: Language) {
+  const [title,original,grayscale,sepia,contrast]=effectCopy[language];
+  return {title,original,grayscale,sepia,contrast};
+}

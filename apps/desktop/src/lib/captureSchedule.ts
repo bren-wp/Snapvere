@@ -165,3 +165,6 @@ export function quickCaptureCopy(language: Language) {
   const [title, format, defaultFormat, location, cursor, countdown] = quickCopy[language];
   return { title, format, defaultFormat, location, cursor, countdown };
 }
+
+/** Standard file-format names are invariant across locales. */
+export const QUICK_IMAGE_FORMATS = [{value:"png",label:"PNG"},{value:"jpg",label:"JPEG"},{value:"webp",label:"WebP"}] as const;
