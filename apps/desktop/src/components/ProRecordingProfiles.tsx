@@ -1,9 +1,12 @@
 // Snapvere by Brendigo
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image } from "lucide-react";
+import { useLanguage } from "../lib/LanguageProvider";
+import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import type { Store } from "@tauri-apps/plugin-store";
 import type { AppSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
-import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, type Profile } from "../lib/proProfiles";
+import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
 import { proProfileCopy } from "../lib/proProfileCopy";
 
 export default function ProRecordingProfiles({ store, current, linux, language, apply }: {
@@ -11,6 +14,11 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
   language: Language; apply: (settings: Profile) => Promise<void>;
 }) {
   const copy = proProfileCopy(language);
+  const { t } = useLanguage();
+  const workspaceCopy = profileBatchWorkspaceCopy(language);
+  const [selectedPreset,setSelectedPreset] = useState<PresetName>("tutorial");
+  const selected = presetProfile(selectedPreset,linux);
+  const lock=useRef(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,11 +30,12 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
     return () => { active = false; };
   }, [store]);
   const perform = async (fn: () => Promise<string>) => {
-    if (busy) return;
+    if (lock.current) return;
+    lock.current=true;
     setBusy(true);
     setStatus("");
     try { setStatus(await fn()); } catch { setStatus(copy.failed); }
-    finally { setBusy(false); }
+    finally { lock.current=false; setBusy(false); }
   };
   const persist = async (next: (Profile | null)[]) => {
     if (!store) throw new Error("Store is not available");
@@ -35,23 +44,48 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
     setSlots(next);
   };
   return (
-    <div className="mt-5 rounded-xl border border-border bg-elevated/30 p-4">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-sm font-semibold text-text">{copy.title}</h3>
-        <span className="rounded-md border border-accent/40 px-2 py-0.5 text-xs font-semibold text-accent">PRO</span>
+    <section className="snapvere-recording-profiles" aria-label={copy.title}>
+      <h3 className="snapvere-profile-title">{copy.title}</h3>
+      <p className="snapvere-profile-intro">{copy.description}</p>
+      <div className="snapvere-profile-columns">
+        <div className="snapvere-profile-panel">
+          <h4>{workspaceCopy.presets} · {PRO_PRESET_NAMES.length}</h4>
+          <div className="snapvere-profile-list">
+            {PRO_PRESET_NAMES.map(p => {
+              const profile=presetProfile(p,linux);
+              const Icon=profile.recordFormat==="gif"?Image:Video;
+              return <button type="button" key={p} disabled={!store || busy}
+                aria-pressed={selectedPreset===p} onClick={() => setSelectedPreset(p)}
+                className="snapvere-profile-card">
+                <span className="snapvere-profile-card-icon"><Icon size={24} aria-hidden="true" /></span>
+                <span className="snapvere-profile-card-copy"><strong>{copy[p]}</strong>
+                  <span>{profile.recordFormat.toUpperCase()} · {profile.recordFps} FPS · {t("Quality")} {profile.recordQuality}</span>
+                </span>
+              </button>;
+            })}
+          </div>
+        </div>
+        <div className="snapvere-profile-panel snapvere-profile-details" aria-label={workspaceCopy.details}>
+          <h4>{workspaceCopy.details}</h4>
+          <strong>{copy[selectedPreset]}</strong>
+          <dl>
+            <div><dt><Video size={18} aria-hidden="true" />{t("Format")}</dt><dd>{selected.recordFormat.toUpperCase()}</dd></div>
+            <div><dt><Monitor size={18} aria-hidden="true" />{t("Frame rate")}</dt><dd>{selected.recordFps} FPS</dd></div>
+            <div><dt><Gauge size={18} aria-hidden="true" />{t("Quality")}</dt><dd>{selected.recordQuality}</dd></div>
+            <div><dt><MousePointer2 size={18} aria-hidden="true" />{t("Include the mouse cursor")}</dt><dd>{selected.recordCursor?"✓":"—"}</dd></div>
+            <div><dt><Mic size={18} aria-hidden="true" />{t("Record microphone")}</dt><dd>{selected.recordMic?"✓":"—"}</dd></div>
+            <div><dt><AudioLines size={18} aria-hidden="true" />{t("Record system audio")}</dt><dd>{selected.recordSystemAudio?"✓":"—"}</dd></div>
+          </dl>
+          <button type="button" className="snapvere-btn-primary snapvere-profile-apply" disabled={!store || busy}
+            onClick={() => void perform(async () => { await apply(selected); return copy.applied; })}>{copy.apply}</button>
+        </div>
       </div>
-      <p className="mb-3 text-xs leading-relaxed text-muted">{copy.description}</p>
-      <div className="flex flex-wrap gap-2">
-        {PRO_PRESET_NAMES.map(p => (
-          <button type="button" key={p} disabled={!store || busy}
-            onClick={() => void perform(async () => { await apply(presetProfile(p,linux)); return copy.applied; })}
-            className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:border-accent disabled:opacity-50">{copy[p]}</button>
-        ))}
-      </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+      <div className="snapvere-profile-panel snapvere-profile-saved">
+        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slots.filter(Boolean).length}/{slots.length}</h4>
+        <div className="snapvere-profile-slots">
         {slots.map((item,i) => (
-          <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2">
-            <span className="text-xs text-muted">{i+1} · {item ? "✓" : copy.empty}</span>
+          <div key={i} className="snapvere-profile-slot">
+            <span className="text-sm text-muted">{i+1} · {item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={!store||busy}
                 onClick={() => void perform(async () => {
@@ -69,9 +103,10 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
             </div>
           </div>
         ))}
+        </div>
       </div>
       {linux && <p className="mt-3 text-xs text-muted">{copy.linux}</p>}
       {status && <p className="mt-3 text-xs text-muted" role="status" aria-live="polite">{status}</p>}
-    </div>
+    </section>
   );
 }

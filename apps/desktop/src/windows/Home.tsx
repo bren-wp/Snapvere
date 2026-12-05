@@ -69,6 +69,7 @@ import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
 import BatchMetadataActions from "../components/home/BatchMetadataActions";
+import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
@@ -90,6 +91,7 @@ export default function Home() {
   const clipboardText = clipboardImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
+  const batchWorkspaceCopy = profileBatchWorkspaceCopy(language);
   const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
@@ -890,7 +892,7 @@ export default function Home() {
             <div className="snapvere-home-nav-divider" />
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
               onClick={() => void openSettings("recording")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools}
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-pressed={workspace === "library" && proBatchMode}
               disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
@@ -1245,12 +1247,16 @@ export default function Home() {
         </section>
       )}
       {STUDIO_ENABLED && proBatchMode && proBatchSummary && (
-        <div className="mx-5 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-elevated/85 px-4 py-3 text-sm">
-          <div className="basis-full flex flex-wrap items-center gap-x-4 gap-y-1" aria-live="polite">
-            <span className="font-medium">{proText.count(proSelected.size)}</span>
-            <span className="text-muted">{proText.loadedSelectionSize}: {formatMediaSize(proBatchSummary.sizeBytes, language)}</span>
-            {proBatchSummary.hidden > 0 && <span>{proText.hiddenSelection}: {proBatchSummary.hidden}</span>}
-          </div>
+        <section className="snapvere-batch-workspace mx-5 mb-3" aria-label={proText.batchTools}>
+          <h2>{proText.batchTools}</h2>
+          <div className="snapvere-batch-columns">
+          <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.scope}>
+            <h3>{batchWorkspaceCopy.scope}</h3>
+            {visible.length === 0 && !loading && !galleryError && <div className="snapvere-batch-empty">
+              <FolderOpen size={42} aria-hidden="true" />
+              <strong>{batchWorkspaceCopy.empty}</strong><p>{batchWorkspaceCopy.emptyHint}</p>
+            </div>}
+            <div className="snapvere-batch-controls">
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || visible.length === 0}
             onClick={() => setProSelected(current => selectProBatch(current, visible, "all"))}>{proText.selectLoaded}</button>
@@ -1292,6 +1298,11 @@ export default function Home() {
           <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
             disabled={proExportBusy || proSelected.size === 0}
             onClick={() => setProSelected(new Set())}>{proText.clear}</button>
+            </div>
+          </section>
+          <section className="snapvere-batch-panel" aria-label={batchWorkspaceCopy.actions}>
+            <h3>{batchWorkspaceCopy.actions}</h3>
+            <div className="snapvere-batch-controls">
           <BatchMetadataActions language={language} disabled={proExportBusy || !proSelected.size}
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
             onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
@@ -1341,6 +1352,15 @@ export default function Home() {
                 }}>{proText.removeIncompatible}</button>
             </div>
           )}
+            </div>
+          </section>
+          <section className="snapvere-batch-panel snapvere-batch-summary" aria-label={batchWorkspaceCopy.summary}>
+            <h3>{batchWorkspaceCopy.summary}</h3>
+            <div className="snapvere-batch-count" aria-live="polite">
+              <strong>{proText.count(proSelected.size)}</strong>
+              <span className="text-muted">{proText.loadedSelectionSize}: {formatMediaSize(proBatchSummary.sizeBytes, language)}</span>
+              {proBatchSummary.hidden > 0 && <span>{proText.hiddenSelection}: {proBatchSummary.hidden}</span>}
+            </div>
           {proExportReport && (
             <details className="basis-full rounded-lg border border-border px-3 py-2">
               <summary className="cursor-pointer">
@@ -1363,7 +1383,9 @@ export default function Home() {
             onClick={() => void exportProSelection()}>
             {proExportBusy ? proText.exporting : proText.export}
           </button>
-        </div>
+          </section>
+          </div>
+        </section>
       )}
       {/* Keep older results visible after a failed refresh, but clearly label
           them as stale and provide an explicit retry action. */}

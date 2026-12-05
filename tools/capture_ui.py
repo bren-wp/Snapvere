@@ -734,6 +734,15 @@ with sync_playwright() as p:
     wide.get_by_role("heading", name="No smart collections yet", exact=True).wait_for()
     assert wide.get_by_role("region", name="Quick rules").get_by_role("button").count() == 5
     english_screenshot(wide, path=str(OUTPUT / "home-wide-smart-collections.png"))
+    wide_nav.get_by_role("button", name="Batch workspace", exact=True).click()
+    batch = wide.get_by_role("region", name="Batch workspace", exact=True)
+    batch.get_by_text("No items loaded", exact=True).wait_for()
+    assert batch.get_by_role("region", name="Select items & scope").is_visible()
+    assert batch.get_by_role("region", name="Batch actions").is_visible()
+    assert batch.get_by_role("region", name="Export & summary").is_visible()
+    assert batch.get_by_role("button", name="Export to folder", exact=True).is_disabled()
+    assert batch.locator(".snapvere-batch-columns").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 3")
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-batch-workspace.png"))
     wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
@@ -895,6 +904,15 @@ with sync_playwright() as p:
     assert settings.get_by_role("switch", name="Record system audio").is_disabled()
     settings.screenshot(path=str(OUTPUT / "settings-recording-gif-disabled.png"))
     settings.get_by_role("button", name="MP4", exact=True).click()
+    profiles = settings.get_by_role("region", name="Recording profiles", exact=True)
+    profiles.get_by_role("button", name="Presentation", exact=False).click()
+    assert profiles.get_by_role("button", name="Presentation", exact=False).get_attribute("aria-pressed") == "true"
+    assert profiles.locator(".snapvere-profile-details").get_by_text("Presentation", exact=True).is_visible()
+    profiles.get_by_role("button", name="Apply", exact=True).first.click()
+    profiles.get_by_text("Profile applied.", exact=True).wait_for()
+    assert settings.get_by_role("combobox", name="Frame rate", exact=True).input_value() == "24"
+    profiles.scroll_into_view_if_needed()
+    english_screenshot(settings, path=str(OUTPUT / "settings-recording-profiles.png"))
     settings.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
     expected_version = json.loads(
         (ROOT / "apps/desktop/package.json").read_text(encoding="utf-8")
