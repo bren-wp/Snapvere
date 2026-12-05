@@ -293,6 +293,28 @@ pub(super) fn authority_epoch() -> u64 {
     AUTHORITY_EPOCH.load(Ordering::Acquire)
 }
 
+pub(super) fn with_authority_epoch<T>(
+    epoch: u64,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_authority_epoch_in(&SESSION, &AUTHORITY_EPOCH, epoch, operation)
+}
+
+fn with_authority_epoch_in<T>(
+    sessions: &Mutex<Option<Session>>,
+    authority: &AtomicU64,
+    epoch: u64,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    // Lock order: Cloud session -> transfer publication. A revoked confirmation must
+    // never publish a transfer handle after logout.
+    let _slot = lock(sessions);
+    if authority.load(Ordering::Acquire) != epoch {
+        return Err("Cloud authorization ended during confirmation".into());
+    }
+    operation()
+}
+
 pub(super) fn stop(token: &str) {
     let mut slot = lock(&SESSION);
     if slot.as_ref().is_some_and(|value| value.token == token) {
@@ -305,6 +327,28 @@ pub(super) fn stop(token: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_picker_cannot_publish_after_native_authority_changes() {
+        let sessions = Mutex::new(None);
+        let epoch = AtomicU64::new(1);
+        assert_eq!(
+            with_authority_epoch_in(&sessions, &epoch, 1, || {
+                assert!(sessions.try_lock().is_err());
+                Ok(42)
+            }),
+            Ok(42)
+        );
+        epoch.fetch_add(1, Ordering::AcqRel);
+        assert!(with_authority_epoch_in::<()>(&sessions, &epoch, 1, || {
+            panic!("Revoked picker must not execute")
+        })
+        .is_err());
+        assert_eq!(
+            with_authority_epoch_in(&sessions, &epoch, 2, || Ok(43)),
+            Ok(43)
+        );
+    }
 
     #[test]
     fn expired_or_wrong_copy_capability_is_rejected() {
