@@ -707,12 +707,17 @@ with sync_playwright() as p:
         return {x:r.x,y:r.y,width:r.width,height:r.height};
       };
       return {sidebar:rect('.snapvere-home-nav'),header:rect('.snapvere-app-brandbar'),
-              primary:rect('.snapvere-action-card--primary'),empty:rect('.snapvere-empty-gallery')};
+              primary:rect('.snapvere-action-card--primary'),empty:rect('.snapvere-empty-gallery'),
+              logo:rect('.snapvere-app-logo'),actions:rect('.snapvere-empty-gallery-actions'),
+              quick:rect('.snapvere-quick-options')};
     }""")
     assert wide_geometry["sidebar"]["width"] == 310, wide_geometry
     assert wide_geometry["header"]["height"] >= 84, wide_geometry
     assert wide_geometry["primary"]["height"] >= 116, wide_geometry
     assert wide_geometry["empty"]["width"] > 1000, wide_geometry
+    assert wide_geometry["logo"]["width"] == 56 and wide_geometry["logo"]["height"] == 56, wide_geometry
+    assert wide_geometry["quick"]["height"] <= 44, wide_geometry
+    assert wide_geometry["actions"]["y"] + wide_geometry["actions"]["height"] <= 950, wide_geometry
     assert wide.evaluate("() => {const e=document.querySelector('.snapvere-home-content');return e.scrollWidth<=e.clientWidth+2;}"), wide_geometry
     (OUTPUT / "home-wide-geometry.json").write_text(json.dumps(wide_geometry, indent=2), encoding="utf-8")
     english_screenshot(wide, path=str(OUTPUT / "home-wide-reference-layout.png"))

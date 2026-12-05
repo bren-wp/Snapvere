@@ -1006,7 +1006,7 @@ export default function Home() {
             </label>
           </div>
         </details>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="snapvere-window-capture-actions mt-2 flex flex-wrap items-center gap-2">
           <button type="button" disabled={captureBusy} onClick={() => void chooseCaptureWindow()}
             className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.selected}</button>
           <button type="button" disabled={captureBusy} onClick={() => void captureSelectedWindow(null)}
@@ -1235,7 +1235,7 @@ export default function Home() {
         </div>
       </section>
 
-      {STUDIO_ENABLED && proInsights && !proBatchMode && (
+      {STUDIO_ENABLED && proInsights && visible.length > 0 && !proBatchMode && (
         <section className="snapvere-pro-insights mx-5 mb-3" aria-label={proText.insightsTitle}>
           <span className="snapvere-pro-insights-title">{proText.insightsTitle}</span>
           <span>{proText.insightsImages}: <strong>{proInsights.images}</strong></span>

@@ -130,7 +130,9 @@ mod tests {
         let db = Db::open(&path)?;
         assert_eq!(db.load_video_review("video", &digest)?, Some(review));
         assert!(db.load_video_review("video", &"b".repeat(64)).is_err());
-        assert!(db.store_video_review("video", &"b".repeat(64), review).is_err());
+        assert!(db
+            .store_video_review("video", &"b".repeat(64), review)
+            .is_err());
         db.conn.execute_batch(
             "CREATE TRIGGER reject_review BEFORE UPDATE ON video_review_slots
              BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
@@ -142,7 +144,14 @@ mod tests {
         assert!(db.store_video_review("video", &digest, next).is_err());
         assert_eq!(db.load_video_review("video", &digest)?, Some(review));
         assert!(db
-            .store_video_review("video", &digest, VideoReview { end: 11.0, ..review })
+            .store_video_review(
+                "video",
+                &digest,
+                VideoReview {
+                    end: 11.0,
+                    ..review
+                }
+            )
             .is_err());
         Ok(())
     }

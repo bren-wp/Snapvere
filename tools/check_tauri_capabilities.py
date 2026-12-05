@@ -123,6 +123,8 @@ protected_ipc = {
     "save_edited_image": ["overlay", "editor"],
     "store_editor_project": ["editor"],
     "load_editor_project": ["editor"],
+    "store_video_review": ["home"],
+    "load_video_review": ["home"],
     "export_editor_project": ["editor"],
     "import_editor_project": ["editor"],
     "load_smart_collections": ["home"],
