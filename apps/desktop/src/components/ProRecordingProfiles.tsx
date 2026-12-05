@@ -19,13 +19,15 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
   const [selectedPreset,setSelectedPreset] = useState<PresetName>("tutorial");
   const selected = presetProfile(selectedPreset,linux);
   const lock=useRef(false);
+  const [slotsReady, setSlotsReady] = useState(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
+    setSlotsReady(false);
     if (store) void store.get(PRO_PROFILE_KEY)
-      .then(value => { if (active) setSlots(profileSlots(value)); })
+      .then(value => { if (active) { setSlots(profileSlots(value)); setSlotsReady(true); } })
       .catch(() => { if (active) setStatus(copy.failed); });
     return () => { active = false; };
   }, [store]);
@@ -82,22 +84,22 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
       </div>
       <div className="snapvere-profile-panel snapvere-profile-saved">
         <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slots.filter(Boolean).length}/{slots.length}</h4>
-        <div className="snapvere-profile-slots">
+        <div className="snapvere-profile-slots" aria-busy={!!store && !slotsReady && !status}>
         {slots.map((item,i) => (
           <div key={i} className="snapvere-profile-slot">
             <span className="text-sm text-muted">{i+1} · {item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!store||busy}
+              <button type="button" disabled={!store||busy||!slotsReady}
                 onClick={() => void perform(async () => {
                   const profile = safeProfile(current,linux);
                   if (!profile) throw new Error("Invalid profile");
                   const next=[...slots];next[i]=profile;await persist(next);return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.save}</button>
-              <button type="button" disabled={!item||!store||busy}
+              <button type="button" disabled={!item||!store||busy||!slotsReady}
                 onClick={() => void perform(async () => { const data=safeProfile(item,linux);if(!data)throw new Error("Invalid profile");await apply(data);return copy.applied; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.apply}</button>
-              <button type="button" disabled={!item||!store||busy}
+              <button type="button" disabled={!item||!store||busy||!slotsReady}
                 onClick={() => void perform(async () => { const next=[...slots];next[i]=null;await persist(next);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
             </div>

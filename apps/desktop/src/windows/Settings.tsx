@@ -15,6 +15,7 @@ import type { ImageFormat, RecordFormat, PlatformCapabilities, LinuxAudioSnapsho
 import WindowFrame from "../components/WindowFrame";
 import ProRecordingProfiles from "../components/ProRecordingProfiles";
 import { STUDIO_ENABLED } from "../lib/edition";
+import { proProfileCopy } from "../lib/proProfileCopy";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
 import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
@@ -28,6 +29,7 @@ type Tab =
   | "hotkeys"
   | "capture"
   | "recording"
+  | "profiles"
   | "save"
   | "privacy"
   | "about";
@@ -36,6 +38,7 @@ type Tab =
 const TABS: { id: Tab; label: string; icon: typeof SlidersHorizontal }[] = [
   { id: "capture", label: "Capture", icon: Crop },
   { id: "recording", label: "Recording", icon: Video },
+  ...(STUDIO_ENABLED ? [{ id: "profiles" as const, label: "Recording profiles", icon: Video }] : []),
   { id: "save", label: "Save", icon: FolderOpen },
   { id: "hotkeys", label: "Hotkeys", icon: Keyboard },
   { id: "general", label: "General", icon: SlidersHorizontal },
@@ -46,6 +49,7 @@ const TABS: { id: Tab; label: string; icon: typeof SlidersHorizontal }[] = [
 const TAB_DESCRIPTIONS: Record<Tab, string> = {
   capture: "Choose the format and quality of your screenshots.",
   recording: "Control video quality, audio sources and capture limits.",
+  profiles: "",
   save: "Choose where captures are saved.",
   hotkeys: "Customize keyboard shortcuts for quick capture and recording.",
   general: "Make Snapvere feel right on your desktop.",
@@ -55,9 +59,11 @@ const TAB_DESCRIPTIONS: Record<Tab, string> = {
 
 export default function Settings() {
   const { language, changeLanguage, t } = useLanguage();
+  const profileCopy = proProfileCopy(language);
+  const tabLabel = (item: { id: Tab; label: string }) => item.id === "profiles" ? profileCopy.title : t(item.label);
   const [tab, setTab] = useState<Tab>(() => {
     const requested = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
-    return requested === "recording" || requested === "save" || requested === "about" ? requested : "capture";
+    return requested === "recording" || requested === "save" || requested === "about" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
   });
   const [s, setS] = useState<AppSettings>(DEFAULTS);
   const [store, setStore] = useState<Store | null>(null);
@@ -80,8 +86,8 @@ export default function Settings() {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<"capture" | "recording" | "save" | "about">("snapvere:settings-tab", ({ payload }) => {
-      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about") setTab(payload);
+    void listen<"capture" | "recording" | "profiles" | "save" | "about">("snapvere:settings-tab", ({ payload }) => {
+      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || (STUDIO_ENABLED && payload === "profiles")) setTab(payload);
     }).then((stop) => {
       if (disposed) stop(); else unlisten = stop;
     }).catch((error) => console.error("Could not navigate to settings tab", error));
@@ -300,11 +306,11 @@ export default function Settings() {
           onKeyDown={onSidebarKeyDown}
           className="snapvere-settings-sidebar flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-white/10 bg-elevated/20 p-3"
         >
-          {TABS.map((item, index) => (
+          {TABS.map((item) => (
             <Fragment key={item.id}>
-              {(index === 0 || index === 4) && (
+              {(item.id === "capture" || item.id === "general") && (
                 <div className="snapvere-section-eyebrow snapvere-settings-group-label">
-                  {index === 0 ? t("Capture tools") : t("Application")}
+                  {item.id === "capture" ? t("Capture tools") : t("Application")}
                 </div>
               )}
               <button
@@ -312,23 +318,23 @@ export default function Settings() {
                 data-settings-tab={item.id}
                 onClick={() => { setTab(item.id); setNotice(null); setStatus(null); }}
                 aria-current={tab === item.id ? "page" : undefined}
-                aria-label={`${t(item.label)} ${language === "en" ? "settings" : t("Settings")}`}
+                aria-label={`${tabLabel(item)} ${language === "en" ? "settings" : t("Settings")}`}
                 className={`snapvere-settings-tab flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
                   tab === item.id ? "bg-accent text-white" : "text-muted hover:bg-elevated hover:text-text"
                 }`}
               >
                 <item.icon size={17} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
-                <span>{t(item.label)}</span>
+                <span>{tabLabel(item)}</span>
               </button>
             </Fragment>
           ))}
         </nav>
 
         <div className="snapvere-settings-content min-h-0 flex-1 overflow-auto p-6">
-          <div className="snapvere-settings-heading">
+          {tab !== "profiles" && <div className="snapvere-settings-heading">
             <p className="snapvere-section-eyebrow">{t("PREFERENCES")} / {t(TABS.find((item) => item.id === tab)?.label ?? tab).toLocaleUpperCase(language)}</p>
             <p>{t(TAB_DESCRIPTIONS[tab])}</p>
-          </div>
+          </div>}
           {notice && <BrandNotice severity="error" className="mb-4">{notice}</BrandNotice>}
           {status && <BrandNotice className="mb-4">{status}</BrandNotice>}
         {tab === "general" && (
@@ -586,10 +592,6 @@ export default function Settings() {
                 onChange={(v) => set("recordMaxSeconds", Number(v))}
               />
             </Row>
-            {STUDIO_ENABLED && (
-              <ProRecordingProfiles store={store} current={s} linux={linuxGifOnly}
-                language={language} apply={applyProProfile} />
-            )}
             {linuxGifOnly && (
               <p className="text-xs text-muted" role="status">
                 {t("On Linux, silent GIF recording is available. MP4, audio and recorded cursor are not supported.")}
@@ -601,6 +603,11 @@ export default function Settings() {
               </p>
             )}
           </Section>
+        )}
+
+        {STUDIO_ENABLED && tab === "profiles" && (
+          <ProRecordingProfiles store={platform ? store : null} current={s} linux={linuxGifOnly}
+            language={language} apply={applyProProfile} />
         )}
 
         {tab === "save" && (

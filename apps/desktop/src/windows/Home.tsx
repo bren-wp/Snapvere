@@ -790,7 +790,7 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "save" | "about" = "capture") => {
+  const openSettings = async (tab: "capture" | "recording" | "profiles" | "save" | "about" = "capture") => {
     try {
       const existing = await WebviewWindow.getByLabel("settings");
       if (existing) {
@@ -891,7 +891,7 @@ export default function Home() {
           {STUDIO_ENABLED && <>
             <div className="snapvere-home-nav-divider" />
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
-              onClick={() => void openSettings("recording")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
+              onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-pressed={workspace === "library" && proBatchMode}
               disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
