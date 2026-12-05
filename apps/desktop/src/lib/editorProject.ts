@@ -116,3 +116,11 @@ export async function fingerprintProjectSource(image: HTMLImageElement, pathRefe
     return await hash(new TextEncoder().encode(digests.join("")));
   } finally { tile.width = 0; tile.height = 0; }
 }
+
+/** Stable content identity for sidecars across different local paths.
+ * A portable sidecar requires the same decoded image pixels and dimensions.
+ * Keep the legacy path-bound project fingerprint unchanged.
+ */
+export function fingerprintPortableSource(image: HTMLImageElement): Promise<string> {
+  return fingerprintProjectSource(image, "snapvere-portable-project-v1");
+}

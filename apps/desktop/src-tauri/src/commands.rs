@@ -23,6 +23,7 @@ mod media_recovery;
 mod ocr;
 mod platform_capabilities;
 mod pro_batch;
+mod project_file;
 mod record_preferences;
 mod record_windows;
 mod scroll_stitch;
@@ -1490,6 +1491,34 @@ pub async fn load_editor_project(
     })
     .await
     .map_err(estr)?
+}
+
+/// Export editable project history using an explicit native destination picker.
+#[tauri::command]
+pub async fn export_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    payload: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        project_file::export(&app, &window, &source, &payload)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn import_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || project_file::import(&app, &window, &source))
+        .await
+        .map_err(estr)?
 }
 
 /// Spremi sliku iz editora (base64 PNG s canvasa) u galeriju.

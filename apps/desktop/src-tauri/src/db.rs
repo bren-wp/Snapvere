@@ -14,7 +14,7 @@ mod batch_metadata;
 mod collections;
 mod cross_moves;
 mod duplicates;
-mod editor_projects;
+pub(crate) mod editor_projects;
 mod manual_collections;
 mod media_index;
 mod naming;

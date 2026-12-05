@@ -124,6 +124,8 @@ protected_ipc = {
     "save_edited_image": ["overlay", "editor"],
     "store_editor_project": ["editor"],
     "load_editor_project": ["editor"],
+    "export_editor_project": ["editor"],
+    "import_editor_project": ["editor"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
     "remove_smart_collection": ["home"],

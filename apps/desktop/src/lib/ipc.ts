@@ -146,6 +146,10 @@ export const ipc = {
     invoke<void>("store_editor_project", { source, recovery, payload }),
   loadEditorProject: (source: string, recovery: boolean, previous: boolean) =>
     invoke<string | null>("load_editor_project", { source, recovery, previous }),
+  exportEditorProject: (source: string, payload: string) =>
+    invoke<boolean>("export_editor_project", { source, payload }),
+  importEditorProject: (source: string) =>
+    invoke<string | null>("import_editor_project", { source }),
   saveEditedImage: (base64Png: string, format: ImageFormat, quality: number) =>
     invoke<Screenshot>("save_edited_image", { base64Png, format, quality }),
   /** Rust opens the OS Save As picker. True = exported; false = user cancelled. */

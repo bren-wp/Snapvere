@@ -79,6 +79,14 @@ TAURI_PREVIEW = r"""
       callback({ event: "snapvere:capture", id: 1, payload });
     },
     async invoke(command, args) {
+      // Preview-only sidecar fixture; native file tests prove publication.
+      if (command === "export_editor_project") {
+        window.__SNAPVERE_TEST_PORTABLE_PROJECT = args.payload;
+        return true;
+      }
+      if (command === "import_editor_project") {
+        return window.__SNAPVERE_TEST_PORTABLE_PROJECT ?? null;
+      }
       // Preview-only IPC contract fixture; native SQLite tests prove persistence.
       if (command === "store_editor_project" || command === "load_editor_project") {
         if (!/^[a-f0-9]{64}$/.test(args.source)) throw new Error("Invalid project fixture");
@@ -998,6 +1006,17 @@ with sync_playwright() as p:
     editor.get_by_role("button", name="Recover previous saved project", exact=True).click()
     editor.get_by_text("Project opened", exact=True).wait_for()
     assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    portable = editor.locator("details").filter(has_text="Export editable project / Import editable project")
+    portable.locator("summary").click()
+    panel.get_by_label("Rotation", exact=True).select_option("270")
+    portable.get_by_role("button", name="Export editable project", exact=True).click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    sidecar = editor.evaluate("JSON.parse(window.__SNAPVERE_TEST_PORTABLE_PROJECT)")
+    assert sidecar["version"] == 2 and sidecar["present"]["transform"]["rotation"] == 270
+    panel.get_by_label("Rotation", exact=True).select_option("0")
+    portable.get_by_role("button", name="Import editable project", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
     editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.

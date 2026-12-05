@@ -27,11 +27,12 @@ import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
 import { finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
-import { fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
 import { defaultTransform, outputGeometry, transformedPng, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
+import { PORTABLE_PROJECT_COPY } from "../lib/portableProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
@@ -69,6 +70,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
+  const [exportProjectLabel, importProjectLabel, portableWarning] = PORTABLE_PROJECT_COPY[language];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImg = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -306,21 +308,26 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoProject); setSelected(new Set()); } };
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
-  const handleProject = async (action: "save" | "open" | "recover" | "previous") => {
+  const handleProject = async (action: "save" | "open" | "recover" | "previous" | "export" | "import") => {
     if (!beginOperation("project")) return;
     try {
       const image = baseImg.current;
       if (!image) throw new Error("Image unavailable");
-      const source = await sourceFingerprint(image, pathB64);
+      const portable = action === "export" || action === "import";
+      const source = portable ? await fingerprintPortableSource(image) : await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
       const key = projectHistoryKey(source, action === "recover");
-      if (action === "save") {
+      if (action === "export") {
+        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+        const saved = await queueProjectIO(() => ipc.exportEditorProject(source, raw));
+        if (saved && image === baseImg.current) setNotice(projectSaved);
+      } else if (action === "save") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
         await queueProjectIO(() => ipc.storeEditorProject(source, false, raw));
         if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const native = await queueProjectIO(() => ipc.loadEditorProject(source, action === "recover", action === "previous"));
-        if (image !== baseImg.current) return;
+        const native = await queueProjectIO(() => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
+        if (image !== baseImg.current || (action === "import" && native === null)) return;
         const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
@@ -334,7 +341,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" ? noProject : t("Could not save screenshot:"));
+      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -523,6 +530,16 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               onClick={() => void handleProject("recover")}>{recoverLabel}</button>
             <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
               onClick={() => void handleProject("previous")}>{PREVIOUS_PROJECT_COPY[language]}</button>
+            <details className="rounded border border-border p-2 text-xs">
+              <summary className="cursor-pointer">{exportProjectLabel} / {importProjectLabel}</summary>
+              <p className="my-2 text-muted">{portableWarning}</p>
+              <div className="grid gap-1">
+                <button type="button" className="snapvere-btn-secondary" disabled={!ready || operation !== null}
+                  onClick={() => void handleProject("export")}>{exportProjectLabel}</button>
+                <button type="button" className="snapvere-btn-secondary" disabled={!ready || operation !== null}
+                  onClick={() => void handleProject("import")}>{importProjectLabel}</button>
+              </div>
+            </details>
             <label className="flex items-start gap-1 text-xs">
               <input type="checkbox" checked={autosave} disabled={!ready || operation !== null}
                 onChange={event => setAutosave(event.target.checked)} />{autosaveLabel}

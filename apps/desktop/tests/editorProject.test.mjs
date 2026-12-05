@@ -123,3 +123,34 @@ test("v2 project history round-trips transforms and layers, preserving legacy so
   assert.equal(readProjectHistory(writeProjectHistory(repaired,source,10,10),source,10,10).past.length,3);
   assert.throws(()=>readProjectHistory(" ".repeat(600000),source,10,10));
 });
+
+test("portable fingerprint is independent of path and detects changed original pixels", async () => {
+  const {fingerprintPortableSource,fingerprintProjectSource}=await import("../src/lib/editorProject.ts");
+  const {emptyProjectHistory,commitProject,writeProjectHistory,readProjectHistory}=await import("../src/lib/editorHistory.ts");
+  const old=Object.getOwnPropertyDescriptor(globalThis,"document");
+  const canvas={width:0,height:0,getContext(){
+    let drawn;
+    return {drawImage(image){drawn=image},getImageData(){return {data:drawn.pixels}}};
+  }};
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>canvas}});
+  try {
+    const image={naturalWidth:10,naturalHeight:10,pixels:new Uint8ClampedArray(400).fill(42)};
+    const matching={...image,pixels:new Uint8ClampedArray(image.pixels)};
+    const changed={...image,pixels:new Uint8ClampedArray(image.pixels)};
+    changed.pixels[12]=99;
+    const portable=await fingerprintPortableSource(image);
+    assert.equal(portable,await fingerprintPortableSource(matching));
+    assert.notEqual(portable,await fingerprintPortableSource(changed));
+    assert.notEqual(await fingerprintProjectSource(image,"C:/original.png"),await fingerprintProjectSource(image,"/home/original.png"));
+    const initial=emptyProjectHistory();
+    const history=commitProject(initial,{...initial.present,layers,transform:{...initial.present.transform,rotation:90}});
+    const file=writeProjectHistory(history,portable,10,10);
+    assert.deepEqual(readProjectHistory(file,await fingerprintPortableSource(matching),10,10),history);
+    assert.throws(()=>readProjectHistory(file,source,10,10));
+    assert.ok(!file.includes("original.png"));
+    assert.equal(canvas.width,0);
+    assert.equal(canvas.height,0);
+  } finally {
+    if(old) Object.defineProperty(globalThis,"document",old); else delete globalThis.document;
+  }
+});

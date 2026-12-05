@@ -2,7 +2,7 @@
 //! Source-keyed local editor snapshots. SQLite owns atomic publication and WAL recovery.
 use super::*;
 
-const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
 pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -31,7 +31,7 @@ fn validate_source(source: &str) -> anyhow::Result<()> {
 
 // The payload is inert JSON, never a path or native rendering instruction.
 // The editor additionally validates every layer and transform before use.
-fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()> {
+pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()> {
     validate_source(source)?;
     anyhow::ensure!(
         !payload.is_empty() && payload.len() <= MAX_BYTES,
@@ -206,7 +206,8 @@ mod tests {
             .store_editor_project(&source, false, &" ".repeat(MAX_BYTES + 1))
             .is_err());
         // End the injected write failure before simulating a corrupt digest.
-        db.conn.execute_batch("DROP TRIGGER reject_project_update;")?;
+        db.conn
+            .execute_batch("DROP TRIGGER reject_project_update;")?;
         db.conn.execute(
             "UPDATE editor_project_slots SET digest=?1 WHERE previous=0",
             params!["0".repeat(64)],
