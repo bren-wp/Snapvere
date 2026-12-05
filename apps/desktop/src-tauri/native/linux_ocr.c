@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
+#include <ctype.h>
 
 typedef bool (*Cancel)(void *, int);
 static struct {
@@ -15,6 +16,7 @@ static struct {
     void (*image)(void *, const unsigned char *, int, int, int, int);
     int (*recognize)(void *, void *);
     char *(*text)(void *);
+    int (*mean_confidence)(void *);
     void (*free_text)(const char *);
     void *(*monitor)(void);
     void (*free_monitor)(void *);
@@ -43,6 +45,7 @@ static void initialize(void) {
         LOAD(image, "TessBaseAPISetImage");
         LOAD(recognize, "TessBaseAPIRecognize");
         LOAD(text, "TessBaseAPIGetUTF8Text");
+        LOAD(mean_confidence, "TessBaseAPIMeanTextConf");
         LOAD(free_text, "TessDeleteText");
         LOAD(monitor, "TessMonitorCreate");
         LOAD(free_monitor, "TessMonitorDelete");
@@ -75,9 +78,11 @@ int snapvere_ocr_model_available(const char *language) {
     return result;
 }
 int snapvere_ocr(const unsigned char *pixels, int width, int height, const char *language,
-                 Cancel cancel, void *context, char *out, size_t capacity) {
+                 Cancel cancel, void *context, char *out, size_t capacity, int *confidence) {
+    if (confidence) *confidence = -1;
+    if (out && capacity) out[0] = '\0';
     if (!pixels || width < 1 || height < 1 || (long long)width * height > 12000000 ||
-        !supported_language(language) || !cancel || !out || capacity < 2) return 4;
+        !supported_language(language) || !cancel || !out || capacity < 2 || !confidence) return 4;
     if (!load_api()) return 1;
     if (cancel(context, 0)) return 3;
     void *engine = api.create();
@@ -100,6 +105,15 @@ int snapvere_ocr(const unsigned char *pixels, int width, int height, const char 
     if (!text) goto done;
     size_t length = strnlen(text, capacity);
     if (length == capacity) goto done;
+    bool has_text = false;
+    for (size_t i = 0; i < length; ++i) {
+        if (!isspace((unsigned char)text[i])) { has_text = true; break; }
+    }
+    if (has_text) {
+        int score = api.mean_confidence(engine);
+        if (score < 0 || score > 100) goto done;
+        *confidence = score;
+    }
     memcpy(out, text, length + 1);
     result = 0;
 done:

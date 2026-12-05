@@ -192,6 +192,14 @@ pub enum CaptureAction {
     Edit,
 }
 
+/// Actual OCR output and optional engine-reported mean word confidence (0–100).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrResult {
+    pub text: String,
+    pub mean_confidence: Option<u8>,
+}
+
 /// Zapis screenshota u lokalnoj galeriji.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

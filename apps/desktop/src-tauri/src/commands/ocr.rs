@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 //! Optional offline OCR on registered local stills. No external process or network.
 use super::*;
+use crate::models::OcrResult;
 
 pub(super) fn available() -> bool {
     #[cfg(target_os = "linux")]
@@ -24,6 +25,7 @@ extern "C" {
         context: *mut std::ffi::c_void,
         out: *mut std::ffi::c_char,
         capacity: usize,
+        confidence: *mut i32,
     ) -> i32;
 }
 
@@ -116,7 +118,7 @@ pub(super) fn recognize(
     region: Option<OcrRegion>,
     persist: bool,
     ticket: &batch_control::Ticket,
-) -> Result<String, String> {
+) -> Result<OcrResult, String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (
@@ -182,6 +184,7 @@ pub(super) fn recognize(
         drop(image);
         let language_c = std::ffi::CString::new(language).map_err(estr)?;
         let mut output = vec![0_u8; 256 * 1024];
+        let mut confidence = -1;
         let status = unsafe {
             snapvere_ocr(
                 gray.as_ptr(),
@@ -192,6 +195,7 @@ pub(super) fn recognize(
                 (ticket as *const batch_control::Ticket).cast_mut().cast(),
                 output.as_mut_ptr().cast(),
                 output.len(),
+                &mut confidence,
             )
         };
         if ticket.stopped() || status == 3 {
@@ -208,6 +212,15 @@ pub(super) fn recognize(
             .ok_or("Invalid OCR result")?;
         output.truncate(end);
         let text = String::from_utf8(output).map_err(estr)?;
+        let mean_confidence = match (text.trim().is_empty(), confidence) {
+            (true, -1) => None,
+            (false, 0..=100) => Some(confidence as u8),
+            _ => return Err("Invalid OCR confidence".into()),
+        };
+        let result = OcrResult {
+            text,
+            mean_confidence,
+        };
         if persist {
             // Re-read current bytes before publishing the local derived index.
             let (_, current) = source(app, id)?;
@@ -221,14 +234,14 @@ pub(super) fn recognize(
             }
             let state = app.state::<AppState>();
             lock(&state.db)
-                .store_ocr(id, &digest, language, &text)
+                .store_ocr(id, &digest, language, &result)
                 .map_err(estr)?;
         }
-        Ok(text)
+        Ok(result)
     }
 }
 
-pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
+pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<OcrResult>, String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (app, id);

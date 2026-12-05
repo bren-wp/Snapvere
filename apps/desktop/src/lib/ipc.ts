@@ -24,6 +24,8 @@ import type {
   Screenshot,
 } from "./types";
 
+export type OcrResult = { text: string; meanConfidence: number | null };
+
 export type WindowSnapshot = {
   id: number; pid: number; title: string; x: number; y: number; width: number; height: number;
 };
@@ -179,8 +181,8 @@ export const ipc = {
   ocrModels: () => invoke<string[]>("ocr_models"),
   exportOcrText: (text: string) => invoke<boolean>("export_ocr_text", { text }),
   recognizeGalleryOcr: (id: string, language: string, region: PixelRect | null, persist: boolean, operationId: string) =>
-    invoke<string>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
-  readGalleryOcr: (id: string) => invoke<string | null>("read_gallery_ocr", { id }),
+    invoke<OcrResult>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
+  readGalleryOcr: (id: string) => invoke<OcrResult | null>("read_gallery_ocr", { id }),
   clearGalleryOcr: (id: string) => invoke<void>("clear_gallery_ocr", { id }),
   copyOcrText: (text: string) => invoke<void>("copy_ocr_text", { text }),
   indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),

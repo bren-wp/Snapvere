@@ -459,6 +459,7 @@ jobs:
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
             sway dbus-daemon gnome-keyring libsecret-1-0 libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
+            python3-pil fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
       - name: Verify required GBM development linker library
         run: |
@@ -491,7 +492,7 @@ jobs:
           cargo test --locked --example delta_stage
           cargo test --locked --example gallery_snapshot
       - name: Exercise actual offline OCR C ABI and cancellation
-        run: python tools/native/test_ocr.py
+        run: /usr/bin/python3 tools/native/test_ocr.py
       - name: Exercise actual Linux Secret Service in an isolated session
         working-directory: apps/desktop/src-tauri
         shell: bash

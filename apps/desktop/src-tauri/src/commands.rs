@@ -2382,7 +2382,7 @@ pub async fn recognize_gallery_ocr(
     region: Option<ocr::OcrRegion>,
     persist: bool,
     operation_id: String,
-) -> Result<String, String> {
+) -> Result<crate::models::OcrResult, String> {
     require_window_label(window.label(), &["home"])?;
     let ticket = batch_control::begin(&operation_id)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -2397,7 +2397,7 @@ pub async fn read_gallery_ocr(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<crate::models::OcrResult>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || ocr::read(&app, &id))
         .await

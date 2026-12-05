@@ -1084,19 +1084,51 @@ mod gallery_tests {
         let db = Db::open_in_memory()?;
         db.insert(&shot("ocr-test", 1))?;
         let digest = "a".repeat(64);
-        db.store_ocr("ocr-test", &digest, "eng", "private invoice")?;
+        let first = crate::models::OcrResult {
+            text: "private invoice".into(),
+            mean_confidence: Some(95),
+        };
+        db.store_ocr("ocr-test", &digest, "eng", &first)?;
         assert_eq!(db.gallery_page("invoice", "all", 10, 0)?.len(), 1);
-        assert_eq!(
-            db.read_ocr("ocr-test", &digest)?.as_deref(),
-            Some("private invoice")
-        );
-        db.store_ocr("ocr-test", &digest, "hrv", "novi dokument")?;
+        assert_eq!(db.read_ocr("ocr-test", &digest)?, Some(first));
+        let next = crate::models::OcrResult {
+            text: "novi dokument".into(),
+            mean_confidence: Some(87),
+        };
+        db.store_ocr("ocr-test", &digest, "hrv", &next)?;
+        assert_eq!(db.read_ocr("ocr-test", &digest)?, Some(next));
         assert!(db.gallery_page("invoice", "all", 10, 0)?.is_empty());
         assert_eq!(db.gallery_page("dokument", "all", 10, 0)?.len(), 1);
         db.conn
             .execute("DELETE FROM screenshots WHERE id=?1", params!["ocr-test"])?;
         assert!(db.read_ocr("ocr-test", &digest)?.is_none());
         assert!(db.gallery_page("dokument", "all", 10, 0)?.is_empty());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ocr_confidence_migration_preserves_legacy_index() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("legacy-ocr", 1))?;
+        let digest = "a".repeat(64);
+        db.conn
+            .execute_batch("ALTER TABLE media_ocr DROP COLUMN mean_confidence;")?;
+        db.conn.execute(
+            "INSERT INTO media_ocr(screenshot_id,source_digest,language,engine,text)
+             VALUES ('legacy-ocr',?1,'eng','tesseract-5','legacy invoice')",
+            params![digest],
+        )?;
+        ocr::ensure(&db.conn)?;
+        ocr::ensure(&db.conn)?;
+        assert_eq!(
+            db.read_ocr("legacy-ocr", &digest)?,
+            Some(crate::models::OcrResult {
+                text: "legacy invoice".into(),
+                mean_confidence: None,
+            })
+        );
+        assert_eq!(db.gallery_page("invoice", "all", 10, 0)?.len(), 1);
         Ok(())
     }
 

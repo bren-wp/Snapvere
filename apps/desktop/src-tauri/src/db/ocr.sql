@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS media_ocr (
     source_digest TEXT NOT NULL CHECK(length(source_digest)=64 AND source_digest NOT GLOB '*[^0-9a-f]*'),
     language TEXT NOT NULL CHECK(language IN ('eng','hrv','deu','fra','ita','spa')),
     engine TEXT NOT NULL CHECK(engine='tesseract-5'),
-    text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) < 262144)
+    text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) < 262144),
+    mean_confidence INTEGER CHECK(mean_confidence BETWEEN 0 AND 100)
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS gallery_ocr_fts USING fts5(media_id UNINDEXED, text, tokenize='trigram');
 CREATE TRIGGER IF NOT EXISTS media_ocr_insert AFTER INSERT ON media_ocr BEGIN
