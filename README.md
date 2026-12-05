@@ -1,6 +1,6 @@
 <!-- Snapvere by Brendigo -->
 <div align="center">
-  <img src="site/icon.png" width="100" alt="Snapvere logo" />
+  <img src="branding/web/icon.png" width="100" alt="Snapvere logo" />
 
 # SNAPVERE
 
@@ -85,7 +85,7 @@ Official application downloads and lawful local use are free under the [commerci
 ---
 
 <div align="center">
-<img src="site/icon.png" width="48" alt="" />
+<img src="branding/web/icon.png" width="48" alt="" />
 
 **SNAPVERE by BRENDIGO**
 

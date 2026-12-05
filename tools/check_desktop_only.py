@@ -5,10 +5,13 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-retired_roots = ("extensions", "chrome", "firefox", "edge", "brave", "opera", "vivaldi", "safari")
+retired_roots = ("extensions", "chrome", "firefox", "edge", "brave", "opera", "vivaldi", "safari", "site", "snpv.re")
 for name in retired_roots:
     if (ROOT / name).exists():
         raise SystemExit(f"Retired browser source directory present: {name}")
+
+if (ROOT / "netlify.toml").exists():
+    raise SystemExit("Retired marketing-site hosting configuration present")
 
 for workflow in (ROOT / ".github/workflows").glob("*.yml"):
     source = workflow.read_text(encoding="utf-8")

@@ -184,7 +184,6 @@ protected_ipc = {
     "begin_cloud_copy_download": ["home"],
     "stop_cloud_copy_session": ["home"],
     "revoke_cloud_copy_authority": ["home"],
-    "begin_cloud_download": ["home"],
     "write_cloud_download": ["home"],
     "finish_cloud_download": ["home"],
     "abort_cloud_download": ["home"],

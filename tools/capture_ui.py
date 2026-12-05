@@ -62,7 +62,7 @@ TAURI_PREVIEW = r"""
     metadata: { currentWindow: { label: "home" }, windows: [{ label: "home" }] },
     convertFileSrc(path) {
       if (String(path).endsWith("parity-broken-thumb.png")) return "data:image/png;base64,broken";
-      return window.__SNAPVERE_EDITOR_IMAGE || "http://127.0.0.1:4173/screenshots/home.png";
+      return window.__SNAPVERE_EDITOR_IMAGE || __EDITOR_IMAGE_FIXTURE__;
     },
     transformCallback(cb) { const id = nextCallback++; callbacks.set(id, cb); return id; },
     unregisterCallback(id) { callbacks.delete(id); },
@@ -361,12 +361,15 @@ with sync_playwright() as p:
     app = browser.new_context(viewport={"width": 1120, "height": 740},
                               device_scale_factor=1, color_scheme="dark", reduced_motion="reduce")
     # Re-use an actual SNAPVERE screenshot as the editor's image fixture.
-    editor_source = ROOT / "site/screenshots/home.png"
+    editor_source = ROOT / "docs/screenshots/v1.0.9/home.png"
     assert editor_source.is_file(), "SNAPVERE editor preview fixture is missing"
     editor_uri = "data:image/png;base64," + b64encode(editor_source.read_bytes()).decode("ascii")
+    TAURI_PREVIEW = TAURI_PREVIEW.replace("__EDITOR_IMAGE_FIXTURE__", json.dumps(editor_uri))
     app.add_init_script("window.__SNAPVERE_EDITOR_IMAGE = " + json.dumps(editor_uri))
     app.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
     page = app.new_page()
+    page.on("pageerror", lambda error: print(f"Desktop preview page error: {error}", flush=True))
+    page.on("console", lambda message: print(f"Desktop preview console error: {message.text}", flush=True) if message.type == "error" else None)
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
     page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
     # Exercise the actual Home renderer against explicit native IPC contracts.
@@ -1361,47 +1364,18 @@ with sync_playwright() as p:
         json.dumps({"kind": "chromium-mocked-platform-contracts", "checks": parity_report}, indent=2) + "\n",
         encoding="utf-8",
     )
-    site = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
-    page = site.new_page()
-    page.goto("http://127.0.0.1:4173/", wait_until="networkidle")
-    page.screenshot(path=str(OUTPUT / "website.png"), full_page=False)
-    # Guard the new responsive split hero: marketing copy stays left of the
-    # genuine product image at desktop widths, and both stay within the viewport.
-    hero_title = page.locator(".hero__title").bounding_box()
-    hero_preview = page.locator(".snapvere-hero-product").bounding_box()
-    if not hero_title or not hero_preview or hero_title["x"] >= hero_preview["x"]:
-        raise RuntimeError("SNAPVERE desktop hero no longer uses the intended split layout")
-    if hero_preview["x"] + hero_preview["width"] > 1442:
-        raise RuntimeError("SNAPVERE desktop hero image overflows the viewport")
-    for address, filename in (("/download/", "download.png"), ("/privacy/", "privacy.png")):
-        subpage = site.new_page()
-        subpage.goto("http://127.0.0.1:4173" + address, wait_until="networkidle")
-        subpage.screenshot(path=str(OUTPUT / filename))
-    site.close()
-    mobile_site = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1)
-    mobile_page = mobile_site.new_page()
-    mobile_page.goto("http://127.0.0.1:4173/", wait_until="networkidle")
-    mobile_page.screenshot(path=str(OUTPUT / "website-mobile.png"), full_page=False)
-    # No horizontal overflow on narrow phones.
-    horizontal_overflow = mobile_page.evaluate(
-        "() => document.documentElement.scrollWidth > window.innerWidth + 2"
-    )
-    if horizontal_overflow:
-        raise RuntimeError("SNAPVERE mobile homepage has horizontal overflow")
-    for address, filename in (("/download/", "download-mobile.png"),
-                              ("/privacy/", "privacy-mobile.png")):
-        subpage = mobile_site.new_page()
-        subpage.goto("http://127.0.0.1:4173" + address, wait_until="networkidle")
-        subpage.screenshot(path=str(OUTPUT / filename))
-    mobile_site.close()
-
-    # Exercise the ACTUAL React screenshot overlay using a real website render
+    # Exercise the ACTUAL React screenshot overlay using the actual current desktop preview
     # transported through the same in-memory RGBA wire format as the Rust IPC.
     # This verifies a visible, non-black frozen frame without pretending that
     # the preview harness can exercise native Windows display capture.
-    preview_frame = "data:image/png;base64," + b64encode(
-        (OUTPUT / "website.png").read_bytes()
-    ).decode("ascii")
+    frame_context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1, color_scheme="dark", reduced_motion="reduce")
+    frame_context.add_init_script("window.__SNAPVERE_EDITOR_IMAGE = " + json.dumps(editor_uri))
+    frame_context.add_init_script(TAURI_PREVIEW.replace("__SIGNED_UPDATE_CATALOG__", signed_preview_catalog()))
+    frame_page = frame_context.new_page()
+    frame_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    frame_page.get_by_role("group", name="Capture actions").get_by_role("button", name="Capture region").wait_for(timeout=30000)
+    preview_frame = "data:image/png;base64," + b64encode(english_screenshot(frame_page)).decode("ascii")
+    frame_context.close()
     selection = browser.new_context(
         viewport={"width": 1440, "height": 900}, device_scale_factor=1,
         color_scheme="dark"
@@ -1582,9 +1556,3 @@ for path in OUTPUT.glob("*.png"):
         raise RuntimeError(f"Screenshot output seems invalid: {path}")
     print(f"Screenshot: {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
 
-# Website preview cards must always show the same current React UI captures.
-SITE_PREVIEWS = ROOT / "site" / "screenshots"
-SITE_PREVIEWS.mkdir(parents=True, exist_ok=True)
-for name in ("home.png", "settings.png", "editor.png"):
-    copyfile(OUTPUT / name, SITE_PREVIEWS / name)
-    print(f"Synced website preview: site/screenshots/{name}")

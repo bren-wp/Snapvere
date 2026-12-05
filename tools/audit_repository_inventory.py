@@ -26,8 +26,8 @@ def classify(name):
         return "desktop"
     if name.startswith(("services/sharing/", "deploy/")):
         return "service-deployment"
-    if name.startswith("site/"):
-        return "website"
+    if name.startswith("branding/web/"):
+        return "shared-brand-assets"
     if name.startswith("tools/"):
         return "tools-tests"
     return "documentation-assets-other"

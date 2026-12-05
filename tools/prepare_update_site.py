@@ -24,8 +24,8 @@ def prepare(manifest:Path,out:Path,patches:Path|None=None)->None:
     out.mkdir(parents=True)
     for name in ("index.php","download.php","catalog.php","updates.css",".htaccess"):
         shutil.copyfile(root/"deploy/update.snapvere.com"/name,out/name)
-    for name in ("styles.css","favicon.svg","fonts/inter-latin.woff2"):
-        target=out/name; target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/"site"/name,target)
+    for name in ("styles.css","favicon.svg","fonts/inter-latin.woff2","fonts/LICENSE.txt"):
+        target=out/name; target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/"branding/web"/name,target)
     (out/"stable.json").write_bytes(raw)
 def prepare_installer(envelope, artifact, version, out, public_hex, pin):
     from signed_installer_catalog import verify

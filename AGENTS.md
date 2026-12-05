@@ -13,6 +13,10 @@
 - Visual acceptance tests must pass before merging UI changes. Document any necessary functional exception and require owner approval for changes to official references. No unapproved visual deviations.
 - A release must never be marked stable without verified functional, security and visual acceptance.
 
+## Retired web source roots
+- Do not restore the retired root `site/` and `snpv.re/` directories, old static marketing-site build, or bundled legacy installer binaries. The public marketing website is independently deployed. Keep image sharing operational through `services/sharing/` and `deploy/snpv.re/`, the authenticated update service through `deploy/update.snapvere.com/`, and original shared brand assets in `branding/web/`. Do not remove active sharing, account or recovery data to reduce source size.
+- Audit dead code by production reachability, static symbol usage, IPC registry/capability parity, native tests and semantic-clone review. Remove confirmed dead entrypoints rather than allowing unused APIs or weakening gates.
+
 ## Development and release
 - Work in a single active development PR. Keep all 30 development phases, 24 localizations, original Snapvere by Brendigo identity, and a minimum of nine verified release assets.
 - English is the primary language. Local features must work offline without authentication; genuine account operations may use the real service.

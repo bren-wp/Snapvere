@@ -14,14 +14,13 @@ TARGETS = [
     (ROOT / "apps/desktop/src-tauri/native", {".c", ".h"}),
     (ROOT / "apps/desktop/src", {".ts", ".tsx", ".css"}),
     (ROOT / "apps/desktop/tests", {".mjs"}),
-    (ROOT / "site", {".js", ".css"}),
+    (ROOT / "branding/web", {".css"}),
     (ROOT / "tools", {".py", ".mjs", ".ps1"}),
     (ROOT / "tools/native", {".c", ".h", ".sh"}),
 ]
 EXTRA_FILES = (
     ROOT / "apps/desktop/postcss.config.js",
     ROOT / "apps/desktop/vite.config.ts",
-    ROOT / "netlify.toml",
 )
 missing = []
 checked = 0
@@ -29,8 +28,6 @@ checked = 0
 for directory, extensions in TARGETS:
     for path in sorted(directory.rglob("*")):
         if not path.is_file() or path.suffix not in extensions:
-            continue
-        if directory.name == "site" and path.parent != directory:
             continue
         content = path.read_text(encoding="utf-8-sig")
         first = content[:250].casefold()

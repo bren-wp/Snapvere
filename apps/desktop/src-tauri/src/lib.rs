@@ -259,7 +259,6 @@ pub fn run() {
             commands::begin_cloud_copy_download,
             commands::stop_cloud_copy_session,
             commands::revoke_cloud_copy_authority,
-            commands::begin_cloud_download,
             commands::write_cloud_download,
             commands::finish_cloud_download,
             commands::abort_cloud_download,

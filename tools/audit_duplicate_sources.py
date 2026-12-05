@@ -18,7 +18,7 @@ DIRECTORIES = (
     ROOT / "apps/desktop/src-tauri/examples",
     ROOT / "deploy",
     ROOT / "services/sharing",
-    ROOT / "site",
+    ROOT / "branding/web",
     ROOT / "tools",
 )
 EXTENSIONS = {".rs", ".ts", ".tsx", ".c", ".h", ".mjs", ".py", ".css", ".sh", ".php", ".js"}

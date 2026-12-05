@@ -9,7 +9,7 @@ import { handleResume, present, syncDirectory, purgeExpiredTransfers, signShareM
 import { pipeline } from "node:stream/promises";
 import { createSignalStore, createSignalAdmission } from "./direct-signal.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
-const site = resolve(here,"../../site");
+const brandAssets = resolve(here,"../../branding/web");
 const tokenRE = /^[A-Za-z0-9_-]{43}$/;
 const shortTokenRE = /^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/;
 const ttlSet = new Set([3600,86400,604800]);
@@ -29,9 +29,9 @@ const mime = {
 };
 const extensions = {"image/png":"png","image/jpeg":"jpg","image/gif":"gif","image/webp":"webp","video/mp4":"mp4"};
 const assets = new Map([
- ["/styles.css",[join(site,"styles.css"),"text/css"]],
- ["/fonts/inter-latin.woff2",[join(site,"fonts/inter-latin.woff2"),"font/woff2"]],
- ["/favicon.svg",[join(site,"favicon.svg"),"image/svg+xml"]],
+ ["/styles.css",[join(brandAssets,"styles.css"),"text/css"]],
+ ["/fonts/inter-latin.woff2",[join(brandAssets,"fonts/inter-latin.woff2"),"font/woff2"]],
+ ["/favicon.svg",[join(brandAssets,"favicon.svg"),"image/svg+xml"]],
  ["/share.css",[join(here,"share.css"),"text/css"]],
  ["/share-history.js",[join(here,"share-history.js"),"text/javascript"]],
  ["/share.js",[join(here,"share.js"),"text/javascript"]],

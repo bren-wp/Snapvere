@@ -31,7 +31,7 @@ assert "invoke<ArrayBuffer>" in IPC and "get_frozen_rgba" in IPC
 # Build names at runtime so the verification script does not itself contain
 # forbidden legacy product names in the tracked source.
 legacy_terms = ("rv" + "geshot", "not" + "brec")
-folders = ("apps", "site", "docs", "tools", ".github")
+folders = ("apps", "branding", "services", "deploy", "docs", "tools", ".github")
 text_exts = (".rs", ".ts", ".tsx", ".js", ".css", ".json", ".md", ".html",
              ".yml", ".yaml", ".xml", ".toml", ".svg", ".py", ".txt")
 checked = 0
