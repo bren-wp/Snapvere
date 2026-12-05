@@ -3,6 +3,8 @@
 """Temporary-key acceptance; never creates a production signing key or installer."""
 import hashlib
 import json
+import os
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,6 +18,26 @@ with tempfile.TemporaryDirectory(prefix="snapvere-installer-fixture-") as work:
     openssl("genpkey", "-algorithm", "Ed25519", "-out", private)
     der = public_der(private, private=True)
     key, pin = der[-32:].hex(), hashlib.sha256(der).hexdigest()
+    # Invoke the actual release CLI with temporary credentials only.
+    config = dict(os.environ, SNAPVERE_UPDATE_SIGNING_KEY_PEM=private.read_text(),
+                  SNAPVERE_UPDATE_PUBLIC_KEY_HEX=key, SNAPVERE_UPDATE_KEY_PIN=pin)
+    cli = [sys.executable, str(Path(__file__).with_name("signed_installer_catalog.py")), "--check-config"]
+    cases = [
+        ({}, True),
+        ({"SNAPVERE_UPDATE_SIGNING_KEY_PEM": ""}, False),
+        ({"SNAPVERE_UPDATE_PUBLIC_KEY_HEX": ""}, False),
+        ({"SNAPVERE_UPDATE_KEY_PIN": ""}, False),
+        ({"SNAPVERE_UPDATE_KEY_PIN": "0"*64}, False),
+        ({"SNAPVERE_UPDATE_SIGNING_KEY_PEM": "invalid PEM"}, False),
+    ]
+    other = root / "other-key.pem"
+    openssl("genpkey", "-algorithm", "Ed25519", "-out", other)
+    cases.append(({"SNAPVERE_UPDATE_SIGNING_KEY_PEM": other.read_text()}, False))
+    for override, success in cases:
+        result = subprocess.run(cli, env={**config, **override}, capture_output=True, text=True)
+        assert (result.returncode == 0) == success, "Signing configuration acceptance mismatch"
+        assert "PRIVATE KEY" not in result.stdout + result.stderr, "Signing material exposed"
+    print("Production signing preflight: 7/7 cases passed (temporary keys only)")
     artifact = root / "Snapvere-Update.exe"
     artifact.write_bytes(b"MZ" + b"x" * 1000000)
     envelope = sign(artifact, "1.0.10", private, key, pin)
