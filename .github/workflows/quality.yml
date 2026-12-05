@@ -89,6 +89,8 @@ jobs:
         run: |
           python tools/test_repository_inventory.py
           python tools/audit_repository_inventory.py --out audit-evidence/repository-inventory.json
+      - name: Record gallery formatter microbenchmark and output parity
+        run: node --experimental-strip-types tools/benchmark_media_formatting.mjs > audit-evidence/media-formatting-benchmark.json
       - name: Preserve clone-review evidence
         uses: actions/upload-artifact@v4
         with:
@@ -258,6 +260,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+      - name: Verify Rust format without changing source
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
       - name: Install locked dependencies without lifecycle hooks
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -281,9 +286,6 @@ jobs:
           }
       - name: Enforce desktop-only distribution scope
         run: python tools/check_desktop_only.py
-      - name: Verify Rust format without changing source
-        working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
       - name: Run Rust tests with locked dependencies
         working-directory: apps/desktop/src-tauri
         run: |
@@ -452,15 +454,15 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+      - name: Verify Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
       - name: Install locked JS dependencies without postinstall scripts
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck shared Windows / Linux React frontend
         working-directory: apps/desktop
         run: npm run lint && npm run test:unit
-      - name: Verify Rust formatting
-        working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
       - name: Linux Rust unit and integration tests (no display required)
         working-directory: apps/desktop/src-tauri
         run: |

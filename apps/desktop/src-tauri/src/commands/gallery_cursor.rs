@@ -74,10 +74,8 @@ mod tests {
 
     #[test]
     fn cursor_keeps_camel_case_ipc_payload_compatibility() {
-        let c: GalleryCursor = serde_json::from_str(
-            r#"{"createdAt":123,"id":"capture-id","sizeBytes":456}"#,
-        )
-        .unwrap();
+        let c: GalleryCursor =
+            serde_json::from_str(r#"{"createdAt":123,"id":"capture-id","sizeBytes":456}"#).unwrap();
         assert_eq!(c.validated("newest").unwrap(), (123, "capture-id"));
         assert_eq!(c.validated("smallest").unwrap(), (456, "capture-id"));
         let c: GalleryCursor =

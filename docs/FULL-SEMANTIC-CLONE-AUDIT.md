@@ -12,3 +12,7 @@ Phase 03: PARTIAL. The scanner uses normalized AST/token windows; its three cand
 ## Phase 1/6 scanner coverage increment
 
 PR #86 commit [f279315](https://github.com/bren-wp/Snapvere/commit/f2793159add0dbc188eae11e76e5f698d9598251) adds C++ source extensions and separate same-file Python function AST candidates, preserving existing cross-file reporting. Regression cases cover same-file functions and C++ source inventory. Exact-head test and report review pending. Same-file token-window overlap is deliberately not treated as independent semantic clones; Type 3/4 equivalence and exhaustive coverage remain open. No production code removed.
+
+## Phase 1/6 scanner scope correction
+
+The broad i18n filename-prefix exclusion also skipped executable lookup/validation in `apps/desktop/src/lib/i18n.ts`. Restrict it to the five reviewed data-only editor/feedback/general/help/misc catalogs. Regression covers the main module and a future i18n-prefixed module. Candidate counts may increase as coverage improves; each match still requires manual review. Exact-head scanner and CI evidence pending.

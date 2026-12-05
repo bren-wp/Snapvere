@@ -18,3 +18,7 @@ Local Linux container microbenchmark, Node v22.16.0 / ICU 77.1, 24,000 calls per
 ## Native benchmark availability — PR #86 continuation
 
 Both registered physical test devices were confirmed offline again. The frontend unit suite on `e134c69` passed its cached formatter output-parity regression, but native jobs failed their formatting gate before the remaining native suite. No physical CPU/GPU/RAM, frame pacing, energy or end-to-end rendering measurements were collected in this increment. Existing isolated Node formatter timing remains the only comparative measurement from the previous increment.
+
+## Reproducible CI microbenchmark evidence
+
+The existing `tools/benchmark_media_formatting.mjs` now runs in the frontend quality job and writes `audit-evidence/media-formatting-benchmark.json`, included in the existing audit artifact. Output parity is mandatory; timing has no unstable speed threshold. The report records the Node and ICU versions, sample times and median ratio. This does not substitute for physical Windows/Linux performance acceptance. New CI result pending.

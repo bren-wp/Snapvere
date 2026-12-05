@@ -103,9 +103,15 @@ def analyze(root, paths):
         relative = path.relative_to(root).as_posix()
         if not relative.startswith(SCOPE):
             continue
-        # Locale string catalogs are not executable logic. Other language
-        # modules containing logic are retained, including translation helpers.
-        if path.name.startswith("i18n") and suffix in {".ts", ".tsx"}:
+        # Exclude only the reviewed data-only catalogs. The main i18n.ts
+        # contains lookup and validation logic and must remain in scope.
+        if relative in {
+            "apps/desktop/src/lib/i18nEditor.ts",
+            "apps/desktop/src/lib/i18nFeedback.ts",
+            "apps/desktop/src/lib/i18nGeneral.ts",
+            "apps/desktop/src/lib/i18nHelp.ts",
+            "apps/desktop/src/lib/i18nMisc.ts",
+        }:
             continue
         source = path.read_text(encoding="utf-8-sig")
         scanned[suffix] += 1

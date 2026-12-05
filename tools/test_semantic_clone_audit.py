@@ -70,5 +70,22 @@ class CloneAuditTest(unittest.TestCase):
             self.assertEqual(report["scanned"], {".cpp": 1, ".hpp": 1})
 
 
+    def test_translation_logic_is_not_excluded_by_filename_prefix(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            lib = root / "apps" / "desktop" / "src" / "lib"
+            lib.mkdir(parents=True)
+            logic = lib / "i18n.ts"
+            future = lib / "i18nFuture.ts"
+            catalog = lib / "i18nEditor.ts"
+            for path in (logic, future):
+                path.write_text("export function lookup() { return 'en'; }\n",
+                                encoding="utf-8")
+            catalog.write_text("export const EDITOR_KEYS = ['Edit'];\n",
+                               encoding="utf-8")
+            report = analyze(root, [logic, future, catalog])
+            self.assertEqual(report["scanned"], {".ts": 2})
+
+
 if __name__ == "__main__":
     unittest.main()
