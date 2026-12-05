@@ -22,3 +22,10 @@ Both registered physical test devices were confirmed offline again. The frontend
 ## Reproducible CI microbenchmark evidence
 
 The existing `tools/benchmark_media_formatting.mjs` now runs in the frontend quality job and writes `audit-evidence/media-formatting-benchmark.json`, included in the existing audit artifact. Output parity is mandatory; timing has no unstable speed threshold. The report records the Node and ICU versions, sample times and median ratio. This does not substitute for physical Windows/Linux performance acceptance. New CI result pending.
+
+
+## Phase 6 — bounded date formatter reuse
+
+The date formatter now retains at most 24 locale instances for a 30-second window, invalidated on backwards clock movement. This preserves current formatting at a stable timezone and bounds stale implicit timezone handling to the cache interval (host WebView timezone propagation still requires native testing). Regression checks cover 24 locale codes, invalid dates, runtime locale overflow, expiry and backwards clock changes. The 12 new locale codes in this test are not enabled translations.
+
+A local isolated Node 22.16.0 / ICU 77.1 UTC microbenchmark of the proposed equivalent algorithm (not an installed binary) matched 168 date/locale cases. 4,000 calls per sample, one warmup, five alternating samples: baseline median 466.015 ms, optimized median 7.150 ms (65.18x). Baseline samples 471.341, 458.782, 466.015, 446.669, 495.697 ms; optimized 9.845, 7.086, 7.327, 6.858, 7.150 ms. Reproduce against committed module with tools/benchmark_media_dates.mjs. Exact-head test and benchmark execution, native CPU/GPU/RAM/startup/recording and long-duration measurements remain open. No app-wide speedup claimed.

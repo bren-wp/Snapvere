@@ -427,3 +427,8 @@ Native application startup now holds an OS-exclusive recovery file lock before d
 ### Phase 4 encrypted member primitive
 
 Native Rust AES-256-GCM/HKDF framed stream, portable random key generation/import/export, cancellation, progress and independent member verification implemented as a library; exact CI pending. Full app inventory, catalog/manifest authority, OS key storage, UI, scheduler, transactional restore and physical acceptance remain incomplete.
+
+
+### Phase 6 acceptance increment
+
+Shared settings controls now constrain widths, wrap segmented labels and announce the existing shortcut-detection warning using a live status region. Keyboard focus styling covers selects, textareas, links and summaries. Date formatter reuses a bounded short-lived cache; regression coverage includes 24 locale format codes, not 24 translated interfaces. Source-level regressions added; actual WebView, visual, screen reader and exact-head CI evidence pending. No feature or control removed.

@@ -56,3 +56,51 @@ test("cached size formatters preserve all locale and precision combinations", ()
   }
   assert.equal(formatMediaSize(1572864, "hr"), baseline(1572864, "hr"));
 });
+
+
+test("cached dates match fresh formatters across 24 target locales and invalid inputs", () => {
+  const locales = ["en","hr","de","es","fr","it","pt","nl","pl","cs","sk","sl","sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"];
+  const samples = [0, Date.UTC(2025, 4, 15, 12, 30), Date.UTC(2024, 1, 29, 23, 59), -1, NaN, Infinity, Number.MAX_VALUE];
+  for (const locale of locales) {
+    for (const timestamp of samples) {
+      const date = new Date(timestamp);
+      const expected = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+        day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+      }).format(date) : "—";
+      assert.equal(formatMediaDate(timestamp, locale), expected);
+    }
+  }
+  for (let i = 0; i < 80; i++) {
+    assert.equal(formatMediaDate(0, "en-x-test" + i), new Intl.DateTimeFormat("en-x-test" + i, {
+      day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    }).format(new Date(0)));
+  }
+});
+
+test("date cache refreshes timezone after expiry and backwards clock changes", (t) => {
+  const original = process.env.TZ;
+  let now = Date.now() + 60_000;
+  t.mock.method(Date, "now", () => now);
+  const timestamp = Date.UTC(2025, 4, 15, 12, 30);
+  const fresh = () => new Intl.DateTimeFormat("en-GB", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  }).format(new Date(timestamp));
+  try {
+    process.env.TZ = "UTC";
+    const first = formatMediaDate(timestamp);
+    assert.equal(first, fresh());
+    process.env.TZ = "America/New_York";
+    assert.notEqual(first, fresh());
+    now += 30_000;
+    assert.equal(formatMediaDate(timestamp), fresh());
+    process.env.TZ = "UTC";
+    now -= 60_000;
+    assert.equal(formatMediaDate(timestamp), fresh());
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+    now -= 60_000;
+    formatMediaDate(timestamp);
+    t.mock.restoreAll();
+  }
+});

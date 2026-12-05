@@ -56,11 +56,11 @@ Test 2 seconds, 30 seconds, 30 minutes and at least 2 hours; target multi-hour e
 
 ## Distribution and architecture matrix
 
-The currently published baseline contains Windows x64 EXE setup/MSI/portable, Linux x86_64 DEB/AppImage, SHA256SUMS, SBOM and update catalog (eight assets). Add architecture-specific filenames and authenticated metadata before expanding.
+The currently published v1.0.10 baseline contains Windows x64 EXE setup/MSI/portable/dedicated full Update, Linux x86_64 DEB/AppImage, SHA256SUMS, SBOM and update catalog (nine assets). Add architecture-specific filenames and authenticated metadata before expanding.
 
 | Target | Required packages and verification | Current release state |
 |---|---|---|
-| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.5 baseline; next acceptance pending |
+| Windows 10/11 x64 (x86-64) | NSIS EXE, MSI, portable EXE; clean VM and physical hardware | Existing v1.0.10 baseline; physical and candidate acceptance pending |
 | Windows 10 x86 (32-bit/i686) | EXE, MSI where toolchain supports it, portable; memory bounds, 32-bit native APIs | Planned; no verified package |
 | Windows 11 ARM64 | Native ARM64 EXE/MSI/portable where supported; real ARM device and codec tests | Planned; no verified package |
 | Windows 7 SP1, 8, 8.1 | Separate audited legacy runtime/backend, per-OS x86/x64 installer and portable where feasible | Unsupported by current verified build |

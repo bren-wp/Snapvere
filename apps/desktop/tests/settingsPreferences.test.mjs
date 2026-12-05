@@ -77,3 +77,15 @@ test("settings expose the store only after loading saved values and serialize ho
   assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
   assert.match(controls,/if \(e.key === "Escape"/);
 });
+
+
+test("shared settings controls wrap narrow layouts and expose shortcut diagnostics", async () => {
+  const {readFileSync}=await import("node:fs");
+  const controls=readFileSync(new URL("../src/windows/settings/SettingsControls.tsx",import.meta.url),"utf8");
+  const styles=readFileSync(new URL("../src/styles.css",import.meta.url),"utf8");
+  assert.match(controls,/min-w-0 max-w-full shrink-0/);
+  assert.match(controls,/flex max-w-full flex-wrap rounded-lg/);
+  assert.match(controls,/role="status" aria-live="polite"/);
+  assert.match(styles,/\.snapvere-preference-row > div:first-child \{ flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; \}/);
+  assert.match(styles,/:where\(button, input, select, textarea, a\[href\], summary, \[role="button"\]\):focus-visible/);
+});

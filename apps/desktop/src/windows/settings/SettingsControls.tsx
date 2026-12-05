@@ -18,7 +18,7 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
         <div className="text-sm">{label}</div>
         {hint && <div className="mt-1 text-xs leading-snug text-muted">{hint}</div>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="min-w-0 max-w-full shrink-0">{children}</div>
     </div>
   );
 }
@@ -43,7 +43,7 @@ export function Toggle({ label, checked, onChange, disabled = false }: { label: 
 }
 export function Segmented({ value, options, onChange, disabledValues = [] }: { value: string; options: { v: string; l: string }[]; onChange: (v: string) => void; disabledValues?: string[] }) {
   return (
-    <div role="group" className="flex rounded-lg border border-border p-0.5">
+    <div role="group" className="flex max-w-full flex-wrap rounded-lg border border-border p-0.5">
       {options.map((o) => (
         <button
           type="button"
@@ -51,7 +51,7 @@ export function Segmented({ value, options, onChange, disabledValues = [] }: { v
           aria-pressed={value === o.v}
           disabled={disabledValues.includes(o.v)}
           onClick={() => onChange(o.v)}
-          className={`rounded-md px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${value === o.v ? "bg-accent text-white" : "text-muted hover:text-text"}`}
+          className={`min-w-0 break-words rounded-md px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${value === o.v ? "bg-accent text-white" : "text-muted hover:text-text"}`}
         >
           {o.l}
         </button>
@@ -109,13 +109,11 @@ export function HotkeyInput({ label, value, onChange, disabled = false }: { labe
             e.currentTarget.blur();
           }
         }}
-        className="w-52 cursor-pointer rounded-lg border border-border bg-bg px-3 py-1.5 text-center font-mono text-sm outline-none focus:border-accent"
+        className="w-52 max-w-full cursor-pointer rounded-lg border border-border bg-bg px-3 py-1.5 text-center font-mono text-sm outline-none focus:border-accent"
       />
-      {silent && (
-        <span className="max-w-52 text-right text-[11px] leading-snug text-warn">
-          {t("This shortcut was not detected. Try another key combination.")}
-        </span>
-      )}
+      <div role="status" aria-live="polite" className="max-w-52 text-right text-[11px] leading-snug text-warn">
+        {silent && t("This shortcut was not detected. Try another key combination.")}
+      </div>
     </div>
   );
 }

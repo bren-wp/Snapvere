@@ -192,7 +192,12 @@ pub fn decrypt_to_staging(
         reader.read_exact(&mut tag)?;
         let (nonce, aad) = frame_context(&header, context, index);
         cipher
-            .decrypt_in_place_detached(Nonce::from_slice(&nonce), &aad, bytes, Tag::from_slice(&tag))
+            .decrypt_in_place_detached(
+                Nonce::from_slice(&nonce),
+                &aad,
+                bytes,
+                Tag::from_slice(&tag),
+            )
             .map_err(|_| invalid("Recovery authentication failed"))?;
         digest.update(&*bytes);
         writer.write_all(bytes)?;

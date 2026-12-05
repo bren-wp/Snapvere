@@ -14,7 +14,8 @@ Capture screenshots, record your screen, annotate images and keep everything org
 
 **Windows · Linux · Free local workspace · Light & dark themes**
 
-<img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 capture workspace in English" width="900" />
+<p><em>English interface previews from Snapvere 1.0.9 (application frontend, not installed-app screenshots).</em></p>
+<img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 English frontend capture workspace preview" width="900" />
 </div>
 
 ## Everything you need to communicate visually
@@ -62,7 +63,7 @@ Create tutorials, document a problem or demonstrate a process. Choose recording 
 <tr><td align="center"><b>Sign in</b></td><td align="center"><b>Create an account</b></td></tr>
 </table>
 
-Keep your local workspace independent of your account. Sign in only when you choose to use account-based features.
+Keep your local workspace independent of your account. Sign in only when you choose to use account-based features. Hosted services depend on availability and account eligibility; local capture, editing and organization do not require a Cloud subscription.
 
 *Screenshots: English interface of Snapvere 1.0.9, rendered from the application frontend. [Screenshot provenance](docs/screenshots/v1.0.9/PROVENANCE.md).*
 

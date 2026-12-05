@@ -30,15 +30,36 @@ export function formatMediaSize(bytes: number, language: Language = "en"): strin
   return `${formatted} ${units[exponent - 1]}`;
 }
 
-export function formatMediaDate(timestampMs: number, language: Language = "en"): string {
-  if (!Number.isFinite(timestampMs)) return "—";
-  const date = new Date(timestampMs);
-  if (!Number.isFinite(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(language === "en" ? "en-GB" : language, {
+// A short cache lifetime avoids retaining the implicit system timezone for
+// the entire session. A backwards wall-clock change also invalidates it.
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_DATE_FORMATTERS = 24;
+const DATE_CACHE_MS = 30_000;
+let dateCacheStarted = 0;
+
+function dateFormatter(language: Language): Intl.DateTimeFormat {
+  const now = Date.now();
+  if (now < dateCacheStarted || now - dateCacheStarted >= DATE_CACHE_MS) {
+    dateFormatters.clear();
+    dateCacheStarted = now;
+  }
+  const locale = language === "en" ? "en-GB" : language;
+  const cached = dateFormatters.get(locale);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(date);
+  });
+  if (dateFormatters.size < MAX_DATE_FORMATTERS) dateFormatters.set(locale, formatter);
+  return formatter;
+}
+
+export function formatMediaDate(timestampMs: number, language: Language = "en"): string {
+  if (!Number.isFinite(timestampMs)) return "—";
+  const date = new Date(timestampMs);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return dateFormatter(language).format(date);
 }
