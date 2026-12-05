@@ -83,3 +83,6 @@ Recording controls expansion: `tools/localization-recording-controls-candidates.
 ## Phase 6 date and narrow layout acceptance
 
 The shared date formatter now has a bounded 24-entry, 30-second cache; new regression covers formatting output for all 24 target locale codes, expiry and backwards clock changes. Settings controls wrap narrow labels and expose existing hotkey diagnostics through a live status region. This is not completion or activation of the twelve draft languages. Native screen reader, layout and linguistic verification remain open.
+
+
+GIF segment export adds eight strings in each of 24 target language codes (192 entries), with validation tests. Only the existing 12 active locales are exposed in Settings; the other 12 remain incomplete at app level. Native picker title is English. No human proofreading or native overflow acceptance claimed.

@@ -6,6 +6,7 @@ import OfflineOcrPanel from "./OfflineOcrPanel";
 import { ipc } from "../../lib/ipc";
 import { useLanguage } from "../../lib/LanguageProvider";
 import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
+import { gifTrimCopy, gifTrimRange } from "../../lib/gifTrimCopy";
 import { formatMediaDate, formatMediaSize } from "../../lib/mediaFormatting";
 import { advanceDuplicateProgress, type DuplicateProgress } from "../../lib/duplicateProgress";
 import { userMediaTags } from "../../lib/galleryPaging";
@@ -22,7 +23,14 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
   const copy = mediaActionsCopy(language);
   const dialog = useRef<HTMLDialogElement>(null);
   const lock = useRef(false);
-  const [panel, setPanel] = useState<"actions" | "rename" | "properties">("actions");
+  const [panel, setPanel] = useState<"actions" | "rename" | "properties" | "trim">("actions");
+  const trimCopy = gifTrimCopy(language);
+  const [trimStart, setTrimStart] = useState("0");
+  const [trimEnd, setTrimEnd] = useState("");
+  const [trimResult, setTrimResult] = useState(false);
+  const [trimFailed, setTrimFailed] = useState(false);
+  const trimOperation = useRef<string | null>(null);
+  const trimRange = gifTrimRange(trimStart, trimEnd);
   const [name, setName] = useState(shot.name);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -71,7 +79,27 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
     } catch { setFailed(true); }
     finally { lock.current = false; setBusy(false); }
   };
-  const changePanel = (next: typeof panel) => { setFailed(false); setPanel(next); };
+  const changePanel = (next: typeof panel) => { setFailed(false); setTrimFailed(false); setTrimResult(false); setPanel(next); };
+  const exportTrim = async () => {
+    if (lock.current || !trimRange || shot.format !== "gif") return;
+    lock.current = true;
+    setBusy(true);
+    setTrimFailed(false);
+    setTrimResult(false);
+    try {
+      const operation = crypto.randomUUID();
+      trimOperation.current = operation;
+      const saved = await ipc.trimGalleryGif(shot.id, trimRange.startCs, trimRange.endCs, operation);
+      setTrimResult(saved);
+    } catch { setTrimFailed(true); }
+    finally { trimOperation.current = null; lock.current = false; setBusy(false); }
+  };
+  const stopTrim = async () => {
+    const operation = trimOperation.current;
+    if (!operation) return;
+    try { await ipc.cancelGalleryBatch(operation); }
+    catch { setTrimFailed(true); }
+  };
   const rows = [
     [copy.filename, filename], [copy.format, shot.format.toUpperCase()],
     [copy.dimensions, `${shot.width} × ${shot.height}`],
@@ -83,12 +111,13 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
     <dialog ref={dialog} className="snapvere-brand-dialog snapvere-media-actions" aria-labelledby="snapvere-media-actions-title"
       onCancel={event => { event.preventDefault(); if (!lock.current) onClose(); }}>
       <div className="snapvere-dialog-identity"><BrandMark className="snapvere-dialog-mark" /><span>SNAPVERE</span></div>
-      <h2 id="snapvere-media-actions-title" className="text-lg font-semibold">{copy[panel]}</h2>
+      <h2 id="snapvere-media-actions-title" className="text-lg font-semibold">{panel === "trim" ? trimCopy[0] : copy[panel]}</h2>
       <p className="mb-4 truncate text-sm text-muted" title={filename}>{filename}</p>
       {panel === "actions" && <div className="snapvere-media-action-list">
         <button disabled={busy} onClick={onOpen}><Play size={16}/>{t(isVideo(shot) ? "Play recording" : "View screenshot")}</button>
         {nativeFileOperations && <>
           <button disabled={busy} onClick={() => changePanel("rename")}><Pencil size={16}/>{copy.rename}</button>
+          {shot.format === "gif" && <button disabled={busy} onClick={() => changePanel("trim")}><Pencil size={16}/>{trimCopy[0]}</button>}
           <button disabled={busy} title={copy.sameVolume} onClick={() => void run("move")}><FolderInput size={16}/>{copy.move}</button>
         </>}
         <button disabled={busy} onClick={() => void run("duplicate")}><Files size={16}/>{copy.duplicate}</button>
@@ -107,6 +136,22 @@ export default function MediaActionsDialog({ shot, nativeFileOperations, onClose
         <div className="snapvere-dialog-footer">
           <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => changePanel("actions")}>{t("Cancel")}</button>
           <button type="submit" className="snapvere-btn-primary" disabled={busy || !name.trim()}>{copy.rename}</button>
+        </div>
+      </form>}
+      {panel === "trim" && <form onSubmit={event => { event.preventDefault(); void exportTrim(); }}>
+        <p className="mb-3 text-xs text-muted">{trimCopy[5]}</p>
+        <label htmlFor="snapvere-gif-start" className="text-sm">{trimCopy[1]}</label>
+        <input id="snapvere-gif-start" className="snapvere-dialog-input" type="number" min="0" step="0.01"
+          value={trimStart} disabled={busy} required onChange={event => { setTrimStart(event.target.value); setTrimResult(false); setTrimFailed(false); }} />
+        <label htmlFor="snapvere-gif-end" className="mt-2 block text-sm">{trimCopy[2]}</label>
+        <input id="snapvere-gif-end" className="snapvere-dialog-input" type="number" min="0.02" step="0.01"
+          value={trimEnd} disabled={busy} required onChange={event => { setTrimEnd(event.target.value); setTrimResult(false); setTrimFailed(false); }} />
+        {trimResult && <p role="status" className="mt-2 text-sm">{trimCopy[4]}</p>}
+        {trimFailed && <p role="alert" className="mt-2 text-sm text-danger">{trimCopy[6]}</p>}
+        <div className="snapvere-dialog-footer">
+          <button type="button" disabled={busy} className="snapvere-btn-secondary" onClick={() => changePanel("actions")}>{copy.actions}</button>
+          {busy && <button type="button" className="snapvere-btn-secondary" onClick={() => void stopTrim()}>{trimCopy[7]}</button>}
+          <button type="submit" className="snapvere-btn-primary" disabled={busy || !trimRange}>{trimCopy[3]}</button>
         </div>
       </form>}
       {panel === "properties" && <>

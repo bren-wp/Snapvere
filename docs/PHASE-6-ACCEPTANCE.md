@@ -106,3 +106,6 @@ No merge, tag or release publication authorized until applicable gates pass.
 ## Native backup continuation
 
 The native backup_manifest library now provides authenticated bounded generation manifests, predecessor validation against an external expected tip, exclusive on-disk manifest publication and member content verification. Tests are added but native exact-head execution is pending. Original phases 18/19 remain PARTIAL; no independent persistent authority, complete backup engine or live transactional restore is claimed. See RECOVERY-CATALOG.md for limits and remaining obligations.
+
+
+Native video editing continuation: PARTIAL. A real restricted GIF segment export has been added with native picker and no-clobber publication; MP4 editing, full editable timeline, audio, effects, project persistence and independent platform acceptance remain incomplete. New GIF surface copy spans 24 locale codes, not 24 fully active app translations. Exact-head test execution pending.

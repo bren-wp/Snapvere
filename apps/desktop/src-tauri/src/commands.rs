@@ -12,6 +12,7 @@ mod cloud_copy;
 mod fullscreen_selection;
 mod gallery_cursor;
 mod gallery_helpers;
+mod gif_trim;
 mod image_export;
 mod image_transport;
 mod media_copy;
@@ -2683,6 +2684,30 @@ pub async fn copy_media_image(
     })
     .await
     .map_err(|e| format!("copy task: {e}"))?
+}
+
+/// Export a selected interval of a supported registered GIF to a new file.
+#[tauri::command]
+pub async fn trim_gallery_gif(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    start_cs: u32,
+    end_cs: u32,
+    operation_id: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    let ticket = batch_control::begin(&operation_id)?;
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        gif_trim::export(&app, &window, &id, start_cs, end_cs, &ticket)
+    })
+    .await
+    .map_err(estr)?
 }
 
 /// Issue a short-lived native stream capability for a registered MP4.

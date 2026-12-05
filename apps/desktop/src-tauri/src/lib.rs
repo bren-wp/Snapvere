@@ -239,6 +239,7 @@ pub fn run() {
             commands::reveal_media,
             commands::copy_media_image,
             commands::copy_media_path,
+            commands::trim_gallery_gif,
             commands::open_video_stream,
             commands::close_video_stream,
             commands::read_buffered_video,
