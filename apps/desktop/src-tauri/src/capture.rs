@@ -14,6 +14,10 @@ use image::{imageops::FilterType, ImageEncoder, Rgb, RgbImage, RgbaImage};
 use xcap::Monitor;
 
 mod desktop_layout;
+pub(crate) use desktop_layout::DesktopRegion;
+mod window_capture;
+
+pub(crate) use window_capture::{capture_window, list_capture_windows, WindowSnapshot};
 
 use crate::models::{ImageFormat, MonitorInfo, Region};
 
@@ -126,13 +130,30 @@ pub fn capture_monitor(expected: &MonitorInfo) -> Result<RgbaImage> {
 /// Capture the explicitly selected set of all displays. Never include a
 /// newly attached screen without another user selection.
 pub fn capture_all(expected: &[MonitorInfo]) -> Result<RgbaImage> {
+    capture_desktop(expected, None)
+}
+
+pub(crate) fn capture_desktop_region(
+    expected: &[MonitorInfo],
+    region: DesktopRegion,
+) -> Result<RgbaImage> {
+    capture_desktop(expected, Some(region))
+}
+
+fn capture_desktop(expected: &[MonitorInfo], region: Option<DesktopRegion>) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
     let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
     let expected_ids: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
-    let layout = desktop_layout::Layout::new(&infos, &expected_ids)?;
+    let layout = match region {
+        Some(region) => desktop_layout::Layout::region(&infos, &expected_ids, region)?,
+        None => desktop_layout::Layout::new(&infos, &expected_ids)?,
+    };
     desktop_layout::validate_topology(expected, &infos)?;
     let mut image = layout.allocate()?;
     for (monitor, info) in monitors.iter().zip(&infos) {
+        if !layout.intersects(info)? {
+            continue;
+        }
         let frame = capture_checked(monitor, info)?;
         layout.place(&mut image, info, &frame)?;
     }

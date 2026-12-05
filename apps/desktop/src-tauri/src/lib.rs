@@ -4,6 +4,8 @@
 #[cfg(not(any(windows, target_os = "linux")))]
 compile_error!("Snapvere supports Windows and Linux only.");
 
+pub mod backup_manifest;
+pub mod backup_stream;
 mod capture;
 mod commands;
 mod credential_vault;
@@ -16,6 +18,7 @@ mod models;
 mod native_consent;
 mod pinned_directory;
 mod record;
+mod recovery_lock;
 mod shortcuts;
 mod shutdown;
 mod startup;
@@ -81,6 +84,19 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             logging::init(&data_dir);
 
+            // Acquire before opening SQLite or running any migration/recovery.
+            let recovery_lock = match recovery_lock::RecoveryLock::acquire(&data_dir) {
+                Ok(guard) => guard,
+                Err(error) => {
+                    let warning =
+                        format!("Snapvere cannot acquire exclusive gallery access: {error}");
+                    log(&warning);
+                    #[cfg(windows)]
+                    show_database_error(&warning);
+                    return Err(warning.into());
+                }
+            };
+
             // Never silently replace a persistent gallery with a volatile DB:
             // it could make recordings and tags appear saved until next launch.
             let db_path = data_dir.join("snapvere.db");
@@ -97,7 +113,7 @@ pub fn run() {
                     return Err(e.to_string().into());
                 }
             };
-            app.manage(AppState::new(db));
+            app.manage(AppState::new(db, recovery_lock));
 
             // A resident process must have a working tray icon before startup is enabled.
             tray::build_tray(app.handle()).map_err(|error| {
@@ -156,6 +172,13 @@ pub fn run() {
             commands::finish_region_capture,
             commands::cancel_capture,
             commands::capture_fullscreen,
+            commands::capture_desktop_region,
+            commands::list_capture_windows,
+            commands::capture_window,
+            commands::store_editor_project,
+            commands::load_editor_project,
+            commands::export_editor_project,
+            commands::import_editor_project,
             commands::save_edited_image,
             commands::save_image_as,
             commands::copy_base64_to_clipboard,
@@ -201,6 +224,7 @@ pub fn run() {
             commands::find_exact_media_duplicates,
             commands::find_similar_media,
             commands::duplicate_gallery_media,
+            commands::join_scroll_captures,
             commands::duplicate_gallery_batch,
             commands::move_gallery_batch,
             commands::delete_gallery_batch,
@@ -209,13 +233,13 @@ pub fn run() {
             commands::restore_latest_quarantined_capture,
             commands::list_move_recovery,
             commands::export_move_recovery,
-            commands::add_tag,
             commands::set_media_favorite,
             commands::change_batch_media_tag,
             commands::open_media,
             commands::reveal_media,
             commands::copy_media_image,
             commands::copy_media_path,
+            commands::trim_gallery_gif,
             commands::open_video_stream,
             commands::close_video_stream,
             commands::read_buffered_video,
@@ -227,7 +251,6 @@ pub fn run() {
             commands::protect_vault_passphrase,
             commands::unprotect_vault_passphrase,
             commands::pro_export_batch,
-            commands::show_home,
             commands::log_file_path,
             commands::open_capture_folder,
             commands::open_data_folder,
@@ -250,7 +273,7 @@ pub fn run() {
             shortcuts::active_hotkeys,
         ])
         // ── window lifecycle: X na glavnom prozoru SAKRIJE (tray app), ne uništi ──
-        // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home (tray klik,
+        // Bez ovoga Tauri uništi "home" pri zatvaranju, pa ga show_home_native (tray klik,
         // hotkey, single-instance) više ne može vratiti. Pravi izlaz = tray "Quit".
         .on_webview_event(|webview, event| {
             if webview.label() != "home" {

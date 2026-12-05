@@ -2,10 +2,19 @@
 //! Checked physical desktop composition. No DPI resampling or guessed origins.
 use crate::models::MonitorInfo;
 use anyhow::{anyhow, ensure, Result};
-use image::{GenericImage, RgbaImage};
+use image::RgbaImage;
 
 const MAX_DISPLAYS: usize = 16;
 const MAX_RGBA_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DesktopRegion {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
 
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -34,11 +43,19 @@ impl Bounds {
         })
     }
 
+    fn intersection(self, other: Self) -> Option<Self> {
+        let intersection = Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        };
+        (intersection.left < intersection.right && intersection.top < intersection.bottom)
+            .then_some(intersection)
+    }
+
     fn overlaps(self, other: Self) -> bool {
-        self.left < other.right
-            && other.left < self.right
-            && self.top < other.bottom
-            && other.top < self.bottom
+        self.intersection(other).is_some()
     }
 }
 
@@ -80,6 +97,46 @@ impl Layout {
             bounds.right = bounds.right.max(rect.right);
             bounds.bottom = bounds.bottom.max(rect.bottom);
         }
+        Self::from_bounds(bounds)
+    }
+
+    pub(super) fn region(
+        monitors: &[MonitorInfo],
+        expected_ids: &[u32],
+        region: DesktopRegion,
+    ) -> Result<Self> {
+        let desktop = Self::new(monitors, expected_ids)?;
+        let left = i64::from(region.x);
+        let top = i64::from(region.y);
+        let bounds = Bounds {
+            left,
+            top,
+            right: left + i64::from(region.width),
+            bottom: top + i64::from(region.height),
+        };
+        ensure!(
+            region.width > 0
+                && region.height > 0
+                && bounds.left >= desktop.bounds.left
+                && bounds.top >= desktop.bounds.top
+                && bounds.right <= desktop.bounds.right
+                && bounds.bottom <= desktop.bounds.bottom,
+            "Region is outside the selected desktop"
+        );
+        let mut intersecting = 0;
+        for monitor in monitors {
+            if bounds.overlaps(Bounds::from_monitor(monitor)?) {
+                intersecting += 1;
+            }
+        }
+        ensure!(
+            intersecting >= 2,
+            "Select a region across at least two displays"
+        );
+        Self::from_bounds(bounds)
+    }
+
+    fn from_bounds(bounds: Bounds) -> Result<Self> {
         let width = u32::try_from(bounds.right - bounds.left)?;
         let height = u32::try_from(bounds.bottom - bounds.top)?;
         let bytes = u64::from(width)
@@ -107,6 +164,10 @@ impl Layout {
             .ok_or_else(|| anyhow!("Invalid desktop allocation"))
     }
 
+    pub(super) fn intersects(&self, monitor: &MonitorInfo) -> Result<bool> {
+        Ok(self.bounds.overlaps(Bounds::from_monitor(monitor)?))
+    }
+
     pub(super) fn place(
         &self,
         output: &mut RgbaImage,
@@ -118,9 +179,33 @@ impl Layout {
                 && output.dimensions() == (self.width, self.height),
             "Captured pixels do not match desktop geometry"
         );
-        let x = u32::try_from(i64::from(monitor.x) - self.bounds.left)?;
-        let y = u32::try_from(i64::from(monitor.y) - self.bounds.top)?;
-        output.copy_from(frame, x, y)?;
+        let monitor_bounds = Bounds::from_monitor(monitor)?;
+        let Some(overlap) = self.bounds.intersection(monitor_bounds) else {
+            return Ok(());
+        };
+        // Copy only intersecting rows, in physical pixels, without a second
+        // cropped image allocation or resampling between DPI scales.
+        let source_x = usize::try_from(overlap.left - monitor_bounds.left)?;
+        let source_y = usize::try_from(overlap.top - monitor_bounds.top)?;
+        let dest_x = usize::try_from(overlap.left - self.bounds.left)?;
+        let dest_y = usize::try_from(overlap.top - self.bounds.top)?;
+        let rows = usize::try_from(overlap.bottom - overlap.top)?;
+        let row_bytes = usize::try_from(overlap.right - overlap.left)? * 4;
+        let source_stride = usize::try_from(frame.width())? * 4;
+        let dest_stride = usize::try_from(output.width())? * 4;
+        let source = frame.as_raw();
+        let dest: &mut [u8] = output.as_mut();
+        for row in 0..rows {
+            let from = (source_y + row) * source_stride + source_x * 4;
+            let to = (dest_y + row) * dest_stride + dest_x * 4;
+            let source_row = source
+                .get(from..from + row_bytes)
+                .ok_or_else(|| anyhow!("Invalid source row"))?;
+            let dest_row = dest
+                .get_mut(to..to + row_bytes)
+                .ok_or_else(|| anyhow!("Invalid destination row"))?;
+            dest_row.copy_from_slice(source_row);
+        }
         Ok(())
     }
 }
@@ -185,6 +270,62 @@ mod tests {
         assert!(Layout::new(&[first.clone(), display(2, 50, 0, 100, 100)], &[1, 2]).is_err());
         assert!(Layout::new(&[first.clone(), display(2, i32::MAX, 0, 100, 100)], &[1, 2]).is_err());
         assert!(Layout::new(&[first.clone(), first], &[1, 1]).is_err());
+    }
+
+    #[test]
+    fn cross_display_region_preserves_mixed_dpi_pixels_and_black_gaps() -> Result<()> {
+        let left = display(1, -3, 0, 3, 2);
+        let mut right = display(2, 0, -2, 2, 4);
+        right.scale = 1.5;
+        let other = display(3, 2, 0, 2, 2);
+        let region = DesktopRegion {
+            x: -1,
+            y: -1,
+            width: 3,
+            height: 3,
+        };
+        let layout = Layout::region(
+            &[left.clone(), right.clone(), other.clone()],
+            &[1, 2, 3],
+            region,
+        )?;
+        assert!(!layout.intersects(&other)?);
+        let mut output = layout.allocate()?;
+        let left_image = RgbaImage::from_fn(3, 2, |x, y| Rgba([x as u8, y as u8, 10, 255]));
+        let right_image = RgbaImage::from_fn(2, 4, |x, y| Rgba([x as u8, y as u8, 20, 255]));
+        layout.place(&mut output, &left, &left_image)?;
+        layout.place(&mut output, &right, &right_image)?;
+        assert_eq!(output.dimensions(), (3, 3));
+        assert_eq!(*output.get_pixel(0, 0), Rgba([0, 0, 0, 255]));
+        assert_eq!(*output.get_pixel(0, 1), *left_image.get_pixel(2, 0));
+        assert_eq!(*output.get_pixel(2, 2), *right_image.get_pixel(1, 3));
+        let encoded = crate::capture::encode_png_fast(&output)?;
+        assert_eq!(image::load_from_memory(&encoded)?.to_rgba8(), output);
+        Ok(())
+    }
+
+    #[test]
+    fn cross_display_region_rejects_invalid_and_single_display_selection() {
+        let monitors = [display(1, -10, 0, 10, 10), display(2, 0, 0, 10, 10)];
+        let valid = DesktopRegion {
+            x: -1,
+            y: 0,
+            width: 2,
+            height: 1,
+        };
+        assert!(Layout::region(&monitors, &[1, 2], valid).is_ok());
+        for invalid in [
+            DesktopRegion { width: 0, ..valid },
+            DesktopRegion { x: -11, ..valid },
+            DesktopRegion { width: 1, ..valid },
+            DesktopRegion {
+                width: u32::MAX,
+                ..valid
+            },
+        ] {
+            assert!(Layout::region(&monitors, &[1, 2], invalid).is_err());
+        }
+        assert!(Layout::region(&monitors, &[1, 1], valid).is_err());
     }
 
     #[test]

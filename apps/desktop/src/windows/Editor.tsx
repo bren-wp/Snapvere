@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   MousePointer2,
+  Pipette,
   ArrowUpRight,
   Square,
   Circle,
@@ -12,6 +13,7 @@ import {
   PenTool,
   Highlighter,
   EyeOff,
+  Droplets,
   Type,
   Undo2,
   Redo2,
@@ -24,15 +26,23 @@ import { useLanguage } from "../lib/LanguageProvider";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import type { EditorTool, Point } from "../lib/types";
 import { LAYER_COPY } from "../lib/editorLayerCopy";
-import { commitLayers, emptyLayerHistory, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, redoLayers, renderEditorLayers, reorderLayer, undoLayers, type EditorLayer } from "../lib/editorLayers";
-import { fingerprintProjectSource, projectStorageKey, readProject, writeProject } from "../lib/editorProject";
+import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
+import { BLUR_COPY } from "../lib/editorBlurCopy";
+import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
+import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
+import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
+import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, type TransformDraft } from "../lib/editorTransform";
+import { transformCopy } from "../lib/editorTransformCopy";
 import { PROJECT_COPY } from "../lib/editorProjectCopy";
+import { PORTABLE_PROJECT_COPY } from "../lib/portableProjectCopy";
 import WindowFrame from "../components/WindowFrame";
 import AnnotationTextDialog from "../components/AnnotationTextDialog";
 
-type Tool = EditorTool | "redact";
+type Tool = EditorTool | "redact" | "softBlur";
 const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "select", icon: MousePointer2, label: "Select" },
+  { id: "eyedropper", icon: Pipette, label: "Eyedropper" },
   { id: "arrow", icon: ArrowUpRight, label: "Arrow" },
   { id: "rect", icon: Square, label: "Rectangle" },
   { id: "ellipse", icon: Circle, label: "Ellipse" },
@@ -41,11 +51,21 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
   { id: "pen", icon: PenTool, label: "Pen" },
   { id: "marker", icon: Highlighter, label: "Marker" },
   { id: "blur", icon: EyeOff, label: "Blur / redact" },
+  { id: "softBlur", icon: Droplets, label: "Blur" },
   { id: "redact", icon: Square, label: "Opaque redaction" },
   { id: "text", icon: Type, label: "Text" },
 ];
 
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
+
+// Serialize native project operations within the editor; stale autosave
+// effects check their cancellation flag before dispatching.
+let projectIO: Promise<unknown> = Promise.resolve();
+function queueProjectIO<T>(task: () => Promise<T>): Promise<T> {
+  const result = projectIO.then(task);
+  projectIO = result.catch(() => undefined);
+  return result;
+}
 
 let counter = 0;
 const uid = () => `a${++counter}`;
@@ -54,6 +74,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
+  const [exportProjectLabel, importProjectLabel, portableWarning] = PORTABLE_PROJECT_COPY[language];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImg = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -73,21 +94,49 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const [tool, setTool] = useState<Tool>("arrow");
-  const [color, setColor] = useState("#ef4444");
-  const [size, setSize] = useState(6);
+  const [preferences] = useState(() => {
+    try { return readEditorPreferences(localStorage.getItem(EDITOR_PREFERENCES_KEY)); }
+    catch { return readEditorPreferences(null); }
+  });
+  const [color, setColor] = useState(preferences.color);
+  const [size, setSize] = useState(preferences.size);
+  const [autosave, setAutosave] = useState(false);
+  const [recoveryNotice, setRecoveryNotice] = useState("");
+  const [autosaveLabel, recoverLabel, recoveryUnavailable, recoverySaved, recoveryFailed] = RECOVERY_COPY[language];
+  const fingerprint = useRef<{ image: HTMLImageElement; path: string; value: Promise<string> } | null>(null);
+  const sourceFingerprint = (image: HTMLImageElement, path: string) => {
+    if (fingerprint.current?.image === image && fingerprint.current.path === path) return fingerprint.current.value;
+    const value = fingerprintProjectSource(image, path);
+    fingerprint.current = { image, path, value };
+    void value.catch(() => { if (fingerprint.current?.value === value) fingerprint.current = null; });
+    return value;
+  };
 
-  const [history, setHistory] = useState(emptyLayerHistory);
-  const annotations = history.present;
+  const [history, setHistory] = useState(emptyProjectHistory);
+  const {layers: annotations, transform} = history.present;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const alignmentCopy = ALIGNMENT_COPY[language];
+  const blurLabel = BLUR_COPY[language];
   const draft = useRef<EditorLayer | null>(null);
   const drawing = useRef(false);
   const drag = useRef<{ start: Point; ids: Set<string>; preview: EditorLayer[] } | null>(null);
   const [pendingText, setPendingText] = useState<EditorLayer | null>(null);
-  const [zoom, setZoom] = useState(0);
+  const [zoom, setZoom] = useState(preferences.zoom);
+  const setTransform = (change: TransformDraft | ((previous: TransformDraft) => TransformDraft)) => {
+    if (operationLock.current) return;
+    setOutputPreview(null);
+    setHistory(previous => commitProject(previous, {
+      ...previous.present,
+      transform: typeof change === "function" ? change(previous.present.transform) : change,
+    }));
+  };
+  const [outputPreview, setOutputPreview] = useState<string | null>(null);
+  const outputText = transformCopy(language);
+  const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
-    if (!operationLock.current) setHistory(previous => commitLayers(previous, change(previous.present)));
+    if (!operationLock.current) setHistory(previous => commitProject(previous, {...previous.present, layers:change(previous.present.layers)}));
   };
 
   // Učitaj sliku iz proslijeđene (base64) putanje.
@@ -95,8 +144,12 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     let active = true;
     setReady(false);
     baseImg.current = null;
+    fingerprint.current = null;
+    setAutosave(false);
+    setOutputPreview(null);
+    setRecoveryNotice("");
     setPendingText(null);
-    setHistory(emptyLayerHistory());
+    setHistory(emptyProjectHistory());
     setSelected(new Set());
     step.current = 0;
     draft.current = null;
@@ -112,6 +165,10 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const img = new Image();
     img.onload = () => {
       if (!active || !canvasRef.current) return;
+      if (!validImageDimensions(img.naturalWidth,img.naturalHeight)) {
+        setNotice(t("The image could not be loaded. Check the saved file."));
+        return;
+      }
       baseImg.current = img;
       const c = canvasRef.current;
       c.width = img.naturalWidth;
@@ -128,12 +185,45 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const ctx = c?.getContext("2d");
     if (!ctx || !baseImg.current) return;
     const layers = drag.current?.preview ?? annotations;
-    renderEditorLayers(ctx, baseImg.current, draft.current ? [...layers, draft.current] : layers);
-  }, [annotations]);
+    try { renderEditorLayers(ctx, baseImg.current, draft.current ? [...layers, draft.current] : layers); }
+    catch { setNotice(t("Could not export screenshot:")); }
+  }, [annotations, t]);
 
   useEffect(() => {
     if (ready) redraw();
   }, [ready, redraw]);
+
+  useEffect(() => {
+    try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify({color,size,zoom})); }
+    catch { /* Preferences are optional; editing remains available. */ }
+  }, [color,size,zoom]);
+
+  // Opt in per opened source. Never overwrite the explicit Save project slot.
+  useEffect(() => {
+    if (!ready || !autosave || (!history.past.length && !history.future.length && !annotations.length)) return;
+    const image = baseImg.current;
+    if (!image) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const source = await sourceFingerprint(image, pathB64);
+          if (!active || image !== baseImg.current) return;
+          const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+          await queueProjectIO(async () => {
+            if (!active || image !== baseImg.current) return;
+            await ipc.storeEditorProject(source, true, raw);
+            if (active && image === baseImg.current) setRecoveryNotice(recoverySaved);
+          });
+        } catch {
+          if (active) setRecoveryNotice(recoveryFailed);
+        }
+      })();
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
+  }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
+
+  useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
 
   // ── koordinate (CSS px → canvas px) ──
   const toCanvas = (e: React.MouseEvent): Point => {
@@ -159,7 +249,16 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       if (id && ids.has(id) && !e.shiftKey) drag.current = { start: p, ids, preview: annotations };
       return;
     }
-    if (tool === "eyedropper") return;
+    if (tool === "eyedropper") {
+      const ctx = canvasRef.current?.getContext("2d");
+      if (ctx) {
+        try {
+          const picked = sampleEditorColor(ctx, p);
+          if (picked) setColor(picked);
+        } catch { /* A non-readable canvas must not sample original pixels. */ }
+      }
+      return;
+    }
     if (tool === "text") {
       setPendingText({ id: uid(), tool: "text", color, size: size * 4, points: [p] });
       return;
@@ -208,7 +307,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   };
 
   const commit = (a: EditorLayer) => {
-    if (a.tool === "redact" && (a.points.length !== 2 || !canvasRef.current ||
+    if ((a.tool === "redact" || a.tool === "softBlur") && (a.points.length !== 2 || !canvasRef.current ||
       !opaqueMaskBounds(a.points[0], a.points[1], canvasRef.current.width, canvasRef.current.height))) {
       redraw();
       return;
@@ -217,36 +316,43 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     setSelected(new Set([a.id]));
   };
 
-  const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoLayers); setSelected(new Set()); } };
-  const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoLayers); setSelected(new Set()); } };
+  const undo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(undoProject); setSelected(new Set()); } };
+  const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
-  const handleProject = async (action: "save" | "open") => {
+  const handleProject = async (action: "save" | "open" | "recover" | "previous" | "export" | "import") => {
     if (!beginOperation("project")) return;
     try {
       const image = baseImg.current;
       if (!image) throw new Error("Image unavailable");
-      const source = await fingerprintProjectSource(image, pathB64);
+      const portable = action === "export" || action === "import";
+      const source = portable ? await fingerprintPortableSource(image) : await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
-      const key = projectStorageKey(source);
-      if (action === "save") {
-        const raw = writeProject(annotations, source, image.naturalWidth, image.naturalHeight);
-        localStorage.setItem(key, raw);
-        setNotice(projectSaved);
+      const key = projectHistoryKey(source, action === "recover");
+      if (action === "export") {
+        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+        const saved = await queueProjectIO(() => ipc.exportEditorProject(source, raw));
+        if (saved && image === baseImg.current) setNotice(projectSaved);
+      } else if (action === "save") {
+        const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+        await queueProjectIO(() => ipc.storeEditorProject(source, false, raw));
+        if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const raw = localStorage.getItem(key);
-        if (raw === null) { setNotice(noProject); return; }
-        const layers = readProject(raw, source, image.naturalWidth, image.naturalHeight);
-        for (const layer of layers) {
+        const native = await queueProjectIO(() => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
+        if (image !== baseImg.current || (action === "import" && native === null)) return;
+        const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
+        if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
+        const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
+        for (const layer of [...loaded.past, loaded.present, ...loaded.future].flatMap(state => state.layers)) {
           counter = Math.max(counter, Number(layer.id.slice(1)));
           if (layer.tool === "step") step.current = Math.max(step.current, Number(layer.text));
         }
         // Reopening never changes the original or silently discards current edits.
-        setHistory(previous => commitLayers(previous, layers));
+        setHistory(previous => restoreProject(previous, loaded));
         setSelected(new Set());
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "open" ? noProject : t("Could not save screenshot:"));
+      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -257,9 +363,15 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !baseImg.current) throw new Error("Image unavailable");
     renderEditorLayers(ctx, baseImg.current, annotations);
-    const png = canvas.toDataURL("image/png");
+    const png = transformedPng(canvas, transform);
     if (!png.startsWith("data:image/png;base64,")) throw new Error("PNG export failed");
     return png.slice("data:image/png;base64,".length);
+  };
+  const previewOutput = () => {
+    if (!beginOperation("export")) return;
+    try { setOutputPreview("data:image/png;base64," + exportBase64()); }
+    catch { setNotice(outputText.invalid); }
+    finally { endOperation(); }
   };
   const onSave = async () => {
     if (!beginOperation("save")) return;
@@ -376,17 +488,17 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
 
       <div className="flex min-h-0 flex-1">
         {/* paleta alata */}
-        <div role="group" aria-label={t("Annotation tools")} className="snapvere-editor-tool-rail flex w-14 flex-col items-center gap-1 border-r border-border bg-surface py-2">
+        <div role="group" aria-label={t("Annotation tools")} className="snapvere-editor-tool-rail flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface py-2">
           {TOOLS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTool(item.id)}
               disabled={operation !== null}
-              title={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
-              aria-label={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : t(item.label)}
+              title={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : item.id === "softBlur" ? blurLabel : t(item.label)}
+              aria-label={item.id === "redact" ? redactLabel : item.id === "blur" ? pixelationLabel : item.id === "softBlur" ? blurLabel : t(item.label)}
               aria-pressed={tool === item.id}
-              className={`snapvere-editor-tool flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+              className={`snapvere-editor-tool flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
                 tool === item.id ? "bg-accent text-white" : "text-muted hover:bg-elevated hover:text-text"
               }`}
             >
@@ -425,10 +537,79 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
               onClick={() => void handleProject("save")}>{saveProjectLabel}</button>
             <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
               onClick={() => void handleProject("open")}>{openProjectLabel}</button>
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("recover")}>{recoverLabel}</button>
+            <button type="button" className="snapvere-btn-secondary text-xs" disabled={!ready || operation !== null}
+              onClick={() => void handleProject("previous")}>{PREVIOUS_PROJECT_COPY[language]}</button>
+            <details className="rounded border border-border p-2 text-xs">
+              <summary className="cursor-pointer">{exportProjectLabel} / {importProjectLabel}</summary>
+              <p className="my-2 text-muted">{portableWarning}</p>
+              <div className="grid gap-1">
+                <button type="button" className="snapvere-btn-secondary" disabled={!ready || operation !== null}
+                  onClick={() => void handleProject("export")}>{exportProjectLabel}</button>
+                <button type="button" className="snapvere-btn-secondary" disabled={!ready || operation !== null}
+                  onClick={() => void handleProject("import")}>{importProjectLabel}</button>
+              </div>
+            </details>
+            <label className="flex items-start gap-1 text-xs">
+              <input type="checkbox" checked={autosave} disabled={!ready || operation !== null}
+                onChange={event => setAutosave(event.target.checked)} />{autosaveLabel}
+            </label>
+            {recoveryNotice && <p role="status" className="text-xs text-muted">{recoveryNotice}</p>}
           </div>
+          <details className="rounded-lg border border-border p-2 text-xs">
+            <summary className="cursor-pointer font-semibold">{outputText.title}</summary>
+            <p className="mt-2 text-muted">{outputText.hint}</p>
+            <p className="mt-1 text-muted">{outputText.blank}</p>
+            <fieldset disabled={!ready || operation !== null} className="mt-2 grid gap-2">
+              <legend>{outputText.crop}</legend>
+              <div className="grid grid-cols-2 gap-1">
+                {(["x","y","width","height"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col">{key === "width" ? "W" : key === "height" ? "H" : key.toUpperCase()} (px)
+                    <input type="number" step={1} min={0} value={transform[key]}
+                      onChange={event => setTransform(previous => ({...previous,[key]:event.target.value}))}
+                      className="min-w-0 rounded border border-border bg-bg p-1" />
+                  </label>
+                ))}
+              </div>
+              <label>{outputText.rotation}
+                <select aria-label={outputText.rotation} value={transform.rotation} onChange={event => setTransform(previous => ({...previous,rotation:Number(event.target.value)}))}
+                  className="block w-full rounded border border-border bg-bg p-1">
+                  {[0,90,180,270].map(value => <option key={value} value={value}>{value}°</option>)}
+                </select>
+              </label>
+              <label><input type="checkbox" checked={transform.flipX} onChange={event => setTransform(previous => ({...previous,flipX:event.target.checked}))} /> {outputText.flipX}</label>
+              <label><input type="checkbox" checked={transform.flipY} onChange={event => setTransform(previous => ({...previous,flipY:event.target.checked}))} /> {outputText.flipY}</label>
+              <fieldset className="grid grid-cols-2 gap-1">
+                <legend>{outputText.resize}</legend>
+                {(["outputWidth","outputHeight"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col">{key === "outputWidth" ? "W" : "H"} (px)
+                    <input type="number" step={1} min={1} value={transform[key]} placeholder={output ? String(output[key]) : ""}
+                      onChange={event => setTransform(previous => ({...previous,[key]:event.target.value}))}
+                      className="min-w-0 rounded border border-border bg-bg p-1" />
+                  </label>
+                ))}
+              </fieldset>
+              <p role="status">{output ? `${output.outputWidth} × ${output.outputHeight} px` : outputText.invalid}</p>
+              <button type="button" className="snapvere-btn-secondary" disabled={!output} onClick={previewOutput}>{outputText.preview}</button>
+              <button type="button" className="snapvere-btn-secondary" onClick={() => setTransform(defaultTransform())}>{outputText.reset}</button>
+            </fieldset>
+            {outputPreview && <img className="mt-2 max-h-40 w-full object-contain" src={outputPreview} alt={outputText.preview} />}
+          </details>
+          {canAlignLayers(annotations,selected) && <div role="group" aria-label={alignmentCopy[0]} className="rounded border border-border p-2 text-xs">
+            <p className="mb-1 text-muted">{alignmentCopy[0]}</p>
+            <div className="grid grid-cols-2 gap-1">
+              {(["left","centerX","right","top","centerY","bottom"] as LayerAlignment[]).map((mode,index) =>
+                <button key={mode} type="button" disabled={operation !== null}
+                  className="snapvere-btn-secondary p-1 text-xs"
+                  onClick={()=> { if (!drawing.current && !drag.current && !pendingText) updateLayers(prev=>alignLayers(prev,selected,mode)); }}>
+                  {alignmentCopy[index+1]}
+                </button>)}
+            </div>
+          </div>}
           {[...annotations].reverse().map(layer => {
             const protectedMask = layer.tool === "redact";
-            const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
+            const label = protectedMask ? redactLabel : layer.tool === "blur" ? pixelationLabel : layer.tool === "softBlur" ? blurLabel : t(TOOLS.find(item => item.id === layer.tool)?.label ?? layer.tool);
             return <div key={layer.id} className={`rounded-lg border p-2 text-xs ${selected.has(layer.id) ? "border-accent" : "border-border"}`}>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={selected.has(layer.id)} onChange={event => {
@@ -448,7 +629,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
                 <button type="button" title={downLabel} aria-label={downLabel} disabled={operation !== null}
                   onClick={() => updateLayers(prev => reorderLayer(prev, layer.id, -1))}>↓</button>
               </div>}
-              {!protectedMask && layer.tool !== "blur" && <label className="mt-2 flex items-center gap-1">
+              {!protectedMask && layer.tool !== "blur" && layer.tool !== "softBlur" && <label className="mt-2 flex items-center gap-1">
                 {opacityLabel}
                 <select value={layer.opacity ?? 1} disabled={operation !== null} className="min-w-0 rounded bg-bg"
                   onChange={event => { const opacity = Number(event.target.value); updateLayers(prev => prev.map(item => item.id === layer.id ? { ...item, opacity } : item)); }}>

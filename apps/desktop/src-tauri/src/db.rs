@@ -14,6 +14,7 @@ mod batch_metadata;
 mod collections;
 mod cross_moves;
 mod duplicates;
+pub(crate) mod editor_projects;
 mod manual_collections;
 mod media_index;
 mod naming;
@@ -245,6 +246,7 @@ impl Db {
         media_index::ensure(&tx)?;
         cross_moves::ensure(&tx)?;
         ocr::ensure(&tx)?;
+        editor_projects::ensure(&tx)?;
         tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
         Ok(())
@@ -451,6 +453,14 @@ impl Db {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub(crate) fn media_path_owned_by_other(&self, path: &str, id: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM screenshots WHERE file_path = ?1 AND id <> ?2)",
+            params![path, id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn media_by_path(&self, path: &str) -> anyhow::Result<Option<Screenshot>> {
@@ -981,29 +991,10 @@ impl Db {
         })
     }
 
-    /// Dodaj tag screenshotu (kreira tag ako ne postoji).
-    pub fn add_tag(&self, screenshot_id: &str, tag: &str) -> anyhow::Result<()> {
-        let tag = tag.trim();
-        anyhow::ensure!(!tag.is_empty(), "Tag cannot be empty");
-        anyhow::ensure!(tag.chars().count() <= 64, "Tag exceeds 64 characters");
-        anyhow::ensure!(
-            !tag.chars().any(char::is_control),
-            "Tag contains control characters"
-        );
-        let exists: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM screenshots WHERE id = ?1)",
-            params![screenshot_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(exists, "Screenshot does not exist");
-        self.conn
-            .execute("INSERT OR IGNORE INTO tags(name) VALUES (?1)", params![tag])?;
-        self.conn.execute(
-            r#"INSERT OR IGNORE INTO screenshot_tags(screenshot_id, tag_id)
-               VALUES (?1, (SELECT id FROM tags WHERE name = ?2))"#,
-            params![screenshot_id, tag],
-        )?;
-        Ok(())
+    // Test fixtures exercise the same transaction used by the live gallery.
+    #[cfg(test)]
+    fn add_tag(&self, screenshot_id: &str, tag: &str) -> anyhow::Result<()> {
+        self.change_batch_tag(&[screenshot_id.to_owned()], tag, true)
     }
 
     /// Oznaka je dio postojeće trajne galerijske metapodatkovne transakcije.
@@ -1093,19 +1084,51 @@ mod gallery_tests {
         let db = Db::open_in_memory()?;
         db.insert(&shot("ocr-test", 1))?;
         let digest = "a".repeat(64);
-        db.store_ocr("ocr-test", &digest, "eng", "private invoice")?;
+        let first = crate::models::OcrResult {
+            text: "private invoice".into(),
+            mean_confidence: Some(95),
+        };
+        db.store_ocr("ocr-test", &digest, "eng", &first)?;
         assert_eq!(db.gallery_page("invoice", "all", 10, 0)?.len(), 1);
-        assert_eq!(
-            db.read_ocr("ocr-test", &digest)?.as_deref(),
-            Some("private invoice")
-        );
-        db.store_ocr("ocr-test", &digest, "hrv", "novi dokument")?;
+        assert_eq!(db.read_ocr("ocr-test", &digest)?, Some(first));
+        let next = crate::models::OcrResult {
+            text: "novi dokument".into(),
+            mean_confidence: Some(87),
+        };
+        db.store_ocr("ocr-test", &digest, "hrv", &next)?;
+        assert_eq!(db.read_ocr("ocr-test", &digest)?, Some(next));
         assert!(db.gallery_page("invoice", "all", 10, 0)?.is_empty());
         assert_eq!(db.gallery_page("dokument", "all", 10, 0)?.len(), 1);
         db.conn
             .execute("DELETE FROM screenshots WHERE id=?1", params!["ocr-test"])?;
         assert!(db.read_ocr("ocr-test", &digest)?.is_none());
         assert!(db.gallery_page("dokument", "all", 10, 0)?.is_empty());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ocr_confidence_migration_preserves_legacy_index() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        db.insert(&shot("legacy-ocr", 1))?;
+        let digest = "a".repeat(64);
+        db.conn
+            .execute_batch("ALTER TABLE media_ocr DROP COLUMN mean_confidence;")?;
+        db.conn.execute(
+            "INSERT INTO media_ocr(screenshot_id,source_digest,language,engine,text)
+             VALUES ('legacy-ocr',?1,'eng','tesseract-5','legacy invoice')",
+            params![digest],
+        )?;
+        ocr::ensure(&db.conn)?;
+        ocr::ensure(&db.conn)?;
+        assert_eq!(
+            db.read_ocr("legacy-ocr", &digest)?,
+            Some(crate::models::OcrResult {
+                text: "legacy invoice".into(),
+                mean_confidence: None,
+            })
+        );
+        assert_eq!(db.gallery_page("invoice", "all", 10, 0)?.len(), 1);
         Ok(())
     }
 
@@ -1673,6 +1696,64 @@ mod gallery_tests {
 
     #[cfg(any(target_os = "linux", windows))]
     #[test]
+    fn recovery_retains_stage_when_journal_size_is_wrong() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = crate::capture::encode_png_fast(&image)?;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        media.size_bytes = bytes.len() as u64 + 1;
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, &bytes)?;
+        }
+        let db = Db::open(&path)?;
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        assert!(!Path::new(&media.file_path).exists());
+        assert_eq!(std::fs::read(&staged)?, bytes);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn recovery_retains_stage_when_destination_has_another_owner() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let mut media = shot(&uuid::Uuid::new_v4().to_string(), 100);
+        media.file_path = root.join("capture.png").to_string_lossy().into_owned();
+        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let bytes = crate::capture::encode_png_fast(&image)?;
+        let digest = crate::media_journal::digest_bytes(&bytes);
+        media.size_bytes = bytes.len() as u64;
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        let mut owner = media.clone();
+        owner.id = uuid::Uuid::new_v4().to_string();
+        {
+            let db = Db::open(&path)?;
+            db.insert(&owner)?;
+            db.begin_media_intent(&media, &digest)?;
+            std::fs::write(&staged, &bytes)?;
+        }
+        let db = Db::open(&path)?;
+        assert!(db.get(&media.id)?.is_none());
+        assert!(db.get(&owner.id)?.is_some());
+        assert!(db.pending_media_by_id(&media.id)?.is_some());
+        assert!(!Path::new(&media.file_path).exists());
+        assert_eq!(std::fs::read(&staged)?, bytes);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
     fn recovery_publishes_finalized_recording_without_overwriting() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;
         let root = folder.path().canonicalize()?;
@@ -2078,11 +2159,16 @@ mod gallery_tests {
                     "INSERT INTO observed_media_digests(media_id, digest) VALUES (?1, ?2)",
                     params![item.id, crate::media_journal::digest_bytes(bytes)],
                 )?;
-                if i % 10 == 0 {
-                    db.add_tag(&item.id, "project-alpha")?;
-                }
             }
             tx.commit()?;
+            // Exercise the real metadata transaction outside bulk fixture setup.
+            let tagged: Vec<String> = (0..10_000_u32)
+                .step_by(10)
+                .map(|i| format!("asset-{i:05}"))
+                .collect();
+            for batch in tagged.chunks(100) {
+                db.change_batch_tag(batch, "project-alpha", true)?;
+            }
         }
         let db = Db::open(&path)?;
         let mut cursor = None;

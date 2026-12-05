@@ -64,3 +64,87 @@ At `8c7eed1f7a3a852ac348b0579cf2ca63877a4a81`, app_running() treated any Process
 ### SEC-REL-001 — unsigned manual distribution without signing credentials (2026-12-05)
 
 Post-merge release 47450195796 failed after successful native builds because the production signing key configuration was absent. Owner requested key-free public distribution. Release workflow now builds and publishes the complete nine-asset set (six binaries, SBOM, informational manifest and SHA-256 checksums), without secrets or key variables. Manual updater remains a full NSIS upgrade launcher, not a signed automatic update. Public release verification still requires exact revision CI, private draft inventory, remote digest and checksum verification. The website packager verifies the published manifest and exact release package metadata and stages only an empty installed-update feed when no authenticated catalog exists; malformed present signed catalogs remain errors. No native signature admission gate is weakened. SHA-256 is integrity only, not publisher authentication. No production key created, removed from storage, or replaced. Tests and release acceptance pending.
+
+## Phase 1/6 — 2026-12-05 baseline revalidation
+
+At v1.0.10 / `5b2d2666c0d0808c42898e558729bb7e0fa1ab62`, [RustSec job 145582997965](https://github.com/bren-wp/Snapvere/actions/runs/47490852001/job/145582997965) completed successfully but reported six allowed warnings (the five unmaintained packages and glib unsoundness listed above). Desktop lock confirms chrono 0.4.45, proc-macro-error 1.0.4, zbus_names 4.3.5, zvariant/zvariant_derive 5.15.1, glib 0.18.5 and pin-project-lite 0.2.19. The scanner installation separately emitted a yanked 0.2.17 warning; do not misattribute it to the desktop lock. [Frontend baseline](https://github.com/bren-wp/Snapvere/actions/runs/47490852001/job/145582998127) reported zero npm vulnerabilities and 110 IPC contracts, not complete security acceptance. No advisory suppression added.
+
+PR #86 fixes malformed authenticated update package collection handling (PH1-SEC-001, commits 98613e8 and e9d7b7b): type/list validation precedes count; malformed signed input is rejected rather than potentially causing a PHP TypeError. This is a source-review availability finding at the signed catalog boundary, not evidence that an untrusted external caller can sign catalogs. Eight regression fixtures added; exact-head CI pending. See [Phase 1 ledger](PHASE-1-EXECUTION-LEDGER.md) for all remaining acceptance work.
+
+## PR #86 — exact locked dependency path revalidation
+
+[Audit job 145659985324](https://github.com/bren-wp/Snapvere/actions/runs/47515491629/job/145659985324) on `e134c6920192375d4ccd1728c00de05971906a53` passed with six allowed warnings. Direct reverse edges from the desktop Cargo.lock (all target configurations combined, not a feature-resolved runtime reachability proof):
+
+| Locked crate | Direct locked consumers |
+|---|---|
+| chrono 0.4.45 | snapvere 1.0.11; serde_with 3.24.0 |
+| proc-macro-error 1.0.4 | glib-macros 0.18.5; gtk3-macros 0.18.2 |
+| zbus_names 4.3.5 | zbus 5.19.0; zbus_macros 5.19.0 |
+| zvariant 5.15.1 | zbus 5.19.0; zbus_macros 5.19.0; zbus_names 4.3.5 |
+| zvariant_derive 5.15.1 | zvariant 5.15.1 |
+| glib 0.18.5 | atk 0.18.2; cairo-rs 0.18.5; gdk 0.18.2; gdk-pixbuf 0.18.5; gdkx11 0.18.2; gio 0.18.4; gtk 0.18.2; javascriptcore-rs 1.1.2; libappindicator 0.9.0; pango 0.18.3; soup3 0.5.0; webkit2gtk 2.0.2 |
+
+serde_with is consumed by tauri-utils 2.10.4; zbus by ashpd 0.14.0, tauri-plugin-opener 2.7.3 and tauri-plugin-single-instance 2.5.5. GTK3 and WebKit2GTK are also required by the Tauri/Wry stack. Removing the direct chrono manifest entry alone would not demonstrate removal from the lock. glib's reported patched range (>=0.20.0) requires a verified compatible stack. No fabricated replacement versions, checksums, feature resolution or advisory suppression. The five unmaintained advisories and one unsoundness remain open. Both registered physical test devices were offline at inspection; a new cross-target dependency resolution and native runtime validation were not performed.
+
+## Phase 2/6 media boundary continuation
+
+Persisted duration now clamps only to the existing u32 representational maximum; zero/manual stop and existing disk/decoder safety limits are retained. The independent local recording verifier uses explicit input path, no network, no modification, bounded hash chunks and decoder subprocess timeout. Its source stat comparison is diagnostic only, not an adversarial TOCTOU guarantee or production untrusted-media admission policy. No changes to IPC origins, storage paths, permissions, production dependency locks or existing RustSec gates. Full media crash and security acceptance remains open in [Phase 2 ledger](PHASE-2-EXECUTION-LEDGER.md).
+
+PH2-CAP-001: bounded user-selected fullscreen schedule invokes only the existing Home-authorized native command; each shot revalidates the explicit monitor snapshot, completes journal registration before the next, and stops on failure. No new capability or filesystem input. Existing frontend capture lock is not a new native cross-process lock. No background scheduling or continuous capture. Actual physical privacy/geometry acceptance pending.
+
+PH2-CAP-002: two new Home-only commands enumerate eligible external windows and capture an explicitly selected snapshot or a focused window following explicit UI action. Reject minimized/own-process/unbounded windows, stale title/PID/ID/geometry and output dimension mismatch. No fallback to monitor capture, no background capture or new plugin grant. Snapshot matching cannot exclude all OS handle reuse/concurrent change; physical occlusion, protected-content and privacy tests remain open. No log of window titles added.
+
+PH2-CAP-003: new Home-only capture_desktop_region command requires hidden Home; validates complete monitor snapshot, unique nonoverlapping geometry, positive bounded region intersecting at least two displays, and rechecks topology after capture. Only intersecting frames acquired, only selected region persisted. Existing 256 MiB canvas bound and journal unchanged. Snapshot validation is not a complete OS capture race or permission proof; physical mixed-DPI and privacy acceptance pending.
+
+PH2-CAP-004: monitor-map pointer input only changes a draft rectangle; no capture before explicit confirmation, no new IPC or permission. Existing native snapshot and geometry validation remain authoritative. Pointer cancellation discards in-progress drag; no desktop pixels displayed in the map.
+
+PH2-MEDIA-001: reject non-decimal and overflowing range numbers, validate start/end before subtraction and bounded allocation. Existing registered-file token, Home-only access, source-change checks and no-store headers preserved. Native large MP4 test exercises unauthorized request rejection and revocation. No expansion of permissions or media admission policy.
+
+PH2-RECOVERY-001: verify competing database path ownership and registered identity/digest before recovery publication, and bound staging size through the existing pinned-source handle. Conflicts retain all staged bytes and database intent. No deletion, overwrite, permission or schema change. These checks are preflight safeguards, not proof of cross-process atomicity or power-loss durability; existing final checks remain mandatory.
+
+PH2-CAP-005: Home-only join_scroll_captures accepts two distinct bounded registered IDs; existing pinned-file/source-stamp and recorded digest checks, PNG header and decoder bounds, no raw path, no overwrite or deletion. Exact overlap rejects ambiguous matches. New independent native tests pending; no new plugin permissions or dependencies.
+
+PH3-EDITOR-001/PROJECT-001: eyedropper samples only flattened rendered canvas (including opaque masks), not hidden originals. Recovery is an explicit opt-in local source-bound draft, separate from explicit project save; editable source/layers are not a secure redacted distribution. Browser storage not encryption or native durable recovery. PH3-OCR-001: additional bounded header dimensions/allocation and decode/header agreement before pixel access. No new network, native capability or dependency; actual native and redaction metadata acceptance pending.
+
+PH3-EDITOR-002: output transform samples only the flattened rendered canvas after opaque masks, not original pixels, with bounded positive dimensions and nearest-neighbor scaling. Invalid geometry aborts export. No new IPC paths or permissions. Renderer pixel fixture and native export acceptance remain separate; this is not full metadata, project secrecy or physical redaction certification.
+
+PH3-PROJECT-002: strict v2 envelope/source/geometry/layer validation; separate v2 keys preserve v1, no arbitrary path or new permission. Current invalid output refuses save. PH3-EDITOR-003: synthetic native PNG/JPEG/WebP flattened pixel and input text marker regression. Does not prove exhaustive metadata removal or source/project confidentiality. No dependency change.
+
+PH3-PROJECT-003: editor-only bounded JSON storage, validated source key/envelope, SHA-256 consistency check and atomic current/previous snapshot updates in existing SQLite WAL/FULL database. Digest detects accidental corruption, not malicious local database modification. Source fingerprint supplied by editor; full layer/transform validation remains in renderer. No new filesystem path, network, plugin permission, or source modification. Old local slots preserved, no fallback on native corruption. Native and interruption acceptance pending.
+
+PH3-PROJECT-004: two Editor-only native picker IPCs, no renderer-selected filesystem path, bounded UTF-8/JSON and source identity, existing pinned-source/stamp and exclusive publication. Source identity is renderer-computed, not a cryptographic authorization or native attestation; editable sidecar may retain sensitive text, hidden layers/history and is not redacted output. User warning localized. No network, new dependency or permission. Native and physical acceptance pending.
+
+PH3-EDITOR-005/006: alignment never changes protected opaque redaction, pixelation, hidden layers or label positions; invalid coordinate movement rejected before commit. Editor source canvas, project read/fingerprint and output now share bounded geometry; browser decoding before onload remains outside this check. No new capability, network access or dependency. Exact-head CI pending.
+
+DEAD-IPC-003/004 remove two unused renderer entrypoints and duplicate nontransactional tag path; preserve transactional metadata and native tray operation, strict static IPC consumer gate. PH3-OCR-002: fixed Tesseract 5 ABI, mean confidence range validated, null on blank/legacy, cancellation clears output, nullable additive cache migration; no upload or new app dependency, no original data modification. Confidence is not calibrated recognition accuracy. Exact-head native acceptance pending.
+
+940e05c regression: update exact fixed Tesseract 5 symbol allowlist solely for TessBaseAPIMeanTextConf; retain all loader/process/network restrictions. PH3-EDITOR-007 adds bounded local photographic blur, not a secrecy guarantee, preserves legacy pixelation and alpha, re-applies opaque masks in finally even if an ordinary effect fails. Export propagates errors rather than publishing partial pixels. No new permissions or dependency; exact-head verification pending.
+
+
+### Phase 4 native update boundary
+
+Native update staging now requires an owned admission from the native signature verifier, with private fields and explicit installer/delta channel separation. Added a Windows rejection regression for a signed delta at the installer staging boundary. Exact-head tests pending. Native encrypted backup, independent recovery authority, full restore and installer rollback remain open; no production credentials provisioned.
+
+
+## Phase 4 — native cross-process recovery ownership
+
+The desktop now acquires an exclusive OS file lock in its application data directory before opening SQLite, migrating schema, or replaying existing media journals. The file remains in place across normal shutdown; the handle is held by AppState until after database/recorder teardown. Rust's standard File::try_lock requires Rust 1.89+ (existing MSRV 1.90), so no dependency or lockfile changes are needed. Redirected and multiply linked lock files are rejected; nonempty existing lock files are preserved. Windows denies delete sharing, Linux uses a pinned directory and no-follow open with owner-only permissions. Tests cover two distinct processes, reacquisition, nontruncation, and Linux link rejection; exact-head execution pending. The lock coordinates participating native processes only; older binaries, unrelated writers, hostile directory changes and application-wide writer quiescence remain outside this guarantee. No restore activation, encrypted backup, scheduler or production keys were added. Physical NTFS and crash/power-loss acceptance remain open.
+
+
+## Phase 4 — native encrypted member codec
+
+The new desktop Rust library module backup_stream uses RustCrypto AES-256-GCM and HKDF-SHA-256, OS CSPRNG-generated 256-bit recovery keys and per-member random 256-bit salts. Each bounded 1 MiB frame authenticates the header, caller-provided 32-byte catalog context and frame index; empty files have a mandatory authenticated frame. Length and trailing-byte checks reject truncation/extension. The codec supports cancellation, plaintext progress, SHA-256 receipts and verify-to-sink without plaintext persistence. Portable keys use canonical hex and zeroizing buffers; not a human-password KDF, OS vault, complete archive or authenticated catalog. Tests cover multiple frames, key portability, wrong keys, context mismatch, tampering, truncation, trailing bytes, empty files and cancellation. The lockfile additions use exact registry checksums; local Cargo resolution and Windows/Linux execution remain unverified. The codec is not yet exposed as an application backup or restore command. Callers must stage output privately, verify all members and publish atomically; this commit does not activate a live restore. Existing reference formats and user data remain unchanged.
+
+The prior frontend failure (run 47532527605, job 145712679556) was a test-harness self-launch. The source guard now permits only the exact reviewed line in the recovery lock test module and asserts no process primitives in that module's production portion. No broad test or production bypass was added.
+
+
+## Phase 6 scoped scanner reconciliation
+
+RustSec job 145714978550 at b5082f4 completed successfully with the existing six allowed advisory warnings (RUSTSEC-2026-0543, RUSTSEC-2024-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0370, RUSTSEC-2026-0372, RUSTSEC-2024-0429). npm audit at job 145714978703 reported zero vulnerabilities. The scanner policy is unchanged. Complete SAST, authorized DAST, secret history, native FFI/IPC, backup crypto and installer trust acceptance remain open; the new backup codec did not reach native tests because rustfmt failed at that revision.
+
+
+## Native authenticated manifest-chain increment (Phase 4/6)
+
+The Rust library backup_manifest now serializes bounded canonical generation manifests (maximum 4 MiB, 8,192 members, 4,096 generations). Each manifest is encrypted/authenticated with the existing streaming codec and domain-separated catalog/sequence context. The manifest binds opaque member identities, categories, plaintext lengths and SHA-256 receipts; member verification checks authenticated stream context and the exact manifest receipt. Chain validation requires an expected catalog identity and tip from a caller-controlled independent authority, checks all predecessors and unique generation IDs, and rejects wrong keys, tampering, missing generations and mismatched tips. Publication uses a pinned directory, advisory disk-space check, private temporary staging, flush, independent readback authentication and exclusive no-clobber publication; Linux directory entries are synchronized. Windows physical directory durability remains unverified. No earlier manifest is overwritten or removed. Tests cover publication/reopening, collision preservation, wrong key/catalog, missing predecessor, mismatched tip, authenticated-but-wrong member data, duplicate identities, tamper, cancellation and capacity. Exact-head tests pending.
+
+This is native library functionality, not a fully integrated application backup or independently persisted recovery authority. The caller must verify and persist all referenced data before publishing a manifest and separately commit the trusted tip. No live SQLite snapshot integration, incremental blob reuse, automatic retention/GC, file path mapping, scheduler, UI, restore activation or OS key provisioning is provided by this increment. A failed/interrupted publication can leave an orphan that must be reconciled; do not infer a trusted tip from backup storage. No new dependency or production key is added.

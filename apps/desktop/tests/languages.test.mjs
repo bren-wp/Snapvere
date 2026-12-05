@@ -454,3 +454,109 @@ test("backup and update candidate catalogs cover source labels and messages",()=
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("active language picker, native language allowlist and tray labels remain in parity",()=>{
+  const commands=readFileSync(new URL("../src-tauri/src/commands.rs",import.meta.url),"utf8");
+  const tray=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
+  const body=(source,marker)=>{
+    const start=source.indexOf(marker),end=source.indexOf("\n}",start);
+    assert.ok(start>=0&&end>start,marker);
+    return source.slice(start,end);
+  };
+  const expected=LANGUAGES.map(({code})=>code).sort();
+  const native=[...body(commands,"fn supported_language(").matchAll(/"([a-z]{2})"/g)].map(m=>m[1]).sort();
+  const trayCodes=[...body(tray,"pub fn labels(").matchAll(/^\s*"([a-z]{2})" => \[/gm)].map(m=>m[1]).sort();
+  assert.deepEqual(native,expected);
+  assert.deepEqual(trayCodes,expected);
+});
+
+test("password and capture candidate catalogs cover exact live source copy without enabling unfinished locales",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-password-capture-candidates.json",import.meta.url),"utf8"));
+  const {cloudPasswordChangeCopy,cloudPasswordMismatch}=await import("../src/lib/cloudPasswordChangeCopy.ts");
+  const {allDisplaysCopy}=await import("../src/lib/allDisplaysCopy.ts");
+  const {recordingDiskCopy}=await import("../src/lib/recordingDiskCopy.ts");
+  const {frameRateCopy}=await import("../src/lib/frameRateCopy.ts");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    password:[...cloudPasswordChangeCopy.en,cloudPasswordMismatch.en],
+    capture:[allDisplaysCopy.en,recordingDiskCopy.en,frameRateCopy.en]
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  const keys=Object.values(draft.groups).flat();
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,keys.length);
+    for(const [index,value] of values.entries()){
+      assert.equal(typeof value,"string");
+      assert.ok(value.trim(),code+": "+keys[index]);
+      assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
+    }
+    assert.match(values[2],/15/);
+    assert.equal(values[8].split(" / ").length,3);
+  }
+  for(const {code} of LANGUAGES){
+    assert.equal(frameRateCopy[code].split(" / ").length,3,code+": FPS indicator groups");
+  }
+});
+
+test("drag and quarantine draft translations match live source groups",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-media-recovery-candidates.json",import.meta.url),"utf8"));
+  const {dragCopy}=await import("../src/lib/dragCopy.ts");
+  const {quarantineCopy}=await import("../src/lib/quarantineCopy.ts");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    drag:Object.values(dragCopy("en")),
+    quarantine:Object.values(quarantineCopy("en"))
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  const keys=Object.values(draft.groups).flat();
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,keys.length);
+    for(const [index,value] of values.entries()){
+      assert.equal(typeof value,"string");
+      assert.ok(value.trim(),code+": "+keys[index]);
+      assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
+    }
+  }
+});
+
+test("quarantine copy rejects inherited property names and falls back safely",async()=>{
+  const {quarantineCopy}=await import("../src/lib/quarantineCopy.ts");
+  const english=quarantineCopy("en");
+  for(const code of ["__proto__","constructor","toString","hasOwnProperty","xx",""]){
+    assert.deepEqual(quarantineCopy(code),english);
+  }
+  for(const {code} of LANGUAGES){
+    assert.ok(Object.values(quarantineCopy(code)).every(value=>typeof value==="string"&&value.trim()));
+  }
+});
+
+test("recording control draft translations match active source copy",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-recording-controls-candidates.json",import.meta.url),"utf8"));
+  const {proAudioCopy}=await import("../src/lib/proAudioCopy.ts");
+  const {proTimelineCopy}=await import("../src/lib/proTimelineCopy.ts");
+  const {recordingSetupCopy}=await import("../src/lib/recordingSetupCopy.ts");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    audio:[...proAudioCopy("en")],
+    timeline:[...proTimelineCopy("en")],
+    setup:Object.values(recordingSetupCopy("en"))
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  const keys=Object.values(draft.groups).flat();
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,keys.length);
+    for(const [index,value] of values.entries()){
+      assert.equal(typeof value,"string");
+      assert.ok(value.trim(),code+": "+keys[index]);
+      // Shared technical nouns such as Monitor are valid in some languages.
+      if(index!==9) assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
+    }
+    assert.match(values[2],/MP4/);
+    assert.match(values[2],/0\s*%/);
+    assert.match(values[2],/100\s*%/);
+    assert.match(values[11],/2×/);
+  }
+});

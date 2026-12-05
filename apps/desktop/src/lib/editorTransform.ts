@@ -1,0 +1,65 @@
+// Snapvere by Brendigo
+/** Output geometry is intentionally independent of source-layer coordinates. */
+export type TransformDraft = {
+  x: string; y: string; width: string; height: string;
+  rotation: number; flipX: boolean; flipY: boolean;
+  outputWidth: string; outputHeight: string;
+};
+export type OutputGeometry = {
+  x: number; y: number; width: number; height: number;
+  rotation: number; flipX: boolean; flipY: boolean;
+  outputWidth: number; outputHeight: number;
+};
+export const defaultTransform = (): TransformDraft => ({
+  x:"0", y:"0", width:"", height:"", rotation:0, flipX:false, flipY:false,
+  outputWidth:"", outputHeight:"",
+});
+const MAX_PIXELS = 50_000_000;
+const MAX_DIM = 32768;
+function integer(text: string, fallback: number): number {
+  return text === "" ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
+}
+export function validImageDimensions(w: number, h: number): boolean {
+  return Number.isSafeInteger(w) && Number.isSafeInteger(h) &&
+    w > 0 && h > 0 && w <= MAX_DIM && h <= MAX_DIM && w*h <= MAX_PIXELS;
+}
+export function outputGeometry(draft: TransformDraft, sourceWidth: number, sourceHeight: number): OutputGeometry | null {
+  if (!validImageDimensions(sourceWidth, sourceHeight)) return null;
+  const x = integer(draft.x, 0), y = integer(draft.y, 0);
+  const width = integer(draft.width, sourceWidth-x), height = integer(draft.height, sourceHeight-y);
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0 ||
+      !validImageDimensions(width,height) || x+width > sourceWidth || y+height > sourceHeight ||
+      ![0,90,180,270].includes(draft.rotation) ||
+      typeof draft.flipX !== "boolean" || typeof draft.flipY !== "boolean") return null;
+  const swapped = draft.rotation === 90 || draft.rotation === 270;
+  const w = swapped ? height : width, h = swapped ? width : height;
+  const outputWidth = integer(draft.outputWidth, w), outputHeight = integer(draft.outputHeight, h);
+  if (!validImageDimensions(outputWidth,outputHeight)) return null;
+  return {x,y,width,height,rotation:draft.rotation,flipX:draft.flipX,flipY:draft.flipY,outputWidth,outputHeight};
+}
+
+/** Input must already be a flattened, masked canvas. Never read the original. */
+export function transformedPng(source: HTMLCanvasElement, draft: TransformDraft): string {
+  const g = outputGeometry(draft, source.width, source.height);
+  if (!g) throw new Error("Invalid output geometry");
+  if (g.x === 0 && g.y === 0 && g.width === source.width && g.height === source.height &&
+      g.rotation === 0 && !g.flipX && !g.flipY &&
+      g.outputWidth === source.width && g.outputHeight === source.height) return source.toDataURL("image/png");
+  const output = document.createElement("canvas");
+  output.width = g.outputWidth;
+  output.height = g.outputHeight;
+  try {
+    const ctx = output.getContext("2d");
+    if (!ctx) throw new Error("Output canvas unavailable");
+    // Nearest-neighbor preserves exact right-angle transforms and avoids
+    // interpolation across the edge of a previously applied opaque mask.
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(g.outputWidth/2,g.outputHeight/2);
+    ctx.scale(g.flipX ? -1 : 1,g.flipY ? -1 : 1);
+    ctx.rotate(g.rotation*Math.PI/180);
+    const swap = g.rotation === 90 || g.rotation === 270;
+    const w = swap ? g.outputHeight : g.outputWidth, h = swap ? g.outputWidth : g.outputHeight;
+    ctx.drawImage(source,g.x,g.y,g.width,g.height,-w/2,-h/2,w,h);
+    return output.toDataURL("image/png");
+  } finally { output.width=0; output.height=0; }
+}

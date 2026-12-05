@@ -1,6 +1,6 @@
 # Snapvere — functional option matrix
 
-Latest published desktop release: **v1.0.9** (2026-12-04 19:12 UTC, eight assets, verified main `37bb211`). Current development candidate: **v1.0.10** (PR #82), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.10** (2026-12-05 07:34 UTC, nine assets, main `5b2d266`). Current development candidate: **v1.0.11** ([PR #86](https://github.com/bren-wp/Snapvere/pull/86)), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
 
 The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 
@@ -376,3 +376,69 @@ Baseline e84916d, quality run 47412601105: frontend job 145320110201 and Linux j
 Baseline 55d4f08: all five PR workflows passed, unified quality 47414014922 had six successful jobs; prior direct sharing timeout did not recur in 47414015021. On the connected physical Windows 11 machine the exact QA artifact from merge revision 7ea785a was downloaded, all three Windows SHA256SUMS entries matched, and portable product version was 1.0.10. Local gallery schema 11 quick_check OK; no registered MP4s. Candidate was not launched against the real user database because schema migration could prevent v1.0.9 rollback. One visible display detected. No physical in-app playback or dual-monitor acceptance claimed.
 
 New native Windows consent adapter: real Win32 modal with shared executable icon, application theme palette, native controls, DPI-aware sizing, high contrast support, default Cancel and explicit focus-bound Accept. Escape/close/unknown result/error never approve. Rust retains caller identity and native consent, serializes competing prompts, and does not trust a renderer approval. Existing operation-specific revalidation unchanged. Updated structural guard to verify native dialog and approval invariants. No new dependency or network access. Windows MSVC /W4 /WX compiled standalone adapter and harness on connected device; all 3 harmless modal test cases passed (Cancel, Accept, malformed WM_COMMAND then close). Adapter SHA-256 8cfe936098d84535ec9b3eab57d488ed679ce6961abcb6b5fb2e330c8fc829b8, Git blob ce6489b87b4178a5047d81bb4ca3185171b65914. Integration CI, physical visual checks, keyboard/DPI/accessibility acceptance and installed application playback remain outstanding. Linux and OS file pickers retain OS rendering; do not claim all popups custom. No published release change.
+
+## Phase 2/6 — PR #86 continuation
+
+See [permanent Phase 2 execution ledger](PHASE-2-EXECUTION-LEDGER.md) for all nine user-defined workstreams, source leads, acceptance statuses and physical blockers. Phase 1 remains open. This increment removes the arbitrary persisted recording four-hour clamp while preserving manual stop and u32 representation, fixes exact native rustfmt failure, and adds independent full-file decode/hash verification to the existing Linux native fixture gate. Local 2s/30s synthetic decoder fixtures passed, not native capture proof. No locale activation, security finding closure, production data mutation, merge or release. Current-head CI pending.
+
+Phase 2/6 PH2-CAP-001: single/default, 3-second delayed and three-shot fullscreen burst options exposed in Home; reuse authorized native screenshot and durable media registration, stop on first failure and retain earlier captures. Twelve localized label sets, unit and renderer IPC tests. No fixed-rate burst or hidden-execution cancellation; physical acceptance pending. See phase 2 ledger.
+
+PH2-CAP-002: explicit selected-window and delayed active-window actions use xcap native capture and existing journal registration; Windows/X11 conditional, Wayland excluded. Current CI and physical pixel/source isolation acceptance pending. See phase 2 ledger.
+
+PH2-CAP-003: Home cross-monitor physical-coordinate rectangle selection, native bounded intersection/row composition and existing durable Gallery registration; mixed-DPI/negative-origin synthetic geometry regression plus renderer contract test. No cross-monitor graphical drag overlay, no synchronized capture or physical QA claim. Exact-head tests pending.
+
+PH2-CAP-004: interactive Home monitor-map drag selection in physical coordinates, with numeric correction and explicit capture. Not a full-desktop overlay; geometry unit test and renderer drag fixture added, exact-head CI pending.
+
+PH2-MEDIA-001 / PH2-QA-002: strict decimal byte-range parser and checked native read bounds; Linux CI independently decodable sparse MP4 >4 GiB with native HEAD/range/origin/revocation integration test. Local generator decoded 60 frames beyond the 4 GiB boundary. Not proof of a real large recording, physical native WebView playback or Windows large-file acceptance. Exact-head tests pending.
+
+PH2-RECOVERY-001: pre-publication journal ownership/size checks preserve staged bytes and pending intents on conflicting registered path or mismatched journal size. Persistent SQLite reopen regressions use valid PNG content. Existing no-replace publication and final transactional checks retained; exact-head native tests pending.
+
+PH2-CAP-005: manual two-PNG scroll capture stitching in Home batch mode; lossless exact row overlap, fail closed for ambiguity and mismatch, save a new PNG via journal. Automatic scrolling acquisition and physical acceptance not implemented. New native tests pending.
+
+## Phase 3/6 — PR #86
+
+See [Phase 3 execution ledger](PHASE-3-EXECUTION-LEDGER.md) for all seven workstreams and individual status. Actual increment: rendered-pixel eyedropper, validated persistent color/thickness/zoom, opt-in separate project recovery draft and explicit undoable restore, OCR header/decode dimension safeguards; native scroll formatting correction. All new tests await exact-head CI. Native video editing, portable project journal, complete OCR and direct sharing acceptance remain open. No release.
+
+PH3-EDITOR-002: actual output crop/resize/right-angle rotate/horizontal and vertical mirror from flattened redacted canvas, shared preview/Save/Save As/Copy path. Source and editable layers unchanged; output settings session-only. Geometry/render and real renderer PNG fixture added; exact-head CI and native output acceptance pending.
+
+PH3-PROJECT-002: source-bound v2 history with unified layer/output geometry undo/redo and separate local recovery slot; v1 fallback read preserves existing keys. Valid current/history bounded to 512 KiB; invalid transient geometry excluded from persistent history. PH3-EDITOR-003: native three-codec flattened black PNG reencode metadata sentinel regression. Exact-head tests pending; not native transactional project storage.
+
+PH3-PROJECT-003: native transactional SQLite project slots with independent saved/draft snapshots, previous committed revision and SHA-256 check; Editor-only IPC and explicit previous recovery, legacy localStorage read fallback only if native slot absent. Native rollback/reopen regressions and renderer contract fixture pending. Not portable/encrypted storage or physical power-loss acceptance.
+
+PH3-PROJECT-004: explicit native import/export of .snapvere-project editable v2 sidecars with content-bound identity; matching original separately required, original bytes/path not embedded. Existing secure no-clobber publication, bounded pinned reads and full editor validation. Existing local project slots retained. Exact-head tests pending.
+
+PH3-EDITOR-005/006: geometric alignment of selected visible shapes (six directions; excludes masks, labels and hidden layers), unified history integration and consistent source/project/output dimension validation before editor canvas allocation. No original modification. Tests added, exact-head verification pending. DEAD-TS-001 removes obsolete layer-only history after migration of its regression to current production history.
+
+PH3-OCR-002: native Tesseract mean confidence, bounded typed Rust result, additive nullable SQLite cache migration, localized confidence indicator and stale-result reset; three actual clean text raster fixtures passed locally with engine scores 95/96/95. Not calibrated accuracy or per-word scores. Exact-head native migration/IPC and physical acceptance pending. Retired addTag/showHome IPCs removed while transactional metadata and native tray lifecycle remain active.
+
+PH3-EDITOR-007: actual distinct photographic blur with bounded CPU pixel processing, transparent alpha handling, editable source-region layer and existing history/export; legacy pixelation unchanged. New tests and Chromium pixel/undo fixture pending. CI fixes for sibling gallery fixtures, exact OCR allowlist and Windows cargo fail-fast applied.
+
+
+### Phase 4 recovery/update gate
+
+Native signed update admission is now consumed by both native download routes; installer/delta cross-admission is rejected. Regression added; execution pending. The encrypted streaming backup, recovery catalog, scheduler, full transactional restore, native installer rollback and physical fault-injection gates remain incomplete.
+
+
+### Phase 4 cross-process recovery gate
+
+Native application startup now holds an OS-exclusive recovery file lock before database open and journal replay. Added distinct-process contention, reacquisition and safe-file regression tests; CI pending. This does not yet provide writer quiescence inside the active application, authenticated backup or transactional restore.
+
+
+### Phase 4 encrypted member primitive
+
+Native Rust AES-256-GCM/HKDF framed stream, portable random key generation/import/export, cancellation, progress and independent member verification implemented as a library; exact CI pending. Full app inventory, catalog/manifest authority, OS key storage, UI, scheduler, transactional restore and physical acceptance remain incomplete.
+
+
+### Phase 6 acceptance increment
+
+Shared settings controls now constrain widths, wrap segmented labels and announce the existing shortcut-detection warning using a live status region. Keyboard focus styling covers selects, textareas, links and summaries. Date formatter reuses a bounded short-lived cache; regression coverage includes 24 locale format codes, not 24 translated interfaces. Source-level regressions added; actual WebView, visual, screen reader and exact-head CI evidence pending. No feature or control removed.
+
+
+### Native manifest-chain acceptance increment
+
+Authenticated canonical manifest publication and complete chain verification against an externally provided trusted tip, plus member receipt verification: IMPLEMENTED — NOT FULLY VERIFIED (native CI pending). Persistent independent authority, actual member staging/snapshot inventory, UI, scheduler, retention and full restore: PARTIAL or NOT IMPLEMENTED. No live user file is replaced.
+
+
+### Native GIF segment export increment
+
+A real cross-platform Rust GIF trim command, reached from registered GIF media actions, exports a selected centisecond interval through a native destination picker and existing exclusive publication helper. The indexed palette and full-frame pixels are preserved; the new GIF loops independently. Only full-canvas opaque GIF frames with supported timing are admitted; partial/transparency-dependent frames, zero/1cs delays, out-of-range intervals and invalid palette indices fail closed. Input limit 512 MiB, 4,194,304 pixels, 100,000 frames, 24-hour timeline. Cooperative cancellation uses the existing operation ticket, and source size/mtime is checked before and after rendering. No source path supplied by renderer; no original overwritten. Picker cancellation is normal. Tests cover encoded frame data and delays, invalid interval and cancellation; exact-head native execution pending. Output is an explicit new external file, not automatically registered in the gallery. No MP4 trim, audio, split/merge, full video project or native renderer parity is claimed. All 24 requested locale codes have new feature copy; 12 additional app locales remain disabled pending whole-app translation and linguistic acceptance. Native picker title remains English. No new dependency or release gate bypass.

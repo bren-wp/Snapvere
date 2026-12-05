@@ -139,6 +139,13 @@ pub(crate) fn publish_capture(shot: &Screenshot, digest: &str) -> Result<(), Str
         };
         match std::fs::symlink_metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Check the journal's exact size before moving any staged bytes.
+                let (file, size) =
+                    crate::pinned_directory::open_bounded_source(&staged, shot.size_bytes)?;
+                if size != shot.size_bytes {
+                    return Err("Staged media size differs from journal; original retained".into());
+                }
+                drop(file);
                 crate::gallery_delete::publish_verified_sibling(&staged, path, digest)
                     .map_err(|error| error.to_string())?;
             }
@@ -182,6 +189,21 @@ fn recover_one(db: &Db, id: &str, snapshot: &str, digest: &str) -> anyhow::Resul
                 .components()
                 .any(|part| matches!(part, std::path::Component::ParentDir)),
         "Invalid media journal path"
+    );
+    // Detect database ownership conflicts before publishing a staging file.
+    // The final registration transaction still repeats its identity checks.
+    if let Some(existing) = db.get(id)? {
+        anyhow::ensure!(
+            existing.file_path == shot.file_path
+                && existing.size_bytes == shot.size_bytes
+                && existing.format == shot.format,
+            "Conflicting registered media identity"
+        );
+        db.check_media_digest(id, digest)?;
+    }
+    anyhow::ensure!(
+        !db.media_path_owned_by_other(&shot.file_path, id)?,
+        "Media destination belongs to another gallery item"
     );
     publish_capture(&shot, digest).map_err(anyhow::Error::msg)?;
     let (_file, actual) = digest_file(path, shot.size_bytes).map_err(anyhow::Error::msg)?;

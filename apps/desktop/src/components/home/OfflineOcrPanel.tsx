@@ -1,12 +1,16 @@
 // Snapvere by Brendigo
 import { useEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
+import { useLanguage } from "../../lib/LanguageProvider";
+import { OCR_CONFIDENCE_COPY } from "../../lib/ocrConfidenceCopy";
 import { privacyKinds } from "../../lib/ocrPrivacy";
 import type { PixelRect, Screenshot } from "../../lib/types";
 
 export default function OfflineOcrPanel({ shot, disabled, onBusy }: {
   shot: Screenshot; disabled: boolean; onBusy: (busy: boolean) => void;
 }) {
+  const { language: uiLanguage } = useLanguage();
+  const [confidence,setConfidence]=useState<number|null>(null);
   const [available,setAvailable]=useState(false),[language,setLanguage]=useState("eng");
   const [models,setModels]=useState<string[]|null>(null);
   const [regionMode,setRegionMode]=useState(false),[persist,setPersist]=useState(false);
@@ -30,13 +34,17 @@ export default function OfflineOcrPanel({ shot, disabled, onBusy }: {
       }else if(action==="export"){
         if(await ipc.exportOcrText(text))setNotice("Text exported.");
       }else if(action==="recognize"){
+        setText("");setConfidence(null);
         const result=await ipc.recognizeGalleryOcr(shot.id,language,regionMode?region:null,persist&&!regionMode,operationId);
-        setText(result);setNotice(result?"Text recognized locally.":"No text recognized.");
+        setText(result.text);setConfidence(result.meanConfidence);
+        setNotice(result.text.trim()?"Text recognized locally.":"No text recognized.");
       }else if(action==="read"){
+        setText("");setConfidence(null);
         const result=await ipc.readGalleryOcr(shot.id);
-        setText(result??"");setNotice(result===null?"No matching saved OCR text.":"Saved text verified.");
+        setText(result?.text??"");setConfidence(result?.meanConfidence??null);
+        setNotice(result===null?"No matching saved OCR text.":"Saved text verified.");
       }else if(action==="clear"){
-        await ipc.clearGalleryOcr(shot.id);setText("");setNotice("Saved OCR index removed.");
+        await ipc.clearGalleryOcr(shot.id);setText("");setConfidence(null);setNotice("Saved OCR index removed.");
       }else{
         await ipc.copyOcrText(text);setNotice("Text copied.");
       }
@@ -62,6 +70,7 @@ export default function OfflineOcrPanel({ shot, disabled, onBusy }: {
         {running&&<button type="button" className="snapvere-btn-secondary" onClick={()=>{if(active.current)void ipc.cancelGalleryBatch(active.current).catch(()=>{});}}>Cancel OCR</button>}
       </div>
       {running&&<progress aria-label="Local OCR in progress"/>}
+      {confidence !== null && <p className="text-muted">{OCR_CONFIDENCE_COPY[uiLanguage]}: {confidence}%</p>}
       {text&&<><textarea className="snapvere-dialog-input w-full" rows={5} readOnly value={text} aria-label="Recognized text"/>
         <button type="button" className="snapvere-btn-secondary" disabled={disabled} onClick={()=>void run("copy")}>Copy text</button>
         <button type="button" className="snapvere-btn-secondary" disabled={disabled} onClick={()=>void run("export")}>Export text</button>

@@ -10,8 +10,11 @@
 mod batch_control;
 mod cloud_copy;
 mod fullscreen_selection;
+mod gallery_cursor;
 mod gallery_helpers;
+mod gif_trim;
 mod image_export;
+mod image_transport;
 mod media_copy;
 mod media_drag;
 mod media_duplicates;
@@ -19,12 +22,18 @@ mod media_import;
 mod media_index;
 mod media_recovery;
 mod ocr;
+mod platform_capabilities;
 mod pro_batch;
+mod project_file;
 mod record_preferences;
 mod record_windows;
+mod scroll_stitch;
 mod visual_similarity;
 
 use fullscreen_selection::valid_fullscreen_selection;
+pub use gallery_cursor::GalleryCursor;
+use platform_capabilities::installed_update_eligible;
+pub use platform_capabilities::PlatformCapabilities;
 use record_preferences::record_options;
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
@@ -35,6 +44,7 @@ use gallery_helpers::{can_copy_image, MAX_CLIPBOARD_FILE_BYTES};
 #[cfg(test)]
 use image_export::validate_editor_png_header;
 use image_export::{decode_editor_png, validate_export_path, MAX_EDITOR_PIXELS};
+use image_transport::{frame_to_rgba_packet, valid_clipboard_image};
 
 use std::fs;
 use std::io::Write;
@@ -79,83 +89,12 @@ pub(crate) fn require_window_label(label: &str, allowed: &[&str]) -> Result<(), 
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlatformCapabilities {
-    os: &'static str,
-    mp4: bool,
-    microphone: bool,
-    system_audio: bool,
-    cursor_in_recordings: bool,
-    linux_audio_picker: bool,
-    installed_update_eligible: bool,
-}
-
-/// Native platform contract; a shared React UI must not promise unsupported
-/// Linux recorder features while the Windows encoder remains Media Foundation.
-fn platform_capabilities() -> PlatformCapabilities {
-    PlatformCapabilities {
-        os: if cfg!(windows) { "windows" } else { "linux" },
-        mp4: cfg!(windows),
-        microphone: cfg!(windows),
-        system_audio: cfg!(windows),
-        cursor_in_recordings: cfg!(windows),
-        linux_audio_picker: cfg!(all(target_os = "linux", feature = "linux-native-media")),
-        installed_update_eligible: false,
-    }
-}
-
 #[tauri::command]
 pub fn get_platform_capabilities(
     window: tauri::WebviewWindow,
 ) -> Result<PlatformCapabilities, String> {
     require_window_label(window.label(), &["home", "settings", "overlay"])?;
-    let mut capabilities = platform_capabilities();
-    capabilities.installed_update_eligible = installed_update_eligible(window.app_handle());
-    Ok(capabilities)
-}
-
-/// The installer includes a resource marker; standalone EXEs do not.
-/// Linux AppImages are explicitly excluded even though they contain resources.
-/// This is distribution classification, not authentication of an updater.
-fn installed_update_eligible(app: &AppHandle) -> bool {
-    if !cfg!(any(windows, target_os = "linux")) {
-        return false;
-    }
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    #[cfg(windows)]
-    if !exe
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("snapvere.exe"))
-    {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some()
-        || std::env::var_os("APPDIR").is_some()
-        || !matches!(
-            exe.to_str(),
-            Some("/usr/bin/snapvere" | "/usr/bin/snapvere-pro")
-        )
-    {
-        return false;
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let _ = exe;
-    let Ok(resources) = app.path().resource_dir() else {
-        return false;
-    };
-    let marker = resources.join("update-install.marker");
-    let Ok(metadata) = fs::symlink_metadata(&marker) else {
-        return false;
-    };
-    metadata.is_file()
-        && !metadata.file_type().is_symlink()
-        && metadata.len() == 22
-        && fs::read(marker).is_ok_and(|bytes| bytes == b"snapvere-installed-v1\n")
+    Ok(platform_capabilities::capabilities_for(window.app_handle()))
 }
 
 /// Device discovery is available only in the explicitly enabled native Linux build.
@@ -196,20 +135,6 @@ pub async fn select_linux_audio_devices(
         let _ = (cookie, microphone, monitor);
         Err("Audio device selection is unavailable".into())
     }
-}
-
-#[cfg(test)]
-#[test]
-fn native_capabilities_never_advertise_missing_linux_features() {
-    let capabilities = platform_capabilities();
-    assert_eq!(capabilities.mp4, cfg!(windows));
-    assert_eq!(capabilities.microphone, cfg!(windows));
-    assert_eq!(capabilities.system_audio, cfg!(windows));
-    assert_eq!(capabilities.cursor_in_recordings, cfg!(windows));
-    assert_eq!(
-        capabilities.linux_audio_picker,
-        cfg!(all(target_os = "linux", feature = "linux-native-media"))
-    );
 }
 
 // No arbitrary store keys or language identifiers may be supplied by a WebView.
@@ -360,20 +285,11 @@ pub fn get_overlay_recording_preferences(
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
     };
-    let record_format = match store
-        .get("recordFormat")
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .as_deref()
-    {
-        Some("gif") => RecordFormat::Gif,
-        _ => RecordFormat::Mp4,
-    };
-    let record_format = if cfg!(windows) {
-        record_format
-    } else {
-        RecordFormat::Gif
-    };
-    let supports_audio = cfg!(windows) && matches!(record_format, RecordFormat::Mp4);
+    let stored_format = store.get("recordFormat");
+    let record_format = record_preferences::normalize_record_format(
+        stored_format.as_ref().and_then(|v| v.as_str()),
+    );
+    let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
         record_system_audio: supports_audio && get_flag("recordSystemAudio"),
@@ -397,12 +313,11 @@ pub fn set_overlay_audio_preference(
         return Err("Audio recording is not supported on Linux".into());
     }
     let store = app.store("settings.json").map_err(estr)?;
+    let stored_format = store.get("recordFormat");
     if enabled
-        && store
-            .get("recordFormat")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .as_deref()
-            == Some("gif")
+        && !record_preferences::record_audio_allowed(record_preferences::normalize_record_format(
+            stored_format.as_ref().and_then(|v| v.as_str()),
+        ))
     {
         return Err("GIF recordings cannot enable audio".into());
     }
@@ -1303,17 +1218,6 @@ pub fn get_frozen_rgba(
     Ok(Response::new(frame_to_rgba_packet(frame)))
 }
 
-/// Binary response format: 8 bytes of little-endian width and height, then
-/// exactly width * height * 4 bytes of RGBA pixels. Never transmit file paths.
-fn frame_to_rgba_packet(frame: &image::RgbaImage) -> Vec<u8> {
-    let raw = frame.as_raw();
-    let mut out = Vec::with_capacity(8 + raw.len());
-    out.extend_from_slice(&frame.width().to_le_bytes());
-    out.extend_from_slice(&frame.height().to_le_bytes());
-    out.extend_from_slice(raw);
-    out
-}
-
 /// Završi capture regije odabranom akcijom. Vraća zapis ako je nešto spremljeno.
 #[tauri::command]
 pub async fn finish_region_capture(
@@ -1448,6 +1352,64 @@ pub async fn capture_fullscreen(
     .map_err(|e| format!("capture task: {e}"))?
 }
 
+#[tauri::command]
+pub async fn capture_desktop_region(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    format: ImageFormat,
+    quality: u8,
+    expected_monitors: Vec<MonitorInfo>,
+    region: capture::DesktopRegion,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if window.is_visible().map_err(estr)? {
+        return Err("Hide the capture controls before capturing a region".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        logging::guard("capture_desktop_region", || {
+            let image =
+                capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
+            let state = app.state::<AppState>();
+            save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
+        })
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn list_capture_windows(
+    window: tauri::WebviewWindow,
+) -> Result<Vec<capture::WindowSnapshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(|| capture::list_capture_windows().map_err(estr))
+        .await
+        .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn capture_window(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    expected: Option<capture::WindowSnapshot>,
+    format: ImageFormat,
+    quality: u8,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if window.is_visible().map_err(estr)? {
+        return Err("Hide the capture controls before capturing a window".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        logging::guard("capture_window", || {
+            let image = capture::capture_window(expected.as_ref()).map_err(estr)?;
+            let state = app.state::<AppState>();
+            save_to_gallery(&app, &state, &image, CaptureSource::Window, format, quality)
+        })
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Tray put za full-screen capture — na radnoj dretvi, bez blokiranja menija.
 pub fn dispatch_capture_fullscreen(app: &AppHandle) {
     // Tray captures run without a webview: read the same persisted settings
@@ -1493,6 +1455,71 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
                 }
             }
         });
+}
+
+/// Store a bounded local project snapshot; no filesystem paths accepted.
+#[tauri::command]
+pub async fn store_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    recovery: bool,
+    payload: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn load_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    recovery: bool,
+    previous: bool,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).load_editor_project(&source, recovery, previous);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Export editable project history using an explicit native destination picker.
+#[tauri::command]
+pub async fn export_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+    payload: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        project_file::export(&app, &window, &source, &payload)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub async fn import_editor_project(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    source: String,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["editor"])?;
+    tauri::async_runtime::spawn_blocking(move || project_file::import(&app, &window, &source))
+        .await
+        .map_err(estr)?
 }
 
 /// Spremi sliku iz editora (base64 PNG s canvasa) u galeriju.
@@ -1566,16 +1593,6 @@ pub fn copy_base64_to_clipboard(
     require_window_label(window.label(), &["overlay", "editor"])?;
     let img = decode_editor_png(&base64_png)?;
     copy_rgba_to_clipboard(&app, &img)
-}
-
-/// Clipboard imports are explicitly initiated from Home; malicious or
-/// accidental giant clipboard images are rejected before allocating a second
-/// RGBA buffer or attempting PNG encoding for the gallery.
-fn valid_clipboard_image(width: u32, height: u32, len: usize) -> bool {
-    let pixels = u64::from(width) * u64::from(height);
-    pixels > 0
-        && pixels <= 28_000_000
-        && pixels.checked_mul(4).and_then(|n| usize::try_from(n).ok()) == Some(len)
 }
 
 /// Import an image copied in the SNAPVERE browser editor (or any PNG-capable
@@ -2169,31 +2186,6 @@ pub async fn get_gallery_revision(
     .map_err(estr)?
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GalleryCursor {
-    created_at: i64,
-    id: String,
-    size_bytes: Option<i64>,
-}
-
-impl GalleryCursor {
-    fn validated(&self, order: &str) -> Result<(i64, &str), String> {
-        if self.id.is_empty() || self.id.len() > 128 {
-            return Err("Invalid gallery cursor".into());
-        }
-        let value = match order {
-            "newest" | "oldest" => self.created_at,
-            "largest" | "smallest" => self
-                .size_bytes
-                .filter(|size| *size >= 0)
-                .ok_or("Invalid gallery size cursor")?,
-            _ => return Err("Invalid gallery order".into()),
-        };
-        Ok((value, &self.id))
-    }
-}
-
 #[tauri::command]
 pub fn list_screenshots(
     window: tauri::WebviewWindow,
@@ -2391,7 +2383,7 @@ pub async fn recognize_gallery_ocr(
     region: Option<ocr::OcrRegion>,
     persist: bool,
     operation_id: String,
-) -> Result<String, String> {
+) -> Result<crate::models::OcrResult, String> {
     require_window_label(window.label(), &["home"])?;
     let ticket = batch_control::begin(&operation_id)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -2406,7 +2398,7 @@ pub async fn read_gallery_ocr(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<crate::models::OcrResult>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || ocr::read(&app, &id))
         .await
@@ -2540,6 +2532,28 @@ pub async fn duplicate_gallery_media(
     .map_err(estr)?
 }
 
+/// Combine two explicitly selected, overlapping lossless screenshots.
+#[tauri::command]
+pub async fn join_scroll_captures(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    top_id: String,
+    bottom_id: String,
+) -> Result<Screenshot, String> {
+    require_window_label(window.label(), &["home"])?;
+    if top_id.is_empty()
+        || bottom_id.is_empty()
+        || top_id.len() > 128
+        || bottom_id.len() > 128
+        || top_id == bottom_id
+    {
+        return Err("Select two distinct gallery captures".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || scroll_stitch::join(&app, &top_id, &bottom_id))
+        .await
+        .map_err(estr)?
+}
+
 /// Duplicate each selected registered file using the same durable journal as a single copy.
 #[tauri::command]
 pub async fn duplicate_gallery_batch(
@@ -2670,6 +2684,30 @@ pub async fn copy_media_image(
     })
     .await
     .map_err(|e| format!("copy task: {e}"))?
+}
+
+/// Export a selected interval of a supported registered GIF to a new file.
+#[tauri::command]
+pub async fn trim_gallery_gif(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    start_cs: u32,
+    end_cs: u32,
+    operation_id: String,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    if id.is_empty() || id.len() > 128 {
+        return Err("Invalid media id".into());
+    }
+    let ticket = batch_control::begin(&operation_id)?;
+    let guard = image_export::SaveAsGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        gif_trim::export(&app, &window, &id, start_cs, end_cs, &ticket)
+    })
+    .await
+    .map_err(estr)?
 }
 
 /// Issue a short-lived native stream capability for a registered MP4.
@@ -3019,17 +3057,6 @@ pub async fn restore_latest_quarantined_capture(
     }
 }
 
-#[tauri::command]
-pub fn add_tag(
-    window: tauri::WebviewWindow,
-    state: State<AppState>,
-    id: String,
-    tag: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    lock(&state.db).add_tag(&id, tag.trim()).map_err(estr)
-}
-
 /// Dodaj ili ukloni omiljeni medij bez mijenjanja datoteke.
 #[tauri::command]
 pub fn set_media_favorite(
@@ -3078,12 +3105,6 @@ pub async fn pro_export_batch(
 /// pa ga ovdje obično samo prikažemo. Sigurnosna mreža: ako je "home" ipak
 /// nestao (npr. stari build koji ga je uništavao na X), ponovo ga kreiramo —
 /// galerija se tako UVIJEK može otvoriti.
-#[tauri::command]
-pub fn show_home(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
-    require_window_label(window.label(), &["home", "settings"])?;
-    show_home_native(app)
-}
-
 /// Native startup, tray and capture recovery do not originate from a WebView.
 pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("home") {
@@ -3292,16 +3313,14 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    let installer =
+    let admission =
         crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if installer {
+        if admission.is_installer() {
             #[cfg(windows)]
             return crate::update_download::begin_installer(
                 &app.path().app_data_dir().map_err(estr)?,
-                &version,
-                size,
-                &sha256,
+                admission,
             )
             .map(Some);
             #[cfg(not(windows))]
@@ -3321,7 +3340,7 @@ pub async fn begin_update_download(
             return Ok(None);
         };
         let path = selected.into_path().map_err(estr)?;
-        crate::update_download::begin(&path, &name, size, &sha256).map(Some)
+        crate::update_download::begin(&path, admission).map(Some)
     })
     .await
     .map_err(estr)?
@@ -3526,30 +3545,6 @@ mod export_safety_tests {
 }
 
 #[cfg(test)]
-mod frozen_capture_transport_tests {
-    use super::frame_to_rgba_packet;
-    use image::{Rgba, RgbaImage};
-
-    #[test]
-    fn rgba_packet_keeps_dimensions_and_pixel_colors() {
-        let mut image = RgbaImage::new(2, 1);
-        image.put_pixel(0, 0, Rgba([9, 191, 217, 255]));
-        image.put_pixel(1, 0, Rgba([232, 42, 87, 255]));
-        let packet = frame_to_rgba_packet(&image);
-        assert_eq!(&packet[..4], &2u32.to_le_bytes());
-        assert_eq!(&packet[4..8], &1u32.to_le_bytes());
-        assert_eq!(&packet[8..], &[9, 191, 217, 255, 232, 42, 87, 255]);
-        assert_eq!(packet.len(), 8 + 2 * 4);
-    }
-
-    #[test]
-    fn rgba_packet_empty_image_has_only_header() {
-        let packet = frame_to_rgba_packet(&RgbaImage::new(0, 0));
-        assert_eq!(packet, vec![0u8; 8]);
-    }
-}
-
-#[cfg(test)]
 mod ipc_origin_tests {
     use super::require_window_label;
 
@@ -3587,25 +3582,5 @@ mod rec_hud_geometry_tests {
         assert_eq!(rec_hud_height(false), REC_HUD_H);
         assert_eq!(rec_hud_height(true), REC_HUD_POPUP_H);
         assert!(rec_hud_height(true) >= rec_hud_height(false) + 128);
-    }
-}
-
-#[cfg(test)]
-mod browser_clipboard_import_tests {
-    use super::valid_clipboard_image;
-
-    #[test]
-    fn permits_normal_screenshots_and_bounded_browser_pages() {
-        assert!(valid_clipboard_image(1920, 1080, 1920 * 1080 * 4));
-        assert!(valid_clipboard_image(3000, 9000, 3000 * 9000 * 4));
-    }
-
-    #[test]
-    fn rejects_empty_corrupted_and_potentially_exhaustive_rgba() {
-        assert!(!valid_clipboard_image(0, 600, 0));
-        assert!(!valid_clipboard_image(100, 100, 4));
-        assert!(!valid_clipboard_image(100, 100, 100 * 100 * 3));
-        assert!(!valid_clipboard_image(5000, 10000, 5000 * 10000 * 4));
-        assert!(!valid_clipboard_image(u32::MAX, u32::MAX, usize::MAX));
     }
 }

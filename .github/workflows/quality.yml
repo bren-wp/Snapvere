@@ -86,7 +86,13 @@ jobs:
           python tools/test_semantic_clone_audit.py
           python tools/audit_semantic_clones.py --out audit-evidence/structural-clones.json
       - name: Record exact tracked repository audit inventory
-        run: python tools/audit_repository_inventory.py --out audit-evidence/repository-inventory.json
+        run: |
+          python tools/test_repository_inventory.py
+          python tools/audit_repository_inventory.py --out audit-evidence/repository-inventory.json
+      - name: Record gallery formatter microbenchmark and output parity
+        run: node --experimental-strip-types tools/benchmark_media_formatting.mjs > audit-evidence/media-formatting-benchmark.json
+      - name: Record gallery date formatter benchmark and output parity
+        run: node --experimental-strip-types tools/benchmark_media_dates.mjs > audit-evidence/media-date-benchmark.json
       - name: Preserve clone-review evidence
         uses: actions/upload-artifact@v4
         with:
@@ -98,6 +104,27 @@ jobs:
       - name: Enforce production-only TypeScript module reachability
         working-directory: apps/desktop
         run: node ../../tools/check_dead_code.mjs
+      - name: Audit production exported symbols and IPC wrapper consumers
+        run: |
+          node --test tools/test_frontend_symbols.mjs
+          node tools/audit_frontend_symbols.mjs > audit-evidence/frontend-symbols.json
+      - name: Preserve exported-symbol candidate evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-frontend-symbol-review
+          path: audit-evidence/frontend-symbols.json
+          if-no-files-found: error
+      - name: Require statically consumed IPC wrappers
+        run: |
+          python - <<'PY'
+          import json
+          with open("audit-evidence/frontend-symbols.json", encoding="utf-8") as source:
+              report = json.load(source)
+          assert not report["ipcWithoutDirectStaticUse"], report["ipcWithoutDirectStaticUse"]
+          assert not report["ipcReferenceEscapes"], report["ipcReferenceEscapes"]
+          assert not report["dynamicModuleReferences"], report["dynamicModuleReferences"]
+          print("No unused or unclassified static IPC wrappers")
+          PY
       - name: Verify all static UI translations and update messages in 12 locales
         run: node tools/check_translation_coverage.mjs
       - name: Verify locked Prettier CLI
@@ -256,6 +283,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+      - name: Verify Rust format without changing source
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
       - name: Install locked dependencies without lifecycle hooks
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -279,15 +309,16 @@ jobs:
           }
       - name: Enforce desktop-only distribution scope
         run: python tools/check_desktop_only.py
-      - name: Verify Rust format without changing source
-        working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
       - name: Run Rust tests with locked dependencies
         working-directory: apps/desktop/src-tauri
+        shell: pwsh
         run: |
           cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --example delta_stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --example gallery_snapshot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify native Rust delta staging against Python release codec
         run: python tools/test_native_delta.py
       - name: Enforce Clippy correctness and dead-code checks
@@ -434,6 +465,7 @@ jobs:
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
             sway dbus-daemon gnome-keyring libsecret-1-0 libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
+            python3-pil fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
       - name: Verify required GBM development linker library
         run: |
@@ -450,15 +482,15 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+      - name: Verify Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
       - name: Install locked JS dependencies without postinstall scripts
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Typecheck shared Windows / Linux React frontend
         working-directory: apps/desktop
         run: npm run lint && npm run test:unit
-      - name: Verify Rust formatting
-        working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
       - name: Linux Rust unit and integration tests (no display required)
         working-directory: apps/desktop/src-tauri
         run: |
@@ -466,7 +498,7 @@ jobs:
           cargo test --locked --example delta_stage
           cargo test --locked --example gallery_snapshot
       - name: Exercise actual offline OCR C ABI and cancellation
-        run: python tools/native/test_ocr.py
+        run: /usr/bin/python3 tools/native/test_ocr.py
       - name: Exercise actual Linux Secret Service in an isolated session
         working-directory: apps/desktop/src-tauri
         shell: bash
@@ -514,6 +546,11 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$SNAPVERE_TEST_MP4_PATH")" = "64,48"
           ffmpeg -v error -xerror -i "$SNAPVERE_TEST_MP4_PATH" -f null -
           python ../../../tools/native/verify_recording_frames.py "$SNAPVERE_TEST_MP4_PATH"
+          python ../../../tools/native/verify_media_recording.py "$SNAPVERE_TEST_MP4_PATH" --width 64 --height 48 --min-seconds 1 --timeout 60
+          export SNAPVERE_LARGE_MP4_PATH="$RUNNER_TEMP/snapvere-large-range.mp4"
+          python ../../../tools/native/create_large_mp4_fixture.py "$SNAPVERE_LARGE_MP4_PATH"
+          cargo test --locked --features linux-native-media native_large_mp4_ranges_preserve_real_container_bytes -- --ignored --nocapture
+          rm -- "$SNAPVERE_LARGE_MP4_PATH"
           export SNAPVERE_HIGH_RATE_PROBE_DIR="$(mktemp -d "$RUNNER_TEMP/snapvere-high-rate.XXXXXX")"
           cargo test --locked --features linux-native-media native_high_rate_encoder_probe -- --ignored --nocapture
           python ../../../tools/native/verify_high_rate_probe.py "$SNAPVERE_HIGH_RATE_PROBE_DIR"

@@ -80,6 +80,7 @@ jobs:
           python tools/test_official_package.py web-packages/snapvere.com-English.zip "$RUNNER_TEMP/snapvere-release.json"
           unzip -t web-packages/snpv.re-English.zip
           unzip -t web-packages/update.snapvere.com-English.zip
+          python tools/test_official_archive_channels.py
           python tools/test_web_packages.py web-packages
       - uses: actions/upload-artifact@v4
         with:

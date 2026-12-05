@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 //! Optional offline OCR on registered local stills. No external process or network.
 use super::*;
+use crate::models::OcrResult;
 
 pub(super) fn available() -> bool {
     #[cfg(target_os = "linux")]
@@ -24,6 +25,7 @@ extern "C" {
         context: *mut std::ffi::c_void,
         out: *mut std::ffi::c_char,
         capacity: usize,
+        confidence: *mut i32,
     ) -> i32;
 }
 
@@ -116,7 +118,7 @@ pub(super) fn recognize(
     region: Option<OcrRegion>,
     persist: bool,
     ticket: &batch_control::Ticket,
-) -> Result<String, String> {
+) -> Result<OcrResult, String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (
@@ -142,11 +144,21 @@ pub(super) fn recognize(
             return Err("Only full-image text can be indexed".into());
         }
         let (bytes, digest) = source(app, id)?;
-        let header = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        let mut header = image::ImageReader::new(std::io::Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(estr)?;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        limits.max_image_width = Some(32768);
+        limits.max_image_height = Some(32768);
+        header.limits(limits);
         let (width, height) = header.into_dimensions().map_err(estr)?;
-        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 12_000_000 {
+        if width == 0
+            || height == 0
+            || width > 32768
+            || height > 32768
+            || u64::from(width) * u64::from(height) > 12_000_000
+        {
             return Err("OCR supports images up to 12 million pixels".into());
         }
         let area = valid_region(region, width, height)?;
@@ -155,6 +167,9 @@ pub(super) fn recognize(
         }
         let image = gallery_helpers::decode_image_bytes(&bytes, bytes.len() as u64)?;
         drop(bytes);
+        if image.dimensions() != (width, height) {
+            return Err("Decoded OCR dimensions differ from header".into());
+        }
         let mut gray = Vec::with_capacity((area.width * area.height) as usize);
         for y in area.y..area.y + area.height {
             if ticket.stopped() {
@@ -169,6 +184,7 @@ pub(super) fn recognize(
         drop(image);
         let language_c = std::ffi::CString::new(language).map_err(estr)?;
         let mut output = vec![0_u8; 256 * 1024];
+        let mut confidence = -1;
         let status = unsafe {
             snapvere_ocr(
                 gray.as_ptr(),
@@ -179,6 +195,7 @@ pub(super) fn recognize(
                 (ticket as *const batch_control::Ticket).cast_mut().cast(),
                 output.as_mut_ptr().cast(),
                 output.len(),
+                &mut confidence,
             )
         };
         if ticket.stopped() || status == 3 {
@@ -195,6 +212,15 @@ pub(super) fn recognize(
             .ok_or("Invalid OCR result")?;
         output.truncate(end);
         let text = String::from_utf8(output).map_err(estr)?;
+        let mean_confidence = match (text.trim().is_empty(), confidence) {
+            (true, -1) => None,
+            (false, 0..=100) => Some(confidence as u8),
+            _ => return Err("Invalid OCR confidence".into()),
+        };
+        let result = OcrResult {
+            text,
+            mean_confidence,
+        };
         if persist {
             // Re-read current bytes before publishing the local derived index.
             let (_, current) = source(app, id)?;
@@ -208,14 +234,14 @@ pub(super) fn recognize(
             }
             let state = app.state::<AppState>();
             lock(&state.db)
-                .store_ocr(id, &digest, language, &text)
+                .store_ocr(id, &digest, language, &result)
                 .map_err(estr)?;
         }
-        Ok(text)
+        Ok(result)
     }
 }
 
-pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
+pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<OcrResult>, String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (app, id);

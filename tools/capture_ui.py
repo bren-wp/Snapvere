@@ -79,6 +79,24 @@ TAURI_PREVIEW = r"""
       callback({ event: "snapvere:capture", id: 1, payload });
     },
     async invoke(command, args) {
+      // Preview-only sidecar fixture; native file tests prove publication.
+      if (command === "export_editor_project") {
+        window.__SNAPVERE_TEST_PORTABLE_PROJECT = args.payload;
+        return true;
+      }
+      if (command === "import_editor_project") {
+        return window.__SNAPVERE_TEST_PORTABLE_PROJECT ?? null;
+      }
+      // Preview-only IPC contract fixture; native SQLite tests prove persistence.
+      if (command === "store_editor_project" || command === "load_editor_project") {
+        if (!/^[a-f0-9]{64}$/.test(args.source)) throw new Error("Invalid project fixture");
+        const key = "snapvere-preview-native-project." + args.source + "." + args.recovery;
+        if (command === "load_editor_project") return localStorage.getItem(key + (args.previous ? ".previous" : ""));
+        const prior = localStorage.getItem(key);
+        if (prior !== null && prior !== args.payload) localStorage.setItem(key + ".previous", prior);
+        localStorage.setItem(key, args.payload);
+        return null;
+      }
       if (command === "plugin:event|listen") {
         eventCallbacks.set(args.event, args.handler);
         return 1;
@@ -263,6 +281,17 @@ TAURI_PREVIEW = r"""
           thumbPath: null, format: "png", width: args.allMonitorIds ? 3200 : 1920,
           height: 1080, sizeBytes: 12345, source: "fullscreen", createdAt: 1747300800000, isUploaded: false, tags: []};
       }
+      if (command === "capture_desktop_region" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
+        const region = args.region;
+        if (JSON.stringify(args.expectedMonitors?.map(m => m.id)) !== "[11,22]" ||
+            region.x !== -100 || region.y !== 20 || region.width !== 300 || region.height !== 150) {
+          throw new Error("Unapproved desktop region fixture");
+        }
+        window.__SNAPVERE_TEST_DESKTOP_REGION = args;
+        return {id: "region-fixture", name: "Desktop region", filePath: "/preview/region.png",
+          thumbPath: null, format: "png", width: region.width, height: region.height,
+          sizeBytes: 12345, source: "region", createdAt: 1747300800000, isUploaded: false, tags: []};
+      }
       if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
       if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
         ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : ["PrintScreen", "Ctrl+Shift+R"];
@@ -371,6 +400,50 @@ with sync_playwright() as p:
          "scale": 1, "isPrimary": False},
         selected[0]["expectedMonitors"][0]
     ]
+    # Explicit delayed/burst modes exercise the same native command contract.
+    mode = displays.get_by_label("Full-screen capture mode", exact=True)
+    mode.select_option("delayed")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 3")
+    displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
+    mode.select_option("burst")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.get_by_text("Three screenshots saved.", exact=True).wait_for()
+    series = displays.evaluate("window.__SNAPVERE_TEST_FULLSCREEN")
+    assert len(series) == 6
+    assert all(shot["monitorId"] == 22 and shot["allMonitorIds"] is None
+               and shot["expectedMonitors"] == selected[0]["expectedMonitors"]
+               for shot in series[2:])
+    mode.select_option("single")
+    display_button.click()
+    chooser.get_by_role("button", name="Cross-monitor region", exact=True).click()
+    region_picker = chooser.get_by_role("group", name="Cross-monitor region", exact=True)
+    # Drag across the real monitor map before refining the numeric selection.
+    region_map = region_picker.get_by_role("img", name="Cross-monitor region", exact=True)
+    region_map.scroll_into_view_if_needed()
+    endpoints = region_map.evaluate("""svg => {
+        const transform = svg.getScreenCTM();
+        return [[980, 100], [1580, 400]].map(([x,y]) => {
+            const p = new DOMPoint(x,y).matrixTransform(transform);
+            return {x:p.x,y:p.y};
+        });
+    }""")
+    displays.mouse.move(endpoints[0]["x"], endpoints[0]["y"])
+    displays.mouse.down()
+    displays.mouse.move(endpoints[1]["x"], endpoints[1]["y"], steps=8)
+    displays.mouse.up()
+    assert abs(int(region_picker.get_by_label("X (px)", exact=True).input_value()) + 300) <= 1
+    assert abs(int(region_picker.get_by_label("W (px)", exact=True).input_value()) - 600) <= 2
+    assert region_picker.get_by_role("button", name="Capture selected area", exact=True).is_enabled()
+    for label, value in (("X (px)", "-100"), ("Y (px)", "20"), ("W (px)", "300"), ("H (px)", "150")):
+        region_picker.get_by_label(label, exact=True).fill(value)
+    region_picker.get_by_role("button", name="Capture selected area", exact=True).click()
+    displays.get_by_text("Region screenshot saved.", exact=True).wait_for()
+    selection = displays.evaluate("window.__SNAPVERE_TEST_DESKTOP_REGION")
+    assert selection["expectedMonitors"] == combined["expectedMonitors"]
+    assert selection["region"] == {"x": -100, "y": 20, "width": 300, "height": 150}
     displays.close()
     # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
     # No account network calls may occur merely by opening or switching surfaces.
@@ -849,9 +922,10 @@ with sync_playwright() as p:
         " && !document.body.textContent.includes('could not be loaded')", timeout=20000
     )
     tools = editor.get_by_role("group", name="Annotation tools")
-    assert tools.get_by_role("button").count() == 11
-    for name in ("Select", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
-                 "Pen", "Marker", "Pixelation (not secure redaction)", "Opaque redaction", "Text"):
+    assert tools.get_by_role("button").count() == 13
+    for name in ("Select", "Eyedropper", "Arrow", "Rectangle", "Ellipse", "Numbered step", "Line",
+                 "Pen", "Marker", "Pixelation (not secure redaction)", "Blur (not secure redaction)",
+                 "Opaque redaction", "Text"):
         assert tools.get_by_role("button", name=name, exact=True).is_visible()
     assert editor.get_by_role("complementary", name="Layers").is_visible()
     assert editor.get_by_role("group", name="Annotation colors").get_by_role("button").count() == 7
@@ -865,6 +939,16 @@ with sync_playwright() as p:
     canvas = editor.locator("canvas")
     box = canvas.bounding_box()
     assert box is not None
+    # Real photographic blur must alter actual pixels and undo exactly.
+    before_blur = canvas.evaluate("(c) => c.toDataURL('image/png')")
+    tools.get_by_role("button", name="Blur (not secure redaction)", exact=True).click()
+    editor.mouse.move(box["x"] + box["width"] * .10, box["y"] + box["height"] * .10)
+    editor.mouse.down()
+    editor.mouse.move(box["x"] + box["width"] * .65, box["y"] + box["height"] * .65, steps=3)
+    editor.mouse.up()
+    editor.wait_for_function("(before) => document.querySelector('canvas').toDataURL('image/png') !== before", arg=before_blur)
+    editor.keyboard.press("Control+z")
+    editor.wait_for_function("(before) => document.querySelector('canvas').toDataURL('image/png') === before", arg=before_blur)
     tools.get_by_role("button", name="Opaque redaction").click()
     editor.mouse.move(box["x"] + box["width"] * .20, box["y"] + box["height"] * .20)
     editor.mouse.down()
@@ -875,18 +959,76 @@ with sync_playwright() as p:
       return Array.from(c.getContext('2d').getImageData(Math.floor(c.width*.3), Math.floor(c.height*.3), 1, 1).data);
     }"""
     editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
+    tools.get_by_role("button", name="Eyedropper", exact=True).click()
+    editor.mouse.click(box["x"] + box["width"] * .30, box["y"] + box["height"] * .30)
+    assert editor.get_by_label("Color", exact=True).input_value() == "#000000"
     editor.get_by_role("button", name="Save project").click()
     editor.get_by_text("Project saved", exact=True).wait_for()
+    editor.get_by_label("Autosave recovery draft (local)", exact=True).check()
+    editor.get_by_text("Recovery draft saved", exact=True).wait_for()
     editor.reload(wait_until="networkidle")
     editor.get_by_role("button", name="Open project").wait_for()
     editor.wait_for_function("() => !Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Open project')?.disabled && document.querySelector('canvas')?.width >= 900")
     editor.get_by_role("button", name="Open project").click()
     editor.get_by_text("Project opened", exact=True).wait_for()
+    assert editor.get_by_label("Color", exact=True).input_value() == "#000000"
+    editor.get_by_role("button", name="Recover draft", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
     assert editor.evaluate(pixel) == [0, 0, 0, 255], "Reopened project lost opaque redaction"
     editor.keyboard.press("Control+z")
     editor.keyboard.press("Control+y")
     editor.wait_for_function(pixel.replace("return Array.from", "return JSON.stringify(Array.from").replace(".data);", ".data)) === '[0,0,0,255]';"))
-    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.')).forEach(k => localStorage.removeItem(k))")
+    # Transform the actual flattened canvas, including opaque redaction.
+    panel = editor.locator("details").filter(has_text="Output transformations")
+    panel.locator("summary").click()
+    dims = editor.locator("canvas").evaluate("(c) => ({w:c.width,h:c.height})")
+    panel.get_by_role("spinbutton", name="X (px)", exact=True).fill(str(int(dims["w"]*.25)))
+    panel.get_by_role("spinbutton", name="Y (px)", exact=True).fill(str(int(dims["h"]*.25)))
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).first.fill("20")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).first.fill("10")
+    panel.get_by_label("Rotation", exact=True).select_option("90")
+    panel.get_by_label("Flip horizontally", exact=True).check()
+    panel.get_by_role("spinbutton", name="W (px)", exact=True).last.fill("40")
+    panel.get_by_role("spinbutton", name="H (px)", exact=True).last.fill("80")
+    panel.get_by_role("button", name="Preview output", exact=True).click()
+    rendered = panel.get_by_role("img", name="Preview output", exact=True)
+    rendered.wait_for()
+    rendered.evaluate("(img) => img.decode()")
+    result = rendered.evaluate("""img => {
+      const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+      const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+      const data=ctx.getImageData(0,0,c.width,c.height).data;
+      return {width:c.width,height:c.height,opaqueBlack:data.every((v,i)=>v===(i%4===3?255:0))};
+    }""")
+    assert result == {"width":40,"height":80,"opaqueBlack":True}, result
+    assert editor.evaluate(pixel) == [0,0,0,255]
+    editor.get_by_role("button", name="Save project").click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    panel.get_by_role("button", name="Reset output", exact=True).click()
+    rendered.wait_for(state="detached")
+    editor.get_by_role("button", name="Open project").click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
+    assert panel.get_by_role("spinbutton", name="W (px)", exact=True).last.input_value() == "40"
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    editor.get_by_title("Redo (Ctrl+Y)", exact=True).click()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "90"
+    editor.get_by_role("button", name="Recover previous saved project", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "0"
+    portable = editor.locator("details").filter(has_text="Export editable project / Import editable project")
+    portable.locator("summary").click()
+    panel.get_by_label("Rotation", exact=True).select_option("270")
+    portable.get_by_role("button", name="Export editable project", exact=True).click()
+    editor.get_by_text("Project saved", exact=True).wait_for()
+    sidecar = editor.evaluate("JSON.parse(window.__SNAPVERE_TEST_PORTABLE_PROJECT)")
+    assert sidecar["version"] == 2 and sidecar["present"]["transform"]["rotation"] == 270
+    panel.get_by_label("Rotation", exact=True).select_option("0")
+    portable.get_by_role("button", name="Import editable project", exact=True).click()
+    editor.get_by_text("Project opened", exact=True).wait_for()
+    assert panel.get_by_label("Rotation", exact=True).input_value() == "270"
+    editor.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('snapvere.image-project.v1.') || k.startsWith('snapvere.image-recovery.v1.') || k.startsWith('snapvere-preview-native-project.') || k.startsWith('snapvere.image-project.v2.') || k.startsWith('snapvere.image-recovery.v2.') || k === 'snapvere.editor-preferences.v1').forEach(k => localStorage.removeItem(k))")
     # The same real React screens must also be exercised with light-mode tokens.
     # These are synthetic browser previews, not Windows/WebView2 acceptance.
     light = browser.new_context(viewport={"width": 1120, "height": 740},

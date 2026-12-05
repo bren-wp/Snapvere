@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
+import type { DesktopRegion } from "./desktopRegion";
 import type { ProExportPreset } from "./proSelection";
 import type { SavedCollection } from "./proSavedWorkspaces";
 import type { GalleryFilter } from "./galleryPaging";
@@ -22,6 +23,12 @@ import type {
   LogicalRecordingSelection,
   Screenshot,
 } from "./types";
+
+export type OcrResult = { text: string; meanConfidence: number | null };
+
+export type WindowSnapshot = {
+  id: number; pid: number; title: string; x: number; y: number; width: number; height: number;
+};
 
 export type ManualCollection = { id: string; name: string; count: number };
 
@@ -94,6 +101,13 @@ export const ipc = {
   captureFullscreen: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], monitorId?: number, allMonitorIds?: number[]) =>
     invoke<Screenshot>("capture_fullscreen", { format, quality, monitorId, allMonitorIds, expectedMonitors }),
 
+  captureDesktopRegion: (format: ImageFormat, quality: number, expectedMonitors: MonitorInfo[], region: DesktopRegion) =>
+    invoke<Screenshot>("capture_desktop_region", { format, quality, expectedMonitors, region }),
+
+  listCaptureWindows: () => invoke<WindowSnapshot[]>("list_capture_windows"),
+  captureWindow: (format: ImageFormat, quality: number, expected: WindowSnapshot | null) =>
+    invoke<Screenshot>("capture_window", { format, quality, expected }),
+
   // ── snimanje ekrana ──
   startRecording: (
     token: number,
@@ -130,6 +144,14 @@ export const ipc = {
     invoke<number>("set_blur_regions", { sessionId, rects, viewportWidth, viewportHeight }),
 
   // ── editor ──
+  storeEditorProject: (source: string, recovery: boolean, payload: string) =>
+    invoke<void>("store_editor_project", { source, recovery, payload }),
+  loadEditorProject: (source: string, recovery: boolean, previous: boolean) =>
+    invoke<string | null>("load_editor_project", { source, recovery, previous }),
+  exportEditorProject: (source: string, payload: string) =>
+    invoke<boolean>("export_editor_project", { source, payload }),
+  importEditorProject: (source: string) =>
+    invoke<string | null>("import_editor_project", { source }),
   saveEditedImage: (base64Png: string, format: ImageFormat, quality: number) =>
     invoke<Screenshot>("save_edited_image", { base64Png, format, quality }),
   /** Rust opens the OS Save As picker. True = exported; false = user cancelled. */
@@ -159,8 +181,8 @@ export const ipc = {
   ocrModels: () => invoke<string[]>("ocr_models"),
   exportOcrText: (text: string) => invoke<boolean>("export_ocr_text", { text }),
   recognizeGalleryOcr: (id: string, language: string, region: PixelRect | null, persist: boolean, operationId: string) =>
-    invoke<string>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
-  readGalleryOcr: (id: string) => invoke<string | null>("read_gallery_ocr", { id }),
+    invoke<OcrResult>("recognize_gallery_ocr", { id, language, region, persist, operationId }),
+  readGalleryOcr: (id: string) => invoke<OcrResult | null>("read_gallery_ocr", { id }),
   clearGalleryOcr: (id: string) => invoke<void>("clear_gallery_ocr", { id }),
   copyOcrText: (text: string) => invoke<void>("copy_ocr_text", { text }),
   indexMediaLibrary: (cursor?: import("./types").MediaIndexCursor) => invoke<import("./types").MediaIndexPage>("index_media_library", { cursor }),
@@ -168,6 +190,7 @@ export const ipc = {
   findSimilarMedia: (id: string, cursor?: import("./types").DuplicateScanCursor) => invoke<import("./types").DuplicateReport>("find_similar_media", { id, cursor }),
   dragGalleryMedia: (ids: string[]) => invoke<void>("drag_gallery_media", { ids }),
   duplicateGalleryMedia: (id: string) => invoke<Screenshot>("duplicate_gallery_media", { id }),
+  joinScrollCaptures: (topId: string, bottomId: string) => invoke<Screenshot>("join_scroll_captures", { topId, bottomId }),
   duplicateGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("duplicate_gallery_batch", { ids, operationId }),
   moveGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("move_gallery_batch", { ids, operationId }),
   deleteGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("delete_gallery_batch", { ids, operationId }),
@@ -182,7 +205,6 @@ export const ipc = {
   exportMoveRecovery: (token: string) => invoke<boolean>("export_move_recovery", { token }),
   restoreLatestQuarantinedCapture: () =>
     invoke<boolean>("restore_latest_quarantined_capture"),
-  addTag: (id: string, tag: string) => invoke<void>("add_tag", { id, tag }),
   setMediaFavorite: (id: string, favorite: boolean) => invoke<void>("set_media_favorite", { id, favorite }),
   changeBatchMediaTag: (ids: string[], tag: string, add: boolean) => invoke<void>("change_batch_media_tag", { ids, tag, add }),
 
@@ -207,6 +229,8 @@ export const ipc = {
   revealMedia: (id: string) => invoke<void>("reveal_media", { id }),
   copyMediaImage: (id: string) => invoke<void>("copy_media_image", { id }),
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
+  trimGalleryGif: (id: string, startCs: number, endCs: number, operationId: string) =>
+    invoke<boolean>("trim_gallery_gif", { id, startCs, endCs, operationId }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
@@ -224,7 +248,6 @@ export const ipc = {
     invoke<BatchExportReport>("pro_export_batch", { ids, preset }),
 
   // ── sustav ──
-  showHome: () => invoke<void>("show_home"),
   updateHotkey: (accelerator: string) =>
     invoke<void>("update_hotkey", { accelerator }),
   updateRecordHotkey: (accelerator: string) =>

@@ -26,7 +26,11 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { ipc } from "../lib/ipc";
+import { ipc, type WindowSnapshot } from "../lib/ipc";
+import { windowCaptureCopy } from "../lib/windowCaptureCopy";
+import { scrollStitchCopy } from "../lib/scrollStitchCopy";
+import { desktopBounds, desktopRegionCopy, parseDesktopRegion, regionDraft, type DesktopRegion, type RegionDraft } from "../lib/desktopRegion";
+import DesktopRegionMap from "../components/home/DesktopRegionMap";
 import { useLanguage } from "../lib/LanguageProvider";
 import {
   createGallerySelectionStore,
@@ -53,6 +57,7 @@ import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { allDisplaysCopy } from "../lib/allDisplaysCopy";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -85,6 +90,7 @@ export default function Home() {
   const clipboardText = clipboardImportCopy(language);
   const galleryText = galleryStatusCopy(language);
   const proText = proGalleryCopy(language);
+  const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
@@ -145,6 +151,14 @@ export default function Home() {
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureBusy, setCaptureBusy] = useState(false);
   const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
+  const [captureSchedule, setCaptureSchedule] = useState<CaptureSchedule>("single");
+  const scheduleText = captureScheduleCopy(language);
+  const windowText = windowCaptureCopy(language);
+  const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
+  const [desktopDraft, setDesktopDraft] = useState<RegionDraft | null>(null);
+  const desktopText = desktopRegionCopy(language);
+  const desktopSelection = desktopDraft ? parseDesktopRegion(desktopDraft, captureMonitors) : null;
+  const availableDesktop = desktopBounds(captureMonitors);
   const [linuxQuarantine, setLinuxQuarantine] = useState(false);
   const [nativeMp4Preview, setNativeMp4Preview] = useState(false);
   const importText = localImportCopy(language, nativeMp4Preview);
@@ -475,6 +489,24 @@ export default function Home() {
       setProExportBusy(false);
     }
   };
+  const joinScrollSelection = async () => {
+    if (!STUDIO_ENABLED || proExportLock.current || proSelected.size !== 2) return;
+    const [topId, bottomId] = [...proSelected];
+    proExportLock.current = true;
+    setProExportBusy(true);
+    try {
+      noteSaved(await ipc.joinScrollCaptures(topId, bottomId));
+      setProSelected(new Set());
+      await load();
+      setToast(scrollText.saved);
+    } catch (error) {
+      console.error("Scroll capture join failed", error);
+      setToast(scrollText.failed);
+    } finally {
+      proExportLock.current = false;
+      setProExportBusy(false);
+    }
+  };
   const cancelFileBatch = async () => {
     const operationId = activeFileBatch.current;
     return operationId ? ipc.cancelGalleryBatch(operationId) : false;
@@ -563,7 +595,11 @@ export default function Home() {
     setCaptureBusy(true);
     const win = getCurrentWindow();
     let hidden = false;
+    let saved = 0;
+    const mode = captureSchedule;
     try {
+      setCaptureWindows([]);
+      setDesktopDraft(null);
       if (monitorId === undefined && allMonitorIds === undefined) {
         const monitors = await ipc.listMonitors();
         if (!Array.isArray(monitors) || monitors.length === 0) throw new Error("No displays available");
@@ -575,6 +611,7 @@ export default function Home() {
         expectedMonitors = monitors;
       }
       if (!expectedMonitors?.length) throw new Error("Display selection is missing");
+      const snapshot = expectedMonitors;
       setCaptureMonitors([]);
       // Hide our own gallery before the OS takes its framebuffer snapshot.
       // A short compositor delay prevents the disappearing WebView from being
@@ -583,12 +620,101 @@ export default function Home() {
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
       const { format, quality } = await readCapturePreferences();
-      noteSaved(await ipc.captureFullscreen(format, quality, expectedMonitors, monitorId, allMonitorIds));
+      await runCaptureSchedule(mode,
+        () => ipc.captureFullscreen(format, quality, snapshot, monitorId, allMonitorIds),
+        shot => { saved++; noteSaved(shot); });
       await load();
-      setToast(t("Full-screen screenshot saved."));
+      setToast(mode === "burst" ? scheduleText.saved : t("Full-screen screenshot saved."));
     } catch (e) {
       console.error("Local full-screen capture error", e);
+      if (saved > 0) {
+        await load().catch(console.error);
+        setToast(scheduleText.interrupted);
+      } else {
+        setToast(t("Screen capture failed. Open Diagnostics for details."));
+      }
+    } finally {
+      if (hidden) {
+        await win.show().catch(console.error);
+        await win.setFocus().catch(console.error);
+      }
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+  const captureDesktopArea = async (region: DesktopRegion) => {
+    if (captureLock.current || !desktopSelection) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    const win = getCurrentWindow();
+    const snapshot = captureMonitors;
+    let hidden = false;
+    try {
+      setDesktopDraft(null);
+      setCaptureMonitors([]);
+      const { format, quality } = await readCapturePreferences();
+      await win.hide();
+      hidden = true;
+      await new Promise<void>(resolve => setTimeout(resolve, 180));
+      noteSaved(await ipc.captureDesktopRegion(format, quality, snapshot, region));
+      await load();
+      setToast(desktopText.saved);
+    } catch (error) {
+      console.error("Cross-monitor capture failed", error);
       setToast(t("Screen capture failed. Open Diagnostics for details."));
+    } finally {
+      if (hidden) {
+        await win.show().catch(console.error);
+        await win.setFocus().catch(console.error);
+      }
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+  const chooseCaptureWindow = async () => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    try {
+      setCaptureMonitors([]);
+      setDesktopDraft(null);
+      const windows = await ipc.listCaptureWindows();
+      setCaptureWindows(windows);
+      if (!windows.length) setToast(windowText.empty);
+    } catch (error) {
+      console.error("Window selection failed", error);
+      setCaptureWindows([]);
+      setToast(windowText.failed);
+    } finally {
+      captureLock.current = false;
+      setCaptureBusy(false);
+    }
+  };
+  const captureSelectedWindow = async (expected: WindowSnapshot | null) => {
+    if (captureLock.current) return;
+    captureLock.current = true;
+    setCaptureBusy(true);
+    const win = getCurrentWindow();
+    let hidden = false;
+    try {
+      setCaptureWindows([]);
+      setCaptureMonitors([]);
+      setDesktopDraft(null);
+      // Check availability before hiding the UI for active-window capture.
+      if (expected === null && !(await ipc.listCaptureWindows()).length) {
+        setToast(windowText.empty);
+        return;
+      }
+      const { format, quality } = await readCapturePreferences();
+      await win.hide();
+      hidden = true;
+      await new Promise<void>(resolve => setTimeout(resolve, expected ? 180 : 3000));
+      noteSaved(await ipc.captureWindow(format, quality, expected));
+      await load();
+      setToast(windowText.saved);
+    } catch (error) {
+      console.error("Native window capture failed", error);
+      setToast(windowText.failed);
     } finally {
       if (hidden) {
         await win.show().catch(console.error);
@@ -848,12 +974,47 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label htmlFor="fullscreen-capture-mode" className="text-xs text-muted">{scheduleText.label}</label>
+          <select id="fullscreen-capture-mode" value={captureSchedule} disabled={captureBusy || captureMonitors.length > 0}
+            onChange={event => {
+              if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value);
+            }}
+            className="snapvere-btn-secondary rounded-lg px-3 py-1.5 text-sm disabled:opacity-50">
+            <option value="single">{scheduleText.single}</option>
+            <option value="delayed">{scheduleText.delayed}</option>
+            <option value="burst">{scheduleText.burst}</option>
+          </select>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" disabled={captureBusy} onClick={() => void chooseCaptureWindow()}
+            className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.selected}</button>
+          <button type="button" disabled={captureBusy} onClick={() => void captureSelectedWindow(null)}
+            className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.active}</button>
+        </div>
+        {captureWindows.length > 0 && (
+          <div role="group" aria-label={windowText.selected} className="mt-2 flex max-h-48 flex-col gap-1 overflow-auto rounded-xl border border-border p-2">
+            {captureWindows.map(candidate => (
+              <button key={candidate.id} type="button" disabled={captureBusy}
+                onClick={() => void captureSelectedWindow(candidate)}
+                className="snapvere-btn-secondary truncate rounded-lg px-3 py-2 text-left text-sm">
+                {candidate.title} · {candidate.width}×{candidate.height}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCaptureWindows([])} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">{t("Cancel")}</button>
+          </div>
+        )}
         {captureMonitors.length > 0 && (
           <div role="group" aria-label={t("Full screen")} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border p-2">
             {captureMonitors.length <= 16 && <button type="button" disabled={captureBusy}
               onClick={() => void captureFull(undefined, captureMonitors.map(monitor => monitor.id), captureMonitors)}
               className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
               {allDisplaysCopy[language]}
+            </button>}
+            {availableDesktop && <button type="button" disabled={captureBusy}
+              onClick={() => setDesktopDraft(regionDraft(availableDesktop))}
+              className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+              {desktopText.label}
             </button>}
             {captureMonitors.map(monitor => (
               <button key={monitor.id} type="button" disabled={captureBusy}
@@ -862,7 +1023,31 @@ export default function Home() {
                 {monitor.name} · {monitor.width}×{monitor.height}
               </button>
             ))}
-            <button type="button" onClick={() => setCaptureMonitors([])} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">
+            {desktopDraft && <div role="group" aria-label={desktopText.label} className="w-full rounded-lg border border-border p-3">
+              <p className="text-xs text-muted">{desktopText.units} · {desktopText.invalid}</p>
+              {availableDesktop && <DesktopRegionMap bounds={availableDesktop} monitors={captureMonitors}
+                selection={desktopSelection} label={desktopText.label} instruction={desktopText.drag}
+                disabled={captureBusy} onSelect={rect => setDesktopDraft(regionDraft(rect))} />}
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(["x", "y", "width", "height"] as const).map(key => (
+                  <label key={key} className="flex min-w-0 flex-col gap-1 text-xs">
+                    {key === "width" ? "W" : key === "height" ? "H" : key.toUpperCase()} (px)
+                    <input type="number" step={1} value={desktopDraft[key]} disabled={captureBusy}
+                      onChange={event => {
+                        const value = event.target.value;
+                        setDesktopDraft(previous => previous ? { ...previous, [key]: value } : null);
+                      }}
+                      className="min-w-0 rounded-md border border-border bg-elevated px-2 py-1" />
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={!desktopSelection || captureBusy}
+                onClick={() => { if (desktopSelection) void captureDesktopArea(desktopSelection); }}
+                className="snapvere-btn-secondary mt-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50">
+                {desktopText.capture}
+              </button>
+            </div>}
+            <button type="button" onClick={() => { setCaptureMonitors([]); setDesktopDraft(null); }} className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm">
               {t("Cancel")}
             </button>
           </div>
@@ -1091,6 +1276,12 @@ export default function Home() {
             onChange={changeBatchTag} onDuplicate={() => runBatchFileOperation("duplicate")}
             onMove={nativeFileOperations ? () => runBatchFileOperation("move") : undefined}
             onDelete={() => runBatchFileOperation("delete")} onCancel={cancelFileBatch} />
+          <button type="button" disabled={proExportBusy || proSelected.size !== 2}
+            onClick={() => void joinScrollSelection()} title={scrollText.hint}
+            className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm disabled:opacity-50">
+            {scrollText.join}
+          </button>
+          <span className="text-xs text-muted">{scrollText.hint}</span>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {proText.exportPreset}
             <select value={proExportPreset} disabled={proExportBusy}

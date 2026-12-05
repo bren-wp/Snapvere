@@ -90,7 +90,6 @@ protected_ipc = {
     "save_image_as": ["editor", "overlay"],
     "copy_base64_to_clipboard": ["overlay", "editor"],
     "pro_export_batch": ["home"],
-    "show_home": ["home", "settings"],
     "update_hotkey": ["settings"],
     "update_record_hotkey": ["settings"],
     "active_hotkeys": ["settings"],
@@ -115,10 +114,17 @@ protected_ipc = {
     "set_rec_hud_expanded": ["recbar"],
     "begin_region_capture": ["home"],
     "capture_fullscreen": ["home"],
+    "capture_desktop_region": ["home"],
+    "list_capture_windows": ["home"],
+    "capture_window": ["home"],
     "import_clipboard_image": ["home"],
     "import_local_image": ["home"],
     "drag_gallery_media": ["home"],
     "save_edited_image": ["overlay", "editor"],
+    "store_editor_project": ["editor"],
+    "load_editor_project": ["editor"],
+    "export_editor_project": ["editor"],
+    "import_editor_project": ["editor"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
     "remove_smart_collection": ["home"],
@@ -144,6 +150,7 @@ protected_ipc = {
     "find_exact_media_duplicates": ["home"],
     "find_similar_media": ["home"],
     "duplicate_gallery_media": ["home"],
+    "join_scroll_captures": ["home"],
     "duplicate_gallery_batch": ["home"],
     "move_gallery_batch": ["home"],
     "delete_gallery_batch": ["home"],
@@ -152,12 +159,12 @@ protected_ipc = {
     "restore_latest_quarantined_capture": ["home"],
     "list_move_recovery": ["home"],
     "export_move_recovery": ["home"],
-    "add_tag": ["home"],
     "set_media_favorite": ["home"],
     "change_batch_media_tag": ["home"],
     "open_media": ["home"],
     "reveal_media": ["home"],
     "copy_media_path": ["home"],
+    "trim_gallery_gif": ["home"],
     "open_video_stream": ["home"],
     "close_video_stream": ["home"],
     "read_buffered_video": ["home"],
@@ -236,6 +243,15 @@ share_source = commands.split("pub async fn begin_share_media(", 1)[1].split("#[
 assert "crate::native_consent::confirm(" in share_source and "if !confirmed" in share_source
 assert share_source.index("if !confirmed") < share_source.index("gallery_helpers::begin_confirmed_share(")
 assert "ShareSource::open(&path, shot.size_bytes)" in share_source
+
+# GIF export accepts registered media IDs, owns the native picker and never
+# overwrites a destination. Keep the command's origin check in the matrix above.
+gif_source = (native_root / "commands" / "gif_trim.rs").read_text(encoding="utf-8")
+assert "media_path(app, id)?" in gif_source
+assert ".set_parent(window)" in gif_source and ".blocking_save_file()" in gif_source
+assert "pro_batch::publish_exclusively(&destination" in gif_source
+assert gif_source.index(".blocking_save_file()") < gif_source.index("pro_batch::publish_exclusively(&destination")
+assert "stamp.verify(&source)" in gif_source
 
 # OS-protected passphrases may only be recovered after native consent.
 vault_source = commands.split("pub async fn unprotect_vault_passphrase(", 1)[1].split("#[tauri::command]", 1)[0]

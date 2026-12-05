@@ -88,3 +88,18 @@ New distinct signed catalog product snapvere-installed-upgrade-v1 admits only th
 ### Authenticated full-installer publication and physical build evidence
 
 All 14 Node update-feed tests passed on connected Windows using exact cbd4d44 checkout. The repository build_windows_update.ps1 also compiled the dedicated 1.0.10 updater against verified QA setup; generated SHA-256 2b5582c892e5626e3298577b12ce1da9ccbEE608d3ceb3c9c93fda1d807f310a (case-insensitive). Rustfmt corrections applied from the actual Windows run. Production release now requires an independently provisioned Ed25519 signing secret and matching public key/pin; only the isolated main release signing step reads the secret. Release metadata embeds the independently verified signed installer envelope, and the web builder verifies GitHub asset metadata and exact payload before producing a signed update-site deployment. Unsigned or missing production catalog blocks the new stable release. Historical published versions retain their empty catalog and original inventory. Temporary-key tests added; no production key created or overwritten, no secrets exposed, no server deployment or installed upgrade performed. The user must provision SNAPVERE_UPDATE_SIGNING_KEY_PEM (secret), SNAPVERE_UPDATE_PUBLIC_KEY_HEX and SNAPVERE_UPDATE_KEY_PIN (repository variables), then deploy the verified update.snapvere.com archive after accepted release. Existing 1.0.9 clients use the manual update once. Exact CI, installed migration/rollback and physical acceptance remain required.
+
+
+## Phase 4 — native update admission boundary
+
+The native signed catalog validator now produces an owned admission value with private fields. Both download entry points consume that value instead of independently supplied package metadata. Installer staging rejects a signed delta admission before creating a directory; the manual download sink rejects installer admissions. The historical signed fixture checks the admitted metadata and, on Windows, verifies that a delta cannot create installer staging. No trust anchor or signing key changed. No installer rollback or physical acceptance is claimed; exact-head native CI remains required.
+
+
+### Phase 4 application ownership boundary
+
+The new native startup recovery lock prevents two participating desktop processes from opening the same gallery concurrently. It does not replace installer process coordination, version admission or rollback; external installers and older binaries do not participate. No update execution or signing policy changed.
+
+
+### Phase 4 recovery codec boundary
+
+The native encrypted-member codec is separate from signed update admission and installer activation. It adds no signing key, automatic unsigned execution, delta publication or installer rollback claim.

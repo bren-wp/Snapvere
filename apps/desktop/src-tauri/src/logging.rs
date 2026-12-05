@@ -40,21 +40,23 @@ fn normalize_log_message(msg: &str) -> String {
     sanitized
 }
 
-fn rotate_if_oversize(path: &Path) {
-    if !fs::metadata(path)
-        .map(|meta| meta.len() >= MAX_LOG_BYTES)
-        .unwrap_or(false)
-    {
-        return;
+fn rotate_if_oversize(path: &Path, incoming: u64) -> std::io::Result<()> {
+    let len = match fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error),
+    };
+    if len.saturating_add(incoming) <= MAX_LOG_BYTES {
+        return Ok(());
     }
 
     let archive = path.with_extension("log.1");
     if let Err(error) = fs::remove_file(&archive) {
         if error.kind() != std::io::ErrorKind::NotFound {
-            return;
+            return Err(error);
         }
     }
-    let _ = fs::rename(path, archive);
+    fs::rename(path, archive)
 }
 
 pub fn log(msg: &str) {
@@ -70,11 +72,14 @@ pub fn log(msg: &str) {
     let _guard = LOG_WRITE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    rotate_if_oversize(path);
-
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+    let entry = format!("{stamp}  {message}\n");
+    // A failed rotation must not turn diagnostics into unbounded disk writes.
+    if rotate_if_oversize(path, entry.len() as u64).is_err() {
+        return;
+    }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{stamp}  {message}");
+        let _ = file.write_all(entry.as_bytes());
     }
 }
 
@@ -123,7 +128,7 @@ pub fn guard<T>(what: &str, callback: impl FnOnce() -> Result<T, String>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_log_message, MAX_LOG_LINE_BYTES};
+    use super::{normalize_log_message, rotate_if_oversize, MAX_LOG_BYTES, MAX_LOG_LINE_BYTES};
 
     #[test]
     fn log_lines_cannot_forge_extra_entries() {
@@ -140,5 +145,35 @@ mod tests {
         assert!(line.len() <= MAX_LOG_LINE_BYTES + " [truncated]".len());
         assert!(line.ends_with(" [truncated]"));
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn rotation_accounts_for_the_next_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snapvere.log");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_LOG_BYTES - 1)
+            .unwrap();
+        rotate_if_oversize(&path, 1).unwrap();
+        assert!(path.exists());
+        rotate_if_oversize(&path, 2).unwrap();
+        assert!(!path.exists());
+        let archived = path.with_extension("log.1");
+        let archived_len = std::fs::metadata(archived).unwrap().len();
+        assert_eq!(archived_len, MAX_LOG_BYTES - 1);
+    }
+
+    #[test]
+    fn rotation_failure_is_propagated_to_the_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snapvere.log");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_LOG_BYTES)
+            .unwrap();
+        std::fs::create_dir(path.with_extension("log.1")).unwrap();
+        assert!(rotate_if_oversize(&path, 1).is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), MAX_LOG_BYTES);
     }
 }

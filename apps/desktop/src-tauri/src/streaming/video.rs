@@ -85,6 +85,13 @@ pub(crate) fn buffered_playback(token: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+fn range_number(value: &str) -> Option<u64> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
     if size == 0 {
         return None;
@@ -94,21 +101,21 @@ fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
     };
     let (a, b) = value.strip_prefix("bytes=")?.split_once('-')?;
     if a.is_empty() {
-        let suffix: u64 = b.parse().ok()?;
+        let suffix = range_number(b)?;
         if suffix == 0 {
             return None;
         }
         let start = size.saturating_sub(suffix);
         return Some((start, (size - 1).min(start.saturating_add(CHUNK - 1))));
     }
-    let start: u64 = a.parse().ok()?;
+    let start = range_number(a)?;
     if start >= size {
         return None;
     }
     let end = if b.is_empty() {
         size - 1
     } else {
-        b.parse::<u64>().ok()?.min(size - 1)
+        range_number(b)?.min(size - 1)
     };
     if end < start {
         return None;
@@ -118,10 +125,10 @@ fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
 
 fn read(session: &mut Session, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
     session.stamp.verify(&session.file)?;
-    let count = end - start + 1;
-    if count > CHUNK || end >= session.size {
+    if start > end || end >= session.size || end - start >= CHUNK {
         return Err(std::io::Error::other("Invalid range"));
     }
+    let count = end - start + 1;
     let mut bytes = vec![0; count as usize];
     session.file.seek(SeekFrom::Start(start))?;
     session.file.read_exact(&mut bytes)?;
@@ -240,6 +247,10 @@ mod tests {
         assert!(range(Some("bytes=0-1,4-5"), size).is_none());
         assert!(range(Some("bytes=5-3"), size).is_none());
         assert!(range(Some("bytes=-0"), size).is_none());
+        for malformed in ["bytes=+1-2", "bytes=0-+2", "bytes=-+2", "bytes= 0-1"] {
+            assert!(range(Some(malformed), size).is_none());
+        }
+        assert!(range(Some("bytes=18446744073709551616-"), size).is_none());
     }
 
     #[test]
@@ -262,6 +273,61 @@ mod tests {
             .set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
             .unwrap();
         assert_eq!(respond(true, &request).status(), 409);
+        assert_eq!(respond(true, &request).status(), 404);
+    }
+
+    #[test]
+    #[ignore = "requires independently generated sparse MP4 fixture"]
+    fn native_large_mp4_ranges_preserve_real_container_bytes() {
+        let path = std::env::var_os("SNAPVERE_LARGE_MP4_PATH").expect("large fixture path");
+        let file = File::open(&path).unwrap();
+        let size = file.metadata().unwrap().len();
+        let mut reference = File::open(path).unwrap();
+        assert!(size > 1_u64 << 32);
+        let token = open(file, size).unwrap();
+        let request = Request::builder()
+            .method("HEAD")
+            .uri(format!("/{token}"))
+            .body(Vec::new())
+            .unwrap();
+        let response = respond(true, &request);
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["Content-Length"].to_str().unwrap(),
+            size.to_string()
+        );
+        assert!(response.body().is_empty());
+        for start in [0, (1_u64 << 32) + 4096, size - 4] {
+            let end = (start + 4095).min(size - 1);
+            let mut expected = vec![0; (end - start + 1) as usize];
+            reference.seek(SeekFrom::Start(start)).unwrap();
+            reference.read_exact(&mut expected).unwrap();
+            let request = Request::builder()
+                .uri(format!("/{token}"))
+                .header("Range", format!("bytes={start}-{end}"))
+                .body(Vec::new())
+                .unwrap();
+            assert_eq!(respond(false, &request).status(), 403);
+            let response = respond(true, &request);
+            assert_eq!(response.status(), 206);
+            assert_eq!(
+                response.headers()["Content-Range"].to_str().unwrap(),
+                format!("bytes {start}-{end}/{size}")
+            );
+            assert_eq!(response.body(), &expected);
+        }
+        let request = Request::builder()
+            .uri(format!("/{token}"))
+            .header("Range", format!("bytes={size}-"))
+            .body(Vec::new())
+            .unwrap();
+        let response = respond(true, &request);
+        assert_eq!(response.status(), 416);
+        assert_eq!(
+            response.headers()["Content-Range"].to_str().unwrap(),
+            format!("bytes */{size}")
+        );
+        close(&token);
         assert_eq!(respond(true, &request).status(), 404);
     }
 

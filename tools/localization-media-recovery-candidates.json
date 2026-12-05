@@ -1,0 +1,165 @@
+{
+  "status": "draft-not-enabled",
+  "groups": {
+    "drag": [
+      "Drop files here to import",
+      "Importing dropped files…",
+      "Imported",
+      "Rejected",
+      "Drag files out (copy)",
+      "Could not start native drag."
+    ],
+    "quarantine": [
+      "Restore last removed capture",
+      "Capture restored.",
+      "No capture restored.",
+      "Could not restore the capture. Recovery records are retained."
+    ]
+  },
+  "locales": {
+    "sv": [
+      "Släpp filer här för att importera",
+      "Importerar släppta filer…",
+      "Importerade",
+      "Avvisade",
+      "Dra ut filer (kopiera)",
+      "Det gick inte att starta systemets dragfunktion.",
+      "Återställ senast borttagna skärmbild eller inspelning",
+      "Upptagningen återställdes.",
+      "Ingen upptagning återställdes.",
+      "Det gick inte att återställa upptagningen. Återställningsposterna bevaras."
+    ],
+    "da": [
+      "Slip filer her for at importere",
+      "Importerer slupne filer…",
+      "Importeret",
+      "Afvist",
+      "Træk filer ud (kopiér)",
+      "Kunne ikke starte systemets trækfunktion.",
+      "Gendan senest fjernede optagelse",
+      "Optagelsen er gendannet.",
+      "Ingen optagelse blev gendannet.",
+      "Optagelsen kunne ikke gendannes. Gendannelsesregistrene bevares."
+    ],
+    "nb": [
+      "Slipp filer her for å importere",
+      "Importerer filer som ble sluppet…",
+      "Importert",
+      "Avvist",
+      "Dra filer ut (kopier)",
+      "Kunne ikke starte systemets draoperasjon.",
+      "Gjenopprett sist fjernede opptak",
+      "Opptaket er gjenopprettet.",
+      "Ingen opptak ble gjenopprettet.",
+      "Kunne ikke gjenopprette opptaket. Gjenopprettingspostene beholdes."
+    ],
+    "fi": [
+      "Tuo tiedostot pudottamalla ne tähän",
+      "Tuodaan pudotettuja tiedostoja…",
+      "Tuotu",
+      "Hylätty",
+      "Vedä tiedostot ulos (kopioi)",
+      "Järjestelmän vetotoimintoa ei voitu käynnistää.",
+      "Palauta viimeksi poistettu kaappaus",
+      "Kaappaus palautettu.",
+      "Kaappauksia ei palautettu.",
+      "Kaappausta ei voitu palauttaa. Palautustietueet säilytetään."
+    ],
+    "et": [
+      "Importimiseks lohista failid siia",
+      "Lohistatud failide importimine…",
+      "Imporditud",
+      "Tagasi lükatud",
+      "Lohista failid välja (kopeeri)",
+      "Süsteemi lohistamist ei õnnestunud käivitada.",
+      "Taasta viimati eemaldatud jäädvustus",
+      "Jäädvustus taastatud.",
+      "Ühtegi jäädvustust ei taastatud.",
+      "Jäädvustust ei õnnestunud taastada. Taastekirjed säilitatakse."
+    ],
+    "lv": [
+      "Nometiet failus šeit, lai tos importētu",
+      "Nomesto failu importēšana…",
+      "Importēti",
+      "Noraidīti",
+      "Velciet failus ārā (kopēt)",
+      "Neizdevās sākt sistēmas vilkšanas darbību.",
+      "Atjaunot pēdējo noņemto tvērumu",
+      "Tvērums atjaunots.",
+      "Neviens tvērums nav atjaunots.",
+      "Neizdevās atjaunot tvērumu. Atkopšanas ieraksti tiek saglabāti."
+    ],
+    "lt": [
+      "Nuvilkite failus čia, kad importuotumėte",
+      "Importuojami nuvilkti failai…",
+      "Importuoti",
+      "Atmesti",
+      "Nuvilkite failus lauk (kopijuoti)",
+      "Nepavyko pradėti sistemos vilkimo operacijos.",
+      "Atkurti paskutinį pašalintą fiksavimą",
+      "Fiksavimas atkurtas.",
+      "Joks fiksavimas neatkurtas.",
+      "Nepavyko atkurti fiksavimo. Atkūrimo įrašai išsaugomi."
+    ],
+    "hu": [
+      "Az importáláshoz húzza ide a fájlokat",
+      "A behúzott fájlok importálása…",
+      "Importálva",
+      "Elutasítva",
+      "Fájlok kihúzása (másolás)",
+      "A rendszer húzási művelete nem indítható el.",
+      "Legutóbb eltávolított rögzítés visszaállítása",
+      "A rögzítés visszaállítva.",
+      "Nem történt visszaállítás.",
+      "Nem sikerült visszaállítani a rögzítést. A helyreállítási bejegyzések megmaradnak."
+    ],
+    "ro": [
+      "Plasați fișierele aici pentru import",
+      "Se importă fișierele plasate…",
+      "Importate",
+      "Respinse",
+      "Trageți fișierele în afară (copiere)",
+      "Nu s-a putut porni operațiunea de tragere a sistemului.",
+      "Restaurează ultima captură eliminată",
+      "Captură restaurată.",
+      "Nicio captură nu a fost restaurată.",
+      "Captura nu a putut fi restaurată. Înregistrările de recuperare sunt păstrate."
+    ],
+    "bg": [
+      "Пуснете файловете тук за импортиране",
+      "Импортиране на пуснатите файлове…",
+      "Импортирани",
+      "Отхвърлени",
+      "Изтеглете файловете навън (копиране)",
+      "Неуспешно стартиране на системното плъзгане.",
+      "Възстановяване на последното премахнато заснемане",
+      "Заснемането е възстановено.",
+      "Няма възстановено заснемане.",
+      "Заснемането не може да бъде възстановено. Записите за възстановяване се запазват."
+    ],
+    "el": [
+      "Αποθέστε αρχεία εδώ για εισαγωγή",
+      "Εισαγωγή αρχείων που αποτέθηκαν…",
+      "Εισήχθησαν",
+      "Απορρίφθηκαν",
+      "Σύρετε αρχεία προς τα έξω (αντιγραφή)",
+      "Δεν ήταν δυνατή η έναρξη της εγγενούς μεταφοράς με σύρσιμο.",
+      "Επαναφορά της τελευταίας αφαιρεθείσας καταγραφής",
+      "Η καταγραφή επαναφέρθηκε.",
+      "Δεν επαναφέρθηκε καμία καταγραφή.",
+      "Δεν ήταν δυνατή η επαναφορά της καταγραφής. Οι εγγραφές ανάκτησης διατηρούνται."
+    ],
+    "uk": [
+      "Перетягніть файли сюди для імпорту",
+      "Імпортування перетягнутих файлів…",
+      "Імпортовано",
+      "Відхилено",
+      "Перетягніть файли назовні (копіювання)",
+      "Не вдалося розпочати системне перетягування.",
+      "Відновити останній вилучений знімок або запис",
+      "Знімок або запис відновлено.",
+      "Нічого не відновлено.",
+      "Не вдалося відновити знімок або запис. Записи відновлення збережено."
+    ]
+  }
+}
