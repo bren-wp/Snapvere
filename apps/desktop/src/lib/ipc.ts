@@ -68,6 +68,8 @@ export const ipc = {
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
   getCaptureDestination: () => invoke<string>("get_capture_destination"),
+  getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),
+  setScreenshotCursor: (enabled: boolean) => invoke<void>("set_screenshot_cursor", { enabled }),
   getOverlayRecordingPreferences: () =>
     invoke<{ recordMic: boolean; recordSystemAudio: boolean; recordFormat: "mp4" | "gif" }>(
       "get_overlay_recording_preferences",

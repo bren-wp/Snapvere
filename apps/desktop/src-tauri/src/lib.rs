@@ -163,6 +163,8 @@ pub fn run() {
             commands::set_media_name_template,
             commands::get_capture_preferences,
             commands::get_capture_destination,
+            commands::get_screenshot_cursor,
+            commands::set_screenshot_cursor,
             commands::get_overlay_recording_preferences,
             commands::set_overlay_audio_preference,
             commands::list_monitors,

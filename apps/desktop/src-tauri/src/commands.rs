@@ -359,6 +359,43 @@ pub(crate) fn gallery_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(base.join("Snapvere"))
 }
 
+fn screenshot_cursor_enabled(app: &AppHandle) -> bool {
+    cfg!(windows) && app.store("settings.json").ok()
+        .and_then(|store| store.get("screenshotCursor"))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn get_screenshot_cursor(window: tauri::WebviewWindow, app: AppHandle) -> Result<Option<bool>, String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Ok(None);
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    Ok(Some(store.get("screenshotCursor").and_then(|v| v.as_bool()).unwrap_or(false)))
+}
+
+#[tauri::command]
+pub fn set_screenshot_cursor(window: tauri::WebviewWindow, app: AppHandle, enabled: bool) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    if !cfg!(windows) {
+        return Err("Screenshot cursor inclusion is unavailable on this platform".into());
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous = store.get("screenshotCursor");
+    store.set("screenshotCursor", enabled);
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set("screenshotCursor", value);
+        } else {
+            store.delete("screenshotCursor");
+        }
+        return Err(estr(error));
+    }
+    Ok(())
+}
+
 /// Read only the effective destination used by capture persistence, without
 /// exposing arbitrary settings keys, creating directories or changing preferences.
 #[tauri::command]
@@ -1074,7 +1111,7 @@ fn region_capture_blocking(app: &AppHandle, mode: CaptureMode) -> Result<(), Str
         lock(&app.state::<AppState>().frozen).begin_recording_setup(token);
         info
     } else {
-        let (info, img) = capture::capture_at(cx, cy).map_err(estr)?;
+        let (info, img) = capture::capture_at(cx, cy, screenshot_cursor_enabled(app)).map_err(estr)?;
         let state = app.state::<AppState>();
         let mut frozen = lock(&state.frozen);
         frozen.begin(token);
@@ -1340,8 +1377,8 @@ pub async fn capture_fullscreen(
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_fullscreen", || {
             let img = match (monitor_id, all_monitor_ids) {
-                (Some(_), None) => capture::capture_monitor(&expected_monitors[0]),
-                (None, Some(_)) => capture::capture_all(&expected_monitors),
+                (Some(_), None) => capture::capture_monitor(&expected_monitors[0], screenshot_cursor_enabled(&handle)),
+                (None, Some(_)) => capture::capture_all(&expected_monitors, screenshot_cursor_enabled(&handle)),
                 _ => return Err("Invalid display selection".into()),
             }
             .map_err(estr)?;
@@ -1376,7 +1413,7 @@ pub async fn capture_desktop_region(
     tauri::async_runtime::spawn_blocking(move || {
         logging::guard("capture_desktop_region", || {
             let image =
-                capture::capture_desktop_region(&expected_monitors, region).map_err(estr)?;
+                capture::capture_desktop_region(&expected_monitors, region, screenshot_cursor_enabled(&app)).map_err(estr)?;
             let state = app.state::<AppState>();
             save_to_gallery(&app, &state, &image, CaptureSource::Region, format, quality)
         })
@@ -1444,7 +1481,7 @@ pub fn dispatch_capture_fullscreen(app: &AppHandle) {
         .name("snapvere-capture-full".into())
         .spawn(move || {
             let res = logging::guard("capture_fullscreen", || {
-                let img = capture::capture_primary().map_err(estr)?;
+                let img = capture::capture_primary(screenshot_cursor_enabled(&app)).map_err(estr)?;
                 let state = app.state::<AppState>();
                 save_to_gallery(
                     &app,

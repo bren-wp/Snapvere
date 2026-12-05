@@ -13,7 +13,7 @@ mod disk;
 #[cfg(windows)]
 mod audio;
 #[cfg(windows)]
-mod cursor;
+pub(crate) mod cursor;
 #[cfg(windows)]
 mod dxgi;
 #[cfg(windows)]

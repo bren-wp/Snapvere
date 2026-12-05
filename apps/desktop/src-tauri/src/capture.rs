@@ -97,31 +97,31 @@ pub fn monitor_at(x: i32, y: i32) -> Result<MonitorInfo> {
 
 /// Uhvati JEDAN monitor — onaj koji sadrži točku (x,y) (poziciju miša). Fallback: primarni, pa prvi.
 /// Jedan monitor = jedan capture + jedan transfer = brzo i malo RAM-a, bez paralelnih dretvi.
-pub fn capture_at(x: i32, y: i32) -> Result<(MonitorInfo, RgbaImage)> {
+pub fn capture_at(x: i32, y: i32, include_cursor: bool) -> Result<(MonitorInfo, RgbaImage)> {
     let m = monitor_containing(x, y)?;
     let info = monitor_info(&m)?;
-    let img = capture_checked(&m, &info)?;
+    let img = capture_checked(&m, &info, include_cursor)?;
     Ok((info, img))
 }
 
 /// Uhvati cijeli primarni ekran (Capture Full Screen).
-pub fn capture_primary() -> Result<RgbaImage> {
+pub fn capture_primary(include_cursor: bool) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
     let primary = monitors
         .into_iter()
         .find(|m| m.is_primary().unwrap_or(false))
         .ok_or_else(|| anyhow!("nema primarnog monitora"))?;
-    capture_checked(&primary, &monitor_info(&primary)?)
+    capture_checked(&primary, &monitor_info(&primary)?, include_cursor)
 }
 
 /// Resolve the exact user-selected monitor. Never substitute the primary display.
-pub fn capture_monitor(expected: &MonitorInfo) -> Result<RgbaImage> {
+pub fn capture_monitor(expected: &MonitorInfo, include_cursor: bool) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
     for monitor in monitors {
         if monitor.id()? == expected.id {
             let current = monitor_info(&monitor)?;
             validate_capture_geometry(expected, &current, (current.width, current.height))?;
-            return capture_checked(&monitor, &current);
+            return capture_checked(&monitor, &current, include_cursor);
         }
     }
     Err(anyhow!("Selected monitor is no longer available"))
@@ -129,18 +129,19 @@ pub fn capture_monitor(expected: &MonitorInfo) -> Result<RgbaImage> {
 
 /// Capture the explicitly selected set of all displays. Never include a
 /// newly attached screen without another user selection.
-pub fn capture_all(expected: &[MonitorInfo]) -> Result<RgbaImage> {
-    capture_desktop(expected, None)
+pub fn capture_all(expected: &[MonitorInfo], include_cursor: bool) -> Result<RgbaImage> {
+    capture_desktop(expected, None, include_cursor)
 }
 
 pub(crate) fn capture_desktop_region(
     expected: &[MonitorInfo],
     region: DesktopRegion,
+    include_cursor: bool,
 ) -> Result<RgbaImage> {
-    capture_desktop(expected, Some(region))
+    capture_desktop(expected, Some(region), include_cursor)
 }
 
-fn capture_desktop(expected: &[MonitorInfo], region: Option<DesktopRegion>) -> Result<RgbaImage> {
+fn capture_desktop(expected: &[MonitorInfo], region: Option<DesktopRegion>, include_cursor: bool) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|error| anyhow!("xcap monitors: {error}"))?;
     let infos: Vec<_> = monitors.iter().map(monitor_info).collect::<Result<_>>()?;
     let expected_ids: Vec<_> = expected.iter().map(|monitor| monitor.id).collect();
@@ -154,7 +155,7 @@ fn capture_desktop(expected: &[MonitorInfo], region: Option<DesktopRegion>) -> R
         if !layout.intersects(info)? {
             continue;
         }
-        let frame = capture_checked(monitor, info)?;
+        let frame = capture_checked(monitor, info, include_cursor)?;
         layout.place(&mut image, info, &frame)?;
     }
     desktop_layout::validate_topology(&infos, &list_monitors()?)?;
@@ -184,7 +185,7 @@ fn validate_capture_geometry(
     Ok(())
 }
 
-fn capture_checked(monitor: &Monitor, before: &MonitorInfo) -> Result<RgbaImage> {
+fn capture_checked(monitor: &Monitor, before: &MonitorInfo, include_cursor: bool) -> Result<RgbaImage> {
     let image = monitor
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
@@ -194,6 +195,18 @@ fn capture_checked(monitor: &Monitor, before: &MonitorInfo) -> Result<RgbaImage>
         .find(|candidate| candidate.id == before.id)
         .ok_or_else(|| anyhow!("Selected monitor disappeared during capture"))?;
     validate_capture_geometry(before, &after, image.dimensions())?;
+    #[cfg(windows)]
+    let image = if include_cursor {
+        let mut image = image;
+        crate::record::cursor::CursorPainter::new().draw_rgba(
+            image.as_mut(), before.width, before.height, before.x, before.y,
+        );
+        image
+    } else {
+        image
+    };
+    #[cfg(not(windows))]
+    let _ = include_cursor;
     Ok(image)
 }
 

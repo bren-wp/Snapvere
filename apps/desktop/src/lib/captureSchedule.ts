@@ -176,10 +176,26 @@ const captureWorkspaceCopy: Record<Language, readonly [string,string,string,stri
   sl:["Začni zajem","Zajemi sliko ali posnemi zaslon in nato poišči rezultat v knjižnici.","Nedavni zajemi","Prikaži knjižnico"],
 };
 
+const screenshotCursorCopy: Record<Language, readonly [string,string]> = {
+  en:["Include cursor","Windows · screen and region"],
+  hr:["Uključi pokazivač","Windows · zaslon i područje"],
+  de:["Mauszeiger einbeziehen","Windows · Bildschirm und Bereich"],
+  es:["Incluir cursor","Windows · pantalla y región"],
+  fr:["Inclure le curseur","Windows · écran et zone"],
+  it:["Includi cursore","Windows · schermo e area"],
+  pt:["Incluir cursor","Windows · ecrã e região"],
+  nl:["Cursor opnemen","Windows · scherm en gebied"],
+  pl:["Uwzględnij kursor","Windows · ekran i obszar"],
+  cs:["Zahrnout kurzor","Windows · obrazovka a oblast"],
+  sk:["Zahrnúť kurzor","Windows · obrazovka a oblasť"],
+  sl:["Vključi kazalec","Windows · zaslon in območje"],
+};
+
 export function quickCaptureCopy(language: Language) {
   const [title, format, defaultFormat, location, cursor, countdown] = quickCopy[language];
   const [start,intro,recent,library] = captureWorkspaceCopy[language];
-  return { title, format, defaultFormat, location, cursor, countdown, start, intro, recent, library };
+  const [screenshotCursor,cursorScope] = screenshotCursorCopy[language];
+  return { title, format, defaultFormat, location, cursor, countdown, start, intro, recent, library, screenshotCursor, cursorScope };
 }
 
 /** Standard file-format names are invariant across locales. */

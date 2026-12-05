@@ -158,6 +158,30 @@ export default function Home() {
   const scheduleText = captureScheduleCopy(language);
   const quickText = quickCaptureCopy(language);
   const [quickFormat, setQuickFormat] = useState<QuickCaptureFormat>("default");
+  const [screenshotCursor, setScreenshotCursor] = useState<boolean | null>(null);
+  const [cursorSaving, setCursorSaving] = useState(false);
+  const cursorSaveLock = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void ipc.getScreenshotCursor().then(value => {
+      if (active) setScreenshotCursor(typeof value === "boolean" ? value : null);
+    }).catch(() => { if (active) setScreenshotCursor(null); });
+    return () => { active = false; };
+  }, []);
+  const changeScreenshotCursor = async (enabled: boolean) => {
+    if (cursorSaveLock.current || screenshotCursor === null || captureBusy) return;
+    cursorSaveLock.current = true;
+    setCursorSaving(true);
+    try {
+      await ipc.setScreenshotCursor(enabled);
+      setScreenshotCursor(enabled);
+    } catch {
+      setToast(t("Could not save setting:"));
+    } finally {
+      cursorSaveLock.current = false;
+      setCursorSaving(false);
+    }
+  };
   const [captureDestination, setCaptureDestination] = useState<string | null>(null);
   const destinationRequest = useRef(0);
   const refreshCaptureDestination = useCallback(async () => {
@@ -1030,8 +1054,17 @@ export default function Home() {
                 <ArrowUpRight size={16} aria-hidden="true" />
               </button>
             </div>
-            <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
-              onClick={() => void openSettings("recording")}><SettingsIcon size={18} aria-hidden="true" />{quickText.cursor}</button>
+            <div className="snapvere-quick-cursor">
+              <label className="snapvere-quick-cursor-toggle">
+                <span>{quickText.screenshotCursor}</span>
+                <input type="checkbox" role="switch" aria-label={quickText.screenshotCursor}
+                  checked={screenshotCursor === true} disabled={screenshotCursor === null || cursorSaving || captureBusy}
+                  onChange={event => void changeScreenshotCursor(event.target.checked)} />
+              </label>
+              <small>{quickText.cursorScope}</small>
+              <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+                onClick={() => void openSettings("recording")}>{quickText.cursor}</button>
+            </div>
             <label>
               <span>{quickText.countdown}</span>
               <select id="fullscreen-capture-mode" aria-label={scheduleText.label} value={captureSchedule}

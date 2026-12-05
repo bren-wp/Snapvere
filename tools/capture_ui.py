@@ -125,6 +125,12 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "get_screenshot_cursor") return new URL(window.location.href).searchParams.has("previewLinux") ? null : (window.__SNAPVERE_TEST_SCREENSHOT_CURSOR ?? false);
+      if (command === "set_screenshot_cursor") {
+        if (window.__SNAPVERE_TEST_CURSOR_ERROR) throw new Error("Cursor preference fixture unavailable");
+        window.__SNAPVERE_TEST_SCREENSHOT_CURSOR = args.enabled;
+        return null;
+      }
       if (command === "get_capture_destination") {
         if (window.__SNAPVERE_TEST_DESTINATION_ERROR) throw new Error("Destination fixture unavailable");
         return window.__SNAPVERE_TEST_DESTINATION ?? "/preview/Pictures/Snapvere";
@@ -728,6 +734,14 @@ with sync_playwright() as p:
     english_screenshot(wide, path=str(OUTPUT / "home-wide-reference-layout.png"))
     wide.locator(".snapvere-quick-options summary").click()
     assert wide.get_by_label("Full-screen capture mode", exact=True).is_visible()
+    cursor = wide.get_by_role("switch", name="Include cursor", exact=True)
+    cursor.wait_for()
+    cursor.check()
+    assert cursor.is_checked()
+    assert wide.evaluate("() => window.__SNAPVERE_TEST_SCREENSHOT_CURSOR === true")
+    cursor.uncheck()
+    assert not cursor.is_checked()
+    assert wide.evaluate("() => window.__SNAPVERE_TEST_SCREENSHOT_CURSOR === false")
     assert wide.get_by_role("heading", name="Start a capture", exact=True).is_visible()
     assert wide.get_by_role("heading", name="Recent captures", exact=True).is_visible()
     assert wide.get_by_role("button", name="View library", exact=True).is_visible()
