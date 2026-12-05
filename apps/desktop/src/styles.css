@@ -1079,3 +1079,22 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-empty-gallery-art { width: 170px; height: 136px; }
   .snapvere-empty-gallery-actions button { min-height: 56px; font-size: 17px; padding-inline: 26px; }
 }
+
+/* Reference 03 quick options. Keep additional native capture operations visible;
+   use real settings navigation instead of pretending screenshot cursor support. */
+.snapvere-quick-options { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--brand-border); border-radius: var(--brand-card-radius); background: var(--brand-surface); }
+.snapvere-quick-options summary { cursor: pointer; font-size: 15px; font-weight: 700; }
+.snapvere-quick-options[open] summary { padding-bottom: 10px; border-bottom: 1px solid var(--brand-border); }
+.snapvere-quick-options-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); gap: 12px; align-items: end; padding-top: 12px; min-width: 0; }
+.snapvere-quick-options-grid label { display: grid; gap: 6px; min-width: 0; font-size: 12px; color: var(--brand-muted); overflow-wrap: anywhere; }
+.snapvere-quick-options-grid select, .snapvere-quick-options-grid button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; width: 100%; max-width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--brand-border); border-radius: var(--brand-control-radius); color: var(--brand-text); background: var(--brand-elevated); font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.snapvere-quick-options-grid button svg { flex-shrink: 0; }
+.snapvere-quick-options-grid :disabled { opacity: .5; }
+.snapvere-quick-options :focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 2px; }
+@media (min-width: 1440px) and (min-height: 850px) {
+  .snapvere-quick-options { margin-top: 24px; padding: 16px 24px; }
+  .snapvere-quick-options summary { font-size: 21px; }
+  .snapvere-quick-options-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 18px; }
+  .snapvere-quick-options-grid label { font-size: 15px; }
+  .snapvere-quick-options-grid select, .snapvere-quick-options-grid button { min-height: 45px; font-size: 15px; }
+}

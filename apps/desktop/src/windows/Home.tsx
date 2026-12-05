@@ -57,7 +57,7 @@ import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
 import { allDisplaysCopy } from "../lib/allDisplaysCopy";
-import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, type CaptureSchedule } from "../lib/captureSchedule";
+import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy, type QuickCaptureFormat, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
 import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
@@ -153,6 +153,8 @@ export default function Home() {
   const [captureMonitors, setCaptureMonitors] = useState<MonitorInfo[]>([]);
   const [captureSchedule, setCaptureSchedule] = useState<CaptureSchedule>("single");
   const scheduleText = captureScheduleCopy(language);
+  const quickText = quickCaptureCopy(language);
+  const [quickFormat, setQuickFormat] = useState<QuickCaptureFormat>("default");
   const windowText = windowCaptureCopy(language);
   const [captureWindows, setCaptureWindows] = useState<WindowSnapshot[]>([]);
   const [desktopDraft, setDesktopDraft] = useState<RegionDraft | null>(null);
@@ -619,7 +621,8 @@ export default function Home() {
       await win.hide();
       hidden = true;
       await new Promise<void>((resolve) => setTimeout(resolve, 180));
-      const { format, quality } = await readCapturePreferences();
+      const { format: persistedFormat, quality } = await readCapturePreferences();
+      const format = resolveQuickCaptureFormat(quickFormat, persistedFormat);
       await runCaptureSchedule(mode,
         () => ipc.captureFullscreen(format, quality, snapshot, monitorId, allMonitorIds),
         shot => { saved++; noteSaved(shot); });
@@ -785,7 +788,7 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "about" = "capture") => {
+  const openSettings = async (tab: "capture" | "recording" | "save" | "about" = "capture") => {
     try {
       const existing = await WebviewWindow.getByLabel("settings");
       if (existing) {
@@ -974,18 +977,35 @@ export default function Home() {
             <ArrowUpRight className="snapvere-action-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label htmlFor="fullscreen-capture-mode" className="text-xs text-muted">{scheduleText.label}</label>
-          <select id="fullscreen-capture-mode" value={captureSchedule} disabled={captureBusy || captureMonitors.length > 0}
-            onChange={event => {
-              if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value);
-            }}
-            className="snapvere-btn-secondary rounded-lg px-3 py-1.5 text-sm disabled:opacity-50">
-            <option value="single">{scheduleText.single}</option>
-            <option value="delayed">{scheduleText.delayed}</option>
-            <option value="burst">{scheduleText.burst}</option>
-          </select>
-        </div>
+        <details className="snapvere-quick-options">
+          <summary>{quickText.title}</summary>
+          <div className="snapvere-quick-options-grid">
+            <label>
+              <span>{quickText.format}</span>
+              <select aria-label={quickText.format} value={quickFormat}
+                disabled={captureBusy || captureMonitors.length > 0}
+                onChange={event => { if (isQuickCaptureFormat(event.target.value)) setQuickFormat(event.target.value); }}>
+                <option value="default">{quickText.defaultFormat}</option>
+                <option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option>
+              </select>
+            </label>
+            <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+              onClick={() => void openSettings("save")}><FolderOpen size={18} aria-hidden="true" />{quickText.location}</button>
+            <button type="button" className="snapvere-btn-secondary" disabled={captureBusy}
+              onClick={() => void openSettings("recording")}><SettingsIcon size={18} aria-hidden="true" />{quickText.cursor}</button>
+            <label>
+              <span>{quickText.countdown}</span>
+              <select id="fullscreen-capture-mode" aria-label={scheduleText.label} value={captureSchedule}
+                disabled={captureBusy || captureMonitors.length > 0}
+                onChange={event => { if (isCaptureSchedule(event.target.value)) setCaptureSchedule(event.target.value); }}>
+                <option value="single">{scheduleText.single}</option>
+                <option value="delayed">{scheduleText.delayed}</option>
+                <option value="delayed5">{scheduleText.delayed5}</option>
+                <option value="burst">{scheduleText.burst}</option>
+              </select>
+            </label>
+          </div>
+        </details>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" disabled={captureBusy} onClick={() => void chooseCaptureWindow()}
             className="snapvere-btn-secondary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{windowText.selected}</button>

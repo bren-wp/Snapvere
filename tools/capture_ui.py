@@ -272,7 +272,7 @@ TAURI_PREVIEW = r"""
       if (command === "capture_fullscreen" && new URL(window.location.href).searchParams.has("previewMultiDisplay")) {
         (window.__SNAPVERE_TEST_FULLSCREEN ||= []).push({
           monitorId: args.monitorId ?? null, allMonitorIds: args.allMonitorIds ?? null,
-          expectedMonitors: args.expectedMonitors
+          expectedMonitors: args.expectedMonitors, format: args.format
         });
         const approvedIds = args.monitorId === 22 ? [22] : [11,22];
         if ((args.monitorId !== 22 && JSON.stringify(args.allMonitorIds) !== "[11,22]") ||
@@ -407,7 +407,10 @@ with sync_playwright() as p:
         selected[0]["expectedMonitors"][0]
     ]
     # Explicit delayed/burst modes exercise the same native command contract.
+    displays.locator(".snapvere-quick-options summary").click()
     mode = displays.get_by_label("Full-screen capture mode", exact=True)
+    quick_format = displays.get_by_label("Full-screen image format", exact=True)
+    quick_format.select_option("webp")
     mode.select_option("delayed")
     display_button.click()
     chooser.get_by_role("button", name="Main display", exact=False).click()
@@ -422,6 +425,13 @@ with sync_playwright() as p:
     assert all(shot["monitorId"] == 22 and shot["allMonitorIds"] is None
                and shot["expectedMonitors"] == selected[0]["expectedMonitors"]
                for shot in series[2:])
+    assert all(shot["format"] == "webp" for shot in series[2:])
+    quick_format.select_option("default")
+    mode.select_option("delayed5")
+    display_button.click()
+    chooser.get_by_role("button", name="Main display", exact=False).click()
+    displays.wait_for_function("() => window.__SNAPVERE_TEST_FULLSCREEN?.length === 7")
+    displays.get_by_text("Full-screen screenshot saved.", exact=True).wait_for()
     mode.select_option("single")
     display_button.click()
     chooser.get_by_role("button", name="Cross-monitor region", exact=True).click()
@@ -706,6 +716,9 @@ with sync_playwright() as p:
     assert wide.evaluate("() => {const e=document.querySelector('.snapvere-home-content');return e.scrollWidth<=e.clientWidth+2;}"), wide_geometry
     (OUTPUT / "home-wide-geometry.json").write_text(json.dumps(wide_geometry, indent=2), encoding="utf-8")
     english_screenshot(wide, path=str(OUTPUT / "home-wide-reference-layout.png"))
+    wide.locator(".snapvere-quick-options summary").click()
+    assert wide.get_by_label("Full-screen capture mode", exact=True).is_visible()
+    english_screenshot(wide, path=str(OUTPUT / "home-wide-quick-options.png"))
     wide.close()
     page.set_viewport_size({"width": 1120, "height": 740})
     english_screenshot(page, path=str(OUTPUT / "home.png"), full_page=False)
