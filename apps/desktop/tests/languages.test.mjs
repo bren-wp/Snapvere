@@ -498,3 +498,36 @@ test("password and capture candidate catalogs cover exact live source copy witho
     assert.equal(frameRateCopy[code].split(" / ").length,3,code+": FPS indicator groups");
   }
 });
+
+test("drag and quarantine draft translations match live source groups",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-media-recovery-candidates.json",import.meta.url),"utf8"));
+  const {dragCopy}=await import("../src/lib/dragCopy.ts");
+  const {quarantineCopy}=await import("../src/lib/quarantineCopy.ts");
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{
+    drag:Object.values(dragCopy("en")),
+    quarantine:Object.values(quarantineCopy("en"))
+  });
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  const keys=Object.values(draft.groups).flat();
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,keys.length);
+    for(const [index,value] of values.entries()){
+      assert.equal(typeof value,"string");
+      assert.ok(value.trim(),code+": "+keys[index]);
+      assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
+    }
+  }
+});
+
+test("quarantine copy rejects inherited property names and falls back safely",async()=>{
+  const {quarantineCopy}=await import("../src/lib/quarantineCopy.ts");
+  const english=quarantineCopy("en");
+  for(const code of ["__proto__","constructor","toString","hasOwnProperty","xx",""]){
+    assert.deepEqual(quarantineCopy(code),english);
+  }
+  for(const {code} of LANGUAGES){
+    assert.ok(Object.values(quarantineCopy(code)).every(value=>typeof value==="string"&&value.trim()));
+  }
+});

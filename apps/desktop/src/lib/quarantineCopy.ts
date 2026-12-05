@@ -14,6 +14,8 @@ const copy: Record<string, readonly [string, string, string, string]> = {
   sl: ["Obnovi zadnji odstranjeni posnetek", "Posnetek obnovljen.", "Noben posnetek ni bil obnovljen.", "Obnovitev ni uspela. Zapisi obnovitve so ohranjeni."],
 };
 export function quarantineCopy(language: string) {
-  const [restore, restored, noChange, failed] = copy[language] ?? copy.en;
+  const [restore, restored, noChange, failed] = Object.hasOwn(copy, language)
+    ? copy[language]
+    : copy.en;
   return { restore, restored, noChange, failed };
 }

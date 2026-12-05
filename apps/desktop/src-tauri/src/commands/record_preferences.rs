@@ -22,6 +22,36 @@ fn extreme_persisted_fps_never_wraps() {
     assert_eq!(normalize_record_fps(u64::MAX), 480);
 }
 
+/// Share the persisted format policy across the tray and overlay IPC.
+/// Linux must never inherit unsupported MP4 preferences from Windows.
+pub(super) fn normalize_record_format(raw: Option<&str>) -> RecordFormat {
+    if cfg!(windows) && raw != Some("gif") {
+        RecordFormat::Mp4
+    } else {
+        RecordFormat::Gif
+    }
+}
+
+pub(super) fn record_audio_allowed(format: RecordFormat) -> bool {
+    cfg!(windows) && matches!(format, RecordFormat::Mp4)
+}
+
+#[cfg(test)]
+#[test]
+fn persisted_format_and_audio_follow_the_native_platform() {
+    for raw in [None, Some("mp4"), Some("unknown"), Some("")] {
+        let format = normalize_record_format(raw);
+        assert!(matches!(format, RecordFormat::Mp4) == cfg!(windows));
+        assert_eq!(record_audio_allowed(format), cfg!(windows));
+    }
+    assert!(matches!(
+        normalize_record_format(Some("gif")),
+        RecordFormat::Gif
+    ));
+    assert!(!record_audio_allowed(RecordFormat::Gif));
+    assert_eq!(record_audio_allowed(RecordFormat::Mp4), cfg!(windows));
+}
+
 /// Opcije snimanja iz Settings store-a; svaka greška → razumni default.
 pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
     let mut o = RecordOptions::default();
@@ -46,20 +76,8 @@ pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
     if let Some(v) = store.get("recordSystemAudio").and_then(|v| v.as_bool()) {
         o.system_audio = v;
     }
-    if let Some(v) = store
-        .get("recordFormat")
-        .and_then(|v| v.as_str().map(str::to_owned))
-    {
-        o.format = match v.as_str() {
-            "gif" => crate::models::RecordFormat::Gif,
-            _ => crate::models::RecordFormat::default(),
-        };
-    }
-    if !cfg!(windows) {
-        // A Windows-formatted settings.json must not cause Linux tray
-        // recording to attempt its unsupported MP4 audio pipeline.
-        o.format = RecordFormat::Gif;
-    }
+    let stored_format = store.get("recordFormat");
+    o.format = normalize_record_format(stored_format.as_ref().and_then(|v| v.as_str()));
     normalize_record_audio_preferences(&mut o);
     o
 }
@@ -67,7 +85,7 @@ pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
 // Persisted audio preferences are MP4-specific. A temporary GIF selection
 // must neither silently capture sound nor prevent GIF recording altogether.
 fn normalize_record_audio_preferences(options: &mut RecordOptions) {
-    if matches!(options.format, RecordFormat::Gif) {
+    if !record_audio_allowed(options.format) {
         options.mic = false;
         options.system_audio = false;
     }
@@ -87,5 +105,5 @@ fn stored_mp4_audio_choices_do_not_break_gif_recording() {
     opts.format = RecordFormat::Mp4;
     opts.mic = true;
     normalize_record_audio_preferences(&mut opts);
-    assert!(opts.mic);
+    assert_eq!(opts.mic, cfg!(windows));
 }

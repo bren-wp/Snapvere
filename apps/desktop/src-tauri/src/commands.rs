@@ -278,20 +278,10 @@ pub fn get_overlay_recording_preferences(
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
     };
-    let record_format = match store
-        .get("recordFormat")
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .as_deref()
-    {
-        Some("gif") => RecordFormat::Gif,
-        _ => RecordFormat::Mp4,
-    };
-    let record_format = if cfg!(windows) {
-        record_format
-    } else {
-        RecordFormat::Gif
-    };
-    let supports_audio = cfg!(windows) && matches!(record_format, RecordFormat::Mp4);
+    let stored_format = store.get("recordFormat");
+    let record_format =
+        record_preferences::normalize_record_format(stored_format.as_ref().and_then(|v| v.as_str()));
+    let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
         record_system_audio: supports_audio && get_flag("recordSystemAudio"),
@@ -315,12 +305,11 @@ pub fn set_overlay_audio_preference(
         return Err("Audio recording is not supported on Linux".into());
     }
     let store = app.store("settings.json").map_err(estr)?;
+    let stored_format = store.get("recordFormat");
     if enabled
-        && store
-            .get("recordFormat")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .as_deref()
-            == Some("gif")
+        && !record_preferences::record_audio_allowed(record_preferences::normalize_record_format(
+            stored_format.as_ref().and_then(|v| v.as_str()),
+        ))
     {
         return Err("GIF recordings cannot enable audio".into());
     }
