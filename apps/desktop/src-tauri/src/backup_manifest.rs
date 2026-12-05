@@ -146,11 +146,7 @@ fn manifest_context(catalog: [u8; 16], sequence: u64) -> [u8; 32] {
 }
 
 /// Domain-separated from the manifest and bound to the generation and member.
-pub fn member_context(
-    catalog: [u8; 16],
-    generation: [u8; 16],
-    member: [u8; 16],
-) -> [u8; 32] {
+pub fn member_context(catalog: [u8; 16], generation: [u8; 16], member: [u8; 16]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"Snapvere native recovery content v1");
     hash.update(catalog);
@@ -229,8 +225,8 @@ fn read_manifest(
     cancelled(cancel)?;
     let name = filename(sequence);
     let limit = 8 + backup_stream::encrypted_size(MAX_MANIFEST_BYTES)?;
-    let (mut file, size) = open_pinned_child(directory, OsStr::new(&name), limit, false)
-        .map_err(io::Error::other)?;
+    let (mut file, size) =
+        open_pinned_child(directory, OsStr::new(&name), limit, false).map_err(io::Error::other)?;
     decode(&mut file, size, catalog, sequence, parent, key, cancel)
 }
 
@@ -319,7 +315,10 @@ pub fn publish(
         return Err(invalid("Recovery manifest exceeds size limit"));
     }
     let needed = 8 + backup_stream::encrypted_size(size)?;
-    capacity(directory.available_bytes().map_err(io::Error::other)?, needed)?;
+    capacity(
+        directory.available_bytes().map_err(io::Error::other)?,
+        needed,
+    )?;
     let target = directory.path.join(filename(sequence));
     let mut stage = tempfile::NamedTempFile::new_in(&directory.path)?;
     stage.write_all(&size.to_be_bytes())?;
@@ -347,7 +346,9 @@ pub fn publish(
         return Err(invalid("Staged recovery manifest mismatch"));
     }
     cancelled(cancel)?;
-    stage.persist_noclobber(target).map_err(|error| error.error)?;
+    stage
+        .persist_noclobber(target)
+        .map_err(|error| error.error)?;
     directory.sync_entries().map_err(io::Error::other)?;
     Ok(verified.tip)
 }
@@ -397,7 +398,14 @@ mod tests {
             digest: tip.digest,
         };
         assert!(verify_chain(root, first.catalog, forged, &key, &cancel).is_err());
-        assert!(publish(root, &fixture(3, Some(next.digest)), Some(tip), &key, &cancel).is_err());
+        assert!(publish(
+            root,
+            &fixture(3, Some(next.digest)),
+            Some(tip),
+            &key,
+            &cancel
+        )
+        .is_err());
         std::fs::remove_file(root.join(filename(1)))?;
         assert!(verify_chain(root, first.catalog, next, &key, &cancel).is_err());
         assert!(root.join(filename(2)).is_file());
