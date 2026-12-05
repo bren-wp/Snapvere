@@ -125,6 +125,20 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "get_recording_profiles") return {
+        current: window.__SNAPVERE_TEST_PROFILE_CURRENT || {},
+        slots: window.__SNAPVERE_TEST_PROFILE_SLOTS || []
+      };
+      if (command === "save_recording_profile_slot") {
+        const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS || Array(6).fill(null);
+        slots[args.index] = args.profile;
+        window.__SNAPVERE_TEST_PROFILE_SLOTS = slots;
+        return slots;
+      }
+      if (command === "apply_recording_profile") {
+        window.__SNAPVERE_TEST_PROFILE_CURRENT = args.profile;
+        return null;
+      }
       if (command === "get_screenshot_cursor") return new URL(window.location.href).searchParams.has("previewLinux") ? null : (window.__SNAPVERE_TEST_SCREENSHOT_CURSOR ?? false);
       if (command === "set_screenshot_cursor") {
         if (window.__SNAPVERE_TEST_CURSOR_ERROR) throw new Error("Cursor preference fixture unavailable");
@@ -926,41 +940,42 @@ with sync_playwright() as p:
     primary.focus()
     assert primary.evaluate("(el) => document.activeElement === el"), "Home focus was lost"
     page.screenshot(path=str(OUTPUT / "home-focus.png"))
-    # The Home profiles deep link uses the same privileged native label but
-    # renders the full-width profile workspace, not a nested Settings section.
-    standalone_profiles = app.new_page()
-    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
-    standalone_profiles.goto("http://127.0.0.1:1420/#settings?tab=profiles", wait_until="networkidle")
-    standalone_region = standalone_profiles.get_by_role("region", name="Recording profiles", exact=True)
-    standalone_region.get_by_role("button", name="Presentation", exact=False).wait_for()
-    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).count() == 0
-    assert standalone_profiles.locator('.snapvere-settings-layout[data-standalone-profiles="true"]').is_visible()
-    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1 && el.scrollWidth <= el.clientWidth + 2")
-    assert standalone_region.locator(".snapvere-profile-card").count() == 8
-    assert standalone_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
-    assert standalone_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
-    assert standalone_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
-    assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
-    english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
-    # Keep all presets reachable through one outer content scroll, not a nested list.
+    # Profiles now share the actual Home shell, not a Settings WebView.
+    profile_page = app.new_page()
+    profile_page.set_viewport_size({"width": 1586, "height": 950})
+    profile_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    profile_nav = profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Recording profiles", exact=True)
+    profile_nav.click()
+    profile_region = profile_page.get_by_role("region", name="Recording profiles", exact=True)
+    profile_region.get_by_role("button", name="Presentation", exact=False).wait_for()
+    assert profile_nav.get_attribute("aria-current") == "page"
+    assert profile_page.locator(".snapvere-app-brandbar").count() == 1
+    assert profile_page.get_by_role("navigation", name="Settings", exact=True).count() == 0
+    assert profile_region.locator(".snapvere-profile-card").count() == 8
+    assert profile_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
+    assert profile_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
+    assert profile_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
+    english_screenshot(profile_page, path=str(OUTPUT / "home-wide-recording-profiles.png"))
     for width, height in ((1000, 660), (1120, 740), (860, 560), (640, 480)):
-        standalone_profiles.set_viewport_size({"width": width, "height": height})
-        assert standalone_region.locator(".snapvere-profile-card").count() == 8
-        assert standalone_region.locator(".snapvere-profile-card").first.evaluate(
+        profile_page.set_viewport_size({"width": width, "height": height})
+        assert profile_region.locator(".snapvere-profile-card").count() == 8
+        assert profile_region.locator(".snapvere-profile-card").first.evaluate(
             "(el) => getComputedStyle(el).minHeight === '80px'")
-        assert standalone_region.locator(".snapvere-profile-list").evaluate(
+        assert profile_region.locator(".snapvere-profile-list").evaluate(
             "(el) => getComputedStyle(el).overflowY === 'visible' && el.scrollWidth <= el.clientWidth + 2")
-        assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2"), (width, height)
-        assert standalone_profiles.evaluate(
+        assert profile_page.locator(".snapvere-home-content").evaluate(
+            "(el) => el.scrollWidth <= el.clientWidth + 2"), (width, height)
+        assert profile_page.evaluate(
             "() => document.documentElement.scrollWidth <= innerWidth + 2"), (width, height)
-        last_profile = standalone_region.locator(".snapvere-profile-card").last
+        last_profile = profile_region.locator(".snapvere-profile-card").last
         last_profile.click()
         assert last_profile.get_attribute("aria-pressed") == "true"
-    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
-    standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
-    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).is_visible()
-    assert standalone_profiles.get_by_role("region", name="Video output", exact=True).is_visible()
-    standalone_profiles.close()
+    profile_region.get_by_role("button", name="Apply", exact=True).first.click()
+    profile_region.get_by_text("Profile applied.", exact=True).wait_for()
+    assert profile_page.evaluate("() => !!window.__SNAPVERE_TEST_PROFILE_CURRENT")
+    profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Capture", exact=True).click()
+    assert not profile_region.is_visible()
+    profile_page.close()
 
     settings = app.new_page()
     settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")

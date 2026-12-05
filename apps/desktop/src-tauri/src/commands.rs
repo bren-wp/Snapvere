@@ -297,6 +297,163 @@ pub fn get_overlay_recording_preferences(
     })
 }
 
+// The seven existing persisted recording fields are the entire profile IPC surface.
+// Never allow a caller to supply a store path or a preference key.
+const RECORD_PROFILE_KEYS: [&str; 7] = [
+    "recordFormat",
+    "recordFps",
+    "recordQuality",
+    "recordCursor",
+    "recordMic",
+    "recordSystemAudio",
+    "recordMaxSeconds",
+];
+const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
+
+fn valid_record_profile(value: &serde_json::Value, enforce_platform: bool) -> bool {
+    let Some(profile) = value.as_object() else {
+        return false;
+    };
+    let format = profile.get("recordFormat").and_then(|v| v.as_str());
+    let fps = profile.get("recordFps").and_then(|v| v.as_u64());
+    let quality = profile.get("recordQuality").and_then(|v| v.as_u64());
+    let duration = profile.get("recordMaxSeconds").and_then(|v| v.as_u64());
+    if !matches!(format, Some("gif" | "mp4"))
+        || !matches!(
+            fps,
+            Some(15 | 24 | 30 | 50 | 60 | 90 | 120 | 144 | 165 | 180 | 240 | 300 | 360 | 480)
+        )
+        || !matches!(quality, Some(30..=100))
+        || !matches!(duration, Some(0 | 300 | 1800 | 7200))
+        || ["recordCursor", "recordMic", "recordSystemAudio"]
+            .iter()
+            .any(|key| profile.get(*key).and_then(|v| v.as_bool()).is_none())
+    {
+        return false;
+    }
+    if !enforce_platform {
+        return true;
+    }
+    if profile.len() != RECORD_PROFILE_KEYS.len() {
+        return false;
+    }
+    let enabled = |key| profile.get(key).and_then(|v| v.as_bool()) == Some(true);
+    if !cfg!(windows) && (format != Some("gif") || enabled("recordCursor")) {
+        return false;
+    }
+    format != Some("gif")
+        || (matches!(fps, Some(15 | 24 | 30 | 50))
+            && !enabled("recordMic")
+            && !enabled("recordSystemAudio"))
+}
+
+#[tauri::command]
+pub fn get_recording_profiles(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<serde_json::Value, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let store = app.store("settings.json").map_err(estr)?;
+    let current: serde_json::Map<String, serde_json::Value> = RECORD_PROFILE_KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    let slots = store
+        .get(RECORD_PROFILE_CATALOG)
+        .and_then(|value| value.as_array().map(|items| items.iter().take(6).cloned().collect::<Vec<_>>()))
+        .unwrap_or_default();
+    Ok(serde_json::json!({ "current": current, "slots": slots }))
+}
+
+fn replace_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+    profile: serde_json::Value,
+) -> Result<Vec<serde_json::Value>, String> {
+    if index >= 6 || (!profile.is_null() && !valid_record_profile(&profile, true)) {
+        return Err("Invalid recording profile slot".into());
+    }
+    let mut entries = match catalog {
+        serde_json::Value::Null => Vec::new(),
+        serde_json::Value::Array(entries) => entries,
+        _ => return Err("Unrecognized recording profile catalog".into()),
+    };
+    if let Some(previous) = entries.get(index) {
+        if !previous.is_null() && !valid_record_profile(previous, false) {
+            return Err("Unrecognized stored recording profile".into());
+        }
+    }
+    if entries.len() < 6 {
+        entries.resize(6, serde_json::Value::Null);
+    }
+    entries[index] = profile;
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn save_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    profile: serde_json::Value,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let entries = replace_record_profile_slot(previous, index, profile)?;
+    store.set(RECORD_PROFILE_CATALOG, serde_json::Value::Array(entries.clone()));
+    store.save().map_err(estr)?;
+    Ok(entries.into_iter().take(6).collect())
+}
+
+#[tauri::command]
+pub fn apply_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    profile: serde_json::Value,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    if !valid_record_profile(&profile, true) {
+        return Err("Invalid recording profile".into());
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    for key in RECORD_PROFILE_KEYS {
+        store.set(key, profile[key].clone());
+    }
+    store.save().map_err(estr)
+}
+
+#[cfg(test)]
+#[test]
+fn recording_profile_validation_and_slot_preservation() {
+    let profile = serde_json::json!({
+        "recordFormat": "gif",
+        "recordFps": 24,
+        "recordQuality": 80,
+        "recordCursor": false,
+        "recordMic": false,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 0
+    });
+    assert!(valid_record_profile(&profile, true));
+    let mut invalid = profile.clone();
+    invalid["recordMic"] = serde_json::json!(true);
+    assert!(!valid_record_profile(&invalid, true));
+    invalid = profile.clone();
+    invalid["saveFolder"] = serde_json::json!("/untrusted");
+    assert!(!valid_record_profile(&invalid, true));
+    let opaque = serde_json::json!({"version": 2});
+    let catalog = serde_json::json!([profile.clone(), opaque.clone(), null, null, null, null, opaque.clone()]);
+    let next = replace_record_profile_slot(catalog.clone(), 2, profile.clone()).unwrap();
+    assert_eq!(next[0], profile);
+    assert_eq!(next[1], opaque);
+    assert_eq!(next[6], opaque);
+    assert!(replace_record_profile_slot(catalog.clone(), 1, serde_json::Value::Null).is_err());
+    assert!(replace_record_profile_slot(catalog, 6, serde_json::Value::Null).is_err());
+}
+
 /// Only the recording overlay can persist these two boolean recording toggles.
 #[tauri::command]
 pub fn set_overlay_audio_preference(

@@ -53,6 +53,7 @@ import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, MonitorInfo, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
+import HomeRecordingProfiles from "../components/home/HomeRecordingProfiles";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
@@ -82,7 +83,7 @@ import { quarantineCopy } from "../lib/quarantineCopy";
 import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
-type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery";
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles";
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
 const PAGE_SIZE = 120;
 
@@ -837,7 +838,7 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "profiles" | "save" | "about" = "capture") => {
+  const openSettings = async (tab: "capture" | "recording" | "save" | "about" = "capture") => {
     try {
       const existing = await WebviewWindow.getByLabel("settings");
       if (existing) {
@@ -849,7 +850,7 @@ export default function Home() {
       const settingsWindow = new WebviewWindow("settings", {
         url: `index.html#settings?tab=${tab}`,
         title: `Snapvere — ${t("Settings")}`,
-        width: tab === "profiles" ? 1000 : 860,
+        width: 860,
         height: 660,
         center: true,
       });
@@ -938,8 +939,8 @@ export default function Home() {
           ))}
           {STUDIO_ENABLED && <>
             <div className="snapvere-home-nav-divider" />
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
-              onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles} aria-current={workspace === "profiles" ? "page" : undefined}
+              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace("profiles"); }}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-current={workspace === "library" && proBatchMode && dedicatedBatchWorkspace ? "page" : undefined} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
               disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
@@ -981,6 +982,7 @@ export default function Home() {
           </button>
         </nav>
         <main className="snapvere-home-content" ref={workspaceContent}>
+      {STUDIO_ENABLED && workspace === "profiles" && <div className="snapvere-home-panel snapvere-home-profiles"><HomeRecordingProfiles /></div>}
       <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
         <div className="snapvere-capture-intro">
