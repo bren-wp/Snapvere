@@ -1,6 +1,6 @@
 # Snapvere — Phase 1/6 execution ledger
 
-Status: IN PROGRESS; PR #86 only. Baseline: `5b2d2666c0d0808c42898e558729bb7e0fa1ab62` (tag v1.0.10). The next candidate is v1.0.11, subject to all acceptance gates. No version bump or release authorization is implied. Preserve the existing 30 development phases and 24 localizations, user data, offline free local functionality, original Snapvere by Brendigo branding and English-first product. No Dependabot/Renovate, simulated functionality, or developer-only user-facing text.
+Status: IN PROGRESS; PR #86 only. Baseline: `5b2d2666c0d0808c42898e558729bb7e0fa1ab62` (tag v1.0.10). The next candidate is v1.0.11, subject to all acceptance gates. Application version 1.0.11 is staged; publication is not authorized by version alignment alone. Preserve the existing 30 development phases and 24 localizations, user data, offline free local functionality, original Snapvere by Brendigo branding and English-first product. No Dependabot/Renovate, simulated functionality, or developer-only user-facing text.
 
 ## Baseline evidence
 
@@ -55,3 +55,10 @@ These targeted results do not replace exact-head unified CI or post-merge accept
 - **RustSec:** no dependency changes in this increment. Six baseline warnings remain unresolved; current exact-head scan required. No gate disabled.
 
 The previously cancelled unified quality run 47511556635 and intermediate cancelled run 47511952885 are not failures of a particular test and not proof of success. Stop creating unnecessary commits once the current changes and ledger are recorded, so the exact-head CI can complete. All Phase 1 checklist entries still requiring work remain open. No v1.0.11 publication or merge performed.
+
+## Continuation — version gate and exact-revision evidence
+
+- **PH1-CI-003:** [frontend job 145650513676](https://github.com/bren-wp/Snapvere/actions/runs/47512142744/job/145650513676), HEAD `e0a2c3415fbcb7613523a2249a070a7a943c5b6d`, failed at the duplicate release version gate: v1.0.10 already exists. The v1.0.11 tag lookup returned 404. Synchronize all six app version fields in npm manifest/lock, Cargo manifest/lock and Tauri config in this atomic commit; no registry dependency versions or checksums changed, no gate altered. CHANGELOG, ROADMAP and functional matrix now distinguish published v1.0.10 from candidate v1.0.11. New exact-head CI required.
+- Previous exact-head frontend logs: 72/72 Rust files reachable, 110 IPC contracts, 110 origin checks, 567 tracked files / 447 source-config files, 374 clone files scanned, one cross-file candidate, zero same-file Python function candidates, zero Python parse failures; the clone regression suite ran three tests. Native Wayland and PipeWire jobs and web/preview/live HTTPS workflows passed. Windows/Linux package jobs had not finished at inspection. These are intermediate evidence only.
+- [RustSec job 145650513615](https://github.com/bren-wp/Snapvere/actions/runs/47512142744/job/145650513615) succeeded with six allowed warnings, exactly the previously listed IDs. No remediation claimed; all six remain open.
+- Locales remain 12/24; full manual source/semantic review, physical benchmarks, native release acceptance and all remaining ledger criteria are open. No merge or publication performed.

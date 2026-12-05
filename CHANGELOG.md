@@ -1,6 +1,16 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.10 — Development candidate (PR #82; not published)
+## v1.0.11 — Development candidate (PR #86; not published)
+
+- Reject malformed authenticated update package collections before counting; retain signature validation.
+- Bind repository inventory to its recorded Git revision and test staged-tree divergence.
+- Bound native diagnostic appends when log rotation fails; extract platform capability and installed-update classification into a dedicated module.
+- Correct current/legacy web archive isolation and extend structural clone audit coverage.
+- Synchronize application version fields to avoid reusing the published v1.0.10 tag. Exact-head CI, physical acceptance, remaining localization/security and release gates are pending.
+
+## v1.0.10 — Published 2026-12-05 (nine distribution assets)
+
+Published at 07:34 UTC, tag points to `5b2d2666c0d0808c42898e558729bb7e0fa1ab62`. Historical development notes below retain their original acceptance scope.
 
 - Add a dedicated, current-user NSIS manual upgrade package and require it in the version-specific release inventory.
 
