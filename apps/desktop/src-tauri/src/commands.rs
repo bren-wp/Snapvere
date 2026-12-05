@@ -360,7 +360,11 @@ pub fn get_recording_profiles(
         .collect();
     let slots = store
         .get(RECORD_PROFILE_CATALOG)
-        .and_then(|value| value.as_array().map(|items| items.iter().take(6).cloned().collect::<Vec<_>>()))
+        .and_then(|value| {
+            value
+                .as_array()
+                .map(|items| items.iter().take(6).cloned().collect::<Vec<_>>())
+        })
         .unwrap_or_default();
     Ok(serde_json::json!({ "current": current, "slots": slots }))
 }
@@ -403,7 +407,10 @@ pub fn save_recording_profile_slot(
         .get(RECORD_PROFILE_CATALOG)
         .unwrap_or(serde_json::Value::Null);
     let entries = replace_record_profile_slot(previous, index, profile)?;
-    store.set(RECORD_PROFILE_CATALOG, serde_json::Value::Array(entries.clone()));
+    store.set(
+        RECORD_PROFILE_CATALOG,
+        serde_json::Value::Array(entries.clone()),
+    );
     store.save().map_err(estr)?;
     Ok(entries.into_iter().take(6).collect())
 }
@@ -445,7 +452,15 @@ fn recording_profile_validation_and_slot_preservation() {
     invalid["saveFolder"] = serde_json::json!("/untrusted");
     assert!(!valid_record_profile(&invalid, true));
     let opaque = serde_json::json!({"version": 2});
-    let catalog = serde_json::json!([profile.clone(), opaque.clone(), null, null, null, null, opaque.clone()]);
+    let catalog = serde_json::json!([
+        profile.clone(),
+        opaque.clone(),
+        null,
+        null,
+        null,
+        null,
+        opaque.clone()
+    ]);
     let next = replace_record_profile_slot(catalog.clone(), 2, profile.clone()).unwrap();
     assert_eq!(next[0], profile);
     assert_eq!(next[1], opaque);
