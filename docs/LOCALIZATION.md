@@ -72,3 +72,7 @@ installation, EULA and OS-provided dialogs require separate validation.
 
 
 Native gallery deletion confirmation uses the selected language, with all twelve locales copied from the existing UI catalog. Rust unit tests cover presence, button distinction and English fallback. Physical native dialog presentation and translation proofreading remain acceptance tasks.
+
+## Expansion to 24 languages — PR #86
+
+The twelve existing active locales remain unchanged. The twelve target candidates are Swedish (sv), Danish (da), Norwegian Bokmål (nb), Finnish (fi), Estonian (et), Latvian (lv), Lithuanian (lt), Hungarian (hu), Romanian (ro), Bulgarian (bg), Greek (el) and Ukrainian (uk). Draft catalogs under `tools/localization-*-candidates.json` are not production translations until all copy domains, native dialogs, layout and linguistic acceptance are verified. The password/capture candidate file adds nine source strings per target locale (108 draft translations). Regression tests bind it to the current source and ensure picker/native allowlist/tray parity. Croatian and Slovenian active FPS copy corrected to describe the same three reported metrics. Unreviewed languages must not be added to the picker merely to reach 24. Full localization acceptance remains OPEN.
