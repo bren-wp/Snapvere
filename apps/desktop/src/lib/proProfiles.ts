@@ -26,6 +26,20 @@ export function profileSlots(raw: unknown): (Profile | null)[] {
   // Keep the first three positions unchanged for users upgrading from Pro v0.2.28.
   return Array.from({ length: 6 }, (_, i) => safeProfile(entries[i]));
 }
+// Distinguish genuinely empty positions from unknown future data. The latter
+// remains occupied and read-only, even if the current version cannot parse it.
+export type ProfileSlotState = "empty" | "ready" | "unsupported";
+export function profileSlotStates(raw: unknown): ProfileSlotState[] {
+  if (!Array.isArray(raw)) return Array.from({length: 6}, () => "unsupported");
+  return Array.from({length: 6}, (_, i) => {
+    const entry = raw[i];
+    if (entry == null) return "empty";
+    if (!safeProfile(entry) || !Number.isInteger(entry.recordQuality)
+      || Object.keys(entry).some(key => key !== "name" && !PROFILE_KEYS.includes(key as typeof PROFILE_KEYS[number]))
+      || (Object.hasOwn(entry, "name") && !validProfileName(entry.name))) return "unsupported";
+    return "ready";
+  });
+}
 // Optional names extend existing slots without resetting the catalog.
 export function validProfileName(name: unknown): name is string {
   return typeof name === "string" && name.length > 0 && name === name.trim()

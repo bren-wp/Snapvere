@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { safeProfile, profileSlots, presetProfile, updateProfileSlot, profileSlotNames, validProfileName, PRO_PRESET_NAMES, PRO_PROFILE_KEY } from "../src/lib/proProfiles.ts";
+import { safeProfile, profileSlots, presetProfile, updateProfileSlot, profileSlotNames, profileSlotStates, validProfileName, PRO_PRESET_NAMES, PRO_PROFILE_KEY } from "../src/lib/proProfiles.ts";
 import { proProfileCopy } from "../src/lib/proProfileCopy.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
 test("Pro slots reject malformed data and never load untrusted format", () => {
@@ -76,4 +76,10 @@ test("profile names are bounded and preserve unnamed legacy slots", () => {
   assert.equal(validProfileName("Ž".repeat(80)), true);
   assert.equal(validProfileName("a".repeat(81)), false);
   assert.equal(validProfileName("bad\nname"), false);
+});
+
+test("unknown profile slots are occupied and read-only, not empty", () => {
+  const valid = presetProfile("tutorial");
+  assert.deepEqual(profileSlotStates([valid, {version:2}, null, {...valid, future:true}, {...valid,name:" "}]), ["ready","unsupported","empty","unsupported","unsupported","empty"]);
+  assert.ok(profileSlotStates({version:2}).every(state => state === "unsupported"));
 });

@@ -6,7 +6,7 @@ import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import { ipc } from "../lib/ipc";
 import { frameRateOptions, normalizeSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
-import { PRO_PRESET_NAMES, profileSlots, profileSlotNames, validProfileName, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
+import { PRO_PRESET_NAMES, profileSlots, profileSlotNames, profileSlotStates, validProfileName, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
 import { proProfileCopy } from "../lib/proProfileCopy";
 
 export default function ProRecordingProfiles({ ready, linux, language, onApplied }: {
@@ -26,10 +26,12 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
   const lock=useRef(false);
   const [slotsReady, setSlotsReady] = useState(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
+  const [slotStates, setSlotStates] = useState(() => profileSlotStates([]));
   const [names, setNames] = useState<string[]>(() => profileSlotNames(null));
   const [nameDrafts, setNameDrafts] = useState<string[]>(() => profileSlotNames(null));
   const loadSlots = (raw: unknown) => {
     setSlots(profileSlots(raw));
+    setSlotStates(profileSlotStates(raw));
     const next = profileSlotNames(raw);
     setNames(next);
     setNameDrafts(next);
@@ -143,12 +145,12 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
         </div>
       </div>
       <div className="snapvere-profile-panel snapvere-profile-saved">
-        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slots.filter(Boolean).length}/{slots.length}</h4>
+        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slotStates.filter(state => state !== "empty").length}/{slots.length}</h4>
         <div className="snapvere-profile-slots" aria-busy={ready && !slotsReady && !status}>
         {slots.map((item,i) => (
           <div key={i} className="snapvere-profile-slot">
-            <span className="text-sm text-muted">{i+1} · {item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
-            {item && <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+            <span className="text-sm text-muted">{i+1} · {slotStates[i] === "unsupported" ? copy.unsupported : item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
+            {item && slotStates[i] === "ready" && <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
               <input aria-label={`${copy.profileName} ${i+1}`} placeholder={copy.profileName}
                 className="snapvere-dialog-input flex-1" maxLength={160} value={nameDrafts[i]}
                 disabled={!available || busy}
@@ -161,7 +163,7 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
                 })}>{copy.rename}</button>
             </div>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!available||busy||!slotsReady}
+              <button type="button" disabled={!available||busy||!slotsReady||slotStates[i]==="unsupported"}
                 onClick={() => void perform(async () => {
                   const snapshot = await ipc.getRecordingProfiles();
                   const profile = safeProfile(normalizeSettings(snapshot.current),linux);
@@ -169,10 +171,17 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
                   await persist(i,profile);return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.save}</button>
-              <button type="button" disabled={!item||!available||busy||!slotsReady}
+              <button type="button" disabled={!item||!available||busy||!slotsReady||slotStates[i]!=="ready"}
                 onClick={() => void perform(async () => { const data=safeProfile(item,linux);if(!data)throw new Error("Invalid profile");await apply(data);return copy.applied; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.apply}</button>
-              <button type="button" disabled={!item||!available||busy||!slotsReady}
+              <button type="button" disabled={!available || busy || slotStates[i] !== "ready" || !slotStates.includes("empty")}
+                aria-label={`${copy.duplicate} ${i+1}`}
+                onClick={() => void perform(async () => {
+                  loadSlots(await ipc.duplicateRecordingProfileSlot(i));
+                  return copy.saved;
+                })}
+                className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.duplicate}</button>
+              <button type="button" disabled={!item||!available||busy||!slotsReady||slotStates[i]!=="ready"}
                 onClick={() => void perform(async () => { await persist(i,null);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
             </div>

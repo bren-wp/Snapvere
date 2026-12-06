@@ -361,14 +361,13 @@ pub fn get_recording_profiles(
         .iter()
         .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
         .collect();
-    let slots = store
-        .get(RECORD_PROFILE_CATALOG)
-        .and_then(|value| {
-            value
-                .as_array()
-                .map(|items| items.iter().take(6).cloned().collect::<Vec<_>>())
-        })
-        .unwrap_or_default();
+    let slots = match store.get(RECORD_PROFILE_CATALOG) {
+        None | Some(serde_json::Value::Null) => serde_json::json!([]),
+        Some(serde_json::Value::Array(items)) => {
+            serde_json::Value::Array(items.into_iter().take(6).collect())
+        }
+        Some(_) => serde_json::json!({"unsupported": true}),
+    };
     Ok(serde_json::json!({ "current": current, "slots": slots }))
 }
 
@@ -446,6 +445,86 @@ pub fn rename_recording_profile_slot(
         return Err(estr(error));
     }
     Ok(entries.into_iter().take(6).collect())
+}
+
+// Copy the stored profile exactly, including its name and cross-platform settings.
+// Never overwrite an occupied, unknown or future slot to create a duplicate.
+fn duplicate_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let serde_json::Value::Array(mut entries) = catalog else {
+        return Err("Unrecognized recording profile catalog".into());
+    };
+    let profile = entries
+        .get(index)
+        .filter(|entry| index < 6 && recognized_record_profile(entry))
+        .cloned()
+        .ok_or("Unrecognized stored recording profile")?;
+    if entries.len() < 6 {
+        entries.resize(6, serde_json::Value::Null);
+    }
+    let destination = entries
+        .iter_mut()
+        .take(6)
+        .find(|entry| entry.is_null())
+        .ok_or("No empty recording profile slot")?;
+    *destination = profile;
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn duplicate_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous = store.get(RECORD_PROFILE_CATALOG);
+    let entries =
+        duplicate_record_profile_slot(previous.clone().unwrap_or(serde_json::Value::Null), index)?;
+    store.set(
+        RECORD_PROFILE_CATALOG,
+        serde_json::Value::Array(entries.clone()),
+    );
+    if let Err(error) = store.save() {
+        if let Some(value) = previous {
+            store.set(RECORD_PROFILE_CATALOG, value);
+        } else {
+            store.delete(RECORD_PROFILE_CATALOG);
+        }
+        return Err(estr(error));
+    }
+    Ok(entries.into_iter().take(6).collect())
+}
+
+#[cfg(test)]
+#[test]
+fn duplicate_profile_never_overwrites_opaque_or_existing_slots() {
+    let profile = serde_json::json!({
+        "recordFormat": "mp4",
+        "recordFps": 60,
+        "recordQuality": 95,
+        "recordCursor": true,
+        "recordMic": true,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 1800,
+        "name": "Tutorial"
+    });
+    let opaque = serde_json::json!({"version": 2, "data": "preserve"});
+    let catalog = serde_json::json!([profile, opaque, null, null, null, null, opaque]);
+    let result = duplicate_record_profile_slot(catalog.clone(), 0).unwrap();
+    assert_eq!(result[0], catalog[0]);
+    assert_eq!(result[1], catalog[1]);
+    assert_eq!(result[2], catalog[0]);
+    assert_eq!(result[6], catalog[6]);
+    assert!(duplicate_record_profile_slot(catalog.clone(), 1).is_err());
+    assert!(duplicate_record_profile_slot(catalog.clone(), 6).is_err());
+    assert!(duplicate_record_profile_slot(serde_json::json!(result), 2).is_ok());
+    let full = serde_json::Value::Array(vec![catalog[0].clone(); 6]);
+    assert!(duplicate_record_profile_slot(full, 0).is_err());
 }
 
 fn replace_record_profile_slot(

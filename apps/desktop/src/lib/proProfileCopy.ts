@@ -309,7 +309,22 @@ const nameLabels: Record<Language, readonly [string, string]> = {
   sk: ["Názov profilu", "Premenovať"],
   sl: ["Ime profila", "Preimenuj"],
 };
-export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string } => {
+const duplicateLabels: Record<Language, readonly [string, string]> = {
+  en: ["Duplicate", "Unsupported saved profile"],
+  hr: ["Dupliciraj", "Nepodržani spremljeni profil"],
+  de: ["Duplizieren", "Nicht unterstütztes gespeichertes Profil"],
+  es: ["Duplicar", "Perfil guardado no compatible"],
+  fr: ["Dupliquer", "Profil enregistré non pris en charge"],
+  it: ["Duplica", "Profilo salvato non supportato"],
+  pt: ["Duplicar", "Perfil guardado não suportado"],
+  nl: ["Dupliceren", "Niet-ondersteund opgeslagen profiel"],
+  pl: ["Duplikuj", "Nieobsługiwany zapisany profil"],
+  cs: ["Duplikovat", "Nepodporovaný uložený profil"],
+  sk: ["Duplikovať", "Nepodporovaný uložený profil"],
+  sl: ["Podvoji", "Nepodprt shranjeni profil"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string } => {
   const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
-  return { ...(strings[language] ?? strings.en), profileName, rename };
+  const [duplicate, unsupported] = duplicateLabels[language] ?? duplicateLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported };
 };

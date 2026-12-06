@@ -82,6 +82,8 @@ export const ipc = {
     invoke<unknown>("save_recording_profile_slot", { index, profile }),
   renameRecordingProfileSlot: (index: number, name: string) =>
     invoke<unknown>("rename_recording_profile_slot", { index, name }),
+  duplicateRecordingProfileSlot: (index: number) =>
+    invoke<unknown>("duplicate_recording_profile_slot", { index }),
   applyRecordingProfile: (profile: Profile) => invoke<void>("apply_recording_profile", { profile }),
   getCaptureDestination: () => invoke<string>("get_capture_destination"),
   getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),

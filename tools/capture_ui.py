@@ -153,6 +153,13 @@ TAURI_PREVIEW = r"""
         slots[args.index] = {...slots[args.index], name: args.name};
         return slots;
       }
+      if (command === "duplicate_recording_profile_slot") {
+        const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS;
+        const destination = slots.findIndex((slot, index) => index < 6 && slot == null);
+        if (!slots[args.index] || destination < 0) throw new Error("Missing or full profile slots");
+        slots[destination] = {...slots[args.index]};
+        return slots;
+      }
       if (command === "apply_recording_profile") {
         window.__SNAPVERE_TEST_PROFILE_CURRENT = args.profile;
         return null;
@@ -1042,6 +1049,9 @@ with sync_playwright() as p:
     name_input.fill("Tutorial project")
     profile_region.get_by_role("button", name="Rename", exact=True).click()
     assert profile_page.evaluate("() => window.__SNAPVERE_TEST_PROFILE_SLOTS[0].name") == "Tutorial project"
+    profile_region.get_by_role("button", name="Duplicate 1", exact=True).click()
+    profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_SLOTS?.[1]?.name === 'Tutorial project'")
+    assert profile_region.get_by_role("textbox", name="Profile name 2", exact=True).input_value() == "Tutorial project"
     profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Capture", exact=True).click()
     profile_nav.click()
     assert profile_region.get_by_role("textbox", name="Profile name 1", exact=True).input_value() == "Tutorial project"
