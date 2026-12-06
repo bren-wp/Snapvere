@@ -275,6 +275,13 @@ TAURI_PREVIEW = r"""
         throw new Error("Simulated empty clipboard — no OS clipboard is accessed in CI");
       }
       if (command === "plugin:window|scale_factor") return 1;
+      if (command === "delete_screenshot" && new URL(window.location.href).searchParams.has("previewDeleteViewer")) {
+        const attempts = window.__SNAPVERE_TEST_DELETE_ATTEMPTS ||= [];
+        attempts.push(args.id);
+        await new Promise(resolve => { window.__SNAPVERE_TEST_RELEASE_DELETE = resolve; });
+        (window.__SNAPVERE_TEST_DELETED ||= []).push(args.id);
+        return true;
+      }
       if (command === "list_screenshots" || command === "search_screenshots") {
         window.__SNAPVERE_TEST_GALLERY_REQUESTS = (window.__SNAPVERE_TEST_GALLERY_REQUESTS || 0) + 1;
         window.__SNAPVERE_TEST_GALLERY_KIND = args?.kind || "all";
@@ -286,7 +293,7 @@ TAURI_PREVIEW = r"""
           { id:"parity-recording", name:"Parity recording", filePath:"/preview/recording.gif",
             thumbPath:null, format:"gif", width:1280, height:720, sizeBytes:2684354560,
             source:"recording", createdAt:1747300800000, isUploaded:false, tags:[] }
-        ];
+        ].filter(item => !(window.__SNAPVERE_TEST_DELETED || []).includes(item.id));
       }
       if (command === "pro_export_batch") {
         const attempts = window.__SNAPVERE_TEST_BATCH_ATTEMPTS ||= [];
@@ -1216,6 +1223,31 @@ with sync_playwright() as p:
     hud.wait_for_function("() => window.__SNAPVERE_TEST_STOP_ATTEMPTS === 2", timeout=5000)
     assert hud.get_by_role("alert").count() == 0, "Retry should clear the previous failure"
     hud.close()
+
+    # Deletion refresh must preserve adjacent media navigation, while a
+    # completed native operation must not reopen an abandoned workspace.
+    deletion = app.new_page()
+    deletion.set_viewport_size({"width": 1120, "height": 740})
+    deletion.goto("http://127.0.0.1:1420/?previewGalleryParity=1&previewDeleteViewer=1", wait_until="networkidle")
+    deletion.get_by_role("button", name="View screenshot: Parity capture", exact=True).click()
+    deleting_view = deletion.get_by_role("region", name="Parity capture", exact=True)
+    delete_button = deleting_view.get_by_role("button", name="Delete", exact=True)
+    delete_button.click()
+    deletion.wait_for_function("() => typeof window.__SNAPVERE_TEST_RELEASE_DELETE === 'function'")
+    assert delete_button.is_disabled()
+    deletion.evaluate("() => window.__SNAPVERE_TEST_RELEASE_DELETE()")
+    recording_view = deletion.get_by_role("region", name="Parity recording", exact=True)
+    recording_view.wait_for()
+    assert deletion.locator(".snapvere-app-brandbar").count() == 1
+    recording_view.get_by_role("button", name="Delete", exact=True).click()
+    deletion.wait_for_function("() => window.__SNAPVERE_TEST_DELETE_ATTEMPTS?.length === 2")
+    deletion.locator(".snapvere-home-nav").get_by_role("button", name="Settings", exact=True).click()
+    deletion.locator(".snapvere-home-settings").wait_for()
+    deletion.evaluate("() => window.__SNAPVERE_TEST_RELEASE_DELETE()")
+    deletion.wait_for_function("() => window.__SNAPVERE_TEST_DELETED?.length === 2")
+    assert deletion.locator(".snapvere-home-settings").is_visible()
+    assert not recording_view.is_visible()
+    deletion.close()
 
     # The editor shows an existing, real React UI screenshot as its test image.
     # The preview transport is mocked: this is a UI render, not a native capture test.

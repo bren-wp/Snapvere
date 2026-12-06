@@ -57,6 +57,10 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   const fullscreenOwned = useRef(false);
   const fullscreenPending = useRef(false);
   const disposed = useRef(false);
+  const deletePending = useRef(false);
+  const [deleting, setDeleting] = useState(false);
+  const latestMedia = useRef({ id, items });
+  latestMedia.current = { id, items };
   const [playing, setPlaying] = useState(false);
   const [idle, setIdle] = useState(false);
   const idleTimer = useRef<number | undefined>(undefined);
@@ -65,12 +69,13 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   // Inline media navigation does not trap focus in the workspace.
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
-  }, []);
+  }, [id]);
 
-  // Zapis je nestao (obrisan izvana, novi filter) → nema se što pokazati.
+  // The native deletion refresh can remove the current item before its promise
+  // resolves. Let the active operation choose the next item or close once.
   useEffect(() => {
-    if (!shot) onClose();
-  }, [shot, onClose]);
+    if (!shot && !deleting) onClose();
+  }, [shot, deleting, onClose]);
 
   const setWindowFullscreen = useCallback(async (on: boolean) => {
     if (fullscreenPending.current || disposed.current) return;
@@ -109,14 +114,25 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     wake();
     return () => window.clearTimeout(idleTimer.current);
   }, [wake, id]);
-  const chromeHidden = fullscreen && idle && playing;
+  const chromeHidden = fullscreen && idle && playing && shot?.format === "mp4";
 
   const remove = useCallback(async () => {
-    if (!shot) return;
-    const neighbour = next ?? prev;
-    if (!(await onDelete(shot))) return;
-    if (neighbour) onNavigate(neighbour.id);
-    else onClose();
+    if (!shot || deletePending.current) return;
+    deletePending.current = true;
+    setDeleting(true);
+    try {
+      if (!(await onDelete(shot))) return;
+      // Do not reopen an old viewer after navigation or a workspace change.
+      if (disposed.current || latestMedia.current.id !== shot.id) return;
+      const available = latestMedia.current.items;
+      const neighbour = [next, prev].find(candidate =>
+        candidate && available.some(item => item.id === candidate.id));
+      if (neighbour) onNavigate(neighbour.id);
+      else onClose();
+    } finally {
+      deletePending.current = false;
+      if (!disposed.current) setDeleting(false);
+    }
   }, [shot, next, prev, onDelete, onNavigate, onClose]);
 
   const copy = useCallback(async () => {
@@ -267,7 +283,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
           >
             {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
-          <button className="lg-btn hover:!bg-danger/80" title={`${t("Delete")} (Del)`} aria-label={t("Delete")} onClick={() => void remove()}>
+          <button className="lg-btn hover:!bg-danger/80 disabled:opacity-40" title={`${t("Delete")} (Del)`} aria-label={t("Delete")} disabled={deleting} aria-busy={deleting} onClick={() => void remove()}>
             <Trash2 size={16} />
           </button>
         </div>
