@@ -278,6 +278,7 @@ pub fn get_overlay_recording_preferences(
     app: AppHandle,
 ) -> Result<OverlayRecordingPreferences, String> {
     require_window_label(window.label(), &["overlay"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let get_flag = |key| {
         store
@@ -311,6 +312,34 @@ const RECORD_PROFILE_KEYS: [&str; 7] = [
 const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
 // Serialize native profile read/modify/write and embedded settings operations.
 static RECORD_PREFERENCES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Callers hold RECORD_PREFERENCES_LOCK. Use one save and restore every
+// changed key if it fails, including keys that were previously absent.
+// This is an in-memory rollback, not a power-loss atomic disk transaction.
+fn persist_recording_updates(
+    app: &AppHandle,
+    updates: &[(&str, serde_json::Value)],
+) -> Result<(), String> {
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous: Vec<_> = updates
+        .iter()
+        .map(|(key, _)| (*key, store.get(*key)))
+        .collect();
+    for (key, value) in updates {
+        store.set(*key, value.clone());
+    }
+    if let Err(error) = store.save() {
+        for (key, value) in previous {
+            if let Some(value) = value {
+                store.set(key, value);
+            } else {
+                store.delete(key);
+            }
+        }
+        return Err(estr(error));
+    }
+    Ok(())
+}
 
 fn valid_record_profile(value: &serde_json::Value, enforce_platform: bool) -> bool {
     let Some(profile) = value.as_object() else {
@@ -583,22 +612,8 @@ pub fn apply_recording_profile(
         return Err("Invalid recording profile".into());
     }
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
-    let previous = RECORD_PROFILE_KEYS.map(|key| (key, store.get(key)));
-    for key in RECORD_PROFILE_KEYS {
-        store.set(key, profile[key].clone());
-    }
-    if let Err(error) = store.save() {
-        for (key, value) in previous {
-            if let Some(value) = value {
-                store.set(key, value);
-            } else {
-                store.delete(key);
-            }
-        }
-        return Err(estr(error));
-    }
-    Ok(())
+    let updates = RECORD_PROFILE_KEYS.map(|key| (key, profile[key].clone()));
+    persist_recording_updates(&app, &updates)
 }
 
 #[cfg(test)]
@@ -740,6 +755,51 @@ fn valid_capture_recording_setting(key: &str, value: &serde_json::Value, mp4: bo
     }
 }
 
+fn capture_setting_updates<'a>(
+    key: &'a str,
+    value: serde_json::Value,
+    previous_fps: Option<&serde_json::Value>,
+) -> Vec<(&'a str, serde_json::Value)> {
+    let clamp_fps = key == "recordFormat"
+        && value.as_str() == Some("gif")
+        && previous_fps
+            .and_then(|v| v.as_u64())
+            .is_some_and(|fps| fps > 50);
+    let mut updates = vec![(key, value)];
+    if clamp_fps {
+        updates.push(("recordFps", serde_json::json!(50)));
+    }
+    updates
+}
+
+#[cfg(test)]
+#[test]
+fn gif_transition_clamps_high_fps_without_changing_other_preferences() {
+    let fps = serde_json::json!(120);
+    let gif = serde_json::json!("gif");
+    assert_eq!(
+        capture_setting_updates("recordFormat", gif.clone(), Some(&fps)),
+        vec![
+            ("recordFormat", gif.clone()),
+            ("recordFps", serde_json::json!(50))
+        ]
+    );
+    let low = serde_json::json!(24);
+    assert_eq!(
+        capture_setting_updates("recordFormat", gif.clone(), Some(&low)),
+        vec![("recordFormat", gif)]
+    );
+    let mp4 = serde_json::json!("mp4");
+    assert_eq!(
+        capture_setting_updates("recordFormat", mp4.clone(), Some(&fps)),
+        vec![("recordFormat", mp4)]
+    );
+    assert_eq!(
+        capture_setting_updates("recordQuality", serde_json::json!(80), None),
+        vec![("recordQuality", serde_json::json!(80))]
+    );
+}
+
 #[tauri::command]
 pub fn set_capture_recording_setting(
     window: tauri::WebviewWindow,
@@ -756,32 +816,9 @@ pub fn set_capture_recording_setting(
     if !valid_capture_recording_setting(&key, &value, mp4) {
         return Err("Invalid capture or recording setting".into());
     }
-    let previous = store.get(&key);
     let previous_fps = store.get("recordFps");
-    let clamp_fps = key == "recordFormat"
-        && value.as_str() == Some("gif")
-        && previous_fps
-            .as_ref()
-            .and_then(|v| v.as_u64())
-            .is_some_and(|fps| fps > 50);
-    store.set(&key, value);
-    if clamp_fps {
-        store.set("recordFps", 50);
-    }
-    if let Err(error) = store.save() {
-        if let Some(value) = previous {
-            store.set(&key, value);
-        } else {
-            store.delete(&key);
-        }
-        if clamp_fps {
-            if let Some(value) = previous_fps {
-                store.set("recordFps", value);
-            }
-        }
-        return Err(estr(error));
-    }
-    Ok(())
+    let updates = capture_setting_updates(&key, value, previous_fps.as_ref());
+    persist_recording_updates(&app, &updates)
 }
 
 #[tauri::command]
@@ -810,17 +847,8 @@ pub async fn choose_capture_destination(
             .to_str()
             .ok_or("Unsupported capture folder path")?
             .to_owned();
-        let store = app.store("settings.json").map_err(estr)?;
-        let previous = store.get("saveFolder");
-        store.set("saveFolder", path.clone());
-        if let Err(error) = store.save() {
-            if let Some(value) = previous {
-                store.set("saveFolder", value);
-            } else {
-                store.delete("saveFolder");
-            }
-            return Err(estr(error));
-        }
+        let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+        persist_recording_updates(&app, &[("saveFolder", serde_json::json!(path))])?;
         Ok(Some(path))
     })
     .await
@@ -867,6 +895,7 @@ pub fn set_overlay_audio_preference(
     if enabled && !cfg!(windows) {
         return Err("Audio recording is not supported on Linux".into());
     }
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let stored_format = store.get("recordFormat");
     if enabled
@@ -876,8 +905,7 @@ pub fn set_overlay_audio_preference(
     {
         return Err("GIF recordings cannot enable audio".into());
     }
-    store.set(key, enabled);
-    store.save().map_err(estr)
+    persist_recording_updates(&app, &[(&key, serde_json::json!(enabled))])
 }
 
 /// Capture je "u letu" — sprječava da drugi pritisak hotkeya krene prije nego prvi
