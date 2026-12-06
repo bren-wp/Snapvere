@@ -17,6 +17,7 @@ import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import { formatMediaSize, formatMediaDate } from "../lib/mediaFormatting";
 import { modalFocusWrapIndex, viewerKeyboardShortcut } from "../lib/viewerKeyboard";
+import { createViewerFullscreenController } from "../lib/viewerFullscreen";
 import type { Screenshot } from "../lib/types";
 import ImageStage from "./viewer/ImageStage";
 import VideoStage from "./viewer/VideoStage";
@@ -42,6 +43,7 @@ type Props = {
 };
 
 const IDLE_MS = 2400;
+const fullscreenController = createViewerFullscreenController(on => getCurrentWindow().setFullscreen(on));
 
 /** MP4 ide u <video>; GIF je animirana slika i ide u preglednik slika. */
 const playsAsVideo = (s: Screenshot) => s.format === "mp4";
@@ -54,8 +56,9 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   const next = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
 
   const [fullscreen, setFullscreen] = useState(false);
-  const fullscreenOwned = useRef(false);
+  const fullscreenSession = useRef<ReturnType<typeof fullscreenController.open> | null>(null);
   const fullscreenPending = useRef(false);
+  const [changingFullscreen, setChangingFullscreen] = useState(false);
   const disposed = useRef(false);
   const deletePending = useRef(false);
   const [deleting, setDeleting] = useState(false);
@@ -78,29 +81,31 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   }, [shot, deleting, onClose]);
 
   const setWindowFullscreen = useCallback(async (on: boolean) => {
-    if (fullscreenPending.current || disposed.current) return;
+    const session = fullscreenSession.current;
+    if (!session || fullscreenPending.current || disposed.current) return;
     fullscreenPending.current = true;
+    setChangingFullscreen(true);
     try {
-      await getCurrentWindow().setFullscreen(on);
-      fullscreenOwned.current = on;
-      if (disposed.current && on) {
-        await getCurrentWindow().setFullscreen(false);
-        fullscreenOwned.current = false;
-      } else if (!disposed.current) {
-        setFullscreen(on);
-      }
-    } catch (e) {
-      console.error(e);
+      if (await session.set(on) && fullscreenSession.current === session) setFullscreen(on);
+    } catch (error) {
+      console.error(error);
     } finally {
-      fullscreenPending.current = false;
+      if (fullscreenSession.current === session) {
+        fullscreenPending.current = false;
+        setChangingFullscreen(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     disposed.current = false;
+    fullscreenPending.current = false;
+    const session = fullscreenController.open();
+    fullscreenSession.current = session;
     return () => {
       disposed.current = true;
-      if (fullscreenOwned.current) void getCurrentWindow().setFullscreen(false).catch(() => {});
+      fullscreenSession.current = null;
+      void session.close().catch(error => console.error(error));
     };
   }, []);
 
@@ -210,6 +215,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     <div
       className={`viewer flex flex-col ${fullscreen ? "fixed inset-0 z-40 bg-[#0a0a0b]" : "snapvere-media-workspace relative"} ${chromeHidden ? "cursor-none" : ""}`}
       onMouseMove={wake}
+      onFocusCapture={wake}
       onMouseDown={(e) => {
         if (fullscreen && (e.target as HTMLElement).closest("button")) e.preventDefault();
       }}
@@ -279,6 +285,8 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
             className="lg-btn"
             title={`${t(fullscreen ? "Exit full screen" : "Full screen")} (F)`}
             aria-label={t(fullscreen ? "Exit full screen" : "Full screen")}
+            disabled={changingFullscreen}
+            aria-busy={changingFullscreen}
             onClick={() => void setWindowFullscreen(!fullscreen)}
           >
             {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
