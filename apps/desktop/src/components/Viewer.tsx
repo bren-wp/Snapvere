@@ -23,7 +23,7 @@ import VideoStage from "./viewer/VideoStage";
 
 /**
  * Preglednik galerije — slika (zoom/pan) ili video (vlastite kontrole) preko
- * cijelog Home prozora. Uvijek taman, neovisno o temi (konvencija za medije).
+ * glavnog Home radnog prostora. Samo izričito odabran fullscreen prekriva prozor.
  *
  * Tipke: ←/→ prethodna/sljedeća · Esc zatvori · F cijeli zaslon · Del obriši
  *   slika: +/− zoom · 0 prilagodi · 1 = 100 % · Ctrl+C kopiraj
@@ -54,21 +54,17 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   const next = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
 
   const [fullscreen, setFullscreen] = useState(false);
+  const fullscreenOwned = useRef(false);
+  const fullscreenPending = useRef(false);
+  const disposed = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [idle, setIdle] = useState(false);
   const idleTimer = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // A modal must own keyboard focus while open; restore the triggering
-  // capture card on close if React has not removed that card meanwhile.
+  // Inline media navigation does not trap focus in the workspace.
   useEffect(() => {
-    const previous = document.activeElement;
     dialogRef.current?.focus({ preventScroll: true });
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) {
-        previous.focus({ preventScroll: true });
-      }
-    };
   }, []);
 
   // Zapis je nestao (obrisan izvana, novi filter) → nema se što pokazati.
@@ -77,18 +73,29 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   }, [shot, onClose]);
 
   const setWindowFullscreen = useCallback(async (on: boolean) => {
+    if (fullscreenPending.current || disposed.current) return;
+    fullscreenPending.current = true;
     try {
       await getCurrentWindow().setFullscreen(on);
-      setFullscreen(on);
+      fullscreenOwned.current = on;
+      if (disposed.current && on) {
+        await getCurrentWindow().setFullscreen(false);
+        fullscreenOwned.current = false;
+      } else if (!disposed.current) {
+        setFullscreen(on);
+      }
     } catch (e) {
       console.error(e);
+    } finally {
+      fullscreenPending.current = false;
     }
   }, []);
 
-  // Zatvaranje preglednika uvijek vraća prozor iz fullscreena.
   useEffect(() => {
+    disposed.current = false;
     return () => {
-      void getCurrentWindow().setFullscreen(false).catch(() => {});
+      disposed.current = true;
+      if (fullscreenOwned.current) void getCurrentWindow().setFullscreen(false).catch(() => {});
     };
   }, []);
 
@@ -102,7 +109,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     wake();
     return () => window.clearTimeout(idleTimer.current);
   }, [wake, id]);
-  const chromeHidden = idle && playing;
+  const chromeHidden = fullscreen && idle && playing;
 
   const remove = useCallback(async () => {
     if (!shot) return;
@@ -153,7 +160,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
         || (e.target instanceof HTMLElement
           && e.target.closest('[role="slider"], [contenteditable="true"]')))
       ) return;
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || (!fullscreen && !(e.target instanceof Node && dialogRef.current?.contains(e.target)))) return;
       const action = viewerKeyboardShortcut(
         e.key, e.ctrlKey, e.metaKey, e.altKey, e.shiftKey,
         shot?.format === "mp4",
@@ -185,18 +192,18 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
 
   return (
     <div
-      className={`viewer fixed inset-0 z-40 flex flex-col bg-[#0a0a0b] animate-fade ${chromeHidden ? "cursor-none" : ""}`}
+      className={`viewer flex flex-col ${fullscreen ? "fixed inset-0 z-40 bg-[#0a0a0b]" : "snapvere-media-workspace relative"} ${chromeHidden ? "cursor-none" : ""}`}
       onMouseMove={wake}
       onMouseDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) e.preventDefault();
+        if (fullscreen && (e.target as HTMLElement).closest("button")) e.preventDefault();
       }}
       ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
+      role={fullscreen ? "dialog" : "region"}
+      aria-modal={fullscreen || undefined}
       aria-label={shot.name}
       tabIndex={-1}
       onKeyDownCapture={(event) => {
-        if (event.key !== "Tab") return;
+        if (!fullscreen || event.key !== "Tab") return;
         wake();
         const root = dialogRef.current;
         if (!root) return;
@@ -218,7 +225,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     >
       {/* gornja traka */}
       <header
-        className={`absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pb-6 pt-3 transition-opacity duration-300 ${
+        className={`${fullscreen ? "absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent pb-6" : "snapvere-media-toolbar relative shrink-0 border-b border-border bg-elevated pb-3"} flex flex-wrap items-center gap-3 px-4 pt-3 transition-opacity duration-300 ${
           chromeHidden ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
       >
@@ -275,7 +282,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
       </header>
 
       {/* scena */}
-      <div className="relative min-h-0 flex-1">
+      <div className={`relative min-h-0 flex-1 ${fullscreen ? "" : "snapvere-media-stage"}`}>
         {video ? (
           <VideoStage
             key={shot.id}

@@ -111,6 +111,7 @@ export default function Home() {
   const openCloud = (mode: CloudWorkspaceMode) => {
     // Reopen the current surface during an in-flight operation; switching
     // away from Backup & sync must not unmount an active native copy session.
+    setViewId(null);
     if (!cloudOperationRunning) setCloudMode(mode);
     if (workspace !== "cloud") previousCloudWorkspace.current = workspace;
     if (cloudConnected) setWorkspace("cloud");
@@ -277,6 +278,14 @@ export default function Home() {
   }, []);
   /** Otvoren u pregledniku (id, ne indeks — lista se osvježava ispod njega). */
   const [viewId, setViewId] = useState<string | null>(null);
+  const viewerOrigin = useRef<HTMLElement | null>(null);
+  const openViewer = useCallback((id: string) => {
+    viewerOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setViewId(id);
+  }, []);
+  useEffect(() => {
+    if (workspace !== "studio" && workspace !== "library") setViewId(null);
+  }, [workspace]);
   const [shareCapture, setShareCapture] = useState<Screenshot | null>(null);
   const [mediaActions, setMediaActions] = useState<Screenshot | null>(null);
   const galleryRequest = useRef(0);
@@ -657,7 +666,14 @@ export default function Home() {
     }
   }, [t]);
 
-  const closeViewer = useCallback(() => setViewId(null), []);
+  const closeViewer = useCallback(() => {
+    setViewId(null);
+    const origin = viewerOrigin.current;
+    viewerOrigin.current = null;
+    requestAnimationFrame(() => {
+      if (origin?.isConnected && origin.getClientRects().length) origin.focus({ preventScroll: true });
+    });
+  }, []);
 
   const captureRegion = async () => {
     if (captureLock.current) return;
@@ -873,6 +889,7 @@ export default function Home() {
     }
   };
   const openSettings = useCallback((tab: EmbeddedSettingsTab = "capture") => {
+    setViewId(null);
     setDedicatedBatchWorkspace(false);
     setSettingsTab(tab);
     setSettingsRevision(previous => previous + 1);
@@ -934,7 +951,7 @@ export default function Home() {
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
               aria-current={workspace === id && !(id === "library" && dedicatedBatchWorkspace && proBatchMode) ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
+              onClick={() => { setViewId(null); setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
@@ -943,7 +960,7 @@ export default function Home() {
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles} aria-current={workspace === "profiles" ? "page" : undefined}
               onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace("profiles"); }}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-current={workspace === "library" && proBatchMode && dedicatedBatchWorkspace ? "page" : undefined} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
-              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
+              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setViewId(null); setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
           {linuxQuarantine && (
@@ -1015,7 +1032,7 @@ export default function Home() {
           <EmbeddedSettings key={settingsRevision} embeddedTab={settingsTab} />
         </Suspense>
       </div>}
-      <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
+      <header hidden={workspace !== "studio" || viewId !== null} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
         <div className="snapvere-capture-intro">
           <p className="snapvere-section-eyebrow">{t("Capture")}</p>
@@ -1207,7 +1224,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
 
-      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={workspace !== "studio" && workspace !== "library"}>
+      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={(workspace !== "studio" && workspace !== "library") || viewId !== null}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -1570,7 +1587,7 @@ export default function Home() {
                 shot={s}
                 layout={layout}
                 nativeMp4={nativeMp4Preview}
-                onOpen={() => setViewId(s.id)}
+                onOpen={() => openViewer(s.id)}
                 onOpenMenu={() => setMediaActions(s)}
                 onDragOut={nativeFileOperations && !proExportBusy && !dropBusy ? async () => {
                   try {
@@ -1604,6 +1621,16 @@ export default function Home() {
         )}
       </div>
       </div>
+      {viewId && (workspace === "studio" || workspace === "library") && (
+        <Viewer
+          items={visible}
+          id={viewId}
+          onNavigate={setViewId}
+          onClose={closeViewer}
+          onDelete={onDelete}
+          onToast={setToast}
+        />
+      )}
       </main>
       </div>
 
@@ -1613,7 +1640,7 @@ export default function Home() {
         shot={mediaActions}
         nativeFileOperations={nativeFileOperations}
         onClose={() => setMediaActions(null)}
-        onOpen={() => { setMediaActions(null); setViewId(mediaActions.id); }}
+        onOpen={() => { setMediaActions(null); openViewer(mediaActions.id); }}
         onReveal={() => { setMediaActions(null); void reveal(mediaActions); }}
         onCopyPath={() => { setMediaActions(null); void copyPath(mediaActions); }}
         onShare={() => { setMediaActions(null); setShareCapture(mediaActions); }}
@@ -1626,16 +1653,6 @@ export default function Home() {
         }}
       />}
       {shareCapture && <ShareCaptureDialog shot={shareCapture} language={language} onClose={() => setShareCapture(null)} />}
-      {viewId && (
-        <Viewer
-          items={visible}
-          id={viewId}
-          onNavigate={setViewId}
-          onClose={closeViewer}
-          onDelete={onDelete}
-          onToast={setToast}
-        />
-      )}
 
       {dropHover && <div role="status" aria-label={dragText.drop}
         className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-black/55">

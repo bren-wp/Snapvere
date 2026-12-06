@@ -168,7 +168,7 @@ export default function VideoStage({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof HTMLElement) || !e.target.closest(".viewer")) return;
       if (e.target instanceof HTMLElement &&
           e.target.closest('button, input, textarea, select, [role="slider"], [contenteditable="true"]')) return;
       const v = ref.current;
