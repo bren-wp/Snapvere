@@ -52,3 +52,6 @@ Capture, Recording and Save now reuse the existing Settings controls inside Home
 
 ### Settings integration follow-up
 All seven ordinary Settings tabs now use the Home brandbar and workspace. The Settings tray action no longer creates a native window. Existing standalone route remains only for compatibility/fixtures. Reference 05 composition deviation remains explicit; no reference raster was edited or marked accepted.
+
+### Cloud Center presentation
+Reference 10 unauthenticated sign-in retains the branded modal composition. Signed-in account management now reuses the Home workspace and existing brandbar without a modal backdrop or duplicated wordmark. No original PNG modified. Exact native raster acceptance still outstanding.

@@ -83,7 +83,7 @@ import { quarantineCopy } from "../lib/quarantineCopy";
 import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
-type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles" | "settings";
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles" | "settings" | "cloud";
 const EmbeddedSettings = lazy(() => import("./Settings"));
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
 const PAGE_SIZE = 120;
@@ -104,25 +104,48 @@ export default function Home() {
   const [cloudOperationRunning, setCloudOperationRunning] = useState(false);
   const [cloudVisited, setCloudVisited] = useState(false);
   const accountDialog = useRef<HTMLDialogElement>(null);
+  const previousCloudWorkspace = useRef<Exclude<Workspace, "cloud">>("studio");
   const openCloud = (mode: CloudWorkspaceMode) => {
     // Reopen the current surface during an in-flight operation; switching
     // away from Backup & sync must not unmount an active native copy session.
     if (!cloudOperationRunning) setCloudMode(mode);
+    if (workspace !== "cloud") previousCloudWorkspace.current = workspace;
+    if (cloudConnected) setWorkspace("cloud");
     setCloudVisited(true);
     setCloudOpen(true);
   };
   const handleCloudConnected = useCallback((connected: boolean) => {
     setCloudConnected(connected);
+    if (connected) setWorkspace("cloud");
+    else setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
     setCloudMode(previous => connected
       ? (isCloudAccountSection(previous) ? previous : "account")
       : (isCloudAccountSection(previous) ? "login" : previous));
   }, []);
+  const cloudVisible = cloudOpen && (!cloudConnected || workspace === "cloud");
+  const closeCloud = () => {
+    setCloudOpen(false);
+    setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
+  };
+  useEffect(() => {
+    if (cloudConnected && workspace !== "cloud" && cloudOpen) setCloudOpen(false);
+  }, [cloudConnected, workspace, cloudOpen]);
   useEffect(() => {
     const dialog = accountDialog.current;
     if (!dialog) return;
-    if (cloudOpen && !dialog.open) dialog.showModal();
-    else if (!cloudOpen && dialog.open) dialog.close();
-  }, [cloudOpen, cloudVisited]);
+    // Keep the same mounted session and copy job when changing presentation.
+    // Authentication retains the reference 10 modal; signed-in tools are inline.
+    if (!cloudVisible) {
+      if (dialog.open) dialog.close();
+      return;
+    }
+    const modal = !cloudConnected;
+    if (dialog.open && dialog.matches(":modal") !== modal) dialog.close();
+    if (!dialog.open) {
+      if (modal) dialog.showModal();
+      else dialog.show();
+    }
+  }, [cloudVisible, cloudVisited, cloudConnected]);
   const [compactNavigation, setCompactNavigation] = useState(false);
   const workspaceContent = useRef<HTMLDivElement>(null);
   const pendingSearchFocus = useRef(false);
@@ -883,7 +906,7 @@ export default function Home() {
     <div className="snapvere-home-account">
       {cloudConnected ? (
         <button type="button" className="snapvere-btn-secondary snapvere-account-action"
-          onClick={() => openCloud("account")} aria-label={accountTitle}>
+          onClick={() => openCloud("account")} aria-label={accountTitle} aria-pressed={workspace === "cloud"}>
           <UserRound size={17} aria-hidden="true" />{accountTitle}
         </button>
       ) : <>
@@ -896,32 +919,6 @@ export default function Home() {
   ) : undefined;
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
-      {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
-        className="snapvere-account-dialog" data-auth-entry={accountEntry} aria-label={dialogTitle}
-        onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
-        onKeyDown={event => {
-          if (event.key !== "Tab") return;
-          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-            'button, input, select, textarea, a[href], summary, [tabindex]'
-          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
-          const first = controls[0], last = controls[controls.length - 1];
-          if (event.shiftKey && document.activeElement === first && last) {
-            event.preventDefault(); last.focus();
-          } else if (!event.shiftKey && document.activeElement === last && first) {
-            event.preventDefault(); first.focus();
-          }
-        }}>
-        <header className="snapvere-account-dialog-header">
-          <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>
-          {!accountEntry && <h2>{dialogTitle}</h2>}
-          <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
-            aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
-        </header>
-        <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
-          <CloudLibraryPanel open={cloudOpen} mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}
-            language={language} disabled={loading || proExportBusy} items={items} />
-        </Suspense>
-      </dialog>}
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <div className="snapvere-home-layout" data-compact={compactNavigation}>
@@ -978,6 +975,32 @@ export default function Home() {
           </button>
         </nav>
         <main className="snapvere-home-content" ref={workspaceContent}>
+      {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
+        className="snapvere-account-dialog" data-auth-entry={accountEntry} data-inline={cloudConnected} role={cloudConnected ? "region" : undefined} aria-label={dialogTitle}
+        onCancel={event => { event.preventDefault(); closeCloud(); }}
+        onKeyDown={event => {
+          if (cloudConnected || event.key !== "Tab") return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button, input, select, textarea, a[href], summary, [tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault(); last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault(); first.focus();
+          }
+        }}>
+        <header className="snapvere-account-dialog-header">
+          {!cloudConnected && <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>}
+          {!accountEntry && <h2>{dialogTitle}</h2>}
+          <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
+            aria-label={t("Close")} onClick={closeCloud}><X size={18} aria-hidden="true" /></button>
+        </header>
+        <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
+          <CloudLibraryPanel open={cloudVisible} mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}
+            language={language} disabled={loading || proExportBusy} items={items} />
+        </Suspense>
+      </dialog>}
       {STUDIO_ENABLED && workspace === "profiles" && <div className="snapvere-home-panel snapvere-home-profiles"><HomeRecordingProfiles /></div>}
       {workspace === "settings" && <div className="snapvere-home-panel snapvere-home-settings">
         <Suspense fallback={<p role="status">{t("Loading…")}</p>}>

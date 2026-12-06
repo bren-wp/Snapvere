@@ -90,6 +90,23 @@ assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', ocr_source, re.M) == [
 ]
 assert len(re.findall(r'\bLOAD\s*\(', ocr_source)) == 16
 assert '#define LOAD(field, name) do {' in ocr_source
+# The Settings workspace opens only these three fixed, user-selected official
+# resources in the external system browser. No renderer-supplied URL, native
+# HTTP client, background request or general-purpose exception is admitted.
+SETTINGS_COMMANDS = NATIVE / "src/commands.rs"
+SETTINGS_URL_LINES = {
+    '"website" => "https://snapvere.com/",',
+    '"license" => "https://snapvere.com/license/",',
+    '"download" => "https://snapvere.com/download/tauri/",',
+}
+settings_source = SETTINGS_COMMANDS.read_text(encoding="utf-8")
+settings_resource = settings_source.split("pub fn open_settings_resource(", 1)[1].split("\n}\n", 1)[0]
+assert 'require_window_label(window.label(), &["home"])?;' in settings_resource
+assert 'let url = match resource.as_str() {' in settings_resource
+assert '_ => return Err("Unknown settings resource".into()),' in settings_resource
+assert 'app.opener().open_url(url, None::<&str>).map_err(estr)' in settings_resource
+assert {line.strip() for line in settings_resource.splitlines() if re.search(r"https?://", line)} == SETTINGS_URL_LINES
+assert all(settings_source.count(line) == 1 for line in SETTINGS_URL_LINES)
 count = 0
 for path in CODE:
     if "target" in path.parts or "node_modules" in path.parts:
@@ -105,7 +122,8 @@ for path in CODE:
             continue
         # Raw external endpoints in native code are unusual for an offline
         # capture app; public site analytics is separately reviewed below.
-        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line):
+        settings_resource_url = path == SETTINGS_COMMANDS and line.strip() in SETTINGS_URL_LINES
+        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not settings_resource_url:
             raise AssertionError(
                 f"Native external endpoint requires review: {path}:{number}: {line.strip()}"
             )

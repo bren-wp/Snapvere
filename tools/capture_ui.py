@@ -520,9 +520,10 @@ with sync_playwright() as p:
     initial_workspace = nav.locator("button[aria-current=page]").get_attribute("aria-label")
     sign_in = header_account.get_by_role("button", name="Sign in", exact=True)
     sign_in.click()
-    cloud = page.get_by_role("dialog")
+    cloud = page.locator(".snapvere-account-dialog")
     cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
     cloud.get_by_label("Password", exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.matches(\":modal\")")
     assert cloud.get_by_label("Account ID", exact=True).count() == 0
     assert cloud.get_by_label("Authenticator or one-time recovery code (if enabled)", exact=True).count() == 0
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
@@ -658,6 +659,8 @@ with sync_playwright() as p:
     cloud.get_by_label("Password",exact=True).fill("isolated preview password")
     cloud.locator(".snapvere-signin-form").get_by_role("button",name="Sign in",exact=True).click()
     cloud.get_by_role("heading",name="My account",exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\") && !!el.closest(\".snapvere-home-content\")")
+    assert page.locator(".snapvere-app-brandbar").count() == 1
     assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
     assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
     assert nav.get_by_role("button",name="Cloud library",exact=True).count()==0
@@ -672,6 +675,11 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Privacy",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
     cloud.get_by_text("preview-test-policy",exact=True).wait_for()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
+    cloud.wait_for(state="hidden")
+    header_account.get_by_role("button", name="My account", exact=True).click()
+    cloud.get_by_role("heading", name="My account", exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\")")
     assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
     assert cloud.get_by_role("button",name="Load library",exact=True).count()==0
     assert not unexpected_lists, "Account views must not fetch the retired desktop catalog"

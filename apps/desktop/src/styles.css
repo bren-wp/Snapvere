@@ -1476,3 +1476,25 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-settings .snapvere-settings-group-label { display:none; }
   .snapvere-home-settings .snapvere-settings-content { padding:12px 0; }
 }
+
+/* Signed-in Cloud Center uses the same content scroll owner as other Home workspaces. */
+.snapvere-account-dialog[data-inline="true"] {
+  position: static;
+  inset: auto;
+  width: auto;
+  max-width: 100%;
+  max-height: none;
+  min-width: 0;
+  margin: 16px;
+  overflow: visible;
+  box-shadow: none;
+  animation: none;
+  flex: 0 0 auto;
+}
+.snapvere-account-dialog[data-inline="true"]:not([open]) { display: none; }
+.snapvere-account-dialog[data-inline="true"] .snapvere-account-dialog-header h2 { font-size: clamp(20px, 2vw, 28px); }
+.snapvere-account-dialog[data-inline="true"] .snapvere-account-tabs { min-width: 0; }
+.snapvere-account-dialog[data-inline="true"] .snapvere-account-tabs button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 720px) {
+  .snapvere-account-dialog[data-inline="true"] { margin: 8px; padding: 12px; }
+}
