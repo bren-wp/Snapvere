@@ -18,7 +18,7 @@ import { STUDIO_ENABLED } from "../lib/edition";
 import { proProfileCopy } from "../lib/proProfileCopy";
 import { proAudioCopy } from "../lib/proAudioCopy";
 import type { Profile } from "../lib/proProfiles";
-import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
+import { DEFAULTS, frameRateOptions, normalizeSettings, reconcileEmbeddedSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
 import NamingSettings from "./settings/NamingSettings";
 import PrivacySettings from "./settings/PrivacySettings";
@@ -232,7 +232,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
             const snapshot = await ipc.getCaptureRecordingSettings();
             if (revision !== embeddedRevision.current) return;
             if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("Invalid settings snapshot");
-            setS(prev => normalizeSettings({ ...prev, ...snapshot }));
+            setS(prev => reconcileEmbeddedSettings(snapshot, prev));
             embeddedWriteFailed.current = false;
             setNotice(failed ? t("Could not save setting:") : null);
           } catch {

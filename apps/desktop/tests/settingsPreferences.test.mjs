@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, normalizeSettings } from "../src/windows/settings/preferences.ts";
+import { DEFAULTS, normalizeSettings, reconcileEmbeddedSettings } from "../src/windows/settings/preferences.ts";
 
 test("settings recover safely from corrupt or incomplete persisted data", () => {
   assert.deepEqual(normalizeSettings(null), DEFAULTS);
@@ -150,4 +150,14 @@ test("embedded settings use ordered writes without locking all controls for each
   assert.match(source, /embeddedSettingsWriter\.enqueue\(key, val\)/);
   assert.match(source, /await embeddedSettingsWriter\.idle\(\)/);
   assert.match(source, /revision !== embeddedRevision\.current/);
+});
+
+test("failed first-time settings writes restore defaults rather than retain optimistic values", () => {
+  const optimistic = {...DEFAULTS, quality: 95, recordFormat: "gif", hotkey: "Ctrl+F9", saveFolder: "D:/Captures"};
+  const recovered = reconcileEmbeddedSettings({format:"jpg"}, optimistic);
+  assert.equal(recovered.quality, DEFAULTS.quality);
+  assert.equal(recovered.recordFormat, DEFAULTS.recordFormat);
+  assert.equal(recovered.format, "jpg");
+  assert.equal(recovered.hotkey, "Ctrl+F9");
+  assert.equal(recovered.saveFolder, "D:/Captures");
 });
