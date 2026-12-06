@@ -123,15 +123,19 @@ for source in app_src.rglob("*.tsx"):
     value = source.read_text(encoding="utf-8")
     assert '@tauri-apps/plugin-autostart' not in value, source
     if source == app_src / "windows/settings/AboutSettings.tsx":
-        # The extracted About page is rendered only by Settings; its
-        # native opener grant remains bound to the settings window.
+        # Embedded About uses fixed native resource IDs. Only the legacy
+        # Settings window retains the original scoped opener permission.
         assert value.count('@tauri-apps/plugin-opener') == 1
-        assert value.count("openUrl(") == 3, source
-        assert 'openUrl("https://snapvere.com/")' in value
-        assert 'openUrl("https://snapvere.com/license/")' in value
-        assert 'if (url) void openUrl(url)' in value
+        assert value.count("openUrl(") == 1, source
+        assert 'embedded ? ipc.openSettingsResource(resource) : openUrl(url)' in value
+        assert value.count("website(") == 3, source
+        assert 'website("https://snapvere.com/", "website")' in value
+        assert 'website("https://snapvere.com/license/", "license")' in value
+        assert 'if (url) void website(url, "download")' in value
+        assert 'if (embedded) await ipc.openSettingsResource("log");' in value
         assert 'ipc.logFilePath()' in value and 'if (path) await openPath(path)' in value
         assert value.count("openPath(") == 1, source
+        assert value.count("ipc.openSettingsResource(") == 2, source
     elif source == app_src / "components/home/CloudBillingPanel.tsx":
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("await openUrl(") == 1, source

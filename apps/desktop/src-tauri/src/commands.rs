@@ -3717,7 +3717,7 @@ pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
     WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
         .title("Snapvere")
         .inner_size(1120.0, 740.0)
-        .min_inner_size(880.0, 560.0)
+        .min_inner_size(640.0, 480.0)
         .center()
         .build()
         .map_err(estr)?;

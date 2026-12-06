@@ -100,6 +100,9 @@ export default function Home() {
   const [settingsRevision, setSettingsRevision] = useState(0);
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
+  const cloudConnectedRef = useRef(false);
+  const cloudWorkspaceRef = useRef<Workspace>("studio");
+  cloudWorkspaceRef.current = workspace;
   const [cloudOpen, setCloudOpen] = useState(false);
   const [cloudOperationRunning, setCloudOperationRunning] = useState(false);
   const [cloudVisited, setCloudVisited] = useState(false);
@@ -115,9 +118,14 @@ export default function Home() {
     setCloudOpen(true);
   };
   const handleCloudConnected = useCallback((connected: boolean) => {
+    const wasConnected = cloudConnectedRef.current;
+    cloudConnectedRef.current = connected;
     setCloudConnected(connected);
     if (connected) setWorkspace("cloud");
-    else setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
+    else {
+      if (wasConnected && cloudWorkspaceRef.current !== "cloud") setCloudOpen(false);
+      setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
+    }
     setCloudMode(previous => connected
       ? (isCloudAccountSection(previous) ? previous : "account")
       : (isCloudAccountSection(previous) ? "login" : previous));

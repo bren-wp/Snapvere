@@ -677,7 +677,7 @@ with sync_playwright() as p:
     cloud.get_by_text("preview-test-policy",exact=True).wait_for()
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     cloud.wait_for(state="hidden")
-    header_account.get_by_role("button", name="My account", exact=True).click()
+    header_account.get_by_role("button", name="Account", exact=True).click()
     cloud.get_by_role("heading", name="My account", exact=True).wait_for()
     assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\")")
     assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
