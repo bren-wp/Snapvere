@@ -1876,7 +1876,9 @@ pub async fn finish_region_capture(
             CaptureAction::Edit => {
                 let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
                 if app.get_webview_window("editor").is_some() {
-                    return Err("Close the current image editor before editing another capture".into());
+                    return Err(
+                        "Close the current image editor before editing another capture".into(),
+                    );
                 }
                 let shot = save_to_gallery(
                     &app,
