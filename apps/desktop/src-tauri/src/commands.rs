@@ -309,6 +309,8 @@ const RECORD_PROFILE_KEYS: [&str; 7] = [
     "recordMaxSeconds",
 ];
 const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
+// Serialize native profile read/modify/write and embedded settings operations.
+static RECORD_PREFERENCES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn valid_record_profile(value: &serde_json::Value, enforce_platform: bool) -> bool {
     let Some(profile) = value.as_object() else {
@@ -353,6 +355,7 @@ pub fn get_recording_profiles(
     app: AppHandle,
 ) -> Result<serde_json::Value, String> {
     require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let current: serde_json::Map<String, serde_json::Value> = RECORD_PROFILE_KEYS
         .iter()
@@ -422,6 +425,7 @@ pub fn rename_recording_profile_slot(
     name: String,
 ) -> Result<Vec<serde_json::Value>, String> {
     require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let previous = store.get(RECORD_PROFILE_CATALOG);
     let entries = rename_record_profile_slot(
@@ -483,6 +487,7 @@ pub fn save_recording_profile_slot(
     profile: serde_json::Value,
 ) -> Result<Vec<serde_json::Value>, String> {
     require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let previous = store.get(RECORD_PROFILE_CATALOG);
     let entries = replace_record_profile_slot(
@@ -515,6 +520,7 @@ pub fn apply_recording_profile(
     if !valid_record_profile(&profile, true) {
         return Err("Invalid recording profile".into());
     }
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let previous = RECORD_PROFILE_KEYS.map(|key| (key, store.get(key)));
     for key in RECORD_PROFILE_KEYS {
@@ -620,6 +626,7 @@ pub fn get_capture_recording_settings(
     app: AppHandle,
 ) -> Result<serde_json::Value, String> {
     require_window_label(window.label(), &["home"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let mut values: serde_json::Map<String, serde_json::Value> = CAPTURE_RECORDING_SETTING_KEYS
         .iter()
@@ -662,6 +669,7 @@ pub fn set_capture_recording_setting(
     value: serde_json::Value,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let format = store.get("recordFormat");
     let mp4 = cfg!(windows)
@@ -3708,20 +3716,108 @@ pub async fn pro_export_batch(
 /// galerija se tako UVIJEK može otvoriti.
 /// Native startup, tray and capture recovery do not originate from a WebView.
 pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("home") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
+    let win = if let Some(win) = app.get_webview_window("home") {
+        win
+    } else {
+        WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
+            .title("Snapvere")
+            .inner_size(1120.0, 740.0)
+            .min_inner_size(640.0, 480.0)
+            .center()
+            .visible(false)
+            .build()
+            .map_err(estr)?
+    };
+    let _ = win.unminimize();
+    if let Err(error) = fit_home_to_monitor(&win) {
+        log(&format!("Home monitor adjustment: {error}"));
+    }
+    win.show().map_err(estr)?;
+    win.set_focus().map_err(estr)
+}
+
+/// Compute a physical client size and outer position without mixing DPI units.
+/// The frame is excluded from the available client area, including taskbars.
+fn fit_window_axis(
+    origin: i32,
+    extent: u32,
+    position: i32,
+    client: u32,
+    frame: u32,
+    minimum: u32,
+) -> (i32, u32, u32) {
+    let available = extent.saturating_sub(frame).max(1);
+    let minimum = minimum.clamp(1, available);
+    let client = client.clamp(minimum, available);
+    let end = i64::from(origin) + i64::from(extent.saturating_sub(client.saturating_add(frame)));
+    let position = i64::from(position).clamp(i64::from(origin), end);
+    (
+        position.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        client,
+        minimum,
+    )
+}
+
+pub(crate) fn fit_home_to_monitor(win: &tauri::WebviewWindow) -> Result<(), String> {
+    if win.is_fullscreen().unwrap_or(false) || win.is_maximized().unwrap_or(false) {
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
-        .title("Snapvere")
-        .inner_size(1120.0, 740.0)
-        .min_inner_size(640.0, 480.0)
-        .center()
-        .build()
+    let Some(monitor) = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+    else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if area.size.width == 0 || area.size.height == 0 || !scale.is_finite() || scale <= 0.0 {
+        return Ok(());
+    }
+    let inner = win.inner_size().map_err(estr)?;
+    let outer = win.outer_size().map_err(estr)?;
+    let position = win.outer_position().ok();
+    let x = fit_window_axis(
+        area.position.x,
+        area.size.width,
+        position.as_ref().map_or(area.position.x, |p| p.x),
+        inner.width,
+        outer.width.saturating_sub(inner.width),
+        (640.0 * scale).ceil() as u32,
+    );
+    let y = fit_window_axis(
+        area.position.y,
+        area.size.height,
+        position.as_ref().map_or(area.position.y, |p| p.y),
+        inner.height,
+        outer.height.saturating_sub(inner.height),
+        (480.0 * scale).ceil() as u32,
+    );
+    win.set_min_size(Some(PhysicalSize::new(x.2, y.2)))
         .map_err(estr)?;
+    if (inner.width, inner.height) != (x.1, y.1) {
+        win.set_size(PhysicalSize::new(x.1, y.1)).map_err(estr)?;
+    }
+    if position.is_some_and(|p| (p.x, p.y) != (x.0, y.0)) {
+        // Wayland compositors may control placement themselves.
+        win.set_position(PhysicalPosition::new(x.0, y.0))
+            .map_err(estr)?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn home_geometry_clamps_to_physical_work_area_without_resetting_valid_sizes() {
+    // Negative desktop coordinates and a taskbar-reduced monitor.
+    assert_eq!(
+        fit_window_axis(-1920, 1920, -2500, 1700, 16, 960),
+        (-1920, 1700, 960)
+    );
+    assert_eq!(fit_window_axis(0, 900, 200, 1200, 40, 960), (0, 860, 860));
+    assert_eq!(fit_window_axis(20, 1000, 60, 700, 16, 640), (60, 700, 640));
+    assert_eq!(fit_window_axis(0, 1080, 900, 500, 40, 480), (540, 500, 480));
 }
 
 // A tray request survives a Home WebView that is still starting.
