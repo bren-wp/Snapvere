@@ -361,12 +361,19 @@ pub fn get_recording_profiles(
         .iter()
         .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
         .collect();
-    let slots = match store.get(RECORD_PROFILE_CATALOG) {
-        None | Some(serde_json::Value::Null) => serde_json::json!([]),
-        Some(serde_json::Value::Array(items)) => {
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let catalog = lock(&state.db)
+        .recording_profile_catalog(legacy)
+        .map_err(estr)?;
+    let slots = match catalog {
+        serde_json::Value::Null => serde_json::json!([]),
+        serde_json::Value::Array(items) => {
             serde_json::Value::Array(items.into_iter().take(6).collect())
         }
-        Some(_) => serde_json::json!({"unsupported": true}),
+        _ => serde_json::json!({"unsupported": true}),
     };
     Ok(serde_json::json!({ "current": current, "slots": slots }))
 }
@@ -426,24 +433,15 @@ pub fn rename_recording_profile_slot(
     require_window_label(window.label(), &["home", "settings"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
-    let previous = store.get(RECORD_PROFILE_CATALOG);
-    let entries = rename_record_profile_slot(
-        previous.clone().unwrap_or(serde_json::Value::Null),
-        index,
-        name,
-    )?;
-    store.set(
-        RECORD_PROFILE_CATALOG,
-        serde_json::Value::Array(entries.clone()),
-    );
-    if let Err(error) = store.save() {
-        if let Some(value) = previous {
-            store.set(RECORD_PROFILE_CATALOG, value);
-        } else {
-            store.delete(RECORD_PROFILE_CATALOG);
-        }
-        return Err(estr(error));
-    }
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            rename_record_profile_slot(catalog, index, name)
+        })
+        .map_err(estr)?;
     Ok(entries.into_iter().take(6).collect())
 }
 
@@ -482,21 +480,15 @@ pub fn duplicate_recording_profile_slot(
     require_window_label(window.label(), &["home", "settings"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
-    let previous = store.get(RECORD_PROFILE_CATALOG);
-    let entries =
-        duplicate_record_profile_slot(previous.clone().unwrap_or(serde_json::Value::Null), index)?;
-    store.set(
-        RECORD_PROFILE_CATALOG,
-        serde_json::Value::Array(entries.clone()),
-    );
-    if let Err(error) = store.save() {
-        if let Some(value) = previous {
-            store.set(RECORD_PROFILE_CATALOG, value);
-        } else {
-            store.delete(RECORD_PROFILE_CATALOG);
-        }
-        return Err(estr(error));
-    }
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            duplicate_record_profile_slot(catalog, index)
+        })
+        .map_err(estr)?;
     Ok(entries.into_iter().take(6).collect())
 }
 
@@ -568,24 +560,15 @@ pub fn save_recording_profile_slot(
     require_window_label(window.label(), &["home", "settings"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
-    let previous = store.get(RECORD_PROFILE_CATALOG);
-    let entries = replace_record_profile_slot(
-        previous.clone().unwrap_or(serde_json::Value::Null),
-        index,
-        profile,
-    )?;
-    store.set(
-        RECORD_PROFILE_CATALOG,
-        serde_json::Value::Array(entries.clone()),
-    );
-    if let Err(error) = store.save() {
-        if let Some(value) = previous {
-            store.set(RECORD_PROFILE_CATALOG, value);
-        } else {
-            store.delete(RECORD_PROFILE_CATALOG);
-        }
-        return Err(estr(error));
-    }
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            replace_record_profile_slot(catalog, index, profile)
+        })
+        .map_err(estr)?;
     Ok(entries.into_iter().take(6).collect())
 }
 
