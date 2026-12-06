@@ -36,7 +36,7 @@ export function profileSlotStates(raw: unknown): ProfileSlotState[] {
     if (entry == null) return "empty";
     if (!safeProfile(entry) || !Number.isInteger(entry.recordQuality)
       || Object.keys(entry).some(key => key !== "name" && !PROFILE_KEYS.includes(key as typeof PROFILE_KEYS[number]))
-      || (Object.hasOwn(entry, "name") && !validProfileName(entry.name))) return "unsupported";
+      || (Object.prototype.hasOwnProperty.call(entry, "name") && !validProfileName(entry.name))) return "unsupported";
     return "ready";
   });
 }
