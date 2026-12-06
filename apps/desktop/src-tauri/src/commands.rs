@@ -102,7 +102,7 @@ pub fn get_platform_capabilities(
 pub async fn list_linux_audio_devices(
     window: tauri::WebviewWindow,
 ) -> Result<Option<crate::models::LinuxAudioSnapshot>, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     {
         tauri::async_runtime::spawn_blocking(|| record::linux_audio::devices().map(Some))
@@ -121,7 +121,7 @@ pub async fn select_linux_audio_devices(
     microphone: Option<String>,
     monitor: Option<String>,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     {
         tauri::async_runtime::spawn_blocking(move || {
@@ -180,7 +180,7 @@ pub fn set_app_language(
     app: AppHandle,
     language: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     if !supported_language(&language) {
         return Err("Unsupported application language".into());
     }
@@ -198,7 +198,7 @@ pub fn get_media_name_template(
     window: tauri::WebviewWindow,
     app: AppHandle,
 ) -> Result<String, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let state = app.state::<AppState>();
     let template = lock(&state.db).media_name_template().map_err(estr)?;
     Ok(template)
@@ -210,7 +210,7 @@ pub fn set_media_name_template(
     app: AppHandle,
     template: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let state = app.state::<AppState>();
     lock(&state.db)
         .set_media_name_template(&template)
@@ -278,6 +278,7 @@ pub fn get_overlay_recording_preferences(
     app: AppHandle,
 ) -> Result<OverlayRecordingPreferences, String> {
     require_window_label(window.label(), &["overlay"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let get_flag = |key| {
         store
@@ -297,6 +298,588 @@ pub fn get_overlay_recording_preferences(
     })
 }
 
+// The seven existing persisted recording fields are the entire profile IPC surface.
+// Never allow a caller to supply a store path or a preference key.
+const RECORD_PROFILE_KEYS: [&str; 7] = [
+    "recordFormat",
+    "recordFps",
+    "recordQuality",
+    "recordCursor",
+    "recordMic",
+    "recordSystemAudio",
+    "recordMaxSeconds",
+];
+const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
+// Serialize native profile read/modify/write and embedded settings operations.
+static RECORD_PREFERENCES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Callers hold RECORD_PREFERENCES_LOCK. Use one save and restore every
+// changed key if it fails, including keys that were previously absent.
+// This is an in-memory rollback, not a power-loss atomic disk transaction.
+fn persist_recording_updates(
+    app: &AppHandle,
+    updates: &[(&str, serde_json::Value)],
+) -> Result<(), String> {
+    let store = app.store("settings.json").map_err(estr)?;
+    let previous: Vec<_> = updates
+        .iter()
+        .map(|(key, _)| (*key, store.get(*key)))
+        .collect();
+    for (key, value) in updates {
+        store.set(*key, value.clone());
+    }
+    if let Err(error) = store.save() {
+        for (key, value) in previous {
+            if let Some(value) = value {
+                store.set(key, value);
+            } else {
+                store.delete(key);
+            }
+        }
+        return Err(estr(error));
+    }
+    Ok(())
+}
+
+fn valid_record_profile(value: &serde_json::Value, enforce_platform: bool) -> bool {
+    let Some(profile) = value.as_object() else {
+        return false;
+    };
+    let format = profile.get("recordFormat").and_then(|v| v.as_str());
+    let fps = profile.get("recordFps").and_then(|v| v.as_u64());
+    let quality = profile.get("recordQuality").and_then(|v| v.as_u64());
+    let duration = profile.get("recordMaxSeconds").and_then(|v| v.as_u64());
+    if !matches!(format, Some("gif" | "mp4"))
+        || !matches!(
+            fps,
+            Some(15 | 24 | 30 | 50 | 60 | 90 | 120 | 144 | 165 | 180 | 240 | 300 | 360 | 480)
+        )
+        || !matches!(quality, Some(30..=100))
+        || !matches!(duration, Some(0 | 300 | 1800 | 7200))
+        || ["recordCursor", "recordMic", "recordSystemAudio"]
+            .iter()
+            .any(|key| profile.get(*key).and_then(|v| v.as_bool()).is_none())
+    {
+        return false;
+    }
+    if !enforce_platform {
+        return true;
+    }
+    if profile.len() != RECORD_PROFILE_KEYS.len() {
+        return false;
+    }
+    let enabled = |key| profile.get(key).and_then(|v| v.as_bool()) == Some(true);
+    if !cfg!(windows) && (format != Some("gif") || enabled("recordCursor")) {
+        return false;
+    }
+    format != Some("gif")
+        || (matches!(fps, Some(15 | 24 | 30 | 50))
+            && !enabled("recordMic")
+            && !enabled("recordSystemAudio"))
+}
+
+#[tauri::command]
+pub fn get_recording_profiles(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<serde_json::Value, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let current: serde_json::Map<String, serde_json::Value> = RECORD_PROFILE_KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let catalog = lock(&state.db)
+        .recording_profile_catalog(legacy)
+        .map_err(estr)?;
+    let slots = match catalog {
+        serde_json::Value::Null => serde_json::json!([]),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().take(6).collect())
+        }
+        _ => serde_json::json!({"unsupported": true}),
+    };
+    Ok(serde_json::json!({ "current": current, "slots": slots }))
+}
+
+fn recognized_record_profile(value: &serde_json::Value) -> bool {
+    if !valid_record_profile(value, false) {
+        return false;
+    }
+    let Some(profile) = value.as_object() else {
+        return false;
+    };
+    if profile
+        .keys()
+        .any(|key| !RECORD_PROFILE_KEYS.contains(&key.as_str()) && key != "name")
+    {
+        return false;
+    }
+    match profile.get("name") {
+        None => true,
+        Some(name) => name.as_str().is_some_and(valid_record_profile_name),
+    }
+}
+
+fn valid_record_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name == name.trim()
+        && name.chars().count() <= 80
+        && !name.chars().any(char::is_control)
+}
+
+fn rename_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+    name: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    if index >= 6 || !valid_record_profile_name(&name) {
+        return Err("Invalid recording profile name".into());
+    }
+    let serde_json::Value::Array(mut entries) = catalog else {
+        return Err("Unrecognized recording profile catalog".into());
+    };
+    let entry = entries
+        .get_mut(index)
+        .filter(|entry| recognized_record_profile(entry))
+        .ok_or("Unrecognized stored recording profile")?;
+    entry["name"] = serde_json::Value::String(name);
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn rename_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    name: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            rename_record_profile_slot(catalog, index, name)
+        })
+        .map_err(estr)?;
+    Ok(entries.into_iter().take(6).collect())
+}
+
+// Copy the stored profile exactly, including its name and cross-platform settings.
+// Never overwrite an occupied, unknown or future slot to create a duplicate.
+fn duplicate_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let serde_json::Value::Array(mut entries) = catalog else {
+        return Err("Unrecognized recording profile catalog".into());
+    };
+    let profile = entries
+        .get(index)
+        .filter(|entry| index < 6 && recognized_record_profile(entry))
+        .cloned()
+        .ok_or("Unrecognized stored recording profile")?;
+    if entries.len() < 6 {
+        entries.resize(6, serde_json::Value::Null);
+    }
+    let destination = entries
+        .iter_mut()
+        .take(6)
+        .find(|entry| entry.is_null())
+        .ok_or("No empty recording profile slot")?;
+    *destination = profile;
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn duplicate_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            duplicate_record_profile_slot(catalog, index)
+        })
+        .map_err(estr)?;
+    Ok(entries.into_iter().take(6).collect())
+}
+
+#[cfg(test)]
+#[test]
+fn duplicate_profile_never_overwrites_opaque_or_existing_slots() {
+    let profile = serde_json::json!({
+        "recordFormat": "mp4",
+        "recordFps": 60,
+        "recordQuality": 95,
+        "recordCursor": true,
+        "recordMic": true,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 1800,
+        "name": "Tutorial"
+    });
+    let opaque = serde_json::json!({"version": 2, "data": "preserve"});
+    let catalog = serde_json::json!([profile, opaque, null, null, null, null, opaque]);
+    let result = duplicate_record_profile_slot(catalog.clone(), 0).unwrap();
+    assert_eq!(result[0], catalog[0]);
+    assert_eq!(result[1], catalog[1]);
+    assert_eq!(result[2], catalog[0]);
+    assert_eq!(result[6], catalog[6]);
+    assert!(duplicate_record_profile_slot(catalog.clone(), 1).is_err());
+    assert!(duplicate_record_profile_slot(catalog.clone(), 6).is_err());
+    assert!(duplicate_record_profile_slot(serde_json::json!(result), 2).is_ok());
+    let full = serde_json::Value::Array(vec![catalog[0].clone(); 6]);
+    assert!(duplicate_record_profile_slot(full, 0).is_err());
+}
+
+fn replace_record_profile_slot(
+    catalog: serde_json::Value,
+    index: usize,
+    profile: serde_json::Value,
+) -> Result<Vec<serde_json::Value>, String> {
+    if index >= 6 || (!profile.is_null() && !valid_record_profile(&profile, true)) {
+        return Err("Invalid recording profile slot".into());
+    }
+    let mut entries = match catalog {
+        serde_json::Value::Null => Vec::new(),
+        serde_json::Value::Array(entries) => entries,
+        _ => return Err("Unrecognized recording profile catalog".into()),
+    };
+    if let Some(previous) = entries.get(index) {
+        if !previous.is_null() && !recognized_record_profile(previous) {
+            return Err("Unrecognized stored recording profile".into());
+        }
+    }
+    if entries.len() < 6 {
+        entries.resize(6, serde_json::Value::Null);
+    }
+    let mut profile = profile;
+    if !profile.is_null() {
+        if let Some(name) = entries[index].get("name") {
+            profile["name"] = name.clone();
+        }
+    }
+    entries[index] = profile;
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn save_recording_profile_slot(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    profile: serde_json::Value,
+) -> Result<Vec<serde_json::Value>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let entries = lock(&state.db)
+        .update_recording_profile_catalog(legacy, |catalog| {
+            replace_record_profile_slot(catalog, index, profile)
+        })
+        .map_err(estr)?;
+    Ok(entries.into_iter().take(6).collect())
+}
+
+#[tauri::command]
+pub fn apply_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    profile: serde_json::Value,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    if !valid_record_profile(&profile, true) {
+        return Err("Invalid recording profile".into());
+    }
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let updates = RECORD_PROFILE_KEYS.map(|key| (key, profile[key].clone()));
+    persist_recording_updates(&app, &updates)
+}
+
+#[cfg(test)]
+#[test]
+fn recording_profile_validation_and_slot_preservation() {
+    let profile = serde_json::json!({
+        "recordFormat": "gif",
+        "recordFps": 24,
+        "recordQuality": 80,
+        "recordCursor": false,
+        "recordMic": false,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 0
+    });
+    assert!(valid_record_profile(&profile, true));
+    let mut invalid = profile.clone();
+    invalid["recordMic"] = serde_json::json!(true);
+    assert!(!valid_record_profile(&invalid, true));
+    invalid = profile.clone();
+    invalid["saveFolder"] = serde_json::json!("/untrusted");
+    assert!(!valid_record_profile(&invalid, true));
+    let opaque = serde_json::json!({"version": 2});
+    let catalog = serde_json::json!([
+        profile.clone(),
+        opaque.clone(),
+        null,
+        null,
+        null,
+        null,
+        opaque.clone()
+    ]);
+    let next = replace_record_profile_slot(catalog.clone(), 2, profile.clone()).unwrap();
+    assert_eq!(next[0], profile);
+    assert_eq!(next[1], opaque);
+    assert_eq!(next[6], opaque);
+    assert!(replace_record_profile_slot(catalog.clone(), 1, serde_json::Value::Null).is_err());
+    assert!(replace_record_profile_slot(catalog.clone(), 6, serde_json::Value::Null).is_err());
+    let cleared =
+        replace_record_profile_slot(serde_json::Value::Array(next), 2, serde_json::Value::Null)
+            .unwrap();
+    assert!(cleared[2].is_null());
+    assert_eq!(cleared[0], catalog[0]);
+    assert_eq!(cleared[1], catalog[1]);
+    assert_eq!(cleared[6], catalog[6]);
+    assert!(
+        replace_record_profile_slot(serde_json::json!({"version": 2}), 0, profile.clone()).is_err()
+    );
+    let mut invalid = profile.clone();
+    invalid["recordFormat"] = serde_json::json!("avi");
+    assert!(replace_record_profile_slot(catalog, 2, invalid).is_err());
+    let last = replace_record_profile_slot(serde_json::Value::Null, 5, profile.clone()).unwrap();
+    assert_eq!(last.len(), 6);
+    assert_eq!(last[5], profile);
+    assert!(last[..5].iter().all(serde_json::Value::is_null));
+}
+
+#[cfg(test)]
+#[test]
+fn recording_profile_names_preserve_legacy_values_and_unknown_entries() {
+    let profile = serde_json::json!({
+        "recordFormat": "gif",
+        "recordFps": 24,
+        "recordQuality": 80,
+        "recordCursor": false,
+        "recordMic": false,
+        "recordSystemAudio": false,
+        "recordMaxSeconds": 0
+    });
+    let opaque = serde_json::json!({"version": 2});
+    let catalog = serde_json::json!([profile.clone(), opaque.clone()]);
+    let named = rename_record_profile_slot(catalog.clone(), 0, "My tutorial".into()).unwrap();
+    assert_eq!(named[0]["name"], "My tutorial");
+    assert_eq!(named[0]["recordFps"], 24);
+    assert_eq!(named[1], opaque);
+    let updated =
+        replace_record_profile_slot(serde_json::Value::Array(named), 0, profile.clone()).unwrap();
+    assert_eq!(updated[0]["name"], "My tutorial");
+    assert!(rename_record_profile_slot(catalog.clone(), 1, "Other".into()).is_err());
+    assert!(rename_record_profile_slot(catalog.clone(), 0, " ".into()).is_err());
+    assert!(rename_record_profile_slot(catalog, 0, "a".repeat(81)).is_err());
+    let mut future = profile.clone();
+    future["version"] = serde_json::json!(2);
+    assert!(replace_record_profile_slot(serde_json::json!([future]), 0, profile).is_err());
+}
+
+const CAPTURE_RECORDING_SETTING_KEYS: [&str; 12] = [
+    "format",
+    "quality",
+    "recordFormat",
+    "recordFps",
+    "recordQuality",
+    "recordCursor",
+    "recordMic",
+    "recordSystemAudio",
+    "recordMaxSeconds",
+    "proMicGain",
+    "proSystemGain",
+    "saveFolder",
+];
+
+#[tauri::command]
+pub fn get_capture_recording_settings(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<serde_json::Value, String> {
+    require_window_label(window.label(), &["home"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let mut values: serde_json::Map<String, serde_json::Value> = CAPTURE_RECORDING_SETTING_KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    values.insert(
+        "saveFolder".into(),
+        serde_json::json!(gallery_dir(&app)?.to_string_lossy()),
+    );
+    Ok(serde_json::Value::Object(values))
+}
+
+fn valid_capture_recording_setting(key: &str, value: &serde_json::Value, mp4: bool) -> bool {
+    match key {
+        "format" => matches!(value.as_str(), Some("png" | "jpg" | "webp")),
+        "quality" => matches!(value.as_u64(), Some(50..=100)),
+        "recordFormat" => value.as_str() == Some("gif") || (mp4 && value.as_str() == Some("mp4")),
+        "recordFps" => {
+            matches!(
+                value.as_u64(),
+                Some(15 | 24 | 30 | 50 | 60 | 90 | 120 | 144 | 165 | 180 | 240 | 300 | 360 | 480)
+            ) && (mp4 || value.as_u64().is_some_and(|fps| fps <= 50))
+        }
+        "recordQuality" => matches!(value.as_u64(), Some(30..=100)),
+        "recordCursor" => value
+            .as_bool()
+            .is_some_and(|enabled| cfg!(windows) || !enabled),
+        "recordMic" | "recordSystemAudio" => value.as_bool().is_some_and(|enabled| mp4 || !enabled),
+        "recordMaxSeconds" => matches!(value.as_u64(), Some(0 | 300 | 1800 | 7200)),
+        "proMicGain" | "proSystemGain" => cfg!(windows) && matches!(value.as_u64(), Some(0..=200)),
+        _ => false,
+    }
+}
+
+fn capture_setting_updates<'a>(
+    key: &'a str,
+    value: serde_json::Value,
+    previous_fps: Option<&serde_json::Value>,
+) -> Vec<(&'a str, serde_json::Value)> {
+    let clamp_fps = key == "recordFormat"
+        && value.as_str() == Some("gif")
+        && previous_fps
+            .and_then(|v| v.as_u64())
+            .is_some_and(|fps| fps > 50);
+    let mut updates = vec![(key, value)];
+    if clamp_fps {
+        updates.push(("recordFps", serde_json::json!(50)));
+    }
+    updates
+}
+
+#[cfg(test)]
+#[test]
+fn gif_transition_clamps_high_fps_without_changing_other_preferences() {
+    let fps = serde_json::json!(120);
+    let gif = serde_json::json!("gif");
+    assert_eq!(
+        capture_setting_updates("recordFormat", gif.clone(), Some(&fps)),
+        vec![
+            ("recordFormat", gif.clone()),
+            ("recordFps", serde_json::json!(50))
+        ]
+    );
+    let low = serde_json::json!(24);
+    assert_eq!(
+        capture_setting_updates("recordFormat", gif.clone(), Some(&low)),
+        vec![("recordFormat", gif)]
+    );
+    let mp4 = serde_json::json!("mp4");
+    assert_eq!(
+        capture_setting_updates("recordFormat", mp4.clone(), Some(&fps)),
+        vec![("recordFormat", mp4)]
+    );
+    assert_eq!(
+        capture_setting_updates("recordQuality", serde_json::json!(80), None),
+        vec![("recordQuality", serde_json::json!(80))]
+    );
+}
+
+#[tauri::command]
+pub fn set_capture_recording_setting(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    key: String,
+    value: serde_json::Value,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let format = store.get("recordFormat");
+    let mp4 = cfg!(windows)
+        && (key == "recordFormat" || format.as_ref().and_then(|v| v.as_str()) != Some("gif"));
+    if !valid_capture_recording_setting(&key, &value, mp4) {
+        return Err("Invalid capture or recording setting".into());
+    }
+    let previous_fps = store.get("recordFps");
+    let updates = capture_setting_updates(&key, value, previous_fps.as_ref());
+    persist_recording_updates(&app, &updates)
+}
+
+#[tauri::command]
+pub async fn choose_capture_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let selected = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Snapvere")
+            .blocking_pick_folder();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let folder = selected.into_path().map_err(estr)?;
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err("Invalid capture folder".into());
+        }
+        let path = folder
+            .to_str()
+            .ok_or("Unsupported capture folder path")?
+            .to_owned();
+        let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+        persist_recording_updates(&app, &[("saveFolder", serde_json::json!(path))])?;
+        Ok(Some(path))
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[cfg(test)]
+#[test]
+fn embedded_capture_settings_reject_unapproved_keys_and_values() {
+    assert!(!valid_capture_recording_setting(
+        "saveFolder",
+        &serde_json::json!("/arbitrary"),
+        true
+    ));
+    assert!(!valid_capture_recording_setting(
+        "language",
+        &serde_json::json!("en"),
+        true
+    ));
+    assert!(valid_capture_recording_setting(
+        "format",
+        &serde_json::json!("png"),
+        false
+    ));
+    assert!(!valid_capture_recording_setting(
+        "recordFps",
+        &serde_json::json!(480),
+        false
+    ));
+}
+
 /// Only the recording overlay can persist these two boolean recording toggles.
 #[tauri::command]
 pub fn set_overlay_audio_preference(
@@ -312,6 +895,7 @@ pub fn set_overlay_audio_preference(
     if enabled && !cfg!(windows) {
         return Err("Audio recording is not supported on Linux".into());
     }
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
     let stored_format = store.get("recordFormat");
     if enabled
@@ -321,8 +905,7 @@ pub fn set_overlay_audio_preference(
     {
         return Err("GIF recordings cannot enable audio".into());
     }
-    store.set(key, enabled);
-    store.save().map_err(estr)
+    persist_recording_updates(&app, &[(&key, serde_json::json!(enabled))])
 }
 
 /// Capture je "u letu" — sprječava da drugi pritisak hotkeya krene prije nego prvi
@@ -969,7 +1552,14 @@ fn rec_hud_height(expanded: bool) -> u32 {
     }
 }
 
+// Serialize editor launch requests. Do not close a live editor behind the
+// user's back: its unsaved annotation history belongs to that window.
+static EDITOR_LAUNCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
+    if app.get_webview_window("editor").is_some() {
+        return Err("Close the current image editor before editing another capture".into());
+    }
     // Newly saved gallery images may not have been listed yet, so their
     // file:// asset URLs would otherwise be blocked in the editor WebView.
     // Permit the exact saved file, never an arbitrary directory.
@@ -981,9 +1571,6 @@ fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
     // Putanju proslijedimo base64-encoded u hashu (izbjegava probleme s razmacima/\).
     let enc = base64::engine::general_purpose::STANDARD.encode(file_path);
     let url = format!("index.html#editor?p={enc}");
-    if let Some(existing) = app.get_webview_window("editor") {
-        let _ = existing.close();
-    }
     WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
         .title("Snapvere — Editor")
         .inner_size(1120.0, 760.0)
@@ -1332,6 +1919,12 @@ pub async fn finish_region_capture(
             )
             .map(Some),
             CaptureAction::Edit => {
+                let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
+                if app.get_webview_window("editor").is_some() {
+                    return Err(
+                        "Close the current image editor before editing another capture".into(),
+                    );
+                }
                 let shot = save_to_gallery(
                     &app,
                     &state,
@@ -3240,41 +3833,193 @@ pub async fn pro_export_batch(
 /// galerija se tako UVIJEK može otvoriti.
 /// Native startup, tray and capture recovery do not originate from a WebView.
 pub(crate) fn show_home_native(app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("home") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
+    let win = if let Some(win) = app.get_webview_window("home") {
+        win
+    } else {
+        WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
+            .title("Snapvere")
+            .inner_size(1120.0, 740.0)
+            .min_inner_size(640.0, 480.0)
+            .center()
+            .visible(false)
+            .build()
+            .map_err(estr)?
+    };
+    let _ = win.unminimize();
+    if let Err(error) = fit_home_to_monitor(&win) {
+        log(&format!("Home monitor adjustment: {error}"));
+    }
+    win.show().map_err(estr)?;
+    win.set_focus().map_err(estr)
+}
+
+/// Compute a physical client size and outer position without mixing DPI units.
+/// The frame is excluded from the available client area, including taskbars.
+fn fit_window_axis(
+    origin: i32,
+    extent: u32,
+    position: i32,
+    client: u32,
+    frame: u32,
+    minimum: u32,
+) -> (i32, u32, u32) {
+    let available = extent.saturating_sub(frame).max(1);
+    let minimum = minimum.clamp(1, available);
+    let client = client.clamp(minimum, available);
+    let end = i64::from(origin) + i64::from(extent.saturating_sub(client.saturating_add(frame)));
+    let position = i64::from(position).clamp(i64::from(origin), end);
+    (
+        position.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        client,
+        minimum,
+    )
+}
+
+pub(crate) fn fit_home_to_monitor(win: &tauri::WebviewWindow) -> Result<(), String> {
+    if win.is_fullscreen().unwrap_or(false) || win.is_maximized().unwrap_or(false) {
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "home", WebviewUrl::App("index.html".into()))
-        .title("Snapvere")
-        .inner_size(1120.0, 740.0)
-        .min_inner_size(880.0, 560.0)
-        .center()
-        .build()
+    let Some(monitor) = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+    else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if area.size.width == 0 || area.size.height == 0 || !scale.is_finite() || scale <= 0.0 {
+        return Ok(());
+    }
+    let inner = win.inner_size().map_err(estr)?;
+    let outer = win.outer_size().map_err(estr)?;
+    let position = win.outer_position().ok();
+    let x = fit_window_axis(
+        area.position.x,
+        area.size.width,
+        position.as_ref().map_or(area.position.x, |p| p.x),
+        inner.width,
+        outer.width.saturating_sub(inner.width),
+        (640.0 * scale).ceil() as u32,
+    );
+    let y = fit_window_axis(
+        area.position.y,
+        area.size.height,
+        position.as_ref().map_or(area.position.y, |p| p.y),
+        inner.height,
+        outer.height.saturating_sub(inner.height),
+        (480.0 * scale).ceil() as u32,
+    );
+    win.set_min_size(Some(PhysicalSize::new(x.2, y.2)))
         .map_err(estr)?;
+    if (inner.width, inner.height) != (x.1, y.1) {
+        win.set_size(PhysicalSize::new(x.1, y.1)).map_err(estr)?;
+    }
+    if position.is_some_and(|p| (p.x, p.y) != (x.0, y.0)) {
+        // Wayland compositors may control placement themselves.
+        win.set_position(PhysicalPosition::new(x.0, y.0))
+            .map_err(estr)?;
+    }
     Ok(())
 }
 
-/// Otvori Settings prozor (tray i Home ga dijele).
+#[cfg(test)]
+#[test]
+fn home_geometry_clamps_to_physical_work_area_without_resetting_valid_sizes() {
+    // Negative desktop coordinates and a taskbar-reduced monitor.
+    assert_eq!(
+        fit_window_axis(-1920, 1920, -2500, 1700, 16, 960),
+        (-1920, 1700, 960)
+    );
+    assert_eq!(fit_window_axis(0, 900, 200, 1200, 40, 960), (0, 860, 860));
+    assert_eq!(fit_window_axis(20, 1000, 60, 700, 16, 640), (60, 700, 640));
+    assert_eq!(fit_window_axis(0, 1080, 900, 500, 40, 480), (540, 500, 480));
+}
+
+// A tray request survives a Home WebView that is still starting.
+static SETTINGS_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("settings") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
-        return Ok(());
+    SETTINGS_REQUESTED.store(true, Ordering::Release);
+    show_home_native(app.clone())?;
+    app.emit_to("home", "snapvere:open-settings", ())
+        .map_err(estr)
+}
+
+#[tauri::command]
+pub fn take_settings_request(window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(SETTINGS_REQUESTED.swap(false, Ordering::AcqRel))
+}
+
+#[tauri::command]
+pub fn get_startup_preference(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home"])?;
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(estr)
+}
+
+#[tauri::command]
+pub fn set_startup_preference(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    use tauri_plugin_autostart::ManagerExt;
+    let store = app.store("settings.json").map_err(estr)?;
+    let launcher = app.autolaunch();
+    let previous = launcher.is_enabled().map_err(estr)?;
+    let saved = store.get("autostart");
+    if enabled {
+        launcher.enable().map_err(estr)?;
+    } else {
+        launcher.disable().map_err(estr)?;
     }
-    WebviewWindowBuilder::new(
-        app,
-        "settings",
-        WebviewUrl::App("index.html#settings".into()),
-    )
-    .title("Snapvere — Settings")
-    .inner_size(880.0, 680.0)
-    .center()
-    .build()
-    .map_err(estr)?;
+    store.set("autostart", enabled);
+    if let Err(error) = store.save() {
+        if let Some(value) = saved {
+            store.set("autostart", value);
+        } else {
+            store.delete("autostart");
+        }
+        let rollback = if previous {
+            launcher.enable()
+        } else {
+            launcher.disable()
+        };
+        rollback.map_err(estr)?;
+        return Err(estr(error));
+    }
     Ok(())
+}
+
+#[tauri::command]
+pub fn open_settings_resource(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    resource: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    let url = match resource.as_str() {
+        "website" => "https://snapvere.com/",
+        "license" => "https://snapvere.com/license/",
+        "download" => "https://snapvere.com/download/tauri/",
+        "log" => {
+            if let Some(path) = logging::log_path() {
+                app.opener()
+                    .open_path(path.to_string_lossy(), None::<&str>)
+                    .map_err(estr)?;
+            }
+            return Ok(());
+        }
+        _ => return Err("Unknown settings resource".into()),
+    };
+    app.opener().open_url(url, None::<&str>).map_err(estr)
 }
 
 /// Putanja do log datoteke — Settings → About nudi "Open log".
@@ -3407,7 +4152,7 @@ pub async fn begin_update_download(
     size: u64,
     sha256: String,
 ) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
@@ -3451,7 +4196,7 @@ pub async fn write_update_download(
     offset: u64,
     block: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     tauri::async_runtime::spawn_blocking(move || {
         crate::update_download::write(&token, offset, &block)
     })
@@ -3464,7 +4209,7 @@ pub async fn finish_update_download(
     window: tauri::WebviewWindow,
     token: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     tauri::async_runtime::spawn_blocking(move || crate::update_download::finish(&token))
         .await
         .map_err(estr)?
@@ -3472,7 +4217,7 @@ pub async fn finish_update_download(
 
 #[tauri::command]
 pub fn abort_update_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     crate::update_download::abort(&token)
 }
 
@@ -3484,7 +4229,7 @@ pub async fn install_update(
     app: AppHandle,
     token: String,
 ) -> Result<bool, String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(not(windows))]
     {
         let _ = (app, token);
@@ -3537,7 +4282,7 @@ pub async fn install_update(
 /** Open Snapvere's data directory, without arbitrary filesystem IPC access. */
 #[tauri::command]
 pub fn open_data_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
-    require_window_label(window.label(), &["settings"])?;
+    require_window_label(window.label(), &["home", "settings"])?;
     let dir = app.path().app_data_dir().map_err(estr)?;
     fs::create_dir_all(&dir).map_err(estr)?;
     app.opener()

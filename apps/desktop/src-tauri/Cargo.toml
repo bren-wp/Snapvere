@@ -1,7 +1,7 @@
 # Snapvere by Brendigo
 [package]
 name = "snapvere"
-version = "1.0.12"
+version = "1.0.13"
 license-file = "../../../LICENSE"
 publish = false
 description = "Snapvere — brzi, privatni screenshot i screen-recording alat"

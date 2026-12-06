@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, normalizeSettings } from "../src/windows/settings/preferences.ts";
+import { DEFAULTS, normalizeSettings, reconcileEmbeddedSettings } from "../src/windows/settings/preferences.ts";
 
 test("settings recover safely from corrupt or incomplete persisted data", () => {
   assert.deepEqual(normalizeSettings(null), DEFAULTS);
@@ -72,7 +72,8 @@ test("settings expose the store only after loading saved values and serialize ho
   const controls=readFileSync(new URL("../src/windows/settings/SettingsControls.tsx",import.meta.url),"utf8");
   assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
   assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
-  assert.match(source,/if \(!store \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/if \(!\(store \|\| embeddedReady\) \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
+  assert.match(source,/if \(embedded\) setS\(prev => \(\{ \.\.\.prev, \[key\]: prettyAccel\(active \?\? accelerator\) \}\)\);/);
   assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
   assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
   assert.match(controls,/if \(e.key === "Escape"/);
@@ -103,4 +104,60 @@ test("legacy appearance preferences cannot re-enable light mode", async () => {
   assert.doesNotMatch(main, /snapvere:theme-changed/);
   assert.doesNotMatch(settings, /applyTheme|t\("Light"\)/);
   assert.doesNotMatch(css, /\[data-theme="light"\]/);
+});
+
+test("ordinary Settings navigation does not create another native WebView", async () => {
+  const { readFileSync } = await import("node:fs");
+  const home = readFileSync(new URL("../src/windows/Home.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  const capabilities = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/home-privileged.json", import.meta.url), "utf8"));
+  assert.doesNotMatch(home, /new WebviewWindow|WebviewWindow\.getByLabel/);
+  assert.match(home, /setWorkspace\("settings"\)/);
+  assert.match(home, /ipc\.takeSettingsRequest\(\)/);
+  assert.match(settings, /ipc\.getCaptureRecordingSettings\(\)/);
+  assert.match(settings, /ipc\.setStartupPreference\(on\)/);
+  assert.ok(!capabilities.permissions.includes("core:webview:allow-create-webview-window"));
+});
+
+test("embedded settings serialize writes, keep the latest slider value and preserve format ordering", async () => {
+  const { createSettingWriteQueue } = await import("../src/windows/settings/settingWriteQueue.ts");
+  const calls = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createSettingWriteQueue(async (key, value) => {
+    calls.push([key, value]);
+    if (calls.length === 1) await gate;
+    if (key === "recordQuality" && value === 30) throw new Error("save failed");
+  });
+  const first = queue.enqueue("quality", 50);
+  const old = queue.enqueue("quality", 65);
+  const last = queue.enqueue("quality", 98);
+  const format = queue.enqueue("recordFormat", "gif");
+  const fps = queue.enqueue("recordFps", 50);
+  const failed = queue.enqueue("recordQuality", 30);
+  const rejection = assert.rejects(failed, /save failed/);
+  const recovery = queue.enqueue("recordMaxSeconds", 300);
+  release();
+  await Promise.all([first, old, last, format, fps, rejection, recovery, queue.idle()]);
+  assert.deepEqual(calls, [
+    ["quality", 50], ["quality", 98], ["recordFormat", "gif"],
+    ["recordFps", 50], ["recordQuality", 30], ["recordMaxSeconds", 300],
+  ]);
+});
+test("embedded settings use ordered writes without locking all controls for each slider event", async () => {
+  const {readFileSync} = await import("node:fs");
+  const source = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  assert.match(source, /embeddedSettingsWriter\.enqueue\(key, val\)/);
+  assert.match(source, /await embeddedSettingsWriter\.idle\(\)/);
+  assert.match(source, /revision !== embeddedRevision\.current/);
+});
+
+test("failed first-time settings writes restore defaults rather than retain optimistic values", () => {
+  const optimistic = {...DEFAULTS, quality: 95, recordFormat: "gif", hotkey: "Ctrl+F9", saveFolder: "D:/Captures"};
+  const recovered = reconcileEmbeddedSettings({format:"jpg"}, optimistic);
+  assert.equal(recovered.quality, DEFAULTS.quality);
+  assert.equal(recovered.recordFormat, DEFAULTS.recordFormat);
+  assert.equal(recovered.format, "jpg");
+  assert.equal(recovered.hotkey, "Ctrl+F9");
+  assert.equal(recovered.saveFolder, "D:/Captures");
 });

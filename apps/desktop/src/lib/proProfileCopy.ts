@@ -295,4 +295,36 @@ const strings: Record<Language, Texts> = Object.fromEntries(
 ]
   .map(([lang,values]) => [lang, Object.fromEntries(names.map((name,i) => [name,values[i]]))])
 ) as Record<Language, Texts>;
-export const proProfileCopy = (language: Language): Texts => strings[language] ?? strings.en;
+const nameLabels: Record<Language, readonly [string, string]> = {
+  en: ["Profile name", "Rename"],
+  hr: ["Naziv profila", "Preimenuj"],
+  de: ["Profilname", "Umbenennen"],
+  es: ["Nombre del perfil", "Cambiar nombre"],
+  fr: ["Nom du profil", "Renommer"],
+  it: ["Nome del profilo", "Rinomina"],
+  pt: ["Nome do perfil", "Mudar nome"],
+  nl: ["Profielnaam", "Naam wijzigen"],
+  pl: ["Nazwa profilu", "Zmień nazwę"],
+  cs: ["Název profilu", "Přejmenovat"],
+  sk: ["Názov profilu", "Premenovať"],
+  sl: ["Ime profila", "Preimenuj"],
+};
+const duplicateLabels: Record<Language, readonly [string, string]> = {
+  en: ["Duplicate", "Unsupported saved profile"],
+  hr: ["Dupliciraj", "Nepodržani spremljeni profil"],
+  de: ["Duplizieren", "Nicht unterstütztes gespeichertes Profil"],
+  es: ["Duplicar", "Perfil guardado no compatible"],
+  fr: ["Dupliquer", "Profil enregistré non pris en charge"],
+  it: ["Duplica", "Profilo salvato non supportato"],
+  pt: ["Duplicar", "Perfil guardado não suportado"],
+  nl: ["Dupliceren", "Niet-ondersteund opgeslagen profiel"],
+  pl: ["Duplikuj", "Nieobsługiwany zapisany profil"],
+  cs: ["Duplikovat", "Nepodporovaný uložený profil"],
+  sk: ["Duplikovať", "Nepodporovaný uložený profil"],
+  sl: ["Podvoji", "Nepodprt shranjeni profil"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string } => {
+  const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
+  const [duplicate, unsupported] = duplicateLabels[language] ?? duplicateLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported };
+};

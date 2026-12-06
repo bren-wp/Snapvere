@@ -96,7 +96,7 @@ export default function ImageStage({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof HTMLElement) || !e.target.closest(".viewer") || e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (e.key === "+" || e.key === "=") zoomTo(scale * STEP);
       else if (e.key === "-") zoomTo(scale / STEP);
       else if (e.key === "0") resetFit();

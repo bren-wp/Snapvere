@@ -162,6 +162,18 @@ pub fn run() {
             commands::get_media_name_template,
             commands::set_media_name_template,
             commands::get_capture_preferences,
+            commands::get_capture_recording_settings,
+            commands::take_settings_request,
+            commands::get_startup_preference,
+            commands::set_startup_preference,
+            commands::open_settings_resource,
+            commands::set_capture_recording_setting,
+            commands::choose_capture_destination,
+            commands::get_recording_profiles,
+            commands::save_recording_profile_slot,
+            commands::rename_recording_profile_slot,
+            commands::duplicate_recording_profile_slot,
+            commands::apply_recording_profile,
             commands::get_capture_destination,
             commands::get_screenshot_cursor,
             commands::set_screenshot_cursor,
@@ -300,6 +312,20 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            if window.label() == "home"
+                && matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+            {
+                let app = window.app_handle().clone();
+                // Defer until the platform has applied its suggested DPI size.
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(home) = handle.get_webview_window("home") {
+                        if let Err(error) = commands::fit_home_to_monitor(&home) {
+                            log(&format!("Home DPI adjustment: {error}"));
+                        }
+                    }
+                });
+            }
             // Klik na sloj za crtanje ga aktivira i digne iznad HUD-a → HUD odmah natrag na vrh,
             // inače "Stop" ispod njega postane nedostupan (i svaki klik crta).
             if let tauri::WindowEvent::Focused(true) = event {

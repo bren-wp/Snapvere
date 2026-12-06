@@ -73,3 +73,15 @@ export function normalizeSettings(input: unknown): AppSettings {
   }
   return next;
 }
+
+
+// Missing persisted values must fall back to defaults, not optimistic UI data.
+// Hotkeys and the folder picker have separate authoritative native lifecycles.
+export function reconcileEmbeddedSettings(snapshot: unknown, previous: AppSettings): AppSettings {
+  return {
+    ...normalizeSettings(snapshot),
+    hotkey: previous.hotkey,
+    recordHotkey: previous.recordHotkey,
+    saveFolder: previous.saveFolder,
+  };
+}

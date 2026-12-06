@@ -17,12 +17,16 @@ import ProRecordingProfiles from "../components/ProRecordingProfiles";
 import { STUDIO_ENABLED } from "../lib/edition";
 import { proProfileCopy } from "../lib/proProfileCopy";
 import { proAudioCopy } from "../lib/proAudioCopy";
-import { PROFILE_KEYS, type Profile } from "../lib/proProfiles";
-import { DEFAULTS, frameRateOptions, normalizeSettings, type AppSettings } from "./settings/preferences";
+import type { Profile } from "../lib/proProfiles";
+import { DEFAULTS, frameRateOptions, normalizeSettings, reconcileEmbeddedSettings, type AppSettings } from "./settings/preferences";
 import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/SettingsControls";
 import NamingSettings from "./settings/NamingSettings";
 import PrivacySettings from "./settings/PrivacySettings";
 import AboutSettings from "./settings/AboutSettings";
+import { createSettingWriteQueue } from "./settings/settingWriteQueue";
+
+// Remounting Settings must not race a write already accepted by the UI.
+const embeddedSettingsWriter = createSettingWriteQueue((key, value) => ipc.setCaptureRecordingSetting(key, value));
 
 type Tab =
   | "general"
@@ -57,19 +61,25 @@ const TAB_DESCRIPTIONS: Record<Tab, string> = {
   about: "Version, product information, licensing and diagnostics.",
 };
 
-export default function Settings() {
+export type EmbeddedSettingsTab = Exclude<Tab, "profiles">;
+export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettingsTab } = {}) {
+  const embedded = embeddedTab !== undefined;
+  const tabs = embedded ? TABS.filter(item => item.id !== "profiles") : TABS;
   const { language, changeLanguage, t } = useLanguage();
   const profileCopy = proProfileCopy(language);
   const tabLabel = (item: { id: Tab; label: string }) => item.id === "profiles" ? profileCopy.title : t(item.label);
   const [tab, setTab] = useState<Tab>(() => {
+    if (embeddedTab) return embeddedTab;
     const requested = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
-    return requested === "recording" || requested === "save" || requested === "about" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
+    return requested === "recording" || requested === "save" || requested === "about" || requested === "general" || (STUDIO_ENABLED && requested === "profiles") ? requested : "capture";
   });
-  // A direct Home launch opens the profiles workspace without the general Settings sidebar.
-  // Reuse the one existing privileged native window and store; no additional store grants.
-  const [standaloneProfiles, setStandaloneProfiles] = useState(() => STUDIO_ENABLED && tab === "profiles");
   const [s, setS] = useState<AppSettings>(DEFAULTS);
   const [store, setStore] = useState<Store | null>(null);
+  const [embeddedReady, setEmbeddedReady] = useState(false);
+  const [embeddedBusy, setEmbeddedBusy] = useState(false);
+  const embeddedWrite = useRef(false);
+  const embeddedRevision = useRef(0);
+  const embeddedWriteFailed = useRef(false);
   const [autostart, setAutostart] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(true);
   const [captureHotkeyActive, setCaptureHotkeyActive] = useState<string | null>(null);
@@ -87,11 +97,11 @@ export default function Settings() {
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    if (embedded) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<"capture" | "recording" | "profiles" | "save" | "about">("snapvere:settings-tab", ({ payload }) => {
-      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || (STUDIO_ENABLED && payload === "profiles")) {
-        setStandaloneProfiles(payload === "profiles");
+    void listen<"capture" | "recording" | "profiles" | "save" | "about" | "general">("snapvere:settings-tab", ({ payload }) => {
+      if (payload === "capture" || payload === "recording" || payload === "save" || payload === "about" || payload === "general" || (STUDIO_ENABLED && payload === "profiles")) {
         setTab(payload);
         setNotice(null);
         setStatus(null);
@@ -110,6 +120,25 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
+    if (embedded) {
+      let active = true;
+      void embeddedSettingsWriter.idle().then(() => ipc.getCaptureRecordingSettings()).then(async value => {
+        const loaded = normalizeSettings(value);
+        const shortcuts = await ipc.activeHotkeys().catch(() => null);
+        const startup = await ipc.getStartupPreference().catch(() => null);
+        if (!active) return;
+        if (shortcuts) {
+          setCaptureHotkeyActive(shortcuts[0]);
+          setHotkeyRegistrationChecked(true);
+          loaded.hotkey = shortcuts[0] ? prettyAccel(shortcuts[0]) : "—";
+          if (shortcuts[1]) loaded.recordHotkey = prettyAccel(shortcuts[1]);
+        }
+        if (startup !== null) { setAutostart(startup); setAutostartBusy(false); }
+        setS(loaded);
+        setEmbeddedReady(true);
+      }).catch(() => { if (active) setNotice(t("Could not load settings:")); });
+      return () => { active = false; };
+    }
     (async () => {
       const st = await load("settings.json", { autoSave: true, defaults: {} });
       // Parallel, bounded reads: a bad/old settings.json must not break the UI.
@@ -186,6 +215,34 @@ export default function Settings() {
   }
 
   function set<K extends keyof AppSettings>(key: K, val: AppSettings[K]) {
+    if (embedded) {
+      if (!embeddedReady || embeddedWrite.current) return;
+      const revision = ++embeddedRevision.current;
+      // The control remains responsive while Rust serializes persistence.
+      setS(prev => normalizeSettings({ ...prev, [key]: val }));
+      void embeddedSettingsWriter.enqueue(key, val)
+        .catch(() => { embeddedWriteFailed.current = true; })
+        .then(async () => {
+          if (revision !== embeddedRevision.current) return;
+          await embeddedSettingsWriter.idle();
+          if (revision !== embeddedRevision.current) return;
+          // Reconcile dependent values and failed writes with the native store.
+          const failed = embeddedWriteFailed.current;
+          try {
+            const snapshot = await ipc.getCaptureRecordingSettings();
+            if (revision !== embeddedRevision.current) return;
+            if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("Invalid settings snapshot");
+            setS(prev => reconcileEmbeddedSettings(snapshot, prev));
+            embeddedWriteFailed.current = false;
+            setNotice(failed ? t("Could not save setting:") : null);
+          } catch {
+            if (revision !== embeddedRevision.current) return;
+            setEmbeddedReady(false);
+            setNotice(t("Could not load settings:"));
+          }
+        });
+      return;
+    }
     if (!store) {
       setNotice(t("Settings are not ready yet. Try again."));
       return;
@@ -197,7 +254,7 @@ export default function Settings() {
   // Save a hotkey only after the operating system has accepted it. On failure,
   // the native service attempts to restore the previous binding.
   const applyHotkey = async (key: "hotkey" | "recordHotkey", accelerator: string) => {
-    if (!store || hotkeyOperation.current) return;
+    if (!(store || embeddedReady) || hotkeyOperation.current) return;
     hotkeyOperation.current = true;
     setHotkeyBusy(true);
     setStatus(null);
@@ -208,7 +265,8 @@ export default function Settings() {
       setCaptureHotkeyActive(capture);
       setHotkeyRegistrationChecked(true);
       const active = key === "hotkey" ? capture : recording;
-      set(key, prettyAccel(active ?? accelerator));
+      if (embedded) setS(prev => ({ ...prev, [key]: prettyAccel(active ?? accelerator) }));
+      else set(key, prettyAccel(active ?? accelerator));
       setNotice(null);
       setStatus(t(key === "hotkey" ? "Screenshot shortcut updated." : "Recording shortcut updated."));
     } catch (error) {
@@ -240,14 +298,17 @@ export default function Settings() {
     }
   }, [linuxGifOnly, store, s.recordFormat, s.recordFps]);
 
-  const applyProProfile = async (profile: Profile) => {
-    if (!STUDIO_ENABLED || !store) throw new Error("Settings are unavailable");
-    for (const key of PROFILE_KEYS) await store.set(key, profile[key]);
-    await store.save();
-    setS((prev) => ({ ...prev, ...profile }));
-  };
+  const onProfileApplied = (profile: Profile) => setS((prev) => ({ ...prev, ...profile }));
 
   const toggleAutostart = async (on: boolean) => {
+    if (embedded) {
+      if (!embeddedReady || autostartBusy) return;
+      setAutostartBusy(true);
+      try { await ipc.setStartupPreference(on); setAutostart(on); setNotice(null); }
+      catch { setNotice(t("Could not change startup preference:")); }
+      finally { setAutostartBusy(false); }
+      return;
+    }
     if (!store || autostartBusy) {
       setNotice(t("Settings are not ready yet. Try again."));
       return;
@@ -280,6 +341,17 @@ export default function Settings() {
 
   const pickFolder = async () => {
     try {
+      if (embedded) {
+        if (!embeddedReady || embeddedWrite.current) return;
+        embeddedWrite.current = true;
+        setEmbeddedBusy(true);
+        try {
+          await embeddedSettingsWriter.idle();
+          const dir = await ipc.chooseCaptureDestination();
+          if (dir !== null) setS(prev => ({ ...prev, saveFolder: dir }));
+        } finally { embeddedWrite.current = false; setEmbeddedBusy(false); }
+        return;
+      }
       const dir = await openDialog({ directory: true, multiple: false });
       if (typeof dir === "string") set("saveFolder", dir);
     } catch (error) {
@@ -291,35 +363,29 @@ export default function Settings() {
   const onSidebarKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-settings-tab]");
     if (!button) return;
-    const current = TABS.findIndex((item) => item.id === button.dataset.settingsTab);
+    const current = tabs.findIndex((item) => item.id === button.dataset.settingsTab);
     if (current < 0) return;
     let next = current;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (current + 1) % TABS.length;
-    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (current - 1 + TABS.length) % TABS.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (current + 1) % tabs.length;
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
+    else if (event.key === "End") next = tabs.length - 1;
     else return;
     event.preventDefault();
-    setTab(TABS[next].id);
+    setTab(tabs[next].id);
     setNotice(null);
     setStatus(null);
     event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-settings-tab]")[next]?.focus();
   };
 
-  return (
-    <WindowFrame title="Settings" headerActions={standaloneProfiles ? (
-      <button type="button" className="snapvere-btn-secondary snapvere-profile-settings-link"
-        onClick={() => { setStandaloneProfiles(false); setTab("recording"); setNotice(null); setStatus(null); }}>
-        <SlidersHorizontal size={18} aria-hidden="true" />{t("Settings")}
-      </button>
-    ) : undefined}>
-      <div className="snapvere-settings-layout flex min-h-0 flex-1" data-standalone-profiles={standaloneProfiles}>
-        {!standaloneProfiles && <nav
+  const body = (
+      <div className="snapvere-settings-layout flex min-h-0 flex-1" data-embedded={embedded}>
+        <nav
           aria-label={t("Settings")}
           onKeyDown={onSidebarKeyDown}
           className="snapvere-settings-sidebar flex w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-white/10 bg-elevated/20 p-3"
         >
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <Fragment key={item.id}>
               {(item.id === "capture" || item.id === "general") && (
                 <div className="snapvere-section-eyebrow snapvere-settings-group-label">
@@ -341,15 +407,17 @@ export default function Settings() {
               </button>
             </Fragment>
           ))}
-        </nav>}
+        </nav>
 
         <div className="snapvere-settings-content min-h-0 flex-1 overflow-auto p-6">
+          {embedded && !embeddedReady && !notice && <p role="status">{t("Loading…")}</p>}
           {tab !== "profiles" && <div className="snapvere-settings-heading">
             <p className="snapvere-section-eyebrow">{t("PREFERENCES")} / {t(TABS.find((item) => item.id === tab)?.label ?? tab).toLocaleUpperCase(language)}</p>
             <p>{t(TAB_DESCRIPTIONS[tab])}</p>
           </div>}
           {notice && <BrandNotice severity="error" className="mb-4">{notice}</BrandNotice>}
           {status && <BrandNotice className="mb-4">{status}</BrandNotice>}
+        <div className={embedded ? "snapvere-embedded-settings-controls" : "contents"} inert={embedded && (!embeddedReady || embeddedBusy || !platform)}>
         {tab === "general" && (
           <Section title={t("General")}>
             <Row label={t("Language")} hint={t("Choose the interface language.")}>
@@ -371,7 +439,7 @@ export default function Settings() {
               label={t("Launch on startup")}
               hint={linuxGifOnly ? undefined : t("Start Snapvere when you sign in (on by default).")}
             >
-              <Toggle label={t("Launch on startup")} checked={autostart} onChange={toggleAutostart} disabled={!store || autostartBusy} />
+              <Toggle label={t("Launch on startup")} checked={autostart} onChange={toggleAutostart} disabled={!(store || embeddedReady) || autostartBusy} />
             </Row>
           </Section>
         )}
@@ -382,7 +450,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Screenshot shortcut")}
                 value={s.hotkey}
-                disabled={!store || hotkeyBusy}
+                disabled={!(store || embeddedReady) || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("hotkey", accel)}
               />
             </Row>
@@ -397,7 +465,7 @@ export default function Settings() {
                 </p>
                 <button
                   type="button"
-                  disabled={!store || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
+                  disabled={!(store || embeddedReady) || hotkeyBusy || !hotkeyRegistrationChecked || captureHotkeyActive?.toLowerCase() === "printscreen"}
                   onClick={() => void applyHotkey("hotkey", "PrintScreen")}
                   className="rounded-lg border border-border px-3 py-2 font-medium text-text hover:bg-elevated focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -413,7 +481,7 @@ export default function Settings() {
               <HotkeyInput
                 label={t("Recording shortcut")}
                 value={s.recordHotkey}
-                disabled={!store || hotkeyBusy}
+                disabled={!(store || embeddedReady) || hotkeyBusy}
                 onChange={(accel) => void applyHotkey("recordHotkey", accel)}
               />
             </Row>
@@ -446,6 +514,7 @@ export default function Settings() {
                 min={50}
                 max={100}
                 value={s.quality}
+                aria-label={t("Quality")}
                 disabled={s.format === "png"}
                 onChange={(e) => set("quality", +e.target.value)}
                 className="w-48"
@@ -537,7 +606,7 @@ export default function Settings() {
                 <Row label={proAudioCopy(language)[0]} hint={proAudioCopy(language)[2]}>
                   <div className="flex items-center gap-2">
                     <input type="range" min={0} max={200} step={5} value={s.proMicGain}
-                      aria-label={proAudioCopy(language)[0]} disabled={!store || !s.recordMic}
+                      aria-label={proAudioCopy(language)[0]} disabled={!(store || embeddedReady) || !s.recordMic}
                       onChange={event => set("proMicGain", Number(event.target.value))}
                       className="w-28 accent-accent" />
                     <output className="w-12 text-right text-xs tabular-nums">{s.proMicGain}%</output>
@@ -546,7 +615,7 @@ export default function Settings() {
                 <Row label={proAudioCopy(language)[1]} hint={proAudioCopy(language)[2]}>
                   <div className="flex items-center gap-2">
                     <input type="range" min={0} max={200} step={5} value={s.proSystemGain}
-                      aria-label={proAudioCopy(language)[1]} disabled={!store || !s.recordSystemAudio}
+                      aria-label={proAudioCopy(language)[1]} disabled={!(store || embeddedReady) || !s.recordSystemAudio}
                       onChange={event => set("proSystemGain", Number(event.target.value))}
                       className="w-28 accent-accent" />
                     <output className="w-12 text-right text-xs tabular-nums">{s.proSystemGain}%</output>
@@ -619,8 +688,8 @@ export default function Settings() {
         )}
 
         {STUDIO_ENABLED && tab === "profiles" && (
-          <ProRecordingProfiles store={platform ? store : null} current={s} linux={linuxGifOnly}
-            language={language} apply={applyProProfile} />
+          <ProRecordingProfiles ready={!!platform && !!store} linux={linuxGifOnly}
+            language={language} onApplied={onProfileApplied} />
         )}
 
         {tab === "save" && (
@@ -638,11 +707,12 @@ export default function Settings() {
         )}
 
         {tab === "privacy" && <PrivacySettings setNotice={setNotice} />}
-        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} />}
+        {tab === "about" && <AboutSettings linuxGifOnly={linuxGifOnly} setNotice={setNotice} embedded={embedded} />}
+        </div>
       </div>
       </div>
-    </WindowFrame>
   );
+  return embedded ? body : <WindowFrame title="Settings">{body}</WindowFrame>;
 }
 
 /** "CmdOrCtrl+Shift+R" je Taurijev zapis; korisniku pokazujemo tipku koju stvarno pritišće. */

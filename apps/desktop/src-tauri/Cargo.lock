@@ -4397,7 +4397,7 @@ dependencies = [
 
 [[package]]
 name = "snapvere"
-version = "1.0.12"
+version = "1.0.13"
 dependencies = [
  "aes-gcm",
  "anyhow",

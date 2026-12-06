@@ -192,6 +192,37 @@ fn current() -> (Option<String>, Option<String>) {
     ACTIVE.lock().map(|g| g.clone()).unwrap_or((None, None))
 }
 
+// Run while REBIND is held: if persistence fails, restore the previous native pair.
+fn persist_home_binding(
+    app: &AppHandle,
+    key: &str,
+    accelerator: &str,
+    previous: (Option<String>, Option<String>),
+) -> Result<(), String> {
+    use tauri_plugin_store::StoreExt;
+    let result = (|| {
+        let store = app
+            .store("settings.json")
+            .map_err(|error| error.to_string())?;
+        let saved = store.get(key);
+        store.set(key, accelerator);
+        if let Err(error) = store.save() {
+            if let Some(value) = saved {
+                store.set(key, value);
+            } else {
+                store.delete(key);
+            }
+            return Err(error.to_string());
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        apply_unlocked(app, previous.0, previous.1)?;
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Update screenshot hotkey without racing a recording hotkey update.
 #[tauri::command]
 pub fn update_hotkey(
@@ -199,15 +230,19 @@ pub fn update_hotkey(
     app: AppHandle,
     accelerator: String,
 ) -> Result<(), String> {
-    commands::require_window_label(window.label(), &["settings"])?;
+    commands::require_window_label(window.label(), &["home", "settings"])?;
     if accelerator.trim().is_empty() {
         return Err("Capture hotkey cannot be empty".into());
     }
     let _guard = REBIND
         .lock()
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
-    let (_, record) = current();
-    apply_unlocked(&app, Some(accelerator), record)
+    let previous = current();
+    apply_unlocked(&app, Some(accelerator.clone()), previous.1.clone())?;
+    if window.label() == "home" {
+        persist_home_binding(&app, "hotkey", &accelerator, previous)?;
+    }
+    Ok(())
 }
 
 /// Update recording hotkey without racing a screenshot hotkey update.
@@ -217,15 +252,19 @@ pub fn update_record_hotkey(
     app: AppHandle,
     accelerator: String,
 ) -> Result<(), String> {
-    commands::require_window_label(window.label(), &["settings"])?;
+    commands::require_window_label(window.label(), &["home", "settings"])?;
     if accelerator.trim().is_empty() {
         return Err("Recording hotkey cannot be empty".into());
     }
     let _guard = REBIND
         .lock()
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
-    let (capture, _) = current();
-    apply_unlocked(&app, capture, Some(accelerator))
+    let previous = current();
+    apply_unlocked(&app, previous.0.clone(), Some(accelerator.clone()))?;
+    if window.label() == "home" {
+        persist_home_binding(&app, "recordHotkey", &accelerator, previous)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -266,6 +305,6 @@ mod shortcut_validation_tests {
 pub fn active_hotkeys(
     window: tauri::WebviewWindow,
 ) -> Result<(Option<String>, Option<String>), String> {
-    commands::require_window_label(window.label(), &["settings"])?;
+    commands::require_window_label(window.label(), &["home", "settings"])?;
     Ok(current())
 }

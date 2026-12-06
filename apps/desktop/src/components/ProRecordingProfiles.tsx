@@ -3,15 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image, Check, X } from "lucide-react";
 import { useLanguage } from "../lib/LanguageProvider";
 import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
-import type { Store } from "@tauri-apps/plugin-store";
-import { frameRateOptions, type AppSettings } from "../windows/settings/preferences";
+import { ipc } from "../lib/ipc";
+import { frameRateOptions, normalizeSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
-import { PRO_PROFILE_KEY, PRO_PRESET_NAMES, profileSlots, safeProfile, presetProfile, updateProfileSlot, type Profile, type PresetName } from "../lib/proProfiles";
+import { PRO_PRESET_NAMES, profileSlots, profileSlotNames, profileSlotStates, validProfileName, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
 import { proProfileCopy } from "../lib/proProfileCopy";
 
-export default function ProRecordingProfiles({ store, current, linux, language, apply }: {
-  store: Store | null; current: AppSettings; linux: boolean;
-  language: Language; apply: (settings: Profile) => Promise<void>;
+export default function ProRecordingProfiles({ ready, linux, language, onApplied }: {
+  ready: boolean; linux: boolean;
+  language: Language; onApplied?: (profile: Profile) => void;
 }) {
   const copy = proProfileCopy(language);
   const { t } = useLanguage();
@@ -26,16 +26,27 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
   const lock=useRef(false);
   const [slotsReady, setSlotsReady] = useState(false);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
+  const [slotStates, setSlotStates] = useState(() => profileSlotStates([]));
+  const [names, setNames] = useState<string[]>(() => profileSlotNames(null));
+  const [nameDrafts, setNameDrafts] = useState<string[]>(() => profileSlotNames(null));
+  const loadSlots = (raw: unknown) => {
+    setSlots(profileSlots(raw));
+    setSlotStates(profileSlotStates(raw));
+    const next = profileSlotNames(raw);
+    setNames(next);
+    setNameDrafts(next);
+  };
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
     setSlotsReady(false);
-    if (store) void store.get(PRO_PROFILE_KEY)
-      .then(value => { if (active) { setSlots(profileSlots(value)); setSlotsReady(true); } })
+    if (ready) void ipc.getRecordingProfiles()
+      .then(value => { if (active) { loadSlots(value.slots); setSlotsReady(true); } })
       .catch(() => { if (active) setStatus(copy.failed); });
     return () => { active = false; };
-  }, [store]);
+  }, [ready, copy.failed]);
+  const available = ready && slotsReady;
   const perform = async (fn: () => Promise<string>) => {
     if (lock.current) return;
     lock.current=true;
@@ -45,12 +56,12 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
     finally { lock.current=false; setBusy(false); }
   };
   const persist = async (index: number, profile: Profile | null) => {
-    if (!store) throw new Error("Store is not available");
-    const previous = await store.get(PRO_PROFILE_KEY);
-    const next = updateProfileSlot(previous, index, profile);
-    await store.set(PRO_PROFILE_KEY, next);
-    await store.save();
-    setSlots(profileSlots(next));
+    if (!available) throw new Error("Profiles are not available");
+    loadSlots(await ipc.saveRecordingProfileSlot(index, profile));
+  };
+  const apply = async (profile: Profile) => {
+    await ipc.applyRecordingProfile(profile);
+    onApplied?.(profile);
   };
   return (
     <section className="snapvere-recording-profiles" aria-label={copy.title}>
@@ -63,7 +74,7 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
             {PRO_PRESET_NAMES.map(p => {
               const profile=presetProfile(p,linux);
               const Icon=profile.recordFormat==="gif"?Image:Video;
-              return <button type="button" key={p} disabled={!store || busy}
+              return <button type="button" key={p} disabled={!available || busy}
                 aria-pressed={selectedPreset===p} onClick={() => { setSelectedPreset(p); setDraft({}); }}
                 className="snapvere-profile-card">
                 <span className="snapvere-profile-card-icon"><Icon size={24} aria-hidden="true" /></span>
@@ -94,20 +105,20 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
           <strong>{copy[selectedPreset]}</strong>
           <dl>
             <div><dt><Video size={18} aria-hidden="true" />{t("Format")}</dt><dd>
-              <select aria-label={t("Format")} className="snapvere-dialog-input" disabled={!store || busy || linux}
+              <select aria-label={t("Format")} className="snapvere-dialog-input" disabled={!available || busy || linux}
                 value={selected.recordFormat} onChange={event => edit({ recordFormat: event.target.value as Profile["recordFormat"] })}>
                 {(["mp4", "gif"] as const).map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
               </select>
             </dd></div>
             <div><dt><Monitor size={18} aria-hidden="true" />{t("Frame rate")}</dt><dd>
-              <select aria-label={t("Frame rate")} className="snapvere-dialog-input" disabled={!store || busy}
+              <select aria-label={t("Frame rate")} className="snapvere-dialog-input" disabled={!available || busy}
                 value={selected.recordFps} onChange={event => edit({ recordFps: Number(event.target.value) })}>
                 {frameRateOptions(selected.recordFormat).map(fps => <option key={fps} value={fps}>{fps} FPS</option>)}
               </select>
             </dd></div>
             <div><dt><Gauge size={18} aria-hidden="true" />{t("Quality")}</dt><dd>
               <input aria-label={t("Quality")} type="number" min={30} max={100} step={1} className="snapvere-dialog-input"
-                disabled={!store || busy} value={selected.recordQuality}
+                disabled={!available || busy} value={selected.recordQuality}
                 onChange={event => edit({ recordQuality: event.target.valueAsNumber })} />
             </dd></div>
             {([
@@ -117,11 +128,11 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
             ] as const).map(([key, label, Icon]) => <div key={key}>
               <dt><Icon size={18} aria-hidden="true" />{t(label)}</dt>
               <dd><input type="checkbox" aria-label={t(label)} checked={selected[key]}
-                disabled={!store || busy || linux || (key !== "recordCursor" && selected.recordFormat === "gif")}
+                disabled={!available || busy || linux || (key !== "recordCursor" && selected.recordFormat === "gif")}
                 onChange={event => edit({ [key]: event.target.checked })} /></dd>
             </div>)}
             <div><dt>{t("Stop after")}</dt><dd>
-              <select aria-label={t("Stop after")} className="snapvere-dialog-input" disabled={!store || busy}
+              <select aria-label={t("Stop after")} className="snapvere-dialog-input" disabled={!available || busy}
                 value={selected.recordMaxSeconds} onChange={event => edit({ recordMaxSeconds: Number(event.target.value) })}>
                 {[{ value: 0, label: t("Until stopped") }, { value: 300, label: `5 ${t("min")}` },
                   { value: 1800, label: `30 ${t("min")}` }, { value: 7200, label: `2 ${t("h")}` }]
@@ -129,28 +140,48 @@ export default function ProRecordingProfiles({ store, current, linux, language, 
               </select>
             </dd></div>
           </dl>
-          <button type="button" className="snapvere-btn-primary snapvere-profile-apply" disabled={!store || busy}
+          <button type="button" className="snapvere-btn-primary snapvere-profile-apply" disabled={!available || busy}
             onClick={() => void perform(async () => { await apply(selected); return copy.applied; })}>{copy.apply}</button>
         </div>
       </div>
       <div className="snapvere-profile-panel snapvere-profile-saved">
-        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slots.filter(Boolean).length}/{slots.length}</h4>
-        <div className="snapvere-profile-slots" aria-busy={!!store && !slotsReady && !status}>
+        <h4><Folder size={20} aria-hidden="true" />{workspaceCopy.saved} · {slotStates.filter(state => state !== "empty").length}/{slots.length}</h4>
+        <div className="snapvere-profile-slots" aria-busy={ready && !slotsReady && !status}>
         {slots.map((item,i) => (
           <div key={i} className="snapvere-profile-slot">
-            <span className="text-sm text-muted">{i+1} · {item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!store||busy||!slotsReady}
+            <span className="text-sm text-muted">{i+1} · {slotStates[i] === "unsupported" ? copy.unsupported : item ? `${item.recordFormat.toUpperCase()} · ${item.recordFps} FPS` : copy.empty}</span>
+            {item && slotStates[i] === "ready" && <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+              <input aria-label={`${copy.profileName} ${i+1}`} placeholder={copy.profileName}
+                className="snapvere-dialog-input flex-1" maxLength={160} value={nameDrafts[i]}
+                disabled={!available || busy}
+                onChange={event => setNameDrafts(previous => previous.map((name, index) => index === i ? event.target.value : name))} />
+              <button type="button" className="snapvere-btn-secondary rounded-md px-2.5 py-1.5 text-xs"
+                disabled={!available || busy || !validProfileName(nameDrafts[i].trim()) || nameDrafts[i].trim() === names[i]}
                 onClick={() => void perform(async () => {
-                  const profile = safeProfile(current,linux);
+                  loadSlots(await ipc.renameRecordingProfileSlot(i, nameDrafts[i].trim()));
+                  return copy.saved;
+                })}>{copy.rename}</button>
+            </div>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!available||busy||!slotsReady||slotStates[i]==="unsupported"}
+                onClick={() => void perform(async () => {
+                  const snapshot = await ipc.getRecordingProfiles();
+                  const profile = safeProfile(normalizeSettings(snapshot.current),linux);
                   if (!profile) throw new Error("Invalid profile");
                   await persist(i,profile);return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.save}</button>
-              <button type="button" disabled={!item||!store||busy||!slotsReady}
+              <button type="button" disabled={!item||!available||busy||!slotsReady||slotStates[i]!=="ready"}
                 onClick={() => void perform(async () => { const data=safeProfile(item,linux);if(!data)throw new Error("Invalid profile");await apply(data);return copy.applied; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.apply}</button>
-              <button type="button" disabled={!item||!store||busy||!slotsReady}
+              <button type="button" disabled={!available || busy || slotStates[i] !== "ready" || !slotStates.includes("empty")}
+                aria-label={`${copy.duplicate} ${i+1}`}
+                onClick={() => void perform(async () => {
+                  loadSlots(await ipc.duplicateRecordingProfileSlot(i));
+                  return copy.saved;
+                })}
+                className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.duplicate}</button>
+              <button type="button" disabled={!item||!available||busy||!slotsReady||slotStates[i]!=="ready"}
                 onClick={() => void perform(async () => { await persist(i,null);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
             </div>

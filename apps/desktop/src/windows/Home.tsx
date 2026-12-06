@@ -1,11 +1,10 @@
 // Snapvere by Brendigo
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readCapturePreferences } from "../lib/capturePreferencesStore";
 import { clipboardImportCopy, localImportCopy } from "../lib/clipboardImportCopy";
 import { dragCopy } from "../lib/dragCopy";
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
   Crop,
@@ -53,6 +52,8 @@ import { createGalleryReconciler } from "../lib/galleryReconciliation";
 import { galleryKeyboardShortcut } from "../lib/galleryKeyboard";
 import type { BatchExportReport, MonitorInfo, RecordDone, Screenshot } from "../lib/types";
 import WindowFrame from "../components/WindowFrame";
+import HomeRecordingProfiles from "../components/home/HomeRecordingProfiles";
+import type { EmbeddedSettingsTab } from "./Settings";
 import BrandToast from "../components/BrandToast";
 import RecordingError from "../components/RecordingError";
 import { recordingDiskCopy } from "../lib/recordingDiskCopy";
@@ -82,7 +83,8 @@ import { quarantineCopy } from "../lib/quarantineCopy";
 import { sidebarCopy } from "../lib/homeNavigationCopy";
 
 type Filter = GalleryFilter;
-type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery";
+type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles" | "settings" | "cloud";
+const EmbeddedSettings = lazy(() => import("./Settings"));
 const CloudLibraryPanel = lazy(() => import("../components/home/CloudLibraryPanel"));
 const PAGE_SIZE = 120;
 
@@ -94,31 +96,65 @@ export default function Home() {
   const batchWorkspaceCopy = profileBatchWorkspaceCopy(language);
   const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
+  const [settingsTab, setSettingsTab] = useState<EmbeddedSettingsTab>("capture");
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const [cloudMode, setCloudMode] = useState<CloudWorkspaceMode>("login");
   const [cloudConnected, setCloudConnected] = useState(false);
+  const cloudConnectedRef = useRef(false);
+  const cloudWorkspaceRef = useRef<Workspace>("studio");
+  cloudWorkspaceRef.current = workspace;
   const [cloudOpen, setCloudOpen] = useState(false);
   const [cloudOperationRunning, setCloudOperationRunning] = useState(false);
   const [cloudVisited, setCloudVisited] = useState(false);
   const accountDialog = useRef<HTMLDialogElement>(null);
+  const previousCloudWorkspace = useRef<Exclude<Workspace, "cloud">>("studio");
   const openCloud = (mode: CloudWorkspaceMode) => {
     // Reopen the current surface during an in-flight operation; switching
     // away from Backup & sync must not unmount an active native copy session.
+    setViewId(null);
     if (!cloudOperationRunning) setCloudMode(mode);
+    if (workspace !== "cloud") previousCloudWorkspace.current = workspace;
+    if (cloudConnected) setWorkspace("cloud");
     setCloudVisited(true);
     setCloudOpen(true);
   };
   const handleCloudConnected = useCallback((connected: boolean) => {
+    const wasConnected = cloudConnectedRef.current;
+    cloudConnectedRef.current = connected;
     setCloudConnected(connected);
+    if (connected) setWorkspace("cloud");
+    else {
+      if (wasConnected && cloudWorkspaceRef.current !== "cloud") setCloudOpen(false);
+      setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
+    }
     setCloudMode(previous => connected
       ? (isCloudAccountSection(previous) ? previous : "account")
       : (isCloudAccountSection(previous) ? "login" : previous));
   }, []);
+  const cloudVisible = cloudOpen && (!cloudConnected || workspace === "cloud");
+  const closeCloud = () => {
+    setCloudOpen(false);
+    setWorkspace(previous => previous === "cloud" ? previousCloudWorkspace.current : previous);
+  };
+  useEffect(() => {
+    if (cloudConnected && workspace !== "cloud" && cloudOpen) setCloudOpen(false);
+  }, [cloudConnected, workspace, cloudOpen]);
   useEffect(() => {
     const dialog = accountDialog.current;
     if (!dialog) return;
-    if (cloudOpen && !dialog.open) dialog.showModal();
-    else if (!cloudOpen && dialog.open) dialog.close();
-  }, [cloudOpen, cloudVisited]);
+    // Keep the same mounted session and copy job when changing presentation.
+    // Authentication retains the reference 10 modal; signed-in tools are inline.
+    if (!cloudVisible) {
+      if (dialog.open) dialog.close();
+      return;
+    }
+    const modal = !cloudConnected;
+    if (dialog.open && dialog.matches(":modal") !== modal) dialog.close();
+    if (!dialog.open) {
+      if (modal) dialog.showModal();
+      else dialog.show();
+    }
+  }, [cloudVisible, cloudVisited, cloudConnected]);
   const [compactNavigation, setCompactNavigation] = useState(false);
   const workspaceContent = useRef<HTMLDivElement>(null);
   const pendingSearchFocus = useRef(false);
@@ -242,6 +278,14 @@ export default function Home() {
   }, []);
   /** Otvoren u pregledniku (id, ne indeks — lista se osvježava ispod njega). */
   const [viewId, setViewId] = useState<string | null>(null);
+  const viewerOrigin = useRef<HTMLElement | null>(null);
+  const openViewer = useCallback((id: string) => {
+    viewerOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setViewId(id);
+  }, []);
+  useEffect(() => {
+    if (workspace !== "studio" && workspace !== "library") setViewId(null);
+  }, [workspace]);
   const [shareCapture, setShareCapture] = useState<Screenshot | null>(null);
   const [mediaActions, setMediaActions] = useState<Screenshot | null>(null);
   const galleryRequest = useRef(0);
@@ -622,7 +666,14 @@ export default function Home() {
     }
   }, [t]);
 
-  const closeViewer = useCallback(() => setViewId(null), []);
+  const closeViewer = useCallback(() => {
+    setViewId(null);
+    const origin = viewerOrigin.current;
+    viewerOrigin.current = null;
+    requestAnimationFrame(() => {
+      if (origin?.isConnected && origin.getClientRects().length) origin.focus({ preventScroll: true });
+    });
+  }, []);
 
   const captureRegion = async () => {
     if (captureLock.current) return;
@@ -837,35 +888,29 @@ export default function Home() {
       setToast(t("Cannot open capture folder:"));
     }
   };
-  const openSettings = async (tab: "capture" | "recording" | "profiles" | "save" | "about" = "capture") => {
-    try {
-      const existing = await WebviewWindow.getByLabel("settings");
-      if (existing) {
-        await existing.show();
-        await existing.setFocus();
-        await emit("snapvere:settings-tab", tab);
-        return;
-      }
-      const settingsWindow = new WebviewWindow("settings", {
-        url: `index.html#settings?tab=${tab}`,
-        title: `Snapvere — ${t("Settings")}`,
-        width: tab === "profiles" ? 1280 : 860,
-        height: tab === "profiles" ? 850 : 660,
-        center: true,
-      });
-      // WebView2 creation errors are asynchronous; never leave a rejected
-      // event registration or a silent failure after clicking Settings.
-      void settingsWindow.once("tauri://error", (event) => {
-        console.error("Could not open Settings", event.payload);
-        setToast(t("Could not load settings:"));
-      }).catch((error) => {
-        console.error("Settings window error listener failed", error);
-      });
-    } catch (error) {
-      console.error("Cannot open Settings", error);
-      setToast(t("Could not load settings:"));
-    }
-  };
+  const openSettings = useCallback((tab: EmbeddedSettingsTab = "capture") => {
+    setViewId(null);
+    setDedicatedBatchWorkspace(false);
+    setSettingsTab(tab);
+    setSettingsRevision(previous => previous + 1);
+    setWorkspace("settings");
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    const consume = () => {
+      void ipc.takeSettingsRequest().then(requested => {
+        if (active && requested) openSettings();
+      }).catch(error => console.error("Settings navigation failed", error));
+    };
+    void listen("snapvere:open-settings", consume).then(unlisten => {
+      if (!active) { unlisten(); return; }
+      stop = unlisten;
+      consume();
+    }).catch(error => console.error("Settings navigation listener failed", error));
+    return () => { active = false; stop?.(); };
+  }, [openSettings]);
 
   const navigation: { id: Workspace; label: string; icon: typeof Crop }[] = [
     { id: "studio", label: t("Capture"), icon: Crop },
@@ -886,7 +931,7 @@ export default function Home() {
     <div className="snapvere-home-account">
       {cloudConnected ? (
         <button type="button" className="snapvere-btn-secondary snapvere-account-action"
-          onClick={() => openCloud("account")} aria-label={accountTitle}>
+          onClick={() => openCloud("account")} aria-label={accountTitle} aria-pressed={workspace === "cloud"}>
           <UserRound size={17} aria-hidden="true" />{accountTitle}
         </button>
       ) : <>
@@ -899,32 +944,6 @@ export default function Home() {
   ) : undefined;
   return (
     <WindowFrame title={APP_NAME} headerActions={accountHeader}>
-      {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
-        className="snapvere-account-dialog" data-auth-entry={accountEntry} aria-label={dialogTitle}
-        onCancel={event => { event.preventDefault(); setCloudOpen(false); }}
-        onKeyDown={event => {
-          if (event.key !== "Tab") return;
-          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-            'button, input, select, textarea, a[href], summary, [tabindex]'
-          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
-          const first = controls[0], last = controls[controls.length - 1];
-          if (event.shiftKey && document.activeElement === first && last) {
-            event.preventDefault(); last.focus();
-          } else if (!event.shiftKey && document.activeElement === last && first) {
-            event.preventDefault(); first.focus();
-          }
-        }}>
-        <header className="snapvere-account-dialog-header">
-          <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>
-          {!accountEntry && <h2>{dialogTitle}</h2>}
-          <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
-            aria-label={t("Close")} onClick={() => setCloudOpen(false)}><X size={18} aria-hidden="true" /></button>
-        </header>
-        <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
-          <CloudLibraryPanel open={cloudOpen} mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}
-            language={language} disabled={loading || proExportBusy} items={items} />
-        </Suspense>
-      </dialog>}
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <div className="snapvere-home-layout" data-compact={compactNavigation}>
@@ -932,16 +951,16 @@ export default function Home() {
           {navigation.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} className="snapvere-home-nav-button"
               aria-current={workspace === id && !(id === "library" && dedicatedBatchWorkspace && proBatchMode) ? "page" : undefined} aria-label={label} title={label}
-              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
+              onClick={() => { setViewId(null); setDedicatedBatchWorkspace(false); setWorkspace(id); }}>
               <Icon size={19} aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
           {STUDIO_ENABLED && <>
             <div className="snapvere-home-nav-divider" />
-            <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles}
-              onClick={() => void openSettings("profiles")}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
+            <button type="button" className="snapvere-home-nav-button" aria-label={proText.profiles} title={proText.profiles} aria-current={workspace === "profiles" ? "page" : undefined}
+              onClick={() => { setDedicatedBatchWorkspace(false); setWorkspace("profiles"); }}><Video size={19} aria-hidden="true" /><span>{proText.profiles}</span></button>
             <button type="button" className="snapvere-home-nav-button" aria-label={proText.batchTools} title={proText.batchTools} aria-current={workspace === "library" && proBatchMode && dedicatedBatchWorkspace ? "page" : undefined} aria-pressed={workspace === "library" && proBatchMode && dedicatedBatchWorkspace}
-              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
+              disabled={proExportBusy} onClick={() => { if (!proExportLock.current) { setViewId(null); setDedicatedBatchWorkspace(true); setProBatchMode(true); setWorkspace("library"); } }}>
               <List size={19} aria-hidden="true" /><span>{proText.batchTools}</span></button>
           </>}
           {linuxQuarantine && (
@@ -971,7 +990,7 @@ export default function Home() {
               </button>
             )}
           <div className="snapvere-home-nav-divider" />
-          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")}
+          <button type="button" className="snapvere-home-nav-button" aria-label={t("Settings")} title={t("Settings")} aria-current={workspace === "settings" ? "page" : undefined}
             onClick={() => void openSettings()}><SettingsIcon size={19} aria-hidden="true" /><span>{t("Settings")}</span></button>
           <button type="button" className="snapvere-home-nav-button snapvere-home-nav-collapse"
             aria-label={collapseLabel} title={collapseLabel} aria-expanded={!compactNavigation}
@@ -981,7 +1000,39 @@ export default function Home() {
           </button>
         </nav>
         <main className="snapvere-home-content" ref={workspaceContent}>
-      <header hidden={workspace !== "studio"} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
+      {STUDIO_ENABLED && cloudVisited && <dialog ref={accountDialog}
+        className="snapvere-account-dialog" data-auth-entry={accountEntry} data-inline={cloudConnected} role={cloudConnected ? "region" : undefined} aria-label={dialogTitle}
+        onCancel={event => { event.preventDefault(); closeCloud(); }}
+        onKeyDown={event => {
+          if (cloudConnected || event.key !== "Tab") return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button, input, select, textarea, a[href], summary, [tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault(); last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault(); first.focus();
+          }
+        }}>
+        <header className="snapvere-account-dialog-header">
+          {!cloudConnected && <div className="snapvere-dialog-identity"><BrandMark className="snapvere-app-logo" /><div className="snapvere-dialog-wordmark"><span className="snapvere-app-wordmark">SNAPVERE</span><span className="snapvere-app-tagline">{t("Capture. Edit. Done.")}</span></div></div>}
+          {!accountEntry && <h2>{dialogTitle}</h2>}
+          <button type="button" className="snapvere-btn-secondary snapvere-account-dialog-close"
+            aria-label={t("Close")} onClick={closeCloud}><X size={18} aria-hidden="true" /></button>
+        </header>
+        <Suspense fallback={<p role="status">{t("Updating…")}</p>}>
+          <CloudLibraryPanel open={cloudVisible} mode={cloudMode} onModeChange={setCloudMode} onConnectedChange={handleCloudConnected} onOperationChange={setCloudOperationRunning}
+            language={language} disabled={loading || proExportBusy} items={items} />
+        </Suspense>
+      </dialog>}
+      {STUDIO_ENABLED && workspace === "profiles" && <div className="snapvere-home-panel snapvere-home-profiles"><HomeRecordingProfiles /></div>}
+      {workspace === "settings" && <div className="snapvere-home-panel snapvere-home-settings">
+        <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+          <EmbeddedSettings key={settingsRevision} embeddedTab={settingsTab} />
+        </Suspense>
+      </div>}
+      <header hidden={workspace !== "studio" || viewId !== null} className={`snapvere-workspace-header shrink-0 px-5 pb-5 pt-5 ${STUDIO_ENABLED ? "snapvere-pro-header" : ""}`}>
         <h1 className="sr-only">{t("Capture")}</h1>
         <div className="snapvere-capture-intro">
           <p className="snapvere-section-eyebrow">{t("Capture")}</p>
@@ -1173,7 +1224,7 @@ export default function Home() {
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
       </div>}
 
-      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={workspace !== "studio" && workspace !== "library"}>
+      <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={(workspace !== "studio" && workspace !== "library") || viewId !== null}>
       <section className="snapvere-gallery-controls shrink-0 px-5 py-4" aria-label={t("Gallery controls")}>
         <div className="snapvere-gallery-overview">
           <p className="snapvere-section-eyebrow">{t("Library")}</p>
@@ -1536,7 +1587,7 @@ export default function Home() {
                 shot={s}
                 layout={layout}
                 nativeMp4={nativeMp4Preview}
-                onOpen={() => setViewId(s.id)}
+                onOpen={() => openViewer(s.id)}
                 onOpenMenu={() => setMediaActions(s)}
                 onDragOut={nativeFileOperations && !proExportBusy && !dropBusy ? async () => {
                   try {
@@ -1570,6 +1621,16 @@ export default function Home() {
         )}
       </div>
       </div>
+      {viewId && (workspace === "studio" || workspace === "library") && (
+        <Viewer
+          items={visible}
+          id={viewId}
+          onNavigate={setViewId}
+          onClose={closeViewer}
+          onDelete={onDelete}
+          onToast={setToast}
+        />
+      )}
       </main>
       </div>
 
@@ -1579,7 +1640,7 @@ export default function Home() {
         shot={mediaActions}
         nativeFileOperations={nativeFileOperations}
         onClose={() => setMediaActions(null)}
-        onOpen={() => { setMediaActions(null); setViewId(mediaActions.id); }}
+        onOpen={() => { setMediaActions(null); openViewer(mediaActions.id); }}
         onReveal={() => { setMediaActions(null); void reveal(mediaActions); }}
         onCopyPath={() => { setMediaActions(null); void copyPath(mediaActions); }}
         onShare={() => { setMediaActions(null); setShareCapture(mediaActions); }}
@@ -1592,16 +1653,6 @@ export default function Home() {
         }}
       />}
       {shareCapture && <ShareCaptureDialog shot={shareCapture} language={language} onClose={() => setShareCapture(null)} />}
-      {viewId && (
-        <Viewer
-          items={visible}
-          id={viewId}
-          onNavigate={setViewId}
-          onClose={closeViewer}
-          onDelete={onDelete}
-          onToast={setToast}
-        />
-      )}
 
       {dropHover && <div role="status" aria-label={dragText.drop}
         className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-black/55">

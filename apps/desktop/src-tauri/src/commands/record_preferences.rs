@@ -69,6 +69,7 @@ fn persisted_format_and_audio_follow_the_native_platform() {
 
 /// Opcije snimanja iz Settings store-a; svaka greška → razumni default.
 pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
+    let _preferences_guard = super::lock(&super::RECORD_PREFERENCES_LOCK);
     let mut o = RecordOptions::default();
     let Ok(store) = app.store("settings.json") else {
         return o;

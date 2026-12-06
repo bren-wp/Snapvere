@@ -125,6 +125,45 @@ TAURI_PREVIEW = r"""
         };
       }
       if (command === "get_app_language") return "en";
+      if (command === "take_settings_request") return false;
+      if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
+      if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
+      if (command === "open_settings_resource") return null;
+      if (command === "get_capture_recording_settings") return window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
+      if (command === "set_capture_recording_setting") {
+        const settings = window.__SNAPVERE_TEST_EMBEDDED_SETTINGS || {};
+        settings[args.key] = args.value;
+        window.__SNAPVERE_TEST_EMBEDDED_SETTINGS = settings;
+        return null;
+      }
+      if (command === "choose_capture_destination") return null;
+      if (command === "get_recording_profiles") return {
+        current: window.__SNAPVERE_TEST_PROFILE_CURRENT || {},
+        slots: window.__SNAPVERE_TEST_PROFILE_SLOTS || []
+      };
+      if (command === "save_recording_profile_slot") {
+        const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS || Array(6).fill(null);
+        slots[args.index] = args.profile;
+        window.__SNAPVERE_TEST_PROFILE_SLOTS = slots;
+        return slots;
+      }
+      if (command === "rename_recording_profile_slot") {
+        const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS;
+        if (!slots || !slots[args.index]) throw new Error("Missing profile");
+        slots[args.index] = {...slots[args.index], name: args.name};
+        return slots;
+      }
+      if (command === "duplicate_recording_profile_slot") {
+        const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS;
+        const destination = slots.findIndex((slot, index) => index < 6 && slot == null);
+        if (!slots[args.index] || destination < 0) throw new Error("Missing or full profile slots");
+        slots[destination] = {...slots[args.index]};
+        return slots;
+      }
+      if (command === "apply_recording_profile") {
+        window.__SNAPVERE_TEST_PROFILE_CURRENT = args.profile;
+        return null;
+      }
       if (command === "get_screenshot_cursor") return new URL(window.location.href).searchParams.has("previewLinux") ? null : (window.__SNAPVERE_TEST_SCREENSHOT_CURSOR ?? false);
       if (command === "set_screenshot_cursor") {
         if (window.__SNAPVERE_TEST_CURSOR_ERROR) throw new Error("Cursor preference fixture unavailable");
@@ -236,6 +275,13 @@ TAURI_PREVIEW = r"""
         throw new Error("Simulated empty clipboard — no OS clipboard is accessed in CI");
       }
       if (command === "plugin:window|scale_factor") return 1;
+      if (command === "delete_screenshot" && new URL(window.location.href).searchParams.has("previewDeleteViewer")) {
+        const attempts = window.__SNAPVERE_TEST_DELETE_ATTEMPTS ||= [];
+        attempts.push(args.id);
+        await new Promise(resolve => { window.__SNAPVERE_TEST_RELEASE_DELETE = resolve; });
+        (window.__SNAPVERE_TEST_DELETED ||= []).push(args.id);
+        return true;
+      }
       if (command === "list_screenshots" || command === "search_screenshots") {
         window.__SNAPVERE_TEST_GALLERY_REQUESTS = (window.__SNAPVERE_TEST_GALLERY_REQUESTS || 0) + 1;
         window.__SNAPVERE_TEST_GALLERY_KIND = args?.kind || "all";
@@ -247,7 +293,7 @@ TAURI_PREVIEW = r"""
           { id:"parity-recording", name:"Parity recording", filePath:"/preview/recording.gif",
             thumbPath:null, format:"gif", width:1280, height:720, sizeBytes:2684354560,
             source:"recording", createdAt:1747300800000, isUploaded:false, tags:[] }
-        ];
+        ].filter(item => !(window.__SNAPVERE_TEST_DELETED || []).includes(item.id));
       }
       if (command === "pro_export_batch") {
         const attempts = window.__SNAPVERE_TEST_BATCH_ATTEMPTS ||= [];
@@ -488,9 +534,10 @@ with sync_playwright() as p:
     initial_workspace = nav.locator("button[aria-current=page]").get_attribute("aria-label")
     sign_in = header_account.get_by_role("button", name="Sign in", exact=True)
     sign_in.click()
-    cloud = page.get_by_role("dialog")
+    cloud = page.locator(".snapvere-account-dialog")
     cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
     cloud.get_by_label("Password", exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.matches(\":modal\")")
     assert cloud.get_by_label("Account ID", exact=True).count() == 0
     assert cloud.get_by_label("Authenticator or one-time recovery code (if enabled)", exact=True).count() == 0
     assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
@@ -626,6 +673,8 @@ with sync_playwright() as p:
     cloud.get_by_label("Password",exact=True).fill("isolated preview password")
     cloud.locator(".snapvere-signin-form").get_by_role("button",name="Sign in",exact=True).click()
     cloud.get_by_role("heading",name="My account",exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\") && !!el.closest(\".snapvere-home-content\")")
+    assert page.locator(".snapvere-app-brandbar").count() == 1
     assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
     assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
     assert nav.get_by_role("button",name="Cloud library",exact=True).count()==0
@@ -640,6 +689,11 @@ with sync_playwright() as p:
     cloud.get_by_role("button",name="Privacy",exact=True).click()
     cloud.get_by_role("button",name="Refresh account details",exact=True).click()
     cloud.get_by_text("preview-test-policy",exact=True).wait_for()
+    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
+    cloud.wait_for(state="hidden")
+    header_account.get_by_role("button", name="Account", exact=True).click()
+    cloud.get_by_role("heading", name="My account", exact=True).wait_for()
+    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\")")
     assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
     assert cloud.get_by_role("button",name="Load library",exact=True).count()==0
     assert not unexpected_lists, "Account views must not fetch the retired desktop catalog"
@@ -926,26 +980,91 @@ with sync_playwright() as p:
     primary.focus()
     assert primary.evaluate("(el) => document.activeElement === el"), "Home focus was lost"
     page.screenshot(path=str(OUTPUT / "home-focus.png"))
-    # The Home profiles deep link uses the same privileged native label but
-    # renders the full-width profile workspace, not a nested Settings section.
-    standalone_profiles = app.new_page()
-    standalone_profiles.set_viewport_size({"width": 1586, "height": 950})
-    standalone_profiles.goto("http://127.0.0.1:1420/#settings?tab=profiles", wait_until="networkidle")
-    standalone_region = standalone_profiles.get_by_role("region", name="Recording profiles", exact=True)
-    standalone_region.get_by_role("button", name="Presentation", exact=False).wait_for()
-    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).count() == 0
-    assert standalone_profiles.locator('.snapvere-settings-layout[data-standalone-profiles="true"]').is_visible()
-    assert standalone_region.locator(".snapvere-profile-list").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1 && el.scrollWidth <= el.clientWidth + 2")
-    assert standalone_region.locator(".snapvere-profile-card").count() == 8
-    assert standalone_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
-    assert standalone_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
-    assert standalone_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
-    assert standalone_region.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
-    english_screenshot(standalone_profiles, path=str(OUTPUT / "home-wide-recording-profiles.png"))
-    standalone_profiles.get_by_role("button", name="Settings", exact=True).click()
-    assert standalone_profiles.get_by_role("navigation", name="Settings", exact=True).is_visible()
-    assert standalone_profiles.get_by_role("region", name="Video output", exact=True).is_visible()
-    standalone_profiles.close()
+    # Ordinary capture, recording and save settings stay in Home.
+    embedded_settings = app.new_page()
+    embedded_settings.set_viewport_size({"width": 1120, "height": 740})
+    embedded_settings.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    embedded_nav = embedded_settings.locator(".snapvere-home-nav")
+    embedded_nav.get_by_role("button", name="Settings", exact=True).click()
+    embedded_panel = embedded_settings.locator(".snapvere-home-settings")
+    embedded_panel.get_by_role("button", name="JPG", exact=True).click()
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.format === 'jpg'")
+    quality = embedded_panel.get_by_role("slider", name="Quality", exact=True)
+    quality.fill("60")
+    quality.fill("75")
+    quality.fill("95")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.quality === 95")
+    assert quality.input_value() == "95"
+    assert quality.is_enabled()
+    embedded_panel.get_by_role("button", name="Recording settings", exact=True).click()
+    embedded_panel.get_by_role("region", name="Video output", exact=True).wait_for()
+    embedded_panel.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.recordFps === 30")
+    embedded_panel.get_by_role("button", name="Save settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Change", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="General settings", exact=True).click()
+    startup = embedded_panel.get_by_role("switch", name="Launch on startup", exact=True)
+    startup.click()
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_STARTUP === true")
+    embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).click()
+    embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="Privacy settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Open data folder", exact=True).wait_for()
+    embedded_panel.get_by_role("button", name="About settings", exact=True).click()
+    embedded_panel.get_by_role("button", name="Open Snapvere website", exact=True).wait_for()
+    assert embedded_settings.locator(".snapvere-app-brandbar").count() == 1
+    assert embedded_settings.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2")
+    embedded_nav.get_by_role("button", name="Capture", exact=True).click()
+    assert not embedded_panel.is_visible()
+    embedded_settings.close()
+
+    # Profiles now share the actual Home shell, not a Settings WebView.
+    profile_page = app.new_page()
+    profile_page.set_viewport_size({"width": 1586, "height": 950})
+    profile_page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+    profile_nav = profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Recording profiles", exact=True)
+    profile_nav.click()
+    profile_region = profile_page.get_by_role("region", name="Recording profiles", exact=True)
+    profile_region.get_by_role("button", name="Presentation", exact=False).wait_for()
+    assert profile_nav.get_attribute("aria-current") == "page"
+    assert profile_page.locator(".snapvere-app-brandbar").count() == 1
+    assert profile_page.get_by_role("navigation", name="Settings", exact=True).count() == 0
+    assert profile_region.locator(".snapvere-profile-card").count() == 8
+    assert profile_region.locator(".snapvere-profile-card[aria-pressed='true'] .snapvere-profile-card-metadata > span").count() == 5
+    assert profile_region.locator(".snapvere-profile-columns").evaluate("(el) => {const [left,right]=el.children;const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();return Math.abs(a.top-b.top)<2 && a.width>b.width && a.right<b.left;}")
+    assert profile_region.locator(".snapvere-profile-card").first.evaluate("(el) => el.getBoundingClientRect().height >= 148")
+    english_screenshot(profile_page, path=str(OUTPUT / "home-wide-recording-profiles.png"))
+    for width, height in ((1000, 660), (1120, 740), (860, 560), (640, 480)):
+        profile_page.set_viewport_size({"width": width, "height": height})
+        assert profile_region.locator(".snapvere-profile-card").count() == 8
+        assert profile_region.locator(".snapvere-profile-card").first.evaluate(
+            "(el) => getComputedStyle(el).minHeight === '80px'")
+        assert profile_region.locator(".snapvere-profile-list").evaluate(
+            "(el) => getComputedStyle(el).overflowY === 'visible' && el.scrollWidth <= el.clientWidth + 2")
+        assert profile_page.locator(".snapvere-home-content").evaluate(
+            "(el) => el.scrollWidth <= el.clientWidth + 2"), (width, height)
+        assert profile_page.evaluate(
+            "() => document.documentElement.scrollWidth <= innerWidth + 2"), (width, height)
+        last_profile = profile_region.locator(".snapvere-profile-card").last
+        last_profile.click()
+        assert last_profile.get_attribute("aria-pressed") == "true"
+    profile_region.get_by_role("button", name="Apply", exact=True).first.click()
+    profile_region.get_by_text("Profile applied.", exact=True).wait_for()
+    assert profile_page.evaluate("() => !!window.__SNAPVERE_TEST_PROFILE_CURRENT")
+    profile_region.get_by_role("button", name="Save current", exact=True).first.click()
+    name_input = profile_region.get_by_role("textbox", name="Profile name 1", exact=True)
+    name_input.fill("Tutorial project")
+    profile_region.get_by_role("button", name="Rename", exact=True).click()
+    assert profile_page.evaluate("() => window.__SNAPVERE_TEST_PROFILE_SLOTS[0].name") == "Tutorial project"
+    profile_region.get_by_role("button", name="Duplicate 1", exact=True).click()
+    profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_SLOTS?.[1]?.name === 'Tutorial project'")
+    assert profile_region.get_by_role("textbox", name="Profile name 2", exact=True).input_value() == "Tutorial project"
+    profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Capture", exact=True).click()
+    profile_nav.click()
+    assert profile_region.get_by_role("textbox", name="Profile name 1", exact=True).input_value() == "Tutorial project"
+    profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Capture", exact=True).click()
+    assert not profile_region.is_visible()
+    profile_page.close()
 
     settings = app.new_page()
     settings.goto("http://127.0.0.1:1420/#settings", wait_until="networkidle")
@@ -1105,6 +1224,31 @@ with sync_playwright() as p:
     assert hud.get_by_role("alert").count() == 0, "Retry should clear the previous failure"
     hud.close()
 
+    # Deletion refresh must preserve adjacent media navigation, while a
+    # completed native operation must not reopen an abandoned workspace.
+    deletion = app.new_page()
+    deletion.set_viewport_size({"width": 1120, "height": 740})
+    deletion.goto("http://127.0.0.1:1420/?previewGalleryParity=1&previewDeleteViewer=1", wait_until="networkidle")
+    deletion.get_by_role("button", name="View screenshot: Parity capture", exact=True).click()
+    deleting_view = deletion.get_by_role("region", name="Parity capture", exact=True)
+    delete_button = deleting_view.get_by_role("button", name="Delete", exact=True)
+    delete_button.click()
+    deletion.wait_for_function("() => typeof window.__SNAPVERE_TEST_RELEASE_DELETE === 'function'")
+    assert delete_button.is_disabled()
+    deletion.evaluate("() => window.__SNAPVERE_TEST_RELEASE_DELETE()")
+    recording_view = deletion.get_by_role("region", name="Parity recording", exact=True)
+    recording_view.wait_for()
+    assert deletion.locator(".snapvere-app-brandbar").count() == 1
+    recording_view.get_by_role("button", name="Delete", exact=True).click()
+    deletion.wait_for_function("() => window.__SNAPVERE_TEST_DELETE_ATTEMPTS?.length === 2")
+    deletion.locator(".snapvere-home-nav").get_by_role("button", name="Settings", exact=True).click()
+    deletion.locator(".snapvere-home-settings").wait_for()
+    deletion.evaluate("() => window.__SNAPVERE_TEST_RELEASE_DELETE()")
+    deletion.wait_for_function("() => window.__SNAPVERE_TEST_DELETED?.length === 2")
+    assert deletion.locator(".snapvere-home-settings").is_visible()
+    assert not recording_view.is_visible()
+    deletion.close()
+
     # The editor shows an existing, real React UI screenshot as its test image.
     # The preview transport is mocked: this is a UI render, not a native capture test.
     editor = app.new_page()
@@ -1130,6 +1274,19 @@ with sync_playwright() as p:
     # Exercise the actual canvas, not just mocked draw calls. The project keeps
     # annotations editable but does not embed the original or a preview.
     canvas = editor.locator("canvas")
+    box = canvas.bounding_box()
+    assert box is not None
+    # Inline annotation input must not create another modal or brandbar.
+    tools.get_by_role("button", name="Text", exact=True).click()
+    editor.mouse.click(box["x"] + box["width"] * .3, box["y"] + box["height"] * .3)
+    annotation = editor.get_by_role("region", name="Add annotation text", exact=True)
+    annotation.wait_for()
+    assert editor.locator("dialog[open]").count() == 0
+    assert editor.locator(".snapvere-app-brandbar").count() == 1
+    annotation.get_by_role("textbox", name="Text", exact=True).fill("Inline annotation")
+    annotation.get_by_role("button", name="Add text", exact=True).click()
+    annotation.wait_for(state="hidden")
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
     box = canvas.bounding_box()
     assert box is not None
     # Real photographic blur must alter actual pixels and undo exactly.
@@ -1475,6 +1632,22 @@ with sync_playwright() as p:
                 actions_dialog.wait_for()
                 actions_dialog.get_by_role("button", name="Cancel", exact=True).click()
                 actions_dialog.wait_for(state="hidden")
+                open_capture.click()
+                media_workspace = gallery.get_by_role("region", name="Parity capture", exact=True)
+                media_workspace.wait_for()
+                assert media_workspace.evaluate("(el) => !!el.closest('.snapvere-home-content') && getComputedStyle(el).position !== 'fixed'")
+                assert gallery.locator(".snapvere-app-brandbar").is_visible()
+                assert gallery.locator(".snapvere-home-nav").is_visible()
+                assert not image_card.is_visible()
+                assert media_workspace.get_by_role("button", name="Copy image", exact=True).is_visible()
+                gallery.keyboard.press("Escape")
+                media_workspace.wait_for(state="hidden")
+                open_capture.wait_for()
+                open_capture.click()
+                media_workspace.wait_for()
+                gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
+                media_workspace.wait_for(state="hidden")
+                open_capture.wait_for()
                 if edition == "unified":
                     index_panel = gallery.locator("details").filter(has=gallery.get_by_text("Library indexing", exact=True))
                     gallery.get_by_role("navigation", name="Library").get_by_role("button", name="Library indexing", exact=True).click()

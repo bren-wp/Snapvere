@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { CapturePreferences } from "./capturePreferences";
+import type { Profile } from "./proProfiles";
 import type { DesktopRegion } from "./desktopRegion";
 import type { ProExportPreset } from "./proSelection";
 import type { SavedCollection } from "./proSavedWorkspaces";
@@ -67,6 +68,23 @@ export const ipc = {
     invoke<void>("set_app_language", { language }),
   // ── least-privilege settings snapshots ──
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
+  getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
+  takeSettingsRequest: () => invoke<boolean>("take_settings_request"),
+  getStartupPreference: () => invoke<boolean>("get_startup_preference"),
+  setStartupPreference: (enabled: boolean) => invoke<void>("set_startup_preference", { enabled }),
+  openSettingsResource: (resource: "website" | "license" | "download" | "log") =>
+    invoke<void>("open_settings_resource", { resource }),
+  setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
+    invoke<void>("set_capture_recording_setting", { key, value }),
+  chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),
+  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown }>("get_recording_profiles"),
+  saveRecordingProfileSlot: (index: number, profile: Profile | null) =>
+    invoke<unknown>("save_recording_profile_slot", { index, profile }),
+  renameRecordingProfileSlot: (index: number, name: string) =>
+    invoke<unknown>("rename_recording_profile_slot", { index, name }),
+  duplicateRecordingProfileSlot: (index: number) =>
+    invoke<unknown>("duplicate_recording_profile_slot", { index }),
+  applyRecordingProfile: (profile: Profile) => invoke<void>("apply_recording_profile", { profile }),
   getCaptureDestination: () => invoke<string>("get_capture_destination"),
   getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),
   setScreenshotCursor: (enabled: boolean) => invoke<void>("set_screenshot_cursor", { enabled }),
