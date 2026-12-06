@@ -438,7 +438,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       <div className="flex min-h-0 flex-1 flex-col text-text">
       {notice && <BrandNotice className="snapvere-editor-notice">{notice}</BrandNotice>}
       {/* kontekstni bar */}
-      <div className="snapvere-editor-toolbar flex flex-wrap items-center gap-3 px-3 py-2">
+      <div className="snapvere-editor-toolbar flex flex-wrap items-center gap-3 px-3 py-2" inert={pendingText !== null}>
         <div className="snapvere-editor-heading" aria-label={t("Image editor")}>
           <span className="snapvere-section-eyebrow">{t("Image editor").toLocaleUpperCase()}</span>
           <strong>{t("Refine your capture")}</strong>
@@ -488,7 +488,16 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      {pendingText && (
+        <AnnotationTextDialog inline
+          onCancel={() => setPendingText(null)}
+          onApply={text => {
+            commit({ ...pendingText, text });
+            setPendingText(null);
+          }}
+        />
+      )}
+      <div className="flex min-h-0 flex-1" inert={pendingText !== null}>
         {/* paleta alata */}
         <div role="group" aria-label={t("Annotation tools")} className="snapvere-editor-tool-rail flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface py-2">
           {TOOLS.map((item) => (
@@ -669,15 +678,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         </aside>
       </div>
       </div>
-      {pendingText && (
-        <AnnotationTextDialog
-          onCancel={() => setPendingText(null)}
-          onApply={text => {
-            commit({ ...pendingText, text });
-            setPendingText(null);
-          }}
-        />
-      )}
+
     </WindowFrame>
   );
 }

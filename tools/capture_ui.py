@@ -1244,6 +1244,19 @@ with sync_playwright() as p:
     canvas = editor.locator("canvas")
     box = canvas.bounding_box()
     assert box is not None
+    # Inline annotation input must not create another modal or brandbar.
+    tools.get_by_role("button", name="Text", exact=True).click()
+    editor.mouse.click(box["x"] + box["width"] * .3, box["y"] + box["height"] * .3)
+    annotation = editor.get_by_role("region", name="Add annotation text", exact=True)
+    annotation.wait_for()
+    assert editor.locator("dialog[open]").count() == 0
+    assert editor.locator(".snapvere-app-brandbar").count() == 1
+    annotation.get_by_role("textbox", name="Text", exact=True).fill("Inline annotation")
+    annotation.get_by_role("button", name="Add text", exact=True).click()
+    annotation.wait_for(state="hidden")
+    editor.get_by_title("Undo (Ctrl+Z)", exact=True).click()
+    box = canvas.bounding_box()
+    assert box is not None
     # Real photographic blur must alter actual pixels and undo exactly.
     before_blur = canvas.evaluate("(c) => c.toDataURL('image/png')")
     tools.get_by_role("button", name="Blur (not secure redaction)", exact=True).click()

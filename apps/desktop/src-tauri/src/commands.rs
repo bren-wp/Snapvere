@@ -1507,7 +1507,14 @@ fn rec_hud_height(expanded: bool) -> u32 {
     }
 }
 
+// Serialize editor launch requests. Do not close a live editor behind the
+// user's back: its unsaved annotation history belongs to that window.
+static EDITOR_LAUNCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
+    if app.get_webview_window("editor").is_some() {
+        return Err("Close the current image editor before editing another capture".into());
+    }
     // Newly saved gallery images may not have been listed yet, so their
     // file:// asset URLs would otherwise be blocked in the editor WebView.
     // Permit the exact saved file, never an arbitrary directory.
@@ -1519,9 +1526,6 @@ fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
     // Putanju proslijedimo base64-encoded u hashu (izbjegava probleme s razmacima/\).
     let enc = base64::engine::general_purpose::STANDARD.encode(file_path);
     let url = format!("index.html#editor?p={enc}");
-    if let Some(existing) = app.get_webview_window("editor") {
-        let _ = existing.close();
-    }
     WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
         .title("Snapvere — Editor")
         .inner_size(1120.0, 760.0)
@@ -1870,6 +1874,10 @@ pub async fn finish_region_capture(
             )
             .map(Some),
             CaptureAction::Edit => {
+                let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
+                if app.get_webview_window("editor").is_some() {
+                    return Err("Close the current image editor before editing another capture".into());
+                }
                 let shot = save_to_gallery(
                     &app,
                     &state,
