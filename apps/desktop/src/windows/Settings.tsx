@@ -23,6 +23,10 @@ import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/Setting
 import NamingSettings from "./settings/NamingSettings";
 import PrivacySettings from "./settings/PrivacySettings";
 import AboutSettings from "./settings/AboutSettings";
+import { createSettingWriteQueue } from "./settings/settingWriteQueue";
+
+// Remounting Settings must not race a write already accepted by the UI.
+const embeddedSettingsWriter = createSettingWriteQueue((key, value) => ipc.setCaptureRecordingSetting(key, value));
 
 type Tab =
   | "general"
@@ -74,6 +78,8 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
   const [embeddedReady, setEmbeddedReady] = useState(false);
   const [embeddedBusy, setEmbeddedBusy] = useState(false);
   const embeddedWrite = useRef(false);
+  const embeddedRevision = useRef(0);
+  const embeddedWriteFailed = useRef(false);
   const [autostart, setAutostart] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(true);
   const [captureHotkeyActive, setCaptureHotkeyActive] = useState<string | null>(null);
@@ -116,7 +122,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
   useEffect(() => {
     if (embedded) {
       let active = true;
-      void ipc.getCaptureRecordingSettings().then(async value => {
+      void embeddedSettingsWriter.idle().then(() => ipc.getCaptureRecordingSettings()).then(async value => {
         const loaded = normalizeSettings(value);
         const shortcuts = await ipc.activeHotkeys().catch(() => null);
         const startup = await ipc.getStartupPreference().catch(() => null);
@@ -211,13 +217,30 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
   function set<K extends keyof AppSettings>(key: K, val: AppSettings[K]) {
     if (embedded) {
       if (!embeddedReady || embeddedWrite.current) return;
-      embeddedWrite.current = true;
-      setEmbeddedBusy(true);
-      void ipc.setCaptureRecordingSetting(key, val).then(() => {
-        setS(prev => normalizeSettings({ ...prev, [key]: val }));
-        setNotice(null);
-      }).catch(() => setNotice(t("Could not save setting:")))
-        .finally(() => { embeddedWrite.current = false; setEmbeddedBusy(false); });
+      const revision = ++embeddedRevision.current;
+      // The control remains responsive while Rust serializes persistence.
+      setS(prev => normalizeSettings({ ...prev, [key]: val }));
+      void embeddedSettingsWriter.enqueue(key, val)
+        .catch(() => { embeddedWriteFailed.current = true; })
+        .then(async () => {
+          if (revision !== embeddedRevision.current) return;
+          await embeddedSettingsWriter.idle();
+          if (revision !== embeddedRevision.current) return;
+          // Reconcile dependent values and failed writes with the native store.
+          const failed = embeddedWriteFailed.current;
+          try {
+            const snapshot = await ipc.getCaptureRecordingSettings();
+            if (revision !== embeddedRevision.current) return;
+            if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("Invalid settings snapshot");
+            setS(prev => normalizeSettings({ ...prev, ...snapshot }));
+            embeddedWriteFailed.current = false;
+            setNotice(failed ? t("Could not save setting:") : null);
+          } catch {
+            if (revision !== embeddedRevision.current) return;
+            setEmbeddedReady(false);
+            setNotice(t("Could not load settings:"));
+          }
+        });
       return;
     }
     if (!store) {
@@ -323,6 +346,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
         embeddedWrite.current = true;
         setEmbeddedBusy(true);
         try {
+          await embeddedSettingsWriter.idle();
           const dir = await ipc.chooseCaptureDestination();
           if (dir !== null) setS(prev => ({ ...prev, saveFolder: dir }));
         } finally { embeddedWrite.current = false; setEmbeddedBusy(false); }
@@ -490,6 +514,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
                 min={50}
                 max={100}
                 value={s.quality}
+                aria-label={t("Quality")}
                 disabled={s.format === "png"}
                 onChange={(e) => set("quality", +e.target.value)}
                 className="w-48"

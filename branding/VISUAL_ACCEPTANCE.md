@@ -32,7 +32,7 @@ This mode verifies the preserved original files before comparing, reports missin
 
 ## Reference 01 profile geometry
 
-The reference shows vertically stacked profile cards in a wider left panel and a narrower details panel. Standalone profile preview now follows that ordering and exposes actual preset format, frame rate and input states. All eight real presets and six existing private slots are retained rather than manufacturing the three named example profiles. Browser regression verifies the stack, panel ordering, card height, metadata and overflow. Native Home navigation, named profile creation/destination/default workflow and exact RGB comparison remain open; the Settings-authorized standalone window is not the reference Home window.
+The reference shows vertically stacked profile cards in a wider left panel and a narrower details panel. Integrated Home profile preview now follows that ordering and exposes actual preset format, frame rate and input states. All eight real presets and six existing private slots are retained rather than manufacturing the three named example profiles. Browser regression verifies the stack, panel ordering, card height, metadata and overflow. Home navigation and named slot renaming are implemented; duplicate/default/destination workflow and native exact RGB comparison remain open.
 
 ## Reference 02 dedicated batch layout
 
@@ -48,10 +48,12 @@ Reference 03 screenshot cursor: Windows monitor screenshots now optionally compo
 
 ## Embedded Settings candidate
 
-Capture, Recording and Save now reuse the existing Settings controls inside Home. The original reference 05 is unchanged and intentionally retains its original separate-window composition; exact RGB equality cannot be claimed for the integrated composition. Reference 10 remains an in-window modal, not a separate native WebView. General/Hotkeys/Privacy/About, tray Settings and the native editor remain separate pending privilege-scoped migration. Preserve capture overlays, recording controls and native filesystem consent.
+Capture, Recording and Save now reuse the existing Settings controls inside Home. The original reference 05 is unchanged and intentionally retains its original separate-window composition; exact RGB equality cannot be claimed for the integrated composition. Reference 10 remains an in-window modal, not a separate native WebView. General/Hotkeys/Privacy/About and tray Settings are now integrated (see follow-up below); the native editor remains separate pending privilege-scoped migration. Preserve capture overlays, recording controls and native filesystem consent.
 
 ### Settings integration follow-up
 All seven ordinary Settings tabs now use the Home brandbar and workspace. The Settings tray action no longer creates a native window. Existing standalone route remains only for compatibility/fixtures. Reference 05 composition deviation remains explicit; no reference raster was edited or marked accepted.
 
 ### Cloud Center presentation
 Reference 10 unauthenticated sign-in retains the branded modal composition. Signed-in account management now reuses the Home workspace and existing brandbar without a modal backdrop or duplicated wordmark. No original PNG modified. Exact native raster acceptance still outstanding.
+
+Settings interaction acceptance: screenshot quality now has the same accessible label as recording quality. The existing branded range controls retain their original presentation while pending native writes are serialized; the visual preview test exercises rapid consecutive quality changes and the final stored value. This does not constitute a native reference 05 raster match.

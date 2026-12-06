@@ -975,6 +975,13 @@ with sync_playwright() as p:
     embedded_panel = embedded_settings.locator(".snapvere-home-settings")
     embedded_panel.get_by_role("button", name="JPG", exact=True).click()
     embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.format === 'jpg'")
+    quality = embedded_panel.get_by_role("slider", name="Quality", exact=True)
+    quality.fill("60")
+    quality.fill("75")
+    quality.fill("95")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_EMBEDDED_SETTINGS?.quality === 95")
+    assert quality.input_value() == "95"
+    assert quality.is_enabled()
     embedded_panel.get_by_role("button", name="Recording settings", exact=True).click()
     embedded_panel.get_by_role("region", name="Video output", exact=True).wait_for()
     embedded_panel.get_by_role("combobox", name="Frame rate", exact=True).select_option("30")

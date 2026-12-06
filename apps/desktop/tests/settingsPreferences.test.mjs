@@ -118,3 +118,36 @@ test("ordinary Settings navigation does not create another native WebView", asyn
   assert.match(settings, /ipc\.setStartupPreference\(on\)/);
   assert.ok(!capabilities.permissions.includes("core:webview:allow-create-webview-window"));
 });
+
+test("embedded settings serialize writes, keep the latest slider value and preserve format ordering", async () => {
+  const { createSettingWriteQueue } = await import("../src/windows/settings/settingWriteQueue.ts");
+  const calls = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createSettingWriteQueue(async (key, value) => {
+    calls.push([key, value]);
+    if (calls.length === 1) await gate;
+    if (key === "recordQuality" && value === 30) throw new Error("save failed");
+  });
+  const first = queue.enqueue("quality", 50);
+  const old = queue.enqueue("quality", 65);
+  const last = queue.enqueue("quality", 98);
+  const format = queue.enqueue("recordFormat", "gif");
+  const fps = queue.enqueue("recordFps", 50);
+  const failed = queue.enqueue("recordQuality", 30);
+  const rejection = assert.rejects(failed, /save failed/);
+  const recovery = queue.enqueue("recordMaxSeconds", 300);
+  release();
+  await Promise.all([first, old, last, format, fps, rejection, recovery, queue.idle()]);
+  assert.deepEqual(calls, [
+    ["quality", 50], ["quality", 98], ["recordFormat", "gif"],
+    ["recordFps", 50], ["recordQuality", 30], ["recordMaxSeconds", 300],
+  ]);
+});
+test("embedded settings use ordered writes without locking all controls for each slider event", async () => {
+  const {readFileSync} = await import("node:fs");
+  const source = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  assert.match(source, /embeddedSettingsWriter\.enqueue\(key, val\)/);
+  assert.match(source, /await embeddedSettingsWriter\.idle\(\)/);
+  assert.match(source, /revision !== embeddedRevision\.current/);
+});
