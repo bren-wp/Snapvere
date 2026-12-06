@@ -635,7 +635,24 @@ fn recording_profile_validation_and_slot_preservation() {
     assert_eq!(next[1], opaque);
     assert_eq!(next[6], opaque);
     assert!(replace_record_profile_slot(catalog.clone(), 1, serde_json::Value::Null).is_err());
-    assert!(replace_record_profile_slot(catalog, 6, serde_json::Value::Null).is_err());
+    assert!(replace_record_profile_slot(catalog.clone(), 6, serde_json::Value::Null).is_err());
+    let cleared =
+        replace_record_profile_slot(serde_json::Value::Array(next), 2, serde_json::Value::Null)
+            .unwrap();
+    assert!(cleared[2].is_null());
+    assert_eq!(cleared[0], catalog[0]);
+    assert_eq!(cleared[1], catalog[1]);
+    assert_eq!(cleared[6], catalog[6]);
+    assert!(
+        replace_record_profile_slot(serde_json::json!({"version": 2}), 0, profile.clone()).is_err()
+    );
+    let mut invalid = profile.clone();
+    invalid["recordFormat"] = serde_json::json!("avi");
+    assert!(replace_record_profile_slot(catalog, 2, invalid).is_err());
+    let last = replace_record_profile_slot(serde_json::Value::Null, 5, profile.clone()).unwrap();
+    assert_eq!(last.len(), 6);
+    assert_eq!(last[5], profile);
+    assert!(last[..5].iter().all(serde_json::Value::is_null));
 }
 
 #[cfg(test)]

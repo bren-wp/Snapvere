@@ -1,8 +1,7 @@
 // Snapvere by Brendigo
 import type { AppSettings } from "../windows/settings/preferences.ts";
 import { frameRateOptions, normalizeSettings } from "../windows/settings/preferences.ts";
-export const PRO_PROFILE_KEY = "proRecordingProfilesV1";
-export const PROFILE_KEYS = ["recordFormat", "recordFps", "recordQuality", "recordCursor", "recordMic", "recordSystemAudio", "recordMaxSeconds"] as const;
+const PROFILE_KEYS = ["recordFormat", "recordFps", "recordQuality", "recordCursor", "recordMic", "recordSystemAudio", "recordMaxSeconds"] as const;
 export type Profile = Pick<AppSettings, (typeof PROFILE_KEYS)[number]>;
 export const PRO_PRESET_NAMES = ["tutorial", "presentation", "compact", "webinar", "smooth", "archive", "social", "detailedGif"] as const;
 export type PresetName = (typeof PRO_PRESET_NAMES)[number];
@@ -51,19 +50,6 @@ export function profileSlotNames(raw: unknown): string[] {
     const entry = entries[index];
     return safeProfile(entry) && validProfileName(entry.name) ? entry.name : "";
   });
-}
-// Replace only the explicitly selected slot; retain unknown and future entries.
-export function updateProfileSlot(raw: unknown, index: number, profile: Profile | null): unknown[] {
-  if (!Number.isInteger(index) || index < 0 || index >= 6) throw new Error("Invalid profile slot");
-  if (raw != null && !Array.isArray(raw)) throw new Error("Invalid profile catalog");
-  const entries: unknown[] = Array.isArray(raw) ? [...raw] : [];
-  const previous = entries[index];
-  if (previous != null && !safeProfile(previous)) throw new Error("Unrecognized stored profile");
-  const validated = profile === null ? null : safeProfile(profile);
-  if (profile !== null && !validated) throw new Error("Invalid profile");
-  while (entries.length < 6) entries.push(null);
-  entries[index] = validated;
-  return entries;
 }
 export function presetProfile(name: PresetName, linux = false): Profile {
   const settings: Record<PresetName, Partial<Profile>> = {

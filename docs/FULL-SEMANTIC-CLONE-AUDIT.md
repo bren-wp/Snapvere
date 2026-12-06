@@ -16,3 +16,9 @@ PR #86 commit [f279315](https://github.com/bren-wp/Snapvere/commit/f2793159add0d
 ## Phase 1/6 scanner scope correction
 
 The broad i18n filename-prefix exclusion also skipped executable lookup/validation in `apps/desktop/src/lib/i18n.ts`. Restrict it to the five reviewed data-only editor/feedback/general/help/misc catalogs. Regression covers the main module and a future i18n-prefixed module. Candidate counts may increase as coverage improves; each match still requires manual review. Exact-head scanner and CI evidence pending.
+
+## PR #88 — v1.0.13 exact report review
+
+Exact PR head `0662bcac167c0727d06bcd6398f0f0090ce8790d`; CI tested merge `c3b6f7e3eb065202dc4af1fb86648c3af18fb211`, run [47589577090](https://github.com/bren-wp/Snapvere/actions/runs/47589577090), frontend job 145892639616. Downloaded artifacts 15961383636 (frontend symbols) and 15962405523 (structural clones): 608 tracked files, 477 source/config; 84/84 reachable desktop Rust modules, 148 reachable TS/TSX modules plus one shared JS; 149 modules and 358 named runtime exports, 51 with no static external consumer, 133 IPC wrappers with zero unused wrappers, escapes or dynamic module references; 246 desktop unit tests. 391 exact-file scan inputs, zero identical-file groups and zero cross-file 12-line windows; 408 structural scan inputs, one cross-file candidate, no Python parse failures or same-file Python function candidates.
+
+Reviewed the single reported pair at the exact head: editorLayerCopy.ts:2 and editorProjectCopy.ts:2. Both provide different feature-specific labels in all twelve locales; retain intentionally repeated catalog structure, with no scanner suppression. No unreviewed candidate in this particular structural report. This does not establish semantic equivalence or complete clone coverage. Retired duplicate renderer-side profile writer removed (DEAD-TS-003); native storage is authoritative. Full semantic clone audit remains OPEN.
