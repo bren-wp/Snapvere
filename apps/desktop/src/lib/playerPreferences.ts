@@ -22,3 +22,9 @@ export function readVolume(store?: Pick<Storage, "getItem">): VolumePreference {
     return { volume: 1, muted: false };
   }
 }
+
+/** The toolbar and keyboard share the same effective mute behavior. */
+export function toggleMute(preference: VolumePreference): VolumePreference {
+  const silent = preference.muted || preference.volume === 0;
+  return { volume: preference.volume || 1, muted: !silent };
+}

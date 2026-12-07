@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PLAYBACK_SPEEDS, readVolume, normalizeVolume } from "../src/lib/playerPreferences.ts";
+import { PLAYBACK_SPEEDS, readVolume, normalizeVolume, toggleMute } from "../src/lib/playerPreferences.ts";
 
 test("volume preference rejects invalid or corrupt local data", () => {
   assert.deepEqual(normalizeVolume(null), { volume: 1, muted: false });
@@ -21,4 +21,11 @@ test("playback speeds are unique and within supported safe range", () => {
   assert.equal(new Set(PLAYBACK_SPEEDS).size, PLAYBACK_SPEEDS.length);
   assert.ok(PLAYBACK_SPEEDS.includes(1));
   for (const speed of PLAYBACK_SPEEDS) assert.ok(speed >= 0.5 && speed <= 2);
+});
+
+test("mute toggle preserves audible volume and restores zero-volume playback", () => {
+  assert.deepEqual(toggleMute({ volume: 0.4, muted: false }), { volume: 0.4, muted: true });
+  assert.deepEqual(toggleMute({ volume: 0.4, muted: true }), { volume: 0.4, muted: false });
+  assert.deepEqual(toggleMute({ volume: 0, muted: false }), { volume: 1, muted: false });
+  assert.deepEqual(toggleMute({ volume: 0, muted: true }), { volume: 1, muted: false });
 });

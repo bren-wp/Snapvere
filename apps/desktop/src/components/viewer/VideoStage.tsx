@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import type { Screenshot } from "../../lib/types";
-import { PLAYBACK_SPEEDS, readVolume } from "../../lib/playerPreferences";
+import { PLAYBACK_SPEEDS, readVolume, toggleMute } from "../../lib/playerPreferences";
 import StageError from "./StageError";
 import { STUDIO_ENABLED } from "../../lib/edition";
 import { ipc } from "../../lib/ipc";
@@ -42,7 +42,7 @@ export default function VideoStage({
   const [loop, setLoop] = useState(false);
   const reviewCopy = proTimelineCopy(language);
   const savedCopy = savedReviewCopy(language);
-  const reviewOperation = useRef(false);
+  const reviewOperation = useRef<object | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState<"saved"|"opened"|"empty"|"error"|null>(null);
   const reviewReady = STUDIO_ENABLED && validReviewRange(review, duration);
@@ -60,6 +60,8 @@ export default function VideoStage({
     setEnded(false);
     setReview(null);
     setReviewNotice(null);
+    reviewOperation.current = null;
+    setReviewBusy(false);
     setLoop(false);
     void ipc.openVideoStream(shot.id).then(value => {
       if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error("Invalid stream session");
@@ -71,6 +73,7 @@ export default function VideoStage({
     }).catch(error => { if (active) setFailed(String(error)); });
     return () => {
       active = false;
+      reviewOperation.current = null;
       if (fallback.current?.token === token) {
         if (fallback.current?.url) URL.revokeObjectURL(fallback.current.url);
         fallback.current = null;
@@ -179,7 +182,7 @@ export default function VideoStage({
         toggle();
       } else if (k === "j") seekTo(v.currentTime - 5);
       else if (k === "l") seekTo(v.currentTime + 5);
-      else if (k === "m") setSound((s) => ({ ...s, muted: !s.muted }));
+      else if (k === "m") { e.preventDefault(); setSound(toggleMute); }
       else if (k === "home") seekTo(0);
     };
     window.addEventListener("keydown", onKey);
@@ -257,7 +260,7 @@ export default function VideoStage({
                 onClick={() => { setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "start", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[1]}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={!Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS || time < MIN_REVIEW_SECONDS || (reviewReady && review !== null && time < review.start + MIN_REVIEW_SECONDS)}
-                onClick={() => { setLoop(false); setReview(current => setReviewBoundary(current, "end", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[2]}</button>
+                onClick={() => { setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "end", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[2]}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 aria-pressed:border-accent disabled:opacity-40"
                 disabled={!reviewReady} aria-pressed={loop && reviewReady}
                 onClick={() => { if (!reviewReady || !review) return; if (!loop) seekTo(review.start); setLoop(!loop); }}>{reviewCopy[3]}</button>
@@ -273,19 +276,24 @@ export default function VideoStage({
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={!reviewReady || reviewBusy} onClick={async () => {
                   if (reviewOperation.current || !validReviewRange(review,duration)) return;
-                  reviewOperation.current=true; setReviewBusy(true); setReviewNotice(null);
+                  const operation = {};
+                  reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
                   try {
                     await ipc.storeVideoReview(shot.id,{duration,start:review.start,end:review.end});
-                    setReviewNotice("saved");
-                  } catch { setReviewNotice("error"); }
-                  finally { reviewOperation.current=false; setReviewBusy(false); }
+                    if (reviewOperation.current === operation) setReviewNotice("saved");
+                  } catch { if (reviewOperation.current === operation) setReviewNotice("error"); }
+                  finally {
+                    if (reviewOperation.current === operation) { reviewOperation.current=null; setReviewBusy(false); }
+                  }
                 }}>{savedCopy.save}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={reviewBusy || !Number.isFinite(duration) || duration<MIN_REVIEW_SECONDS} onClick={async () => {
                   if (reviewOperation.current) return;
-                  reviewOperation.current=true; setReviewBusy(true); setReviewNotice(null);
+                  const operation = {};
+                  reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
                   try {
                     const native=await ipc.loadVideoReview(shot.id);
+                    if (reviewOperation.current !== operation) return;
                     // Legacy data remains untouched. Only an explicit later save
                     // publishes it to SQLite, bound to the current source hash.
                     if (native && Math.abs(native.duration-duration)>0.001) throw new Error("Video duration changed");
@@ -293,8 +301,10 @@ export default function VideoStage({
                     if (!loaded) { setReviewNotice("empty"); return; }
                     if (!validReviewRange(loaded,duration)) throw new Error("Invalid saved video range");
                     setLoop(false); setReview(loaded); setReviewNotice("opened"); seekTo(loaded.start);
-                  } catch { setReviewNotice("error"); }
-                  finally { reviewOperation.current=false; setReviewBusy(false); }
+                  } catch { if (reviewOperation.current === operation) setReviewNotice("error"); }
+                  finally {
+                    if (reviewOperation.current === operation) { reviewOperation.current=null; setReviewBusy(false); }
+                  }
                 }}>{savedCopy.open}</button>
               {reviewNotice && <span role={reviewNotice==="error"?"alert":"status"}>{savedCopy[reviewNotice]}</span>}
             </div>}
@@ -312,7 +322,7 @@ export default function VideoStage({
           <button
             className="lg-btn shrink-0"
             title={`${t(silent ? "Unmute" : "Mute")} (M)`} aria-label={t(silent ? "Unmute" : "Mute")}
-            onClick={() => setSound((s) => ({ volume: s.volume || 1, muted: !silent }))}
+            onClick={() => setSound(toggleMute)}
           >
             {silent ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
