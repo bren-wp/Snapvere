@@ -2,7 +2,6 @@
 # Snapvere by Brendigo
 """Exercise the actual Apache update-site headers, not PHP's development server."""
 import json
-import os
 from pathlib import Path
 import shutil
 import socket
@@ -15,7 +14,7 @@ import zipfile
 
 NAMES = ("Snapvere-Setup.exe", "Snapvere-Setup.msi", "Snapvere-Portable.exe",
          "Snapvere-Update.exe", "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage")
-MODULES = ("mpm_event", "authz_core", "headers", "mime", "rewrite", "env", "filter", "deflate")
+MODULES = ("mpm_event", "authz_core", "headers", "mime", "rewrite", "env", "filter", "deflate", "dir")
 
 
 def main(archive):
@@ -64,7 +63,8 @@ DocumentRoot "{site}"
 ''', encoding="utf-8")
         subprocess.run([apache, "-f", str(config), "-t"], check=True)
         process = subprocess.Popen([apache, "-f", str(config), "-DFOREGROUND"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
         base = f"http://127.0.0.1:{port}"
         try:
             for _ in range(50):
