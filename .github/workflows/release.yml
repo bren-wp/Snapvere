@@ -317,6 +317,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "UI translation coverage audit failed" }
           python tools/check_desktop_only.py
           if ($LASTEXITCODE -ne 0) { throw "Desktop-only distribution audit failed" }
+      - name: Require all three owner web source trees before stable publication
+        run: python tools/build_owner_web.py
       - name: Build Windows NSIS EXE and MSI
         working-directory: apps/desktop
         run: npm run tauri -- build --bundles nsis,msi

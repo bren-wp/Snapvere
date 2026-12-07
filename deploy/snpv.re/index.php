@@ -16,6 +16,10 @@ if ($method==='GET' && in_array($path,['/direct','/direct.mjs','/direct.css'],tr
     [$file,$type]=$assets[$path];header('Content-Type: '.$type);readfile(__DIR__.'/'.$file);exit;
 }
 if ($method==='POST'&&!$legacyUploads&&in_array($path,['/api/v1/shares','/api/v1/shares/grant','/api/v1/shares/resume/begin','/api/v1/shares/resume/chunk','/api/v1/shares/resume/finish'],true)) fail_share(410);
+if ($method==='GET' && $path==='/' && is_file(__DIR__.'/short-home.html')) {
+    header('Content-Type: text/html; charset=utf-8');
+    readfile(__DIR__.'/short-home.html'); exit;
+}
 if ($method==='GET' && ($path==='/' || preg_match('~\A/(?:[A-Za-z0-9_-]{43}|l/(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}))\z~',(string)$path))) {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__.'/viewer.html'); exit;

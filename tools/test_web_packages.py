@@ -67,7 +67,25 @@ def extract(directory, name, target):
 
 
 def main(directory):
-    assert {path.name for path in directory.glob("*.zip")} == {"snpv.re-English.zip", "update.snapvere.com-English.zip"}, "Unexpected web package inventory"
+    from build_owner_web import design_ready, MARKETING_PACKAGES
+    expected = {"snpv.re-English.zip", "update.snapvere.com-English.zip"}
+    if design_ready():
+        expected.add("snapvere.com-English.zip")
+    assert {path.name for path in directory.glob("*.zip")} == expected, "Unexpected web package inventory"
+    if "snapvere.com-English.zip" in expected:
+        with zipfile.ZipFile(directory / "snapvere.com-English.zip") as z:
+            names = set(z.namelist())
+            assert {"index.html", ".htaccess", "early-access/index.php", "assets/css/cloud/plans.css"} <= names
+            assert not any(n.lower().startswith(("cloud/", "core/cloud/", "assets/js/cloud/")) for n in names)
+            assert all("files/current/" + name in names for name in MARKETING_PACKAGES.values())
+            page = z.read("index.html").decode("utf-8")
+            assert "Personal" in page and "250" in page and "Studio" in page
+            assert "{{SNAPVERE_VERSION}}" not in page
+            assert 'href="/cloud/register"' not in page and 'href="/cloud/"' not in page
+            for line in z.read("files/current/SHA256SUMS.txt").decode("ascii").splitlines():
+                digest, name = line.split("  ", 1)
+                import hashlib
+                assert hashlib.sha256(z.read("files/current/" + name)).hexdigest() == digest
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         share = tmp / "share"

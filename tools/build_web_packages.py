@@ -15,6 +15,7 @@ import zipfile
 from pathlib import Path
 from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
 from prepare_update_site import prepare, prepare_installer
+from build_owner_web import design_ready, stage_marketing, overlay_share, overlay_update
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = {"SHA256SUMS.txt", "Snapvere-SBOM.cdx.json", "Snapvere-update-stable.json"}
@@ -102,6 +103,7 @@ def build(release, out, assets_dir=None):
         manifest.write_text(json.dumps(catalog, indent=2)+"\n", encoding="utf-8")
         update = tmp / "update"
         prepare_published_update(release, assets_dir, manifest, update)
+        overlay_update(update)
         update_files = {p.relative_to(update).as_posix():p for p in update.rglob("*") if p.is_file()}
         update_files["README.txt"] = ROOT / "deploy/update.snapvere.com/README.txt"
         share = ROOT / "deploy/snpv.re"
@@ -116,8 +118,12 @@ def build(release, out, assets_dir=None):
                             "robots.txt":ROOT/"services/sharing/robots.txt"})
         for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2","fonts/LICENSE.txt"):
             share_files[n] = ROOT/"branding/web"/n
-        archive(out/"snpv.re-English.zip",share_files)
+        archive(out/"snpv.re-English.zip",overlay_share(share_files, release, tmp))
         archive(out/"update.snapvere.com-English.zip",update_files)
+        if design_ready():
+            archive(out/"snapvere.com-English.zip", stage_marketing(release, assets_dir, tmp / "marketing"))
+        else:
+            print("Owner web designs not imported; marketing archive omitted. Stable release must remain blocked.")
         print(f"Root-ready web packages, published catalog v{catalog['version']}")
 
 
