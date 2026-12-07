@@ -114,6 +114,23 @@ def main(directory):
             for line in z.read("files/current/SHA256SUMS.txt").decode("ascii").splitlines():
                 digest, name = line.split("  ", 1)
                 assert hashlib.sha256(z.read("files/current/" + name)).hexdigest() == digest
+    if design_ready():
+        from build_web_packages import FULL_FORMATS
+        with zipfile.ZipFile(directory / "update.snapvere.com-English.zip") as z:
+            inventory = json.loads(z.read("release-assets.json"))
+            assert inventory["product"] == "snapvere-full-release-v1"
+            assert {p["distribution"] for p in inventory["packages"]} == set(FULL_FORMATS.values())
+            assert len(inventory["packages"]) == len(FULL_FORMATS)
+            receipt = json.loads((directory / "deployment-manifest.json").read_bytes())
+            assert inventory["version"] == receipt["version"]
+            assert inventory["release_id"] == receipt["release_id"]
+            assert inventory["source_sha"] == receipt["release_target"]
+            for item in inventory["packages"]:
+                assert item["path"] == f"/releases/v{inventory['version']}/{item['name']}"
+                name = item["path"].lstrip("/")
+                assert z.getinfo(name).file_size == item["size"]
+                with z.open(name) as stream:
+                    assert hashlib.file_digest(stream, "sha256").hexdigest() == item["sha256"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         share = tmp / "share"

@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
 from prepare_update_site import prepare, prepare_installer
-from build_owner_web import design_ready, stage_marketing, overlay_share, overlay_update
+from build_owner_web import design_ready, stage_marketing, overlay_share, overlay_update, verified_copy
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = {"SHA256SUMS.txt", "Snapvere-SBOM.cdx.json", "Snapvere-update-stable.json"}
@@ -47,7 +47,7 @@ def release_catalog(release):
     # Full-release inventory is verified above, but none of those binaries
     # are incremental updates. Never advertise a full/portable package here.
     return {"product": "snapvere-installed-delta-v1", "version": tag[1:],
-            "notes": "Latest published release. Use the official download center for manual installation when no authenticated update is offered.",
+            "notes": "Latest published release. Automatic installation requires a compatible verified update.",
             "channel": "stable", "packages": []}
 
 def archive(path, files):
@@ -94,6 +94,45 @@ def prepare_published_update(release, assets_dir, fallback_manifest, update):
                       os.environ.get("SNAPVERE_UPDATE_KEY_PIN", ""))
 
 
+FULL_FORMATS = {
+    "Snapvere-Setup.exe": "windows-nsis",
+    "Snapvere-Setup.msi": "windows-msi",
+    "Snapvere-Portable.exe": "windows-portable",
+    "Snapvere-Linux-amd64.deb": "linux-deb-amd64",
+    "Snapvere-Linux-x86_64.AppImage": "linux-appimage-x86_64",
+    "Snapvere-Update.exe": "windows-nsis-upgrade",
+}
+
+
+def stage_full_release_assets(release, assets_dir, update):
+    """Stage public unsigned artifacts, not authorization for native execution."""
+    catalog = release_catalog(release)
+    tag = release["tag_name"]
+    if tuple(map(int, catalog["version"].split("."))) < (1, 0, 10):
+        return
+    if assets_dir is None:
+        raise ValueError("Full release assets required")
+    sha, identity = release.get("target_commitish"), release.get("id")
+    if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Full release inventory requires exact commit identity")
+    if type(identity) is not int or identity < 1:
+        raise ValueError("Full release inventory requires immutable release ID")
+    metadata = {item["name"]: item for item in release["assets"]}
+    packages = []
+    for name, distribution in FULL_FORMATS.items():
+        relative = f"releases/{tag}/{name}"
+        entry = metadata[name]
+        digest = verified_copy(assets_dir / name, update / relative, entry)
+        packages.append({"name": name, "distribution": distribution,
+                         "path": "/" + relative, "size": entry["size"], "sha256": digest})
+    inventory = {"product": "snapvere-full-release-v1", "channel": "stable",
+                 "version": catalog["version"], "release_id": identity,
+                 "source_sha": sha, "packages": packages}
+    with (update / "release-assets.json").open("x", encoding="utf-8") as stream:
+        json.dump(inventory, stream, indent=2)
+        stream.write("\n")
+
+
 def build(release, out, assets_dir=None):
     catalog = release_catalog(release)
     out.mkdir(parents=True, exist_ok=True)
@@ -104,6 +143,8 @@ def build(release, out, assets_dir=None):
         update = tmp / "update"
         prepare_published_update(release, assets_dir, manifest, update)
         overlay_update(update)
+        if design_ready():
+            stage_full_release_assets(release, assets_dir, update)
         update_files = {p.relative_to(update).as_posix():p for p in update.rglob("*") if p.is_file()}
         update_files["README.txt"] = ROOT / "deploy/update.snapvere.com/README.txt"
         share = ROOT / "deploy/snpv.re"
