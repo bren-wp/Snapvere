@@ -48,12 +48,12 @@ Reference 03 screenshot cursor: Windows monitor screenshots now optionally compo
 
 ## Embedded Settings candidate
 
-Capture, Recording and Save now reuse the existing Settings controls inside Home. The original reference 05 is unchanged and intentionally retains its original separate-window composition; exact RGB equality cannot be claimed for the integrated composition. Reference 10 remains an in-window modal, not a separate native WebView. General/Hotkeys/Privacy/About and tray Settings are now integrated (see follow-up below); the native editor remains separate pending privilege-scoped migration. Preserve capture overlays, recording controls and native filesystem consent.
+Capture, Recording and Save now reuse the existing Settings controls inside Home. The original reference 05 is unchanged and intentionally retains its original separate-window composition; exact RGB equality cannot be claimed for the integrated composition. Reference 10 is retired by explicit owner direction; no account window remains. General/Hotkeys/Privacy/About and tray Settings are now integrated (see follow-up below); the native editor remains separate pending privilege-scoped migration. Preserve capture overlays, recording controls and native filesystem consent.
 
 ### Settings integration follow-up
 All seven ordinary Settings tabs now use the Home brandbar and workspace. The Settings tray action no longer creates a native window. Existing standalone route remains only for compatibility/fixtures. Reference 05 composition deviation remains explicit; no reference raster was edited or marked accepted.
 
-### Cloud Center presentation
-Reference 10 unauthenticated sign-in retains the branded modal composition. Signed-in account management now reuses the Home workspace and existing brandbar without a modal backdrop or duplicated wordmark. No original PNG modified. Exact native raster acceptance still outstanding.
+### Retired reference 10 — owner-directed product change
+The original sign-in raster remains immutable for historical reference integrity. Account registration, authentication, and hosted storage are no longer part of the application. Do not reproduce that screen or claim pixel parity for it. Verify the retained Home composition without account controls, and report reference 10 as not applicable to the current product. The official eleven-image comparison remains an archival exact-raster check, not a substitute for native acceptance of the revised product. The other ten references and all eleven original files remain unchanged.
 
 Settings interaction acceptance: screenshot quality now has the same accessible label as recording quality. The existing branded range controls retain their original presentation while pending native writes are serialized; the visual preview test exercises rapid consecutive quality changes and the final stored value. This does not constitute a native reference 05 raster match.
