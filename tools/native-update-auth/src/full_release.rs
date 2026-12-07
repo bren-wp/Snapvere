@@ -111,7 +111,10 @@ pub fn verify_full_release(
             || !seen.insert(asset.name.as_str())
             || asset.state != "uploaded"
             || !(1..=MAX_BYTES).contains(&asset.size)
-            || !asset.digest.strip_prefix("sha256:").is_some_and(digest_valid)
+            || !asset
+                .digest
+                .strip_prefix("sha256:")
+                .is_some_and(digest_valid)
             || asset.browser_download_url
                 != format!(
                     "https://github.com/bren-wp/Snapvere/releases/download/{tag}/{}",
@@ -188,7 +191,12 @@ mod tests {
         )
     }
 
-    fn verify(web: &Value, github: &Value, kind: &str, from: &str) -> io::Result<FullReleaseSelection> {
+    fn verify(
+        web: &Value,
+        github: &Value,
+        kind: &str,
+        from: &str,
+    ) -> io::Result<FullReleaseSelection> {
         verify_full_release(
             &serde_json::to_vec(web).unwrap(),
             &serde_json::to_vec(github).unwrap(),
