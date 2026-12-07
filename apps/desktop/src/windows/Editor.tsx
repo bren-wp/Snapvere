@@ -65,7 +65,7 @@ const queueProjectIO = createEditorProjectQueue();
 let counter = 0;
 const uid = () => `a${++counter}`;
 
-export default function Editor({ pathB64 }: { pathB64: string }) {
+export default function Editor({ pathB64, session = "" }: { pathB64: string; session?: string }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
@@ -183,7 +183,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       if (baseImg.current === img) baseImg.current = null;
       if (fingerprint.current?.image === img) fingerprint.current = null;
     };
-  }, [pathB64]);
+  }, [pathB64, session]);
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -216,7 +216,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
           if (!active || image !== baseImg.current) return;
           const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
           await queueProjectIO(() => active && image === baseImg.current, async () => {
-            await ipc.storeEditorProject(source, true, raw);
+            await ipc.storeEditorProject(source, true, raw, session);
             if (active && image === baseImg.current) setRecoveryNotice(recoverySaved);
           });
         } catch {
@@ -225,7 +225,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       })();
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
+  }, [ready, autosave, history, pathB64, session, recoverySaved, recoveryFailed]);
 
   useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
 
@@ -334,14 +334,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       const key = projectHistoryKey(source, action === "recover");
       if (action === "export") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        const saved = await queueProjectIO(isCurrent, () => ipc.exportEditorProject(source, raw));
+        const saved = await queueProjectIO(isCurrent, () => ipc.exportEditorProject(source, raw, session));
         if (saved && image === baseImg.current) setNotice(projectSaved);
       } else if (action === "save") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        await queueProjectIO(isCurrent, () => ipc.storeEditorProject(source, false, raw));
+        await queueProjectIO(isCurrent, () => ipc.storeEditorProject(source, false, raw, session));
         if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const native = await queueProjectIO(isCurrent, () => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
+        const native = await queueProjectIO(isCurrent, () => action === "import" ? ipc.importEditorProject(source, session) : ipc.loadEditorProject(source, action === "recover", action === "previous", session));
         if (!isCurrent() || native === undefined || (action === "import" && native === null)) return;
         const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }

@@ -9,6 +9,7 @@
 
 mod batch_control;
 mod cloud_copy;
+mod editor_source;
 mod fullscreen_selection;
 mod gallery_cursor;
 mod gallery_helpers;
@@ -1556,29 +1557,34 @@ fn rec_hud_height(expanded: bool) -> u32 {
 // user's back: its unsaved annotation history belongs to that window.
 static EDITOR_LAUNCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
+fn open_editor_window(app: &AppHandle, shot: &Screenshot) -> Result<(), String> {
     if app.get_webview_window("editor").is_some() {
         return Err("Close the current image editor before editing another capture".into());
     }
-    // Newly saved gallery images may not have been listed yet, so their
-    // file:// asset URLs would otherwise be blocked in the editor WebView.
-    // Permit the exact saved file, never an arbitrary directory.
-    let image = Path::new(file_path);
-    let (_verified_file, _) = crate::pinned_directory::open_bounded_source(image, u64::MAX)?;
-    app.asset_protocol_scope()
-        .allow_file(image)
-        .map_err(|e| format!("Cannot authorize screenshot for editor: {e}"))?;
-    // Putanju proslijedimo base64-encoded u hashu (izbjegava probleme s razmacima/\).
-    let enc = base64::engine::general_purpose::STANDARD.encode(file_path);
-    let url = format!("index.html#editor?p={enc}");
-    WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
-        .title("Snapvere — Editor")
-        .inner_size(1120.0, 760.0)
-        .min_inner_size(800.0, 560.0)
-        .center()
-        .build()
-        .map_err(estr)?;
-    Ok(())
+    let session = editor_source::begin(app, shot)?;
+    let result = (|| {
+        app.asset_protocol_scope()
+            .allow_file(Path::new(&shot.file_path))
+            .map_err(|e| format!("Cannot authorize screenshot for editor: {e}"))?;
+        // URLSearchParams treats '+' as a space. Preserve the legacy project
+        // fingerprint's exact base64 path while escaping the query delimiter.
+        let enc = base64::engine::general_purpose::STANDARD
+            .encode(&shot.file_path)
+            .replace('+', "%2B");
+        let url = format!("index.html#editor?p={enc}&session={session}");
+        WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
+            .title("Snapvere — Editor")
+            .inner_size(1120.0, 760.0)
+            .min_inner_size(800.0, 560.0)
+            .center()
+            .build()
+            .map_err(estr)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        editor_source::revoke(&session);
+    }
+    result
 }
 
 // ──────────────────────────────── komande ────────────────────────────────
@@ -1933,7 +1939,7 @@ pub async fn finish_region_capture(
                     ImageFormat::Png,
                     100,
                 )?;
-                open_editor_window(&app, &shot.file_path)?;
+                open_editor_window(&app, &shot)?;
                 Ok(Some(shot))
             }
         }
@@ -2130,11 +2136,13 @@ pub async fn store_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     recovery: bool,
     payload: String,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        editor_source::authorize(&app, &session)?;
         let state = app.state::<AppState>();
         let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
         result.map_err(estr)
@@ -2148,11 +2156,13 @@ pub async fn load_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     recovery: bool,
     previous: bool,
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        editor_source::authorize(&app, &session)?;
         let state = app.state::<AppState>();
         let result = lock(&state.db).load_editor_project(&source, recovery, previous);
         result.map_err(estr)
@@ -2167,10 +2177,12 @@ pub async fn export_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     payload: String,
 ) -> Result<bool, String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        editor_source::authorize(&app, &session)?;
         project_file::export(&app, &window, &source, &payload)
     })
     .await
@@ -2182,11 +2194,15 @@ pub async fn import_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["editor"])?;
-    tauri::async_runtime::spawn_blocking(move || project_file::import(&app, &window, &source))
-        .await
-        .map_err(estr)?
+    tauri::async_runtime::spawn_blocking(move || {
+        editor_source::authorize(&app, &session)?;
+        project_file::import(&app, &window, &source)
+    })
+    .await
+    .map_err(estr)?
 }
 
 /// Spremi sliku iz editora (base64 PNG s canvasa) u galeriju.
