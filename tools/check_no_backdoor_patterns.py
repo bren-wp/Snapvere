@@ -33,34 +33,6 @@ CODE = [*sorted(NATIVE.rglob("*.rs")), *sorted((NATIVE / "native").rglob("*.c"))
         *sorted((NATIVE / "native").rglob("*.h")),
         *sorted(DESKTOP.rglob("*.ts")),
         *sorted(DESKTOP.rglob("*.tsx"))]
-# Fixed optional dynamic-library exceptions include the local OS credential
-# provider. Its loader and symbol list are fixed, not renderer input. Keep
-# process/network primitives prohibited even in this adapter.
-KEYRING = NATIVE / "native/linux_cloud_keyring.c"
-KEYRING_SYMBOLS = [
-    ('schema_new', 'secret_schema_new'),
-    ('schema_unref', 'secret_schema_unref'),
-    ('store', 'secret_password_store_sync'),
-    ('lookup', 'secret_password_lookup_nonpageable_sync'),
-    ('clear', 'secret_password_clear_sync'),
-    ('password_free', 'secret_password_free'),
-    ('service_get', 'secret_service_get_sync'),
-]
-KEYRING_LOADER_LINES = {
-    'void *handle = dlopen("libsecret-1.so.0", RTLD_NOW | RTLD_LOCAL);',
-    'void *symbol = dlsym(handle, name); ' + chr(92),
-    'if (!ok && handle != NULL) dlclose(handle);',
-}
-keyring_source = KEYRING.read_text(encoding="utf-8")
-keyring_calls = [
-    line.strip() for line in keyring_source.splitlines()
-    if re.search(r"\b(?:dlopen|dlsym|dlclose)\s*\(", line)
-]
-assert len(keyring_calls) == len(KEYRING_LOADER_LINES)
-assert set(keyring_calls) == KEYRING_LOADER_LINES, "Unreviewed credential provider loader"
-assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', keyring_source, re.M) == KEYRING_SYMBOLS
-assert len(re.findall(r'\bLOAD\s*\(', keyring_source)) == len(KEYRING_SYMBOLS) + 1
-assert '#define LOAD(field, name) do {' in keyring_source
 OCR = NATIVE / "native/linux_ocr.c"
 OCR_LOADER_LINES = {
     'void *handle = dlopen("libtesseract.so.5", RTLD_NOW | RTLD_LOCAL);',
@@ -140,7 +112,6 @@ for path in CODE:
                 'const response=await fetch(SHARE_ENDPOINT + "/resume/abort", {',
             }
         )
-        local_keyring = path == KEYRING and line.strip() in KEYRING_LOADER_LINES
         local_ocr = path == OCR and line.strip() in OCR_LOADER_LINES
         # Only the native, signature-admitted and hash-locked installer handoff.
         verified_installer = (
@@ -160,7 +131,7 @@ for path in CODE:
             assert not SUSPICIOUS_NATIVE.search(production)
             assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
             assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
-        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer or recovery_probe):
+        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )
@@ -195,7 +166,7 @@ assert 'credentials: "omit"' in feed and 'redirect: "error"' in feed
 share = (DESKTOP / "lib/shareCapture.ts").read_text(encoding="utf-8")
 assert 'https://snpv.re/api/v1/shares' in share
 assert 'credentials: "omit"' in share and 'redirect: "error"' in share
-print("No unreviewed process spawning or network calls; explicit sharing, update feed and fixed OS credential provider reviewed")
+print("No unreviewed process spawning or network calls; explicit sharing, update feed and fixed OCR adapter reviewed")
 print("No third-party analytics or sharing interaction telemetry is permitted")
 
 # The reviewed desktop sender imports the same direct-only protocol as the

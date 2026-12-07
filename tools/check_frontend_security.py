@@ -17,10 +17,7 @@ PATTERNS = {
 }
 DEPLOY = ROOT / "deploy"
 assert DEPLOY.is_dir(), "Missing shared-host deployment sources"
-cloud_scripts = set((DEPLOY / "snpv.re/cloud").glob("*.js"))
-assert {p.name for p in cloud_scripts} >= {"cloud.js", "forgot.js", "register.js", "shared.js"}, (
-    "Cloud browser security scan coverage dropped"
-)
+assert not (DEPLOY / "snpv.re/cloud").exists(), "Retired hosted account service must stay absent"
 count = 0
 for base, extensions in ((APP, {".ts", ".tsx", ".js", ".mjs"}),
                          (ROOT / "services/sharing", {".js", ".mjs"}), (DEPLOY, {".js", ".mjs"})):

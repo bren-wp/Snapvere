@@ -7,6 +7,7 @@ require __DIR__.'/service.php';
 share_headers();
 $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
 $method=$_SERVER['REQUEST_METHOD']??'GET';
+if (is_string($path) && preg_match('~\\A/cloud(?:/|\\z)~i',$path)) fail_share(410);
 if ($path==='/api/v1/direct-signal') {require __DIR__.'/direct-signal.php';direct_signal($method);}
 // Production never enables the legacy upload test fixture.
 $legacyUploads=PHP_SAPI==='cli-server'&&getenv('SNAPVERE_TEST_LEGACY_UPLOADS')==='1';

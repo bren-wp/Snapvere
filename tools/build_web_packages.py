@@ -114,8 +114,6 @@ def build(release, out, assets_dir=None):
                             "direct.mjs":ROOT/"services/sharing/direct.mjs",
                             "direct.css":ROOT/"services/sharing/direct.css",
                             "robots.txt":ROOT/"services/sharing/robots.txt"})
-        for n in (".htaccess", "index.php", "api.php", "core.php", "accounts.php", "sync.php", "billing.php", "billing_events.php", "stripe-webhook.php", "admin.php", "manage.php", "provision.php", "operator.php", "enrollment.php", "recovery.php", "identity.php", "sessions.php", "password_reset.php", "registration.php", "trash.php", "mfa.php", "email_identity.php", "links.php", "shared.php", "shared.js", "cloud.js", "cloud.css", "register.php", "register.js", "forgot.php", "forgot.js"):
-            share_files["cloud/" + n] = share / "cloud" / n
         for n in ("styles.css","favicon.svg","fonts/inter-latin.woff2","fonts/LICENSE.txt"):
             share_files[n] = ROOT/"branding/web"/n
         archive(out/"snpv.re-English.zip",share_files)

@@ -62,6 +62,7 @@ def extract(directory, name, target):
         assert "index.php" in names and ".htaccess" in names
         assert all(not Path(n).is_absolute() and ".." not in Path(n).parts for n in names)
         assert not any(n.endswith("/key") or n == "key" for n in names)
+        assert not any(n.lower().startswith("cloud/") for n in names), "Retired account service in package"
         z.extractall(target)
 
 
@@ -77,6 +78,8 @@ def main(directory):
         production_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "direct-only"), SNAPVERE_TEST_LEGACY_UPLOADS="0")
         proc, base = start(share, production_env, "index.php")
         try:
+            for retired in ("/cloud", "/cloud/", "/cloud/register.php", "/cloud/api.php?action=account"):
+                assert request(base+retired)[0]==410, retired
             code, headers, body = request(base+"/direct")
             assert code==200 and b"Direct transfer" in body and "no-store" in headers.get("Cache-Control","")
             assert request(base+"/direct.mjs")[0]==200
