@@ -129,6 +129,21 @@ impl PinnedDirectory {
         Err("Filesystem identity unsupported".into())
     }
 
+    /// Duplicate the live directory descriptor for the Linux replacement-path
+    /// regression test, without reopening its pathname.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn duplicate(&self) -> Result<Self, String> {
+        use std::os::fd::AsRawFd;
+        let directory = self
+            ._directory
+            .try_clone()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            path: PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())),
+            _directory: directory,
+        })
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         if !path.is_absolute() {
             return Err("An absolute directory is required".into());
