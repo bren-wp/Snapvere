@@ -4036,7 +4036,9 @@ pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Resu
 
 /// Read-only native Linux release check. No arbitrary network or file access.
 #[tauri::command]
-pub async fn check_linux_full_update(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+pub async fn check_linux_full_update(
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["home", "settings"])?;
     #[cfg(target_os = "linux")]
     {

@@ -237,9 +237,11 @@ mod tests {
         let raw = serde_json::to_vec(&web).unwrap();
         let official = serde_json::to_vec(&github).unwrap();
         for installed in ["1.0.14", "1.0.15"] {
-            assert!(verify_full_release_status(&raw, &official, FORMATS[3].0, installed)
-                .unwrap()
-                .is_none());
+            assert!(
+                verify_full_release_status(&raw, &official, FORMATS[3].0, installed)
+                    .unwrap()
+                    .is_none()
+            );
         }
         let item = verify_full_release_status(&raw, &official, FORMATS[4].0, "1.0.13")
             .unwrap()
