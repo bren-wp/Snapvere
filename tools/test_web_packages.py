@@ -66,8 +66,37 @@ def extract(directory, name, target):
         z.extractall(target)
 
 
+def test_web_asset_mirror_contract():
+    from build_owner_web import WEB_ASSET_MIRRORS, verified_web_asset_mirrors
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        assert not verified_web_asset_mirrors(root)
+        for mirror, canonical in WEB_ASSET_MIRRORS.items():
+            for name in (canonical, mirror):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(canonical.encode("ascii"))
+        assert verified_web_asset_mirrors(root) == set(WEB_ASSET_MIRRORS)
+        mirror = root / next(iter(WEB_ASSET_MIRRORS))
+        mirror.write_bytes(b"unexpected change")
+        try:
+            verified_web_asset_mirrors(root)
+        except ValueError as error:
+            assert "differs from canonical source" in str(error)
+        else:
+            raise AssertionError("Divergent deployment mirror was accepted")
+        mirror.unlink()
+        try:
+            verified_web_asset_mirrors(root)
+        except ValueError as error:
+            assert "Missing or unsafe" in str(error)
+        else:
+            raise AssertionError("Missing deployment mirror was accepted")
+
+
 def main(directory):
     from build_owner_web import design_ready, MARKETING_PACKAGES
+    test_web_asset_mirror_contract()
     expected = {"snpv.re-English.zip", "update.snapvere.com-English.zip"}
     if design_ready():
         expected.add("snapvere.com-English.zip")

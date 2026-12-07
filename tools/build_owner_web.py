@@ -30,6 +30,40 @@ REQUIRED = (
 FORBIDDEN_SUFFIXES = {".exe", ".msi", ".deb", ".appimage", ".pem", ".key", ".sql", ".zip", ".env"}
 
 
+# Reviewed deployment mirrors: each domain is packaged independently, so its
+# local assets must be retained. Do not edit mirrors independently. Compare
+# their exact bytes with the maintained source before auditing or packaging.
+WEB_ASSET_MIRRORS = {
+    "deploy/web-design/snpv.re/assets/css/styles.css":
+        "deploy/web-design/snapvere.com/assets/css/styles.css",
+    "deploy/web-design/update.snapvere.com/assets/css/styles.css":
+        "deploy/web-design/snapvere.com/assets/css/styles.css",
+    "deploy/web-design/snpv.re/assets/js/motion.js":
+        "deploy/web-design/snapvere.com/assets/js/motion.js",
+    "deploy/web-design/update.snapvere.com/assets/js/motion.js":
+        "deploy/web-design/snapvere.com/assets/js/motion.js",
+    "deploy/web-design/snpv.re/assets/css/direct.css":
+        "services/sharing/direct.css",
+    "deploy/web-design/snpv.re/assets/css/share.css":
+        "services/sharing/share.css",
+    "deploy/web-design/update.snapvere.com/assets/css/updates.css":
+        "deploy/update.snapvere.com/updates.css",
+}
+
+
+def verified_web_asset_mirrors(root=ROOT):
+    """Return only explicit, byte-identical deployment mirrors; reject drift."""
+    if not (root / "deploy/web-design").exists():
+        return set()
+    for mirror, canonical in WEB_ASSET_MIRRORS.items():
+        copy, source = root / mirror, root / canonical
+        if any(path.is_symlink() or not path.is_file() for path in (copy, source)):
+            raise ValueError(f"Missing or unsafe web asset mirror: {mirror} -> {canonical}")
+        if copy.read_bytes() != source.read_bytes():
+            raise ValueError(f"Web asset mirror differs from canonical source: {mirror} -> {canonical}")
+    return set(WEB_ASSET_MIRRORS)
+
+
 def design_ready(required=False):
     if not DESIGN.exists():
         if required:
@@ -45,6 +79,7 @@ def design_ready(required=False):
         if ("cloud" in rel.parts and rel.parts[-1] != "plans.css"
                 and not (file.is_dir() and rel.parts == ("snapvere.com", "assets", "css", "cloud"))):
             raise ValueError("Retired account service in baseline: " + str(rel))
+    verified_web_asset_mirrors()
     return True
 
 

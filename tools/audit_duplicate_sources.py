@@ -10,6 +10,8 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
+from build_owner_web import verified_web_asset_mirrors
+
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORIES = (
     ROOT / "apps/desktop/src",
@@ -27,10 +29,16 @@ files = sorted({
     if path.is_file() and path.suffix in EXTENSIONS
     and not {"target", "node_modules", "__pycache__"} & set(path.parts)
 })
+try:
+    mirrors = verified_web_asset_mirrors(ROOT)
+except ValueError as error:
+    raise SystemExit(str(error)) from error
 exact = defaultdict(list)
 blocks = defaultdict(list)
 for path in files:
-    relative = str(path.relative_to(ROOT))
+    relative = path.relative_to(ROOT).as_posix()
+    if relative in mirrors:
+        continue  # Explicitly reviewed and byte-verified; canonical remains audited.
     source = path.read_bytes()
     exact[sha256(source).hexdigest()].append(relative)
     # Normalized nontrivial source lines; preserve literals and token spacing.
@@ -55,7 +63,8 @@ cross_file = [
     locations for locations in blocks.values()
     if len({file for file, _ in locations}) > 1
 ]
-print(f"Duplicate-source audit: {len(files)} files, {len(duplicates)} identical-file groups")
+print(f"Verified deployment mirrors: {len(mirrors)}")
+print(f"Duplicate-source audit: {len(files) - len(mirrors)} maintained files, {len(duplicates)} identical-file groups")
 print(f"Cross-file repeated 12-line windows requiring review: {len(cross_file)}")
 for locations in cross_file[:30]:
     print("  " + " | ".join(f"{file}:{line}" for file, line in locations[:5]))
