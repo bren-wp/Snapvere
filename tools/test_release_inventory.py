@@ -76,6 +76,22 @@ class ReleaseInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare_published_update(release, root, fallback, root / "malformed")
 
+    def test_exact_published_web_release_identity(self):
+        from verify_web_release_identity import verify_identity
+        names = set(package_names_for_version("1.0.14")) | EXTRA
+        sha = "a" * 40
+        release = dict(fixture("1.0.14", names), id=123, target_commitish=sha)
+        self.assertEqual(verify_identity(release, "v1.0.14", sha, 123), 123)
+        for tag, revision, identity in (("v1.0.15", sha, 123),
+                                         ("v1.0.14", "b" * 40, 123),
+                                         ("v1.0.14", sha, 124),
+                                         ("v1.0.14", "main", 123)):
+            with self.assertRaises(ValueError):
+                verify_identity(release, tag, revision, identity)
+        for changes in ({"draft": True}, {"prerelease": True}, {"id": None}):
+            with self.assertRaises(ValueError):
+                verify_identity(dict(release, **changes), "v1.0.14", sha)
+
     def test_reject_duplicate_and_unverified_asset(self):
         release = fixture("1.0.2", set(PACKAGE_NAMES) | EXTRA)
         release["assets"].append(release["assets"][0])

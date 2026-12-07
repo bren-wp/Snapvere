@@ -75,8 +75,27 @@ jobs:
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
 
-  release-gate:
+  signing-preflight:
     needs: release-preflight
+    if: needs.release-preflight.outputs.build == 'true'
+    name: Verify production update signing trust before expensive builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require owner web sources
+        run: python tools/build_owner_web.py
+      - name: Validate production signing secret against pinned public key
+        env:
+          SNAPVERE_UPDATE_SIGNING_KEY_PEM: ${{ secrets.SNAPVERE_UPDATE_SIGNING_KEY_PEM }}
+        run: python tools/signed_installer_catalog.py --check-config
+
+  release-gate:
+    needs: [release-preflight, signing-preflight]
     if: needs.release-preflight.outputs.build == 'true'
     name: Require successful exact-revision quality, visual, update and web checks
     runs-on: ubuntu-24.04

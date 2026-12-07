@@ -124,6 +124,18 @@ def build(release, out, assets_dir=None):
             archive(out/"snapvere.com-English.zip", stage_marketing(release, assets_dir, tmp / "marketing"))
         else:
             print("Owner web designs not imported; marketing archive omitted. Stable release must remain blocked.")
+        # A detached deployment receipt identifies the immutable release assets
+        # and the exact generated ZIP bytes; it is not proof of live deployment.
+        receipt = {"version": catalog["version"], "release_id": release.get("id"),
+                   "release_target": release.get("target_commitish"),
+                   "archives": {}}
+        for path in sorted(out.glob("*.zip")):
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            receipt["archives"][path.name] = {"size": path.stat().st_size, "sha256": digest}
+        with (out / "deployment-manifest.json").open("x", encoding="utf-8") as stream:
+            json.dump(receipt, stream, indent=2, sort_keys=True)
+            stream.write("\n")
         print(f"Root-ready web packages, published catalog v{catalog['version']}")
 
 
