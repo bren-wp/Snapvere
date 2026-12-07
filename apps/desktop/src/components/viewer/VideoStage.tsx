@@ -8,7 +8,7 @@ import { PLAYBACK_SPEEDS, readVolume, toggleMute } from "../../lib/playerPrefere
 import StageError from "./StageError";
 import { STUDIO_ENABLED } from "../../lib/edition";
 import { ipc } from "../../lib/ipc";
-import { MIN_REVIEW_SECONDS, reviewLoopTarget, setReviewBoundary, validReviewRange, loadVideoReview, type ReviewRange } from "../../lib/proTimeline";
+import { MIN_REVIEW_SECONDS, ReviewOperationGate, reviewLoopTarget, setReviewBoundary, validReviewRange, loadVideoReview, type ReviewRange } from "../../lib/proTimeline";
 import { proTimelineCopy, savedReviewCopy } from "../../lib/proTimelineCopy";
 
 // ───────────────────────────────── video ─────────────────────────────────
@@ -42,8 +42,7 @@ export default function VideoStage({
   const [loop, setLoop] = useState(false);
   const reviewCopy = proTimelineCopy(language);
   const savedCopy = savedReviewCopy(language);
-  const reviewOperation = useRef<object | null>(null);
-  const reviewSession = useRef<object | null>(null);
+  const reviewGate = useRef(new ReviewOperationGate()).current;
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState<"saved"|"opened"|"empty"|"error"|null>(null);
   const reviewReady = STUDIO_ENABLED && validReviewRange(review, duration);
@@ -61,11 +60,10 @@ export default function VideoStage({
     setEnded(false);
     setReview(null);
     setReviewNotice(null);
-    const session = {};
-    reviewSession.current = session;
+    const session = reviewGate.openSession();
     // Retry invalidates UI results, but an in-flight native write must finish
     // before another review operation can start.
-    setReviewBusy(reviewOperation.current !== null);
+    setReviewBusy(reviewGate.busy);
     setLoop(false);
     void ipc.openVideoStream(shot.id).then(value => {
       if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error("Invalid stream session");
@@ -77,14 +75,14 @@ export default function VideoStage({
     }).catch(error => { if (active) setFailed(String(error)); });
     return () => {
       active = false;
-      if (reviewSession.current === session) reviewSession.current = null;
+      reviewGate.closeSession(session);
       if (fallback.current?.token === token) {
         if (fallback.current?.url) URL.revokeObjectURL(fallback.current.url);
         fallback.current = null;
       }
       if (token) void ipc.closeVideoStream(token).catch(() => undefined);
     };
-  }, [shot.id, attempt]);
+  }, [shot.id, attempt, reviewGate]);
 
   const recoverPlayback = useCallback((detail: string) => {
     const current = fallback.current;
@@ -255,21 +253,21 @@ export default function VideoStage({
         }`}
       >
         {STUDIO_ENABLED && (
-          <section aria-label={reviewCopy[0]} className="mb-2 rounded-xl border border-white/15 bg-black/80 p-2 text-xs text-white">
+          <section aria-label={reviewCopy[0]} aria-busy={reviewBusy} className="mb-2 rounded-xl border border-white/15 bg-black/80 p-2 text-xs text-white">
             <div className="flex flex-wrap items-center gap-2">
               <strong>{reviewCopy[0]}</strong>
               <span className="font-mono tabular-nums">{reviewReady && review ? `${fmtReviewTime(review.start)} – ${fmtReviewTime(review.end)}` : "—"}</span>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
-                disabled={!Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS || time > duration - MIN_REVIEW_SECONDS || (reviewReady && review !== null && time > review.end - MIN_REVIEW_SECONDS)}
-                onClick={() => { setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "start", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[1]}</button>
+                disabled={reviewBusy || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS || time > duration - MIN_REVIEW_SECONDS || (reviewReady && review !== null && time > review.end - MIN_REVIEW_SECONDS)}
+                onClick={() => { if (!reviewGate.canEdit) return; setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "start", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[1]}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
-                disabled={!Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS || time < MIN_REVIEW_SECONDS || (reviewReady && review !== null && time < review.start + MIN_REVIEW_SECONDS)}
-                onClick={() => { setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "end", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[2]}</button>
+                disabled={reviewBusy || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS || time < MIN_REVIEW_SECONDS || (reviewReady && review !== null && time < review.start + MIN_REVIEW_SECONDS)}
+                onClick={() => { if (!reviewGate.canEdit) return; setReviewNotice(null); setLoop(false); setReview(current => setReviewBoundary(current, "end", ref.current?.currentTime ?? time, duration)); }}>{reviewCopy[2]}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 aria-pressed:border-accent disabled:opacity-40"
-                disabled={!reviewReady} aria-pressed={loop && reviewReady}
-                onClick={() => { if (!reviewReady || !review) return; if (!loop) seekTo(review.start); setLoop(!loop); }}>{reviewCopy[3]}</button>
+                disabled={reviewBusy || !reviewReady} aria-pressed={loop && reviewReady}
+                onClick={() => { if (!reviewGate.canEdit || !reviewReady || !review) return; if (!loop) seekTo(review.start); setLoop(!loop); }}>{reviewCopy[3]}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
-                disabled={!review} onClick={() => { setReviewNotice(null); setLoop(false); setReview(null); }}>{reviewCopy[4]}</button>
+                disabled={reviewBusy || !review} onClick={() => { if (!reviewGate.canEdit) return; setReviewNotice(null); setLoop(false); setReview(null); }}>{reviewCopy[4]}</button>
             </div>
             {reviewReady && review && (
               <div className="relative mt-2 h-1.5 overflow-hidden rounded-full bg-white/15" aria-hidden="true">
@@ -279,32 +277,26 @@ export default function VideoStage({
             {shot.format === "mp4" && <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={!reviewReady || reviewBusy} onClick={async () => {
-                  if (reviewOperation.current || !validReviewRange(review,duration)) return;
-                  const session = reviewSession.current;
-                  if (!session) return;
-                  const operation = {};
-                  reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
+                  if (!validReviewRange(review,duration)) return;
+                  const operation = reviewGate.begin();
+                  if (!operation) return;
+                  setReviewBusy(true); setReviewNotice(null);
                   try {
                     await ipc.storeVideoReview(shot.id,{duration,start:review.start,end:review.end});
-                    if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("saved");
-                  } catch { if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("error"); }
+                    if (reviewGate.isCurrent(operation)) setReviewNotice("saved");
+                  } catch { if (reviewGate.isCurrent(operation)) setReviewNotice("error"); }
                   finally {
-                    if (reviewOperation.current === operation) {
-                      reviewOperation.current=null;
-                      if (reviewSession.current) setReviewBusy(false);
-                    }
+                    if (reviewGate.finish(operation)) setReviewBusy(false);
                   }
                 }}>{savedCopy.save}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={reviewBusy || !Number.isFinite(duration) || duration<MIN_REVIEW_SECONDS} onClick={async () => {
-                  if (reviewOperation.current) return;
-                  const session = reviewSession.current;
-                  if (!session) return;
-                  const operation = {};
-                  reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
+                  const operation = reviewGate.begin();
+                  if (!operation) return;
+                  setReviewBusy(true); setReviewNotice(null);
                   try {
                     const native=await ipc.loadVideoReview(shot.id);
-                    if (reviewOperation.current !== operation || reviewSession.current !== session) return;
+                    if (!reviewGate.isCurrent(operation)) return;
                     // Legacy data remains untouched. Only an explicit later save
                     // publishes it to SQLite, bound to the current source hash.
                     if (native && Math.abs(native.duration-duration)>0.001) throw new Error("Video duration changed");
@@ -312,12 +304,9 @@ export default function VideoStage({
                     if (!loaded) { setReviewNotice("empty"); return; }
                     if (!validReviewRange(loaded,duration)) throw new Error("Invalid saved video range");
                     setLoop(false); setReview(loaded); setReviewNotice("opened"); seekTo(loaded.start);
-                  } catch { if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("error"); }
+                  } catch { if (reviewGate.isCurrent(operation)) setReviewNotice("error"); }
                   finally {
-                    if (reviewOperation.current === operation) {
-                      reviewOperation.current=null;
-                      if (reviewSession.current) setReviewBusy(false);
-                    }
+                    if (reviewGate.finish(operation)) setReviewBusy(false);
                   }
                 }}>{savedCopy.open}</button>
               {reviewNotice && <span role={reviewNotice==="error"?"alert":"status"}>{savedCopy[reviewNotice]}</span>}

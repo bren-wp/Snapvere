@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setReviewBoundary, validReviewRange, reviewLoopTarget } from "../src/lib/proTimeline.ts";
+import { setReviewBoundary, validReviewRange, reviewLoopTarget, ReviewOperationGate } from "../src/lib/proTimeline.ts";
 import { proTimelineCopy } from "../src/lib/proTimelineCopy.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
 
@@ -62,4 +62,32 @@ test("saved MP4 review ranges survive reopening without storing source bytes or 
 test("all active languages include persistent review controls", async()=>{
   const {savedReviewCopy}=await import("../src/lib/proTimelineCopy.ts");
   for(const {code} of LANGUAGES) assert.ok(Object.values(savedReviewCopy(code)).every(v=>v.trim()));
+});
+
+test("review operations lock range edits and survive session replacement", () => {
+  const gate = new ReviewOperationGate();
+  assert.equal(gate.begin(), null);
+  const first = gate.openSession();
+  assert.equal(gate.canEdit, true);
+  const pending = gate.begin();
+  assert.ok(pending);
+  assert.equal(gate.canEdit, false);
+  assert.equal(gate.begin(), null);
+  gate.closeSession(first);
+  const next = gate.openSession();
+  assert.equal(gate.isCurrent(pending), false);
+  assert.equal(gate.canEdit, false);
+  assert.equal(gate.begin(), null);
+  gate.closeSession(first);
+  assert.equal(gate.finish(pending), true);
+  assert.equal(gate.canEdit, true);
+  const operation = gate.begin();
+  assert.ok(operation);
+  assert.equal(gate.isCurrent(operation), true);
+  assert.equal(gate.finish(pending), false);
+  assert.equal(gate.busy, true);
+  gate.closeSession(next);
+  assert.equal(gate.finish(operation), false);
+  assert.equal(gate.busy, false);
+  assert.equal(gate.canEdit, false);
 });
