@@ -30,11 +30,7 @@ fn validate_source(source: &str) -> anyhow::Result<()> {
 }
 
 fn valid_dimensions(width: u64, height: u64) -> bool {
-    width > 0
-        && height > 0
-        && width <= 32768
-        && height <= 32768
-        && width * height <= 50_000_000
+    width > 0 && height > 0 && width <= 32768 && height <= 32768 && width * height <= 50_000_000
 }
 
 fn transform_number(value: &serde_json::Value, key: &str, fallback: u64) -> anyhow::Result<u64> {
@@ -80,9 +76,7 @@ fn validate_transform(
     let width = transform_number(value, "width", source_width - x)?;
     let height = transform_number(value, "height", source_height - y)?;
     anyhow::ensure!(
-        valid_dimensions(width, height)
-            && width <= source_width - x
-            && height <= source_height - y,
+        valid_dimensions(width, height) && width <= source_width - x && height <= source_height - y,
         "Invalid crop dimensions"
     );
     let rotation = value["rotation"].as_u64();
@@ -113,7 +107,10 @@ fn bounded_number(value: &serde_json::Value, min: f64, max: f64) -> anyhow::Resu
     let n = value
         .as_f64()
         .ok_or_else(|| anyhow::anyhow!("Invalid layer number"))?;
-    anyhow::ensure!(n.is_finite() && n >= min && n <= max, "Invalid layer number");
+    anyhow::ensure!(
+        n.is_finite() && n >= min && n <= max,
+        "Invalid layer number"
+    );
     Ok(n)
 }
 
@@ -124,11 +121,7 @@ fn positive_decimal(text: &str) -> bool {
         && bytes.iter().all(u8::is_ascii_digit)
 }
 
-fn validate_layers(
-    layers: &[serde_json::Value],
-    width: u64,
-    height: u64,
-) -> anyhow::Result<()> {
+fn validate_layers(layers: &[serde_json::Value], width: u64, height: u64) -> anyhow::Result<()> {
     anyhow::ensure!(layers.len() <= 1000, "Too many project layers");
     let mut ids = std::collections::HashSet::new();
     for layer in layers {
@@ -156,8 +149,17 @@ fn validate_layers(
         anyhow::ensure!(
             matches!(
                 tool,
-                "arrow" | "rect" | "ellipse" | "line" | "pen" | "marker" | "blur"
-                    | "softBlur" | "text" | "step" | "redact"
+                "arrow"
+                    | "rect"
+                    | "ellipse"
+                    | "line"
+                    | "pen"
+                    | "marker"
+                    | "blur"
+                    | "softBlur"
+                    | "text"
+                    | "step"
+                    | "redact"
             ),
             "Unknown layer tool"
         );
@@ -175,7 +177,8 @@ fn validate_layers(
         }
         if let Some(text) = fields.get("text") {
             anyhow::ensure!(
-                text.as_str().is_some_and(|s| s.encode_utf16().count() <= 512),
+                text.as_str()
+                    .is_some_and(|s| s.encode_utf16().count() <= 512),
                 "Invalid layer text"
             );
         }
@@ -186,10 +189,12 @@ fn validate_layers(
         if matches!(tool, "text" | "step") {
             let text = layer["text"].as_str().unwrap_or("");
             // ECMAScript trim includes BOM, but not U+0085.
-            let trimmed = text.trim_matches(|c: char| {
-                (c.is_whitespace() && c != '\u{0085}') || c == '\u{feff}'
-            });
-            anyhow::ensure!(points.len() == 1 && !trimmed.is_empty(), "Invalid text layer");
+            let trimmed = text
+                .trim_matches(|c: char| (c.is_whitespace() && c != '\u{0085}') || c == '\u{feff}');
+            anyhow::ensure!(
+                points.len() == 1 && !trimmed.is_empty(),
+                "Invalid text layer"
+            );
             if tool == "step" {
                 anyhow::ensure!(positive_decimal(text), "Invalid numbered step");
             }
@@ -246,7 +251,10 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
     );
     let width = value["width"].as_u64().unwrap_or(0);
     let height = value["height"].as_u64().unwrap_or(0);
-    anyhow::ensure!(valid_dimensions(width, height), "Invalid project dimensions");
+    anyhow::ensure!(
+        valid_dimensions(width, height),
+        "Invalid project dimensions"
+    );
     let past = value["past"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid past history"))?;
@@ -375,21 +383,32 @@ mod tests {
             ("opacity", serde_json::json!(1.1)),
             ("hidden", serde_json::json!("false")),
             ("text", serde_json::json!("a".repeat(513))),
-            ("points", serde_json::json!([{"x": 2, "y": 2}, {"x": 2, "y": 9}])),
-            ("points", serde_json::json!([{"x": 101, "y": 2}, {"x": 110, "y": 9}])),
+            (
+                "points",
+                serde_json::json!([{"x": 2, "y": 2}, {"x": 2, "y": 9}]),
+            ),
+            (
+                "points",
+                serde_json::json!([{"x": 101, "y": 2}, {"x": 110, "y": 9}]),
+            ),
             ("extra", serde_json::json!(true)),
         ] {
             let mut invalid = project.clone();
             invalid["present"]["layers"][0][key] = value;
-            assert!(db
-                .store_editor_project(&source, false, &invalid.to_string())
-                .is_err(), "{key}");
+            assert!(
+                db.store_editor_project(&source, false, &invalid.to_string())
+                    .is_err(),
+                "{key}"
+            );
         }
         let mut duplicate = project.clone();
         duplicate["past"] = serde_json::json!([project["present"].clone()]);
         duplicate["past"][0]["layers"] = serde_json::json!([layer.clone(), layer]);
         assert!(validate_payload(&source, &duplicate.to_string()).is_err());
-        assert_eq!(db.load_editor_project(&source, false, false)?, Some(original));
+        assert_eq!(
+            db.load_editor_project(&source, false, false)?,
+            Some(original)
+        );
         assert_eq!(db.load_editor_project(&source, false, true)?, None);
 
         project["present"]["layers"] = serde_json::json!([
