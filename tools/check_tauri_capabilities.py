@@ -46,15 +46,7 @@ elevated = {
     "clipboard-manager:default",
 }
 assert not (set(shared["permissions"]) & elevated), "Privileged plugin grant found on all WebViews"
-assert home["permissions"] == [
-    {
-        "identifier": "opener:allow-open-url",
-        "allow": [
-            {"url": "https://checkout.stripe.com/**"},
-            {"url": "https://billing.stripe.com/**"},
-        ],
-    },
-], "Home permissions must remain restricted to hosted Stripe payment URLs"
+assert home["permissions"] == [], "Home must not grant hosted payment URLs"
 assert set(settings["permissions"]) == {
     "autostart:default", "opener:default", "dialog:allow-open",
     "store:allow-load", "store:allow-get-store", "store:allow-get",
@@ -187,22 +179,12 @@ protected_ipc = {
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],
-    "cloud_session_vault_available": ["home"],
-    "forget_cloud_vault_record": ["home"],
     "protect_vault_passphrase": ["home"],
     "unprotect_vault_passphrase": ["home"],
     "copy_media_image": ["home"],
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
     "open_data_folder": ["home", "settings"],
-    "begin_cloud_copy_session": ["home"],
-    "begin_cloud_copy_upload": ["home"],
-    "begin_cloud_copy_download": ["home"],
-    "stop_cloud_copy_session": ["home"],
-    "revoke_cloud_copy_authority": ["home"],
-    "write_cloud_download": ["home"],
-    "finish_cloud_download": ["home"],
-    "abort_cloud_download": ["home"],
     "begin_update_download": ["home", "settings"],
     "write_update_download": ["home", "settings"],
     "finish_update_download": ["home", "settings"],

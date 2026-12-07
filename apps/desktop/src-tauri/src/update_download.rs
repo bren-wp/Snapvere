@@ -22,7 +22,6 @@ fn check_capacity(available: u64, remaining: u64) -> Result<(), String> {
     Ok(())
 }
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
-static CLOUD: Mutex<Option<Download>> = Mutex::new(None);
 
 #[cfg(windows)]
 struct InstallerStage {
@@ -492,95 +491,16 @@ fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Cloud exports use a separate slot and only media extensions. The name
-/// is generated from a validated account-local ID, not an untrusted path.
-pub(crate) fn cloud_name(
-    id: &str,
-    format: &str,
-    size: u64,
-    digest: &str,
-) -> Result<String, String> {
-    let hex = |value: &str, len: usize| {
-        value.len() == len
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    };
-    if !hex(id, 32)
-        || !hex(digest, 64)
-        || !(1..=2 * 1024 * 1024 * 1024).contains(&size)
-        || !matches!(format, "png" | "jpg" | "webp" | "gif" | "mp4")
-    {
-        return Err("Invalid Cloud media".into());
-    }
-    Ok(format!("Snapvere-{id}.{format}"))
-}
-
-pub(crate) fn cloud_begin(
-    directory: PinnedDirectory,
-    id: &str,
-    format: &str,
-    size: u64,
-    digest: &str,
-) -> Result<String, String> {
-    let name = cloud_name(id, format, size, digest)?;
-    begin_in(&CLOUD, || {
-        Download::new_pinned(directory, &name, size, digest)
-    })
-}
-
-pub(crate) fn cloud_write(token: &str, offset: u64, block: &str) -> Result<(), String> {
-    write_in(&CLOUD, token, offset, block)
-}
-
-pub(crate) fn cloud_finish(token: &str) -> Result<(), String> {
-    finish_in(&CLOUD, token)
-}
-
-pub(crate) fn cloud_abort(token: &str) -> Result<(), String> {
-    abort_in(&CLOUD, token)
-}
-
-// Called with the native Cloud authority lock held. Dropping this private
-// staging slot never touches the already published destination or updater.
-pub(crate) fn cloud_abort_all() {
-    clear_download_slot(&CLOUD);
-}
-
-fn clear_download_slot(active: &Mutex<Option<Download>>) {
-    let mut slot = active.lock().unwrap_or_else(|error| error.into_inner());
-    *slot = None;
-}
-
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 
     #[test]
-    fn revoked_cloud_staging_cannot_publish_or_resume() -> Result<(), String> {
-        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let target = dir.path().join("copy.png");
-        let bytes = b"private fixture";
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        let download = Download::new_validated(&target, "copy.png", bytes.len() as u64, &digest)?;
-        let token = download.token.clone();
-        let slot = Mutex::new(Some(download));
-        write_in(&slot, &token, 0, &STANDARD.encode(bytes))?;
-        clear_download_slot(&slot);
-        assert!(finish_in(&slot, &token).is_err());
-        assert!(!target.exists());
-        Ok(())
-    }
-
-    #[test]
-    fn cloud_sink_accepts_only_media_and_verifies_before_publication() -> Result<(), String> {
+    fn download_sink_verifies_before_publication() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let id = "a".repeat(32);
         let bytes = b"media fixture";
         let digest = format!("{:x}", Sha256::digest(bytes));
-        let name = cloud_name(&id, "png", bytes.len() as u64, &digest)?;
-        assert!(cloud_name("../file", "png", 1, &digest).is_err());
-        assert!(cloud_name(&id, "exe", 1, &digest).is_err());
+        let name = "copy.png".to_string();
         let target = dir.path().join(&name);
         let mut download = Download::new_validated(&target, &name, bytes.len() as u64, &digest)?;
         download.write(0, &STANDARD.encode(bytes))?;

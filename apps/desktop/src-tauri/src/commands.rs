@@ -8,7 +8,6 @@
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
 mod batch_control;
-mod cloud_copy;
 mod editor_source;
 mod fullscreen_selection;
 mod gallery_cursor;
@@ -3508,11 +3507,8 @@ pub async fn begin_share_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
-    cloud: Option<bool>,
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
-    let cloud = cloud.unwrap_or(false);
-    let epoch = cloud.then(cloud_copy::authority_epoch);
     tauri::async_runtime::spawn_blocking(move || {
         // Hold the local media operation guard, not the database mutex,
         // during the native consent dialog. Bind consent to the same handle.
@@ -3522,17 +3518,10 @@ pub async fn begin_share_media(
             .get(&id)
             .map_err(estr)?
             .ok_or("This capture is no longer in the gallery")?;
-        if cloud && shot.size_bytes > 2 * 1024 * 1024 * 1024 {
-            return Err("Cloud media size limit".into());
-        }
         let path = PathBuf::from(&shot.file_path);
         let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
         let language = get_app_language(window.clone(), app.clone())?;
-        let labels = if cloud {
-            crate::tray_locale::cloud_sharing_labels(&language)
-        } else {
-            crate::tray_locale::sharing_labels(&language)
-        };
+        let labels = crate::tray_locale::sharing_labels(&language);
         let name: String = shot
             .name
             .chars()
@@ -3563,17 +3552,13 @@ pub async fn begin_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        let info = gallery_helpers::begin_confirmed_share(path, source, epoch)?;
+        let info = gallery_helpers::begin_confirmed_share(path, source)?;
         let integrity = lock(&state.db).check_media_digest(&id, &info.sha256);
         if let Err(error) = integrity {
             gallery_helpers::close_confirmed_share(&info.token);
             return Err(estr(error));
         }
-        if let Some(epoch) = epoch {
-            cloud_copy::with_authority_epoch(epoch, || Ok(info))
-        } else {
-            Ok(info)
-        }
+        Ok(info)
     })
     .await
     .map_err(estr)?
@@ -3588,9 +3573,7 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || {
-            gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
-        })
+        gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
     })
     .await
     .map_err(estr)?
@@ -3601,29 +3584,6 @@ pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<
     require_window_label(window.label(), &["home"])?;
     gallery_helpers::close_confirmed_share(&token);
     Ok(())
-}
-
-/// Query the system Cloud credential provider without revealing a credential.
-#[tauri::command]
-pub async fn cloud_session_vault_available(window: tauri::WebviewWindow) -> Result<bool, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(crate::credential_vault::cloud_session_available)
-        .await
-        .map_err(estr)
-}
-
-/// Remove only an application-owned Linux Secret Service record.
-#[tauri::command]
-pub async fn forget_cloud_vault_record(
-    window: tauri::WebviewWindow,
-    wrapped: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::credential_vault::forget_cloud_session(&wrapped)
-    })
-    .await
-    .map_err(estr)?
 }
 
 /// Wrap a user-selected passphrase for this user and vault scope.
@@ -3650,7 +3610,7 @@ pub async fn unprotect_vault_passphrase(
     wrapped: String,
 ) -> Result<String, String> {
     require_window_label(window.label(), &["home"])?;
-    if !cfg!(windows) && !(cfg!(target_os = "linux") && scope == "cloud-session") {
+    if !cfg!(windows) {
         return Err("System credential protection unavailable".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -4058,103 +4018,6 @@ pub(crate) fn show_capture_folder(app: &AppHandle) -> Result<(), String> {
 pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
     require_window_label(window.label(), &["home", "settings"])?;
     show_capture_folder(&app)
-}
-
-/// Authorize only the selected originals and a native-picker copy destination.
-#[tauri::command]
-pub async fn begin_cloud_copy_session(
-    window: tauri::WebviewWindow,
-    app: AppHandle,
-    ids: Vec<String>,
-) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["home"])?;
-    let epoch = cloud_copy::authority_epoch();
-    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids, epoch))
-        .await
-        .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn begin_cloud_copy_upload(
-    window: tauri::WebviewWindow,
-    app: AppHandle,
-    session: String,
-    id: String,
-) -> Result<cloud_copy::CloudCopyUpload, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
-        .await
-        .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn begin_cloud_copy_download(
-    window: tauri::WebviewWindow,
-    session: String,
-    id: String,
-    format: String,
-    size: u64,
-    sha256: String,
-) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::download(&session, &id, &format, size, &sha256)
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub fn revoke_cloud_copy_authority(window: tauri::WebviewWindow) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    cloud_copy::revoke_all();
-    Ok(())
-}
-
-#[tauri::command]
-pub fn stop_cloud_copy_session(
-    window: tauri::WebviewWindow,
-    session: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    cloud_copy::stop(&session);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn write_cloud_download(
-    window: tauri::WebviewWindow,
-    token: String,
-    offset: u64,
-    block: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || {
-            crate::update_download::cloud_write(&token, offset, &block)
-        })
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn finish_cloud_download(
-    window: tauri::WebviewWindow,
-    token: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || crate::update_download::cloud_finish(&token))
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    crate::update_download::cloud_abort(&token)
 }
 
 /// Save an explicitly selected update package without executing it.

@@ -1,21 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "home-privileged",
-  "description": "Home cannot create native WebViews. Hosted payment URLs only; Settings operations use bounded Rust IPC.",
+  "description": "Home cannot create native WebViews or launch hosted payment URLs.",
   "windows": [
     "home"
   ],
-  "permissions": [
-    {
-      "identifier": "opener:allow-open-url",
-      "allow": [
-        {
-          "url": "https://checkout.stripe.com/**"
-        },
-        {
-          "url": "https://billing.stripe.com/**"
-        }
-      ]
-    }
-  ]
+  "permissions": []
 }

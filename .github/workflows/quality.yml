@@ -495,10 +495,6 @@ jobs:
           cargo test --locked --example gallery_snapshot
       - name: Exercise actual offline OCR C ABI and cancellation
         run: /usr/bin/python3 tools/native/test_ocr.py
-      - name: Exercise actual Linux Secret Service in an isolated session
-        working-directory: apps/desktop/src-tauri
-        shell: bash
-        run: bash ../../../tools/native/test_cloud_keyring.sh
       - name: Verify native Rust delta staging against Python release codec
         run: python tools/test_native_delta.py
       - name: Verify signed native delta end-to-end before any activation

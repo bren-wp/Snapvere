@@ -232,14 +232,6 @@ export const ipc = {
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
   openMedia: (id: string) => invoke<void>("open_media", { id }),
-  beginCloudCopySession: (ids:string[]) => invoke<string|null>("begin_cloud_copy_session", {ids}),
-  beginCloudCopyUpload: (session:string,id:string) => invoke<{token:string;size:number;sha256:string;name:string}>("begin_cloud_copy_upload", {session,id}),
-  beginCloudCopyDownload: (session:string,id:string,format:string,size:number,sha256:string) => invoke<string|null>("begin_cloud_copy_download", {session,id,format,size,sha256}),
-  revokeCloudCopyAuthority: () => invoke<void>("revoke_cloud_copy_authority"),
-  stopCloudCopySession: (session:string) => invoke<void>("stop_cloud_copy_session", {session}),
-  writeCloudDownload: (token:string, offset:number, block:string) => invoke<void>("write_cloud_download", {token,offset,block}),
-  finishCloudDownload: (token:string) => invoke<void>("finish_cloud_download", {token}),
-  abortCloudDownload: (token:string) => invoke<void>("abort_cloud_download", {token}),
   beginUpdateDownload: (catalog:string, version:string, name:string, size:number, sha256:string) => invoke<string|null>("begin_update_download", {catalog,version,name,size,sha256}),
   writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
   finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),
@@ -257,14 +249,12 @@ export const ipc = {
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
-  beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
+  beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
-  cloudSessionVaultAvailable: () => invoke<boolean>("cloud_session_vault_available"),
-  forgetCloudVaultRecord: (wrapped: string) => invoke<void>("forget_cloud_vault_record", { wrapped }),
-  protectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", passphrase: string) =>
+  protectVaultPassphrase: (scope: "history" | "transfer", passphrase: string) =>
     invoke<string>("protect_vault_passphrase", { scope, passphrase }),
-  unprotectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", wrapped: string) =>
+  unprotectVaultPassphrase: (scope: "history" | "transfer", wrapped: string) =>
     invoke<string>("unprotect_vault_passphrase", { scope, wrapped }),
   /** Pro native builds only: bounded, ID-based, user-approved local folder export. */
   proExportBatch: (ids: string[], preset: ProExportPreset) =>

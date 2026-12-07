@@ -11,18 +11,16 @@ fn main() {
         println!("cargo:rustc-link-lib=dwmapi");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rerun-if-changed=native/linux_cloud_keyring.c");
         println!("cargo:rerun-if-changed=native/linux_ocr.c");
         let gio = pkg_config::Config::new()
             .cargo_metadata(false)
             .probe("gio-2.0")
-            .expect("GIO development libraries required for Linux credential integration");
+            .expect("GIO development libraries required for Linux OCR integration");
         cc::Build::new()
-            .file("native/linux_cloud_keyring.c")
             .file("native/linux_ocr.c")
             .includes(&gio.include_paths)
             .warnings_into_errors(true)
-            .compile("snapvere_linux_cloud_keyring");
+            .compile("snapvere_linux_ocr");
         pkg_config::Config::new()
             .probe("gio-2.0")
             .expect("GIO link metadata");
