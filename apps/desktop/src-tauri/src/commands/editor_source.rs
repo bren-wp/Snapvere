@@ -36,7 +36,7 @@ fn registered_digest(
         return Err("Editor source path changed".into());
     }
     let (_, digest) =
-        crate::media_journal::digest_opened_file(file, expected_size, MAX_SOURCE_BYTES)?;
+        crate::media_journal::digest_opened_file(file, expected_size, expected_size)?;
     let state = app.state::<AppState>();
     lock(&state.db)
         .check_media_digest(id, &digest)
