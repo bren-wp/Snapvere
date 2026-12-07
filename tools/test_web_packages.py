@@ -84,7 +84,6 @@ def main(directory):
             assert 'href="/cloud/register"' not in page and 'href="/cloud/"' not in page
             for line in z.read("files/current/SHA256SUMS.txt").decode("ascii").splitlines():
                 digest, name = line.split("  ", 1)
-                import hashlib
                 assert hashlib.sha256(z.read("files/current/" + name)).hexdigest() == digest
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
