@@ -15,6 +15,12 @@ fn main() {
             .warnings_into_errors(true)
             .compile("snapvere_windows_update_origin");
         println!("cargo:rustc-link-lib=winhttp");
+        println!("cargo:rerun-if-changed=native/windows_update_identity.c");
+        cc::Build::new()
+            .file("native/windows_update_identity.c")
+            .warnings_into_errors(true)
+            .compile("snapvere_windows_update_identity");
+        println!("cargo:rustc-link-lib=advapi32");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rerun-if-changed=native/linux_ocr.c");

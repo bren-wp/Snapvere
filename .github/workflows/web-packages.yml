@@ -118,6 +118,11 @@ jobs:
             unzip -t web-packages/snapvere.com-English.zip
           fi
           python tools/test_web_packages.py web-packages
+          if ! command -v apache2 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apache2
+          fi
+          python tools/test_update_apache_headers.py web-packages/update.snapvere.com-English.zip
       - uses: actions/upload-artifact@v4
         if: steps.release.outputs.build == 'true'
         with:
