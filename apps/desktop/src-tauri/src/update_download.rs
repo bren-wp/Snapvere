@@ -195,9 +195,8 @@ pub(crate) fn check_linux_full_update() -> Result<Option<String>, String> {
     fn fetch(source: u32, capacity: u32) -> Result<Vec<u8>, String> {
         let mut bytes = vec![0_u8; capacity as usize];
         // The native adapter owns fixed URLs and respects the buffer bound.
-        let length = unsafe {
-            snapvere_linux_release_metadata(source, bytes.as_mut_ptr(), capacity)
-        } as usize;
+        let length =
+            unsafe { snapvere_linux_release_metadata(source, bytes.as_mut_ptr(), capacity) } as usize;
         if length == 0 || length > bytes.len() {
             return Err("Independent Linux release metadata unavailable".into());
         }

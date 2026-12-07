@@ -778,7 +778,7 @@ with sync_playwright() as p:
     ), "Linux preview must remain offline until explicit update opt-in"
     linux_settings.screenshot(path=str(OUTPUT / "settings-linux-preview.png"))
     assert linux_settings.evaluate("() => (window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS || 0) === 0")
-    linux_settings.get_by_role("navigation").get_by_role("button", name="About", exact=True).click()
+    linux_settings.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
     linux_settings.get_by_role("button", name="Check for updates", exact=True).click()
     linux_settings.get_by_text("New Snapvere version available: 99.0.0", exact=True).wait_for(timeout=10000)
     assert linux_settings.evaluate("() => window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS === 1")
