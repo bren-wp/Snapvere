@@ -60,7 +60,10 @@ fn png_dimensions(header: &[u8]) -> Result<(u32, u32), String> {
     ))
 }
 
-pub(super) fn validate_project_dimensions(payload: &str, dimensions: (u32, u32)) -> Result<(), String> {
+pub(super) fn validate_project_dimensions(
+    payload: &str,
+    dimensions: (u32, u32),
+) -> Result<(), String> {
     if payload.len() > crate::db::editor_projects::MAX_BYTES {
         return Err("Project exceeds storage limit".into());
     }
