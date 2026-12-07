@@ -455,7 +455,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev \
+            build-essential pkg-config libssl-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
@@ -481,6 +481,10 @@ jobs:
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --all -- --check
+      - name: Verify native Linux update transport buffer boundaries
+        run: |
+          cc -Wall -Wextra -Werror -DSNAPVERE_UPDATE_ORIGIN_TEST apps/desktop/src-tauri/native/linux_update_origin.c $(pkg-config --cflags --libs libcurl) -pthread -o "$RUNNER_TEMP/snapvere-linux-update-origin-test"
+          "$RUNNER_TEMP/snapvere-linux-update-origin-test"
       - name: Install locked JS dependencies without postinstall scripts
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund

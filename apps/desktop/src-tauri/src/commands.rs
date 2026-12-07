@@ -4034,6 +4034,20 @@ pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Resu
     show_capture_folder(&app)
 }
 
+/// Read-only native Linux release check. No arbitrary network or file access.
+#[tauri::command]
+pub async fn check_linux_full_update(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(crate::update_download::check_linux_full_update)
+            .await
+            .map_err(estr)?
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("Linux update check unavailable".into())
+}
+
 /// Save an explicitly selected update package without executing it.
 #[tauri::command]
 pub async fn begin_update_download(

@@ -269,6 +269,7 @@ pub fn run() {
             commands::log_file_path,
             commands::open_capture_folder,
             commands::open_data_folder,
+            commands::check_linux_full_update,
             commands::begin_update_download,
             commands::write_update_download,
             commands::finish_update_download,

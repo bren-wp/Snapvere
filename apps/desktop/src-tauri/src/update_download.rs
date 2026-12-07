@@ -181,6 +181,47 @@ fn validate_full_installer(
     })
 }
 
+/// Linux uses a fixed native HTTPS origin for each of the independent inputs.
+/// No bytes, URL, version or destination are supplied by the renderer.
+#[cfg(target_os = "linux")]
+pub(crate) fn check_linux_full_update() -> Result<Option<String>, String> {
+    unsafe extern "C" {
+        fn snapvere_linux_release_metadata(source: u32, buffer: *mut u8, capacity: u32) -> u32;
+    }
+    static CHECK: Mutex<()> = Mutex::new(());
+    let _guard = CHECK
+        .try_lock()
+        .map_err(|_| "Another Linux update check is active")?;
+    fn fetch(source: u32, capacity: u32) -> Result<Vec<u8>, String> {
+        let mut bytes = vec![0_u8; capacity as usize];
+        // The native adapter owns fixed URLs and respects the buffer bound.
+        let length = unsafe {
+            snapvere_linux_release_metadata(source, bytes.as_mut_ptr(), capacity)
+        } as usize;
+        if length == 0 || length > bytes.len() {
+            return Err("Independent Linux release metadata unavailable".into());
+        }
+        bytes.truncate(length);
+        Ok(bytes)
+    }
+    let web = fetch(0, 8192)?;
+    let official = fetch(1, 131072)?;
+    // Read-only candidate selection, never an activation authorization.
+    let distribution = if std::env::var_os("APPIMAGE").is_some() {
+        "linux-appimage-x86_64"
+    } else {
+        "linux-deb-amd64"
+    };
+    snapvere_native_update_auth::verify_full_release_status(
+        &web,
+        &official,
+        distribution,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map(|selection| selection.map(|item| item.version))
+    .map_err(|error| error.to_string())
+}
+
 pub(crate) fn validate_catalog(
     catalog: &str,
     version: &str,

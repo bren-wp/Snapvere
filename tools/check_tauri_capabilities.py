@@ -185,6 +185,7 @@ protected_ipc = {
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
     "open_data_folder": ["home", "settings"],
+    "check_linux_full_update": ["home", "settings"],
     "begin_update_download": ["home", "settings"],
     "write_update_download": ["home", "settings"],
     "finish_update_download": ["home", "settings"],

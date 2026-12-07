@@ -69,51 +69,51 @@ const words: Partial<Record<Language, TextSet>> = {
 
 const unavailableCopy:Record<string,readonly [string,string]>={
   "en": [
-    "No compatible signed package is published.",
+    "Automatic installation is not available for this distribution.",
     "Official downloads"
   ],
   "hr": [
-    "Kompatibilan potpisani paket nije objavljen.",
+    "Automatska instalacija nije dostupna za ovu distribuciju.",
     "Službena preuzimanja"
   ],
   "de": [
-    "Kein kompatibles signiertes Paket veröffentlicht.",
+    "Für diese Distribution ist keine automatische Installation verfügbar.",
     "Offizielle Downloads"
   ],
   "es": [
-    "No hay paquete firmado compatible.",
+    "La instalación automática no está disponible para esta distribución.",
     "Descargas oficiales"
   ],
   "fr": [
-    "Aucun paquet signé compatible publié.",
+    "L’installation automatique n’est pas disponible pour cette distribution.",
     "Téléchargements officiels"
   ],
   "it": [
-    "Nessun pacchetto firmato compatibile pubblicato.",
+    "L’installazione automatica non è disponibile per questa distribuzione.",
     "Download ufficiali"
   ],
   "pt": [
-    "Nenhum pacote assinado compatível publicado.",
+    "A instalação automática não está disponível para esta distribuição.",
     "Transferências oficiais"
   ],
   "nl": [
-    "Geen compatibel ondertekend pakket gepubliceerd.",
+    "Automatische installatie is niet beschikbaar voor deze distributie.",
     "Officiële downloads"
   ],
   "pl": [
-    "Nie opublikowano zgodnego podpisanego pakietu.",
+    "Automatyczna instalacja nie jest dostępna dla tej dystrybucji.",
     "Oficjalne pliki"
   ],
   "cs": [
-    "Kompatibilní podepsaný balíček nebyl zveřejněn.",
+    "Automatická instalace není pro tuto distribuci dostupná.",
     "Oficiální stažení"
   ],
   "sk": [
-    "Kompatibilný podpísaný balík nebol zverejnený.",
+    "Automatická inštalácia nie je pre túto distribúciu dostupná.",
     "Oficiálne stiahnutia"
   ],
   "sl": [
-    "Združljiv podpisan paket ni objavljen.",
+    "Samodejna namestitev za to distribucijo ni na voljo.",
     "Uradni prenosi"
   ]
 };
@@ -277,7 +277,10 @@ export default function UpdateNotice({
     try {
       const target = updateTarget(platformOs, true);
       if (!target) return;
-      const info = await checkForUpdates(installedVersion, active.signal, target, installed);
+      const linuxVersion = target.os === "linux" ? await ipc.checkLinuxFullUpdate() : null;
+      const info = target.os === "linux"
+        ? (linuxVersion ? {version: linuxVersion, notes: "", packages: []} : null)
+        : await checkForUpdates(installedVersion, active.signal, target, installed);
       if (!active.signal.aborted) {
         const visible=info?{...info,packages:installed?info.packages?.filter(item=>item.kind==="installer"&&target.os==="windows")??[]:[]}:null;
         setAvailable(visible);

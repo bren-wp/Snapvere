@@ -37,6 +37,20 @@ fn main() {
             .probe("gio-2.0")
             .expect("GIO link metadata");
         println!("cargo:rustc-link-lib=dl");
+        println!("cargo:rerun-if-changed=native/linux_update_origin.c");
+        let curl = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .atleast_version("7.85")
+            .probe("libcurl")
+            .expect("libcurl development libraries required for Linux update verification");
+        cc::Build::new()
+            .file("native/linux_update_origin.c")
+            .includes(&curl.include_paths)
+            .warnings_into_errors(true)
+            .compile("snapvere_linux_update_origin");
+        pkg_config::Config::new()
+            .probe("libcurl")
+            .expect("libcurl link metadata");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE_MEDIA").is_some()

@@ -74,6 +74,17 @@ pub fn verify_full_release(
     distribution: &str,
     installed: &str,
 ) -> io::Result<FullReleaseSelection> {
+    verify_full_release_status(web, github, distribution, installed)?
+        .ok_or_else(|| invalid("Release is not newer than the installed version"))
+}
+
+/// Verify the complete inventory even when no newer release exists.
+pub fn verify_full_release_status(
+    web: &[u8],
+    github: &[u8],
+    distribution: &str,
+    installed: &str,
+) -> io::Result<Option<FullReleaseSelection>> {
     if web.is_empty() || web.len() > 8192 || github.is_empty() || github.len() > 131072 {
         return Err(invalid("Invalid full release metadata length"));
     }
@@ -97,7 +108,6 @@ pub fn verify_full_release(
         || release.tag_name != tag
         || release.draft
         || release.prerelease
-        || next <= current
         || inventory.packages.len() != FORMATS.len()
         || release.assets.len() != FORMATS.len() + EXTRA.len()
     {
@@ -157,7 +167,8 @@ pub fn verify_full_release(
             });
         }
     }
-    selected.ok_or_else(|| invalid("No compatible full package"))
+    let selected = selected.ok_or_else(|| invalid("No compatible full package"))?;
+    Ok((next > current).then_some(selected))
 }
 
 #[cfg(test)]
@@ -218,6 +229,30 @@ mod tests {
         assert!(verify(&web, &github, "unknown", "1.0.13").is_err());
         assert!(verify(&web, &github, FORMATS[0].0, "1.0.14").is_err());
         assert!(verify(&web, &github, FORMATS[0].0, "1.0.15").is_err());
+    }
+
+    #[test]
+    fn status_checks_identity_even_when_current_or_newer() {
+        let (web, mut github) = fixture();
+        let raw = serde_json::to_vec(&web).unwrap();
+        let official = serde_json::to_vec(&github).unwrap();
+        for installed in ["1.0.14", "1.0.15"] {
+            assert!(verify_full_release_status(&raw, &official, FORMATS[3].0, installed)
+                .unwrap()
+                .is_none());
+        }
+        let item = verify_full_release_status(&raw, &official, FORMATS[4].0, "1.0.13")
+            .unwrap()
+            .unwrap();
+        assert_eq!(item.name, "Snapvere-Linux-x86_64.AppImage");
+        github["id"] = json!(999);
+        assert!(verify_full_release_status(
+            &raw,
+            &serde_json::to_vec(&github).unwrap(),
+            FORMATS[3].0,
+            "1.0.14",
+        )
+        .is_err());
     }
 
     #[test]

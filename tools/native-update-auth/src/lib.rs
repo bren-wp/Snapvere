@@ -9,7 +9,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 mod full_release;
-pub use full_release::{verify_full_release, FullReleaseSelection};
+pub use full_release::{verify_full_release, verify_full_release_status, FullReleaseSelection};
 
 const DOMAIN: &[u8] = b"Snapvere signed delta v1\n";
 const CATALOG_DOMAIN: &[u8] = b"Snapvere signed catalog v1\n";

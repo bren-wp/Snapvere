@@ -232,6 +232,7 @@ export const ipc = {
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
   openMedia: (id: string) => invoke<void>("open_media", { id }),
+  checkLinuxFullUpdate: () => invoke<string|null>("check_linux_full_update"),
   beginUpdateDownload: (catalog:string, version:string, name:string, size:number, sha256:string) => invoke<string|null>("begin_update_download", {catalog,version,name,size,sha256}),
   writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
   finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),

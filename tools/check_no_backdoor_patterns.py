@@ -96,7 +96,11 @@ for path in CODE:
         # Raw external endpoints in native code are unusual for an offline
         # capture app; public site analytics is separately reviewed below.
         settings_resource_url = path == SETTINGS_COMMANDS and line.strip() in SETTINGS_URL_LINES
-        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not settings_resource_url:
+        linux_release_url = path == NATIVE / "native/linux_update_origin.c" and line.strip() in {
+            'url = "https://update.snapvere.com/release-assets.json";',
+            'url = "https://api.github.com/repos/bren-wp/Snapvere/releases/latest";',
+        }
+        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not (settings_resource_url or linux_release_url):
             raise AssertionError(
                 f"Native external endpoint requires review: {path}:{number}: {line.strip()}"
             )
@@ -123,7 +127,8 @@ for path in CODE:
             '!WinHttpReceiveResponse(request, NULL) ||',
             'if (!WinHttpReadData(request, buffer + used, capacity - used, &count)) goto done;',
         }
-        # Only the native, signature-admitted and hash-locked installer handoff.
+        linux_update_origin = path == NATIVE / "native/linux_update_origin.c" and line.strip() == "if (curl_easy_perform(handle) != CURLE_OK ||"
+        # Only the native, independently admitted and hash-locked installer handoff.
         verified_installer = (
             path == NATIVE / "src/update_download.rs"
             and line.strip() in {"let status = std::process::Command::new(&path)", "std::process::Command::new(&path)"}
@@ -141,7 +146,7 @@ for path in CODE:
             assert not SUSPICIOUS_NATIVE.search(production)
             assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
             assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
-        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or fixed_update_origin):
+        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or fixed_update_origin or linux_update_origin):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )
@@ -174,6 +179,16 @@ assert "WINHTTP_DISABLE_REDIRECTS" in origin and "WINHTTP_DISABLE_AUTHENTICATION
 assert "WINHTTP_FLAG_SECURE" in origin and "WINHTTP_OPTION_SECURITY_FLAGS" not in origin
 assert "WINHTTP_ACCESS_TYPE_NO_PROXY" in origin and "capacity != 131072" in origin
 assert "WinHttpSetTimeouts" in origin and "GetTickCount64" in origin
+linux_origin = (NATIVE / "native/linux_update_origin.c").read_text(encoding="utf-8")
+for option in ('CURLOPT_FOLLOWLOCATION, 0L', 'CURLOPT_SSL_VERIFYPEER, 1L',
+               'CURLOPT_SSL_VERIFYHOST, 2L', 'CURLOPT_PROXY, ""',
+               'CURLOPT_PROTOCOLS_STR, "https"', 'CURLOPT_TIMEOUT_MS, 15000L'):
+    assert option in linux_origin
+assert linux_origin.count("curl_easy_perform(") == 1
+assert set(re.findall(r'https://[^"]+', linux_origin)) == {
+    "https://update.snapvere.com/release-assets.json",
+    "https://api.github.com/repos/bren-wp/Snapvere/releases/latest",
+}
 feed = (DESKTOP / "lib/updateFeed.ts").read_text(encoding="utf-8")
 assert 'https://update.snapvere.com/release-assets.json' in feed
 assert 'https://update.snapvere.com/stable.json' in feed

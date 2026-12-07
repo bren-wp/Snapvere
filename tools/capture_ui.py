@@ -122,6 +122,10 @@ TAURI_PREVIEW = r"""
           installedUpdateEligible: !new URL(window.location.href).searchParams.has("previewPortable")
         };
       }
+      if (command === "check_linux_full_update") {
+        window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS = (window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS || 0) + 1;
+        return new URL(window.location.href).searchParams.has("previewUpdate") ? "99.0.0" : null;
+      }
       if (command === "get_app_language") return "en";
       if (command === "take_settings_request") return false;
       if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
@@ -746,7 +750,7 @@ with sync_playwright() as p:
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
     portable.get_by_role("button", name="Check for updates", exact=True).click()
     portable.get_by_text("New Snapvere version available", exact=False).wait_for(timeout=10000)
-    portable.get_by_text("No compatible signed package is published.", exact=True).wait_for(timeout=10000)
+    portable.get_by_text("Automatic installation is not available for this distribution.", exact=True).wait_for(timeout=10000)
     assert portable.get_by_role("button", name="Official downloads", exact=True).count() == 0
     assert portable.get_by_role("button", name="Install update", exact=True).count() == 0
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) >= 1")
@@ -773,6 +777,13 @@ with sync_playwright() as p:
         "() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0"
     ), "Linux preview must remain offline until explicit update opt-in"
     linux_settings.screenshot(path=str(OUTPUT / "settings-linux-preview.png"))
+    assert linux_settings.evaluate("() => (window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS || 0) === 0")
+    linux_settings.get_by_role("navigation").get_by_role("button", name="About", exact=True).click()
+    linux_settings.get_by_role("button", name="Check for updates", exact=True).click()
+    linux_settings.get_by_text("New Snapvere version available: 99.0.0", exact=True).wait_for(timeout=10000)
+    assert linux_settings.evaluate("() => window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS === 1")
+    assert linux_settings.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
+    assert linux_settings.get_by_role("button", name="Install update", exact=True).count() == 0
     linux_settings.close()
 
     # Reproducible hover/focus captures; never assert these match native Windows
