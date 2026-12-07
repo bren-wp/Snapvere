@@ -746,8 +746,9 @@ with sync_playwright() as p:
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
     portable.get_by_role("button", name="Check for updates", exact=True).click()
     portable.get_by_text("New Snapvere version available", exact=False).wait_for(timeout=10000)
-    portable.get_by_role("button", name="Official downloads", exact=True).wait_for(timeout=10000)
-    assert portable.get_by_role("button", name="Download update", exact=True).count() == 0
+    portable.get_by_text("No compatible signed package is published.", exact=True).wait_for(timeout=10000)
+    assert portable.get_by_role("button", name="Official downloads", exact=True).count() == 0
+    assert portable.get_by_role("button", name="Install update", exact=True).count() == 0
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) >= 1")
     assert not portable.get_by_label("Check automatically on startup").is_checked()
     portable.close()

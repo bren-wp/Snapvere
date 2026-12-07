@@ -5,7 +5,7 @@ import { BellRing } from "lucide-react";
 import { ipc } from "../lib/ipc";
 import type { Language } from "../lib/i18n";
 import { useLanguage } from "../lib/LanguageProvider";
-import { autoUpdateChecksEnabled, updateTarget, OFFICIAL_DOWNLOAD_URL, downloadUpdatePackage, checkForUpdates, shouldShowReleaseNotice, type AvailableUpdate } from "../lib/updateFeed";
+import { autoUpdateChecksEnabled, updateTarget, downloadUpdatePackage, checkForUpdates, shouldShowReleaseNotice, type AvailableUpdate } from "../lib/updateFeed";
 import { version as installedVersion } from "../../package.json";
 
 type TextSet = Readonly<{
@@ -214,20 +214,21 @@ export default function UpdateNotice({
   mode, onAction, raised = false,
 }: {
   mode: "home" | "settings";
-  onAction: (downloadUrl?: string) => void | Promise<void>;
+  onAction?: () => void | Promise<void>;
   /** Raise the corner notice above a transient Home action toast. */
   raised?: boolean;
 }) {
   const { language } = useLanguage();
   const w = words[language] ?? en;
-  const [noPackage,official]=unavailableCopy[language]??unavailableCopy.en;
-  const [saving,saved,failed,cancelDownload]=downloadCopy[language]??downloadCopy.en;
+  const [noPackage]=unavailableCopy[language]??unavailableCopy.en;
+  const [saving,,failed,cancelDownload]=downloadCopy[language]??downloadCopy.en;
   const [installLabel,readyLabel,installingLabel]=installCopy[language]??installCopy.en;
   const downloadController=useRef<AbortController|null>(null);
   const readyToken=useRef<string|null>(null);
-  const [downloadState,setDownloadState]=useState<"idle"|"saving"|"saved"|"ready"|"installing"|"failed">("idle");
+  const installing=useRef(false);
+  const [downloadState,setDownloadState]=useState<"idle"|"saving"|"ready"|"installing"|"failed">("idle");
   const [downloadProgress,setDownloadProgress]=useState(0);
-  useEffect(()=>()=>{ downloadController.current?.abort(); if(readyToken.current)void ipc.abortUpdateDownload(readyToken.current).catch(()=>{}); },[]);
+  useEffect(()=>()=>{ downloadController.current?.abort(); if(readyToken.current&&!installing.current)void ipc.abortUpdateDownload(readyToken.current).catch(()=>{}); },[]);
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [state, setState] = useState<"idle" | "checking" | "current" | "error">("idle");
   const [selectedPackage, setSelectedPackage] = useState("");
@@ -278,7 +279,7 @@ export default function UpdateNotice({
       if (!target) return;
       const info = await checkForUpdates(installedVersion, active.signal, target);
       if (!active.signal.aborted) {
-        const visible=info&&!installed?{...info,packages:[]}:info;
+        const visible=info?{...info,packages:installed?info.packages?.filter(item=>item.kind==="installer"&&target.os==="windows")??[]:[]}:null;
         setAvailable(visible);
         setSelectedPackage(visible?.packages?.[0]?.name ?? "");
         setState("current");
@@ -376,7 +377,7 @@ export default function UpdateNotice({
     if(!available||!installed||downloadController.current||readyToken.current)return;
     const target=updateTarget(platformOs,true);
     const chosen=available.packages?.find(item=>item.name===selectedPackage);
-    if(!target||!chosen)return;
+    if(!target||!chosen||chosen.kind!=="installer"||target.os!=="windows")return;
     const active=new AbortController();downloadController.current=active;
     setDownloadProgress(0);setDownloadState("saving");
     const timeout=setTimeout(()=>active.abort(),30*60_000);
@@ -395,17 +396,20 @@ export default function UpdateNotice({
         finish:()=>ipc.finishUpdateDownload(session),
         abort:()=>ipc.abortUpdateDownload(session),
       },(received,total)=>setDownloadProgress(received/total));
-      if(entry.kind==="installer"){
-        active.signal.throwIfAborted();
-        keep=true;readyToken.current=session;setDownloadState("ready");
-      }else setDownloadState("saved");
+      active.signal.throwIfAborted();
+      keep=true;
+      readyToken.current=session;
+      // The explicit Install update click authorizes download and native
+      // handoff. Native consent and idle checks remain authoritative.
+      await install();
     }catch{setDownloadState("failed");}
     finally{if(token&&!keep)await ipc.abortUpdateDownload(token).catch(()=>{});clearTimeout(timeout);downloadController.current=null;}
   }
 
   async function install(){
     const token=readyToken.current;
-    if(!token||downloadState!=="ready")return;
+    if(!token||installing.current)return;
+    installing.current=true;
     setDownloadState("installing");
     try{
       if(await ipc.installUpdate(token)){readyToken.current=null;}
@@ -413,7 +417,7 @@ export default function UpdateNotice({
     }catch{
       readyToken.current=null;await ipc.abortUpdateDownload(token).catch(()=>{});
       setDownloadState("failed");
-    }
+    }finally{installing.current=false;}
   }
 
   function cancelReady(){
@@ -447,15 +451,14 @@ export default function UpdateNotice({
               {available.packages?.map(item => <option key={item.name} value={item.name}>{item.name} · {(item.size / 1048576).toFixed(1)} MiB</option>)}
             </select>
           )}
-          <button type="button" disabled={downloadState==="saving"||downloadState==="installing"} onClick={() => {
-              if (mode === "home") void onAction();
+          {(mode==="home"||Boolean(selectedPackage))&&<button type="button" disabled={downloadState==="saving"||downloadState==="installing"} onClick={() => {
+              if (mode === "home") void onAction?.();
               else if(downloadState==="ready")void install();
-              else if(installed&&selectedPackage)void download();
-              else void onAction(OFFICIAL_DOWNLOAD_URL);
+              else void download();
             }}
             className="rounded-lg bg-accent px-3 py-2 font-semibold text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
-            {mode === "home" ? w.settings : downloadState==="ready"?installLabel:downloadState==="installing"?installingLabel:installed&&selectedPackage?w.download:official}
-          </button>
+            {mode === "home" ? w.settings : downloadState==="installing"?installingLabel:installLabel}
+          </button>}
           <button type="button" onClick={dismiss}
             className="rounded-lg px-2 py-2 text-muted hover:text-text"
             aria-label={w.close}>{w.close}</button>
@@ -464,7 +467,7 @@ export default function UpdateNotice({
         <p className="text-muted">{state === "checking" ? w.checking : state === "error" ? w.unreachable : state === "idle" ? w.disabled : w.upToDate}</p>
       )}
       {mode === "settings" && available&&!selectedPackage&&<p className="mt-2 text-xs text-muted">{noPackage}</p>}
-      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="saved"?saved:downloadState==="ready"?readyLabel:downloadState==="installing"?installingLabel:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}{downloadState==="ready"&&<button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={cancelReady}>{w.close}</button>}</div>}
+      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="ready"?readyLabel:downloadState==="installing"?installingLabel:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}{downloadState==="ready"&&<button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={cancelReady}>{w.close}</button>}</div>}
       {mode === "settings" && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <button type="button" disabled={state === "checking"||downloadState==="saving"||downloadState==="ready"||downloadState==="installing"} onClick={() => void check()}

@@ -9,7 +9,7 @@ import {Section} from "./SettingsControls";
 
 export default function AboutSettings({linuxGifOnly,setNotice,embedded=false}:{linuxGifOnly:boolean;setNotice:(message:string)=>void;embedded?:boolean}){
   const {t}=useLanguage();
-  const website = (url: string, resource: "website" | "license" | "download") => embedded ? ipc.openSettingsResource(resource) : openUrl(url);
+  const website = (url: string, resource: "website" | "license") => embedded ? ipc.openSettingsResource(resource) : openUrl(url);
   return (<Section title={t("About")}>
             <p className="text-sm text-muted">{APP_NAME} · {t("Version")} {appVersion}</p>
             <p className="mt-2 text-sm text-muted">
@@ -30,9 +30,7 @@ export default function AboutSettings({linuxGifOnly,setNotice,embedded=false}:{l
               {linuxGifOnly && <p className="mb-2 text-sm text-muted">
                 {t("On Linux, silent GIF recording is available. MP4, audio and recorded cursor are not supported.")}
               </p>}
-              <UpdateNotice mode="settings" onAction={(url) => {
-                if (url) void website(url, "download").catch(() => setNotice(t("Could not open the page.")));
-              }} />
+              <UpdateNotice mode="settings" />
             </div>
             <div className="mt-5 rounded-xl border border-border/60 bg-elevated/20 p-4">
               <div className="text-sm font-medium">{t("Commercial license agreement")}</div>

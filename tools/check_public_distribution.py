@@ -120,10 +120,11 @@ for source in app_src.rglob("*.tsx"):
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("openUrl(") == 1, source
         assert 'embedded ? ipc.openSettingsResource(resource) : openUrl(url)' in value
-        assert value.count("website(") == 3, source
+        assert value.count("website(") == 2, source
         assert 'website("https://snapvere.com/", "website")' in value
         assert 'website("https://snapvere.com/license/", "license")' in value
-        assert 'if (url) void website(url, "download")' in value
+        assert '<UpdateNotice mode="settings" />' in value
+        assert 'website(url, "download")' not in value
         assert 'if (embedded) await ipc.openSettingsResource("log");' in value
         assert 'ipc.logFilePath()' in value and 'if (path) await openPath(path)' in value
         assert value.count("openPath(") == 1, source
