@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /core/
+Disallow: /patches/
+
+Sitemap: https://update.snapvere.com/sitemap.xml

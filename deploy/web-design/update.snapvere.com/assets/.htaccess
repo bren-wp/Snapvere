@@ -1,0 +1,10 @@
+Options -Indexes
+<FilesMatch "(?i)\.(php[0-9]?|phtml|phar)$">
+ Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+ <FilesMatch "\.(?:css|js|mjs|woff2|png|webp|svg)$">
+ Header set Cache-Control "public, max-age=86400"
+ </FilesMatch>
+</IfModule>

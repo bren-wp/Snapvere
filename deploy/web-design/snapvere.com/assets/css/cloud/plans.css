@@ -1,0 +1,28 @@
+/* Snapvere Cloud — upcoming plans */
+.marketing-page #cloud-plans { padding: clamp(32px, 6vw, 58px) 0; margin: 32px 0; background: transparent; border: 0; border-top: 1px solid var(--brand-border); border-radius: 0; scroll-margin-top: 96px; text-align: center; }
+.cloud-plans-intro { max-width: 580px; margin: 0 auto 34px; }
+.cloud-plans-eyebrow { color: var(--brand-accent-hi); font-size: .75rem; font-weight: 700; letter-spacing: .14em; }
+.cloud-plans-intro h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); line-height: 1.12; margin: 10px 0 16px; }
+.cloud-plans-intro > p:not(.cloud-plans-eyebrow), .cloud-plan-purpose, .cloud-plans-note { color: var(--brand-muted); line-height: 1.65; }
+.cloud-plans-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.cloud-plan { min-width: 0; padding: 18px clamp(14px, 2.6vw, 28px) 24px; animation: cloud-plan-enter .55s ease both; }
+.cloud-plan + .cloud-plan { border-inline-start: 1px solid var(--brand-border); }
+.cloud-plan:nth-child(2) { animation-delay: .08s; }
+.cloud-plan:nth-child(3) { animation-delay: .16s; }
+.cloud-plan h3 { font-size: 1.3rem; margin: 0 0 12px; }
+.cloud-plan-capacity { font-family: Space Grotesk, Inter, system-ui, sans-serif; font-size: clamp(2.7rem, 5vw, 3.8rem); line-height: 1.1; font-weight: 700; color: var(--brand-accent-hi); margin: 12px 0; font-variant-numeric: tabular-nums; }
+.cloud-plan-capacity span { font-size: .45em; }
+.cloud-plan-purpose { min-height: 3.3em; font-size: .95rem; }
+.cloud-plan ul { list-style: none; margin: 22px 0 0; padding: 0; text-align: start; color: var(--brand-text); font-size: .9rem; }
+.cloud-plan li { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; line-height: 1.5; }
+.cloud-plan li::before { content: "✓"; color: var(--brand-accent-hi); flex: none; }
+.cloud-plans-note { font-size: .82rem; max-width: 64ch; margin: 24px auto 0; }
+@keyframes cloud-plan-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 680px) { .cloud-plans-grid { grid-template-columns: minmax(0, 1fr); } .cloud-plan { padding: 28px 10px; } .cloud-plan + .cloud-plan { border-inline-start: 0; border-top: 1px solid var(--brand-border); } .cloud-plan-purpose { min-height: 0; } .cloud-plan ul { max-width: 275px; margin-inline: auto; } }
+@media (prefers-reduced-motion: reduce) { .cloud-plan { animation: none; } }
+
+.marketing-page #cloud-plans { margin-inline: auto; width: 100%; }
+.cloud-plan { display:flex; flex-direction:column; align-items:stretch; }
+.cloud-plan ul { flex:1; }
+.cloud-join { margin-top:24px; min-height:44px; justify-content:center; width:100%; }
+@media (max-width:680px) { .cloud-join { max-width: 320px; margin-inline:auto; } }
