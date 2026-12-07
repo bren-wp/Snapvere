@@ -37,11 +37,7 @@ fn valid_dimensions(width: u64, height: u64) -> bool {
         && width * height <= 50_000_000
 }
 
-fn transform_number(
-    value: &serde_json::Value,
-    key: &str,
-    fallback: u64,
-) -> anyhow::Result<u64> {
+fn transform_number(value: &serde_json::Value, key: &str, fallback: u64) -> anyhow::Result<u64> {
     let text = value[key]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("Invalid transform field"))?;
@@ -80,10 +76,7 @@ fn validate_transform(
     }
     let x = transform_number(value, "x", 0)?;
     let y = transform_number(value, "y", 0)?;
-    anyhow::ensure!(
-        x < source_width && y < source_height,
-        "Invalid crop origin"
-    );
+    anyhow::ensure!(x < source_width && y < source_height, "Invalid crop origin");
     let width = transform_number(value, "width", source_width - x)?;
     let height = transform_number(value, "height", source_height - y)?;
     anyhow::ensure!(
@@ -113,8 +106,128 @@ fn validate_transform(
     Ok(())
 }
 
+// Mirror the persisted frontend layer contract, including history snapshots.
+// Coordinates outside the image are legal for ordinary annotations, but
+// redaction and photographic blur must overlap the actual source.
+fn bounded_number(value: &serde_json::Value, min: f64, max: f64) -> anyhow::Result<f64> {
+    let n = value
+        .as_f64()
+        .ok_or_else(|| anyhow::anyhow!("Invalid layer number"))?;
+    anyhow::ensure!(n.is_finite() && n >= min && n <= max, "Invalid layer number");
+    Ok(n)
+}
+
+fn positive_decimal(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (1..=9).contains(&bytes.len())
+        && matches!(bytes.first(), Some(b'1'..=b'9'))
+        && bytes.iter().all(u8::is_ascii_digit)
+}
+
+fn validate_layers(
+    layers: &[serde_json::Value],
+    width: u64,
+    height: u64,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(layers.len() <= 1000, "Too many project layers");
+    let mut ids = std::collections::HashSet::new();
+    for layer in layers {
+        let fields = layer
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("Invalid layer"))?;
+        anyhow::ensure!(
+            fields.keys().all(|key| matches!(
+                key.as_str(),
+                "id" | "tool" | "color" | "size" | "points" | "text" | "opacity" | "hidden"
+            )),
+            "Unknown layer field"
+        );
+        let id = layer["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix('a'))
+            .ok_or_else(|| anyhow::anyhow!("Invalid layer identity"))?;
+        anyhow::ensure!(
+            positive_decimal(id) && ids.insert(id),
+            "Invalid or duplicate layer identity"
+        );
+        let tool = layer["tool"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid layer tool"))?;
+        anyhow::ensure!(
+            matches!(
+                tool,
+                "arrow" | "rect" | "ellipse" | "line" | "pen" | "marker" | "blur"
+                    | "softBlur" | "text" | "step" | "redact"
+            ),
+            "Unknown layer tool"
+        );
+        let color = layer["color"].as_str().unwrap_or("").as_bytes();
+        anyhow::ensure!(
+            color.len() == 7 && color[0] == b'#' && color[1..].iter().all(u8::is_ascii_hexdigit),
+            "Invalid layer color"
+        );
+        bounded_number(&layer["size"], 1.0, 112.0)?;
+        if let Some(opacity) = fields.get("opacity") {
+            bounded_number(opacity, 0.0, 1.0)?;
+        }
+        if let Some(hidden) = fields.get("hidden") {
+            anyhow::ensure!(hidden.is_boolean(), "Invalid layer visibility");
+        }
+        if let Some(text) = fields.get("text") {
+            anyhow::ensure!(
+                text.as_str().is_some_and(|s| s.encode_utf16().count() <= 512),
+                "Invalid layer text"
+            );
+        }
+        let points = layer["points"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("Invalid layer points"))?;
+        anyhow::ensure!((1..=10_000).contains(&points.len()), "Invalid point count");
+        if matches!(tool, "text" | "step") {
+            let text = layer["text"].as_str().unwrap_or("");
+            // ECMAScript trim includes BOM, but not U+0085.
+            let trimmed = text.trim_matches(|c: char| {
+                (c.is_whitespace() && c != '\u{0085}') || c == '\u{feff}'
+            });
+            anyhow::ensure!(points.len() == 1 && !trimmed.is_empty(), "Invalid text layer");
+            if tool == "step" {
+                anyhow::ensure!(positive_decimal(text), "Invalid numbered step");
+            }
+        } else if !matches!(tool, "pen" | "marker") {
+            anyhow::ensure!(points.len() == 2, "Invalid shape point count");
+        }
+        let mut first = (0.0_f64, 0.0_f64);
+        let mut last = first;
+        for (index, point) in points.iter().enumerate() {
+            anyhow::ensure!(
+                point.as_object().is_some_and(|p| p.len() == 2),
+                "Invalid layer point"
+            );
+            last = (
+                bounded_number(&point["x"], -10_000_000.0, 10_000_000.0)?,
+                bounded_number(&point["y"], -10_000_000.0, 10_000_000.0)?,
+            );
+            if index == 0 {
+                first = last;
+            }
+        }
+        if matches!(tool, "redact" | "softBlur") {
+            anyhow::ensure!(
+                first.0 != last.0
+                    && first.1 != last.1
+                    && first.0.max(last.0) > 0.0
+                    && first.0.min(last.0) < width as f64
+                    && first.1.max(last.1) > 0.0
+                    && first.1.min(last.1) < height as f64,
+                "Invalid redaction or blur geometry"
+            );
+        }
+    }
+    Ok(())
+}
+
 // The payload is inert JSON, never a path or native rendering instruction.
-// The editor additionally validates every layer and transform before use.
+// Both native persistence and the renderer validate layers and transforms.
 pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()> {
     validate_source(source)?;
     anyhow::ensure!(
@@ -133,10 +246,7 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
     );
     let width = value["width"].as_u64().unwrap_or(0);
     let height = value["height"].as_u64().unwrap_or(0);
-    anyhow::ensure!(
-        valid_dimensions(width, height),
-        "Invalid project dimensions"
-    );
+    anyhow::ensure!(valid_dimensions(width, height), "Invalid project dimensions");
     let past = value["past"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid past history"))?;
@@ -161,6 +271,10 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
             "Invalid project state"
         );
         validate_transform(&snapshot["transform"], width, height)?;
+        let layers = snapshot["layers"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("Invalid project layers"))?;
+        validate_layers(layers, width, height)?;
     }
     Ok(())
 }
@@ -239,6 +353,56 @@ mod tests {
                 "rotation":rotation,"flipX":false,"flipY":false,"outputWidth":"","outputHeight":""}}
         })
         .to_string()
+    }
+
+    #[test]
+    fn native_layer_validation_preserves_existing_snapshots() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let source = "a".repeat(64);
+        let mut project: serde_json::Value = serde_json::from_str(&payload(&source, 0))?;
+        let layer = serde_json::json!({
+            "id": "a1", "tool": "redact", "color": "#000000", "size": 6,
+            "points": [{"x": -2, "y": 2}, {"x": 20, "y": 20}]
+        });
+        project["present"]["layers"] = serde_json::json!([layer.clone()]);
+        let original = project.to_string();
+        db.store_editor_project(&source, false, &original)?;
+        for (key, value) in [
+            ("id", serde_json::json!("a01")),
+            ("tool", serde_json::json!("unknown")),
+            ("color", serde_json::json!("url(test)")),
+            ("size", serde_json::json!(0)),
+            ("opacity", serde_json::json!(1.1)),
+            ("hidden", serde_json::json!("false")),
+            ("text", serde_json::json!("a".repeat(513))),
+            ("points", serde_json::json!([{"x": 2, "y": 2}, {"x": 2, "y": 9}])),
+            ("points", serde_json::json!([{"x": 101, "y": 2}, {"x": 110, "y": 9}])),
+            ("extra", serde_json::json!(true)),
+        ] {
+            let mut invalid = project.clone();
+            invalid["present"]["layers"][0][key] = value;
+            assert!(db
+                .store_editor_project(&source, false, &invalid.to_string())
+                .is_err(), "{key}");
+        }
+        let mut duplicate = project.clone();
+        duplicate["past"] = serde_json::json!([project["present"].clone()]);
+        duplicate["past"][0]["layers"] = serde_json::json!([layer.clone(), layer]);
+        assert!(validate_payload(&source, &duplicate.to_string()).is_err());
+        assert_eq!(db.load_editor_project(&source, false, false)?, Some(original));
+        assert_eq!(db.load_editor_project(&source, false, true)?, None);
+
+        project["present"]["layers"] = serde_json::json!([
+            {"id":"a1","tool":"step","color":"#ffffff","size":6,"points":[{"x":5,"y":5}],"text":"7"},
+            {"id":"a2","tool":"pen","color":"#123456","size":2,"points":[{"x":-5,"y":1}],"opacity":0.5},
+            {"id":"a3","tool":"text","color":"#ffffff","size":24,"points":[{"x":5,"y":5}],"text":"Živjo 🖼"}
+        ]);
+        db.store_editor_project(&source, true, &project.to_string())?;
+        assert_eq!(
+            db.load_editor_project(&source, true, false)?,
+            Some(project.to_string())
+        );
+        Ok(())
     }
 
     #[test]
