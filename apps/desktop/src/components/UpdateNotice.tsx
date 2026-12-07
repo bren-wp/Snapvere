@@ -277,7 +277,7 @@ export default function UpdateNotice({
     try {
       const target = updateTarget(platformOs, true);
       if (!target) return;
-      const info = await checkForUpdates(installedVersion, active.signal, target);
+      const info = await checkForUpdates(installedVersion, active.signal, target, installed);
       if (!active.signal.aborted) {
         const visible=info?{...info,packages:installed?info.packages?.filter(item=>item.kind==="installer"&&target.os==="windows")??[]:[]}:null;
         setAvailable(visible);
@@ -384,11 +384,12 @@ export default function UpdateNotice({
     let token:string|null=null;
     let keep=false;
     try{
-      const latest=await checkForUpdates(installedVersion,active.signal,target);
+      const latest=await checkForUpdates(installedVersion,active.signal,target,installed);
       const entry=latest?.packages?.find(item=>item.name===chosen.name);
-      if(!latest||latest.version!==available.version||!entry||entry.kind!==chosen.kind||entry.from!==chosen.from||entry.sha256!==chosen.sha256||entry.size!==chosen.size)throw new Error("Update changed");
-      if(!latest.signedCatalog)throw new Error("Signed catalog unavailable");
-      token=await ipc.beginUpdateDownload(latest.signedCatalog,latest.version,entry.name,entry.size,entry.sha256);
+      if(!latest||latest.version!==available.version||!entry||entry.kind!==chosen.kind||entry.fullRelease!==chosen.fullRelease||entry.from!==chosen.from||entry.sha256!==chosen.sha256||entry.size!==chosen.size)throw new Error("Update changed");
+      const catalog=entry.fullRelease?latest.fullCatalog:latest.signedCatalog;
+      if(!catalog)throw new Error("Update catalog unavailable");
+      token=await ipc.beginUpdateDownload(catalog,latest.version,entry.name,entry.size,entry.sha256);
       if(token===null){setDownloadState("idle");return;}
       const session=token;
       await downloadUpdatePackage(latest.version,target,entry,installedVersion,active.signal,{

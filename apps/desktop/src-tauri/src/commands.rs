@@ -4049,9 +4049,9 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    let admission =
-        crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let admission =
+            crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
         if admission.is_installer() {
             #[cfg(windows)]
             return crate::update_download::begin_installer(

@@ -5,6 +5,7 @@
  * by default; a native save session verifies the downloaded size and SHA-256.
  */
 export const UPDATE_FEED_URL = "https://update.snapvere.com/stable.json";
+const FULL_RELEASE_URL = "https://update.snapvere.com/release-assets.json";
 export const OFFICIAL_DOWNLOAD_URL = "https://snapvere.com/download/tauri/";
 export const UPDATE_PRODUCT = "snapvere-tauri-windows";
 export const PATCH_PRODUCT = "snapvere-installed-delta-v1";
@@ -18,8 +19,8 @@ const TIMEOUT_MS = 6500;
 
 type Version = readonly [number, number, number];
 export type UpdateTarget = Readonly<{ os: "windows" | "linux"; edition: "free" }>;
-export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" | "installer" }>;
-export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[]; signedCatalog?: string }>;
+export type UpdatePackage = Readonly<{ name: string; size: number; sha256: string; from: string; kind: "delta" | "installer"; fullRelease?: true }>;
+export type AvailableUpdate = Readonly<{ version: string; notes: string; packages?: readonly UpdatePackage[]; signedCatalog?: string; fullCatalog?: string }>;
 export function updateTarget(os: string | null, installed: boolean): UpdateTarget | null {
   return installed && (os === "windows" || os === "linux") ? { os, edition: "free" } : null;
 }
@@ -28,8 +29,12 @@ export function packageNames(target: UpdateTarget): string[] {
     ? ["Snapvere-Update.exe"]
     : ["Snapvere-Linux-Update.svpatch"];
 }
-export function updateDownloadUrl(version: string, name: string, target: UpdateTarget, from: string): string {
+export function updateDownloadUrl(version: string, name: string, target: UpdateTarget, from: string, fullRelease = false): string {
   if (!isNewerVersion(version, from) || !packageNames(target).includes(name)) throw new Error("Invalid update package");
+  if (fullRelease) {
+    if (target.os !== "windows" || name !== "Snapvere-Update.exe") throw new Error("Unsupported full update");
+    return "https://update.snapvere.com/releases/v" + version + "/" + name;
+  }
   return "https://update.snapvere.com/download.php?" + new URLSearchParams({version, from, package:name}).toString();
 }
 
@@ -148,6 +153,7 @@ export async function checkForUpdates(
   currentVersion: string,
   cancelSignal?: AbortSignal,
   target?: UpdateTarget,
+  allowFullInventory = false,
 ): Promise<AvailableUpdate | null> {
   if (!parseVersion(currentVersion)) throw new Error("Invalid installed version");
   const controller = new AbortController();
@@ -178,7 +184,32 @@ export async function checkForUpdates(
     const catalog = target ? await authenticateUpdateCatalog(raw, import.meta.env?.VITE_SNAPVERE_UPDATE_PUBLIC_KEY) : raw;
     const available = parseUpdateManifest(catalog, currentVersion, target);
     // Pass the exact bounded envelope to the independent native admission gate.
-    return available?.packages?.length ? {...available, signedCatalog:text} : available;
+    if (available?.packages?.length) return {...available, signedCatalog:text};
+    if (!available || !allowFullInventory || target?.os !== "windows") return available;
+    // The site inventory is a candidate only. Native admission independently
+    // fetches the official GitHub release before allowing any package bytes.
+    const responseFull = await fetch(FULL_RELEASE_URL, {
+      method: "GET", redirect: "error", credentials: "omit", cache: "no-store",
+      referrerPolicy: "no-referrer", signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (responseFull.status === 404) return available;
+    if (!responseFull.ok || responseFull.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase() !== "application/json") throw new Error("Full update inventory unavailable");
+    const fullCatalog = await readManifestBounded(responseFull);
+    const inventory = JSON.parse(fullCatalog) as Record<string, unknown>;
+    if (!inventory || inventory.product !== "snapvere-full-release-v1" ||
+        inventory.channel !== "stable" || inventory.version !== available.version ||
+        !Number.isSafeInteger(inventory.release_id) || Number(inventory.release_id) <= 0 ||
+        typeof inventory.source_sha !== "string" || !/^[a-f0-9]{40}$/.test(inventory.source_sha) ||
+        !Array.isArray(inventory.packages) || inventory.packages.length !== 6) throw new Error("Invalid full release inventory");
+    const matches = inventory.packages.filter(item => item && item.distribution === "windows-nsis-upgrade");
+    const entry = matches[0];
+    if (matches.length !== 1 || entry.name !== "Snapvere-Update.exe" ||
+        entry.path !== "/releases/v" + available.version + "/Snapvere-Update.exe" ||
+        !Number.isSafeInteger(entry.size) || entry.size < 1000000 || entry.size > 536870912 ||
+        typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error("Invalid full installer candidate");
+    return {...available, fullCatalog, packages:[{name:entry.name, size:entry.size,
+      sha256:entry.sha256, from:currentVersion, kind:"installer", fullRelease:true}]};
   } finally {
     controller.abort();
     clearTimeout(timeout);
@@ -224,7 +255,7 @@ export async function downloadUpdatePackage(version:string, target:UpdateTarget,
       : entry.kind==="delta" && entry.from===currentVersion;
     if(!compatible||!isNewerVersion(version,currentVersion)||!Number.isSafeInteger(entry.size)||
        entry.size<1||entry.size>536870912||!/^[a-f0-9]{64}$/.test(entry.sha256))throw new Error("Invalid update entry");
-    const url=updateDownloadUrl(version,entry.name,target,entry.from);
+    const url=updateDownloadUrl(version,entry.name,target,entry.from,entry.fullRelease===true);
     signal.throwIfAborted();
     const response = await fetch(url, {
       method:"GET",credentials:"omit",redirect:"error",cache:"no-store",

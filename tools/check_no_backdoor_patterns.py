@@ -23,7 +23,8 @@ SUSPICIOUS_NATIVE = re.compile(
 # Native C adapters must not bypass the first-party Rust process/network guard.
 SUSPICIOUS_C = re.compile(
     r"\b(?:system|popen|fork|exec[lv][pe]?|posix_spawnp?|socket|connect|"
-    r"curl_easy_perform|dlopen|dlsym|dlclose|g_spawn_[a-z_]+|gst_uri_get_location)\s*\("
+    r"curl_easy_perform|dlopen|dlsym|dlclose|g_spawn_[a-z_]+|gst_uri_get_location|"
+    r"WinHttp(?:Open|Connect|OpenRequest|SendRequest|ReceiveResponse|ReadData))\s*\("
 )
 SUSPICIOUS_WEBVIEW = re.compile(
     r"\b(?:fetch|WebSocket|EventSource|XMLHttpRequest)\s*\(|"
@@ -102,7 +103,8 @@ for path in CODE:
         # Only the reviewed update and explicit share operations may use the network.
         official_feed = (
             path == DESKTOP / "lib/updateFeed.ts"
-            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {"}
+            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {",
+                                 "const responseFull = await fetch(FULL_RELEASE_URL, {"}
         )
         explicit_share = (
             path == DESKTOP / "lib/shareCapture.ts"
@@ -113,6 +115,14 @@ for path in CODE:
             }
         )
         local_ocr = path == OCR and line.strip() in OCR_LOADER_LINES
+        fixed_update_origin = path == NATIVE / "native/windows_update_origin.c" and line.strip() in {
+            'session = WinHttpOpen(L"Snapvere-Update/1", WINHTTP_ACCESS_TYPE_NO_PROXY,',
+            'connection = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);',
+            'request = WinHttpOpenRequest(connection, L"GET", L"/repos/bren-wp/Snapvere/releases/latest",',
+            'if (!WinHttpSendRequest(request, L"Accept: application/vnd.github+json\\r\\nCache-Control: no-cache\\r\\n",',
+            '!WinHttpReceiveResponse(request, NULL) ||',
+            'if (!WinHttpReadData(request, buffer + used, capacity - used, &count)) goto done;',
+        }
         # Only the native, signature-admitted and hash-locked installer handoff.
         verified_installer = (
             path == NATIVE / "src/update_download.rs"
@@ -131,7 +141,7 @@ for path in CODE:
             assert not SUSPICIOUS_NATIVE.search(production)
             assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
             assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
-        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe):
+        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or fixed_update_origin):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )
@@ -159,7 +169,13 @@ for path in (SHARING / name for name in ("index.html", "direct.html", "share.js"
 
 assert count >= 40, f"Native/frontend scan unexpectedly covered only {count} files"
 print(f"Source backdoor-pattern guard: {count} native/frontend source files checked")
+origin = (NATIVE / "native/windows_update_origin.c").read_text(encoding="utf-8")
+assert "WINHTTP_DISABLE_REDIRECTS" in origin and "WINHTTP_DISABLE_AUTHENTICATION" in origin
+assert "WINHTTP_FLAG_SECURE" in origin and "WINHTTP_OPTION_SECURITY_FLAGS" not in origin
+assert "WINHTTP_ACCESS_TYPE_NO_PROXY" in origin and "capacity != 131072" in origin
+assert "WinHttpSetTimeouts" in origin and "GetTickCount64" in origin
 feed = (DESKTOP / "lib/updateFeed.ts").read_text(encoding="utf-8")
+assert 'https://update.snapvere.com/release-assets.json' in feed
 assert 'https://update.snapvere.com/stable.json' in feed
 assert 'https://snapvere.com/download/' in feed
 assert 'credentials: "omit"' in feed and 'redirect: "error"' in feed

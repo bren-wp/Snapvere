@@ -9,6 +9,12 @@ fn main() {
         println!("cargo:rustc-link-lib=user32");
         println!("cargo:rustc-link-lib=gdi32");
         println!("cargo:rustc-link-lib=dwmapi");
+        println!("cargo:rerun-if-changed=native/windows_update_origin.c");
+        cc::Build::new()
+            .file("native/windows_update_origin.c")
+            .warnings_into_errors(true)
+            .compile("snapvere_windows_update_origin");
+        println!("cargo:rustc-link-lib=winhttp");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rerun-if-changed=native/linux_ocr.c");

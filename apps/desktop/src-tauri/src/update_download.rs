@@ -140,6 +140,47 @@ fn admit_catalog(
     })
 }
 
+#[cfg(windows)]
+fn validate_full_installer(
+    catalog: &str,
+    version: &str,
+    name: &str,
+    size: u64,
+    digest: &str,
+) -> Result<AuthenticatedUpdate, String> {
+    unsafe extern "C" {
+        fn snapvere_fetch_release(buffer: *mut u8, capacity: u32) -> u32;
+    }
+    validate(name, size, digest)?;
+    let mut metadata = vec![0_u8; 131072];
+    // The C adapter owns the fixed HTTPS origin and writes only into this buffer.
+    let length = unsafe { snapvere_fetch_release(metadata.as_mut_ptr(), 131072) } as usize;
+    if length == 0 || length >= metadata.len() {
+        return Err("Independent release verification unavailable".into());
+    }
+    let selection = snapvere_native_update_auth::verify_full_release(
+        catalog.as_bytes(),
+        &metadata[..length],
+        "windows-nsis-upgrade",
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map_err(|error| error.to_string())?;
+    if selection.version != version
+        || selection.name != name
+        || selection.size != size
+        || selection.sha256 != digest
+    {
+        return Err("Update request differs from the independently verified release".into());
+    }
+    Ok(AuthenticatedUpdate {
+        version: selection.version,
+        name: selection.name,
+        size: selection.size,
+        digest: selection.sha256,
+        installer: true,
+    })
+}
+
 pub(crate) fn validate_catalog(
     catalog: &str,
     version: &str,
@@ -147,6 +188,15 @@ pub(crate) fn validate_catalog(
     size: u64,
     digest: &str,
 ) -> Result<AuthenticatedUpdate, String> {
+    if catalog.len() > 8192 {
+        return Err("Oversized update catalog".into());
+    }
+    #[cfg(windows)]
+    if serde_json::from_str::<serde_json::Value>(catalog)
+        .is_ok_and(|value| value["product"] == "snapvere-full-release-v1")
+    {
+        return validate_full_installer(catalog, version, name, size, digest);
+    }
     let key = option_env!("SNAPVERE_UPDATE_PUBLIC_KEY_HEX")
         .ok_or("Native update public key not configured")?;
     let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
