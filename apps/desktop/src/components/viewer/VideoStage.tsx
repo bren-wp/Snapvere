@@ -43,6 +43,7 @@ export default function VideoStage({
   const reviewCopy = proTimelineCopy(language);
   const savedCopy = savedReviewCopy(language);
   const reviewOperation = useRef<object | null>(null);
+  const reviewSession = useRef<object | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState<"saved"|"opened"|"empty"|"error"|null>(null);
   const reviewReady = STUDIO_ENABLED && validReviewRange(review, duration);
@@ -60,8 +61,11 @@ export default function VideoStage({
     setEnded(false);
     setReview(null);
     setReviewNotice(null);
-    reviewOperation.current = null;
-    setReviewBusy(false);
+    const session = {};
+    reviewSession.current = session;
+    // Retry invalidates UI results, but an in-flight native write must finish
+    // before another review operation can start.
+    setReviewBusy(reviewOperation.current !== null);
     setLoop(false);
     void ipc.openVideoStream(shot.id).then(value => {
       if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error("Invalid stream session");
@@ -73,7 +77,7 @@ export default function VideoStage({
     }).catch(error => { if (active) setFailed(String(error)); });
     return () => {
       active = false;
-      reviewOperation.current = null;
+      if (reviewSession.current === session) reviewSession.current = null;
       if (fallback.current?.token === token) {
         if (fallback.current?.url) URL.revokeObjectURL(fallback.current.url);
         fallback.current = null;
@@ -276,24 +280,31 @@ export default function VideoStage({
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={!reviewReady || reviewBusy} onClick={async () => {
                   if (reviewOperation.current || !validReviewRange(review,duration)) return;
+                  const session = reviewSession.current;
+                  if (!session) return;
                   const operation = {};
                   reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
                   try {
                     await ipc.storeVideoReview(shot.id,{duration,start:review.start,end:review.end});
-                    if (reviewOperation.current === operation) setReviewNotice("saved");
-                  } catch { if (reviewOperation.current === operation) setReviewNotice("error"); }
+                    if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("saved");
+                  } catch { if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("error"); }
                   finally {
-                    if (reviewOperation.current === operation) { reviewOperation.current=null; setReviewBusy(false); }
+                    if (reviewOperation.current === operation) {
+                      reviewOperation.current=null;
+                      if (reviewSession.current) setReviewBusy(false);
+                    }
                   }
                 }}>{savedCopy.save}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
                 disabled={reviewBusy || !Number.isFinite(duration) || duration<MIN_REVIEW_SECONDS} onClick={async () => {
                   if (reviewOperation.current) return;
+                  const session = reviewSession.current;
+                  if (!session) return;
                   const operation = {};
                   reviewOperation.current=operation; setReviewBusy(true); setReviewNotice(null);
                   try {
                     const native=await ipc.loadVideoReview(shot.id);
-                    if (reviewOperation.current !== operation) return;
+                    if (reviewOperation.current !== operation || reviewSession.current !== session) return;
                     // Legacy data remains untouched. Only an explicit later save
                     // publishes it to SQLite, bound to the current source hash.
                     if (native && Math.abs(native.duration-duration)>0.001) throw new Error("Video duration changed");
@@ -301,9 +312,12 @@ export default function VideoStage({
                     if (!loaded) { setReviewNotice("empty"); return; }
                     if (!validReviewRange(loaded,duration)) throw new Error("Invalid saved video range");
                     setLoop(false); setReview(loaded); setReviewNotice("opened"); seekTo(loaded.start);
-                  } catch { if (reviewOperation.current === operation) setReviewNotice("error"); }
+                  } catch { if (reviewOperation.current === operation && reviewSession.current === session) setReviewNotice("error"); }
                   finally {
-                    if (reviewOperation.current === operation) { reviewOperation.current=null; setReviewBusy(false); }
+                    if (reviewOperation.current === operation) {
+                      reviewOperation.current=null;
+                      if (reviewSession.current) setReviewBusy(false);
+                    }
                   }
                 }}>{savedCopy.open}</button>
               {reviewNotice && <span role={reviewNotice==="error"?"alert":"status"}>{savedCopy[reviewNotice]}</span>}
