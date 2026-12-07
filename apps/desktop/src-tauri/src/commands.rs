@@ -1571,13 +1571,19 @@ fn open_editor_window(app: &AppHandle, shot: &Screenshot) -> Result<(), String> 
             .encode(&shot.file_path)
             .replace('+', "%2B");
         let url = format!("index.html#editor?p={enc}&session={session}");
-        WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
+        let editor = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
             .title("Snapvere — Editor")
             .inner_size(1120.0, 760.0)
             .min_inner_size(800.0, 560.0)
             .center()
             .build()
             .map_err(estr)?;
+        let closed_session = session.clone();
+        editor.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                editor_source::revoke(&closed_session);
+            }
+        });
         Ok(())
     })();
     if result.is_err() {
@@ -2141,10 +2147,12 @@ pub async fn store_editor_project(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        editor_source::authorize(&app, &session)?;
-        let state = app.state::<AppState>();
-        let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
-        result.map_err(estr)
+        editor_source::with_authorized(&app, &session, |dimensions| {
+            editor_source::validate_project_dimensions(&payload, dimensions)?;
+            let state = app.state::<AppState>();
+            let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
+            result.map_err(estr)
+        })
     })
     .await
     .map_err(estr)?
@@ -2161,10 +2169,15 @@ pub async fn load_editor_project(
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        editor_source::authorize(&app, &session)?;
-        let state = app.state::<AppState>();
-        let result = lock(&state.db).load_editor_project(&source, recovery, previous);
-        result.map_err(estr)
+        editor_source::with_authorized(&app, &session, |dimensions| {
+            let state = app.state::<AppState>();
+            let result = lock(&state.db).load_editor_project(&source, recovery, previous);
+            let payload = result.map_err(estr)?;
+            if let Some(ref payload) = payload {
+                editor_source::validate_project_dimensions(payload, dimensions)?;
+            }
+            Ok(payload)
+        })
     })
     .await
     .map_err(estr)?
@@ -2181,8 +2194,9 @@ pub async fn export_editor_project(
 ) -> Result<bool, String> {
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        editor_source::authorize(&app, &session)?;
-        project_file::export(&app, &window, &source, &payload)
+        let dimensions = editor_source::authorize(&app, &session)?;
+        editor_source::validate_project_dimensions(&payload, dimensions)?;
+        project_file::export(&app, &window, &source, &payload, &session)
     })
     .await
     .map_err(estr)?
@@ -2198,7 +2212,7 @@ pub async fn import_editor_project(
     require_window_label(window.label(), &["editor"])?;
     tauri::async_runtime::spawn_blocking(move || {
         editor_source::authorize(&app, &session)?;
-        project_file::import(&app, &window, &source)
+        project_file::import(&app, &window, &source, &session)
     })
     .await
     .map_err(estr)?

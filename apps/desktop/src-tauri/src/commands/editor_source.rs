@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 //! Native authority for the registered original associated with an editor launch.
 use super::*;
+use std::io::{Read, Seek, SeekFrom};
 
 const MAX_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -11,6 +12,7 @@ struct EditorSource {
     path: PathBuf,
     size: u64,
     digest: String,
+    dimensions: (u32, u32),
 }
 
 static SESSION: std::sync::Mutex<Option<EditorSource>> = std::sync::Mutex::new(None);
@@ -22,26 +24,53 @@ fn matching_session(slot: &Option<EditorSource>, token: &str) -> Result<EditorSo
         .ok_or_else(|| "Editor source session unavailable".to_string())
 }
 
-fn registered_digest(
+fn registered_identity(
     app: &AppHandle,
     id: &str,
     expected_path: &Path,
     expected_size: u64,
-) -> Result<String, String> {
+) -> Result<(String, (u32, u32)), String> {
     if expected_size == 0 || expected_size > MAX_SOURCE_BYTES {
         return Err("Editor source exceeds supported size".into());
     }
-    let (path, file) = media_path(app, id)?;
+    let (path, mut file) = media_path(app, id)?;
     if path != expected_path {
         return Err("Editor source path changed".into());
     }
-    let (_, digest) =
+    let stamp = crate::media_source::SourceStamp::capture(&file, expected_size).map_err(estr)?;
+    let mut header = [0_u8; 24];
+    file.read_exact(&mut header).map_err(estr)?;
+    let dimensions = png_dimensions(&header)?;
+    file.seek(SeekFrom::Start(0)).map_err(estr)?;
+    let (file, digest) =
         crate::media_journal::digest_opened_file(file, expected_size, expected_size)?;
+    stamp.verify(&file).map_err(estr)?;
     let state = app.state::<AppState>();
     lock(&state.db)
         .check_media_digest(id, &digest)
         .map_err(estr)?;
-    Ok(digest)
+    Ok((digest, dimensions))
+}
+
+fn png_dimensions(header: &[u8]) -> Result<(u32, u32), String> {
+    image_export::validate_editor_png_header(header)?;
+    Ok((
+        u32::from_be_bytes(header[16..20].try_into().map_err(estr)?),
+        u32::from_be_bytes(header[20..24].try_into().map_err(estr)?),
+    ))
+}
+
+pub(super) fn validate_project_dimensions(payload: &str, dimensions: (u32, u32)) -> Result<(), String> {
+    if payload.len() > crate::db::editor_projects::MAX_BYTES {
+        return Err("Project exceeds storage limit".into());
+    }
+    let value: serde_json::Value = serde_json::from_str(payload).map_err(estr)?;
+    if value["width"].as_u64() != Some(u64::from(dimensions.0))
+        || value["height"].as_u64() != Some(u64::from(dimensions.1))
+    {
+        return Err("Project dimensions differ from registered source".into());
+    }
+    Ok(())
 }
 
 pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String> {
@@ -49,7 +78,7 @@ pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String
         return Err("Unsupported editor source".into());
     }
     let path = PathBuf::from(&shot.file_path);
-    let digest = registered_digest(app, &shot.id, &path, shot.size_bytes)?;
+    let (digest, dimensions) = registered_identity(app, &shot.id, &path, shot.size_bytes)?;
     let token = Uuid::new_v4().simple().to_string();
     *lock(&SESSION) = Some(EditorSource {
         token: token.clone(),
@@ -57,6 +86,7 @@ pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String
         path,
         size: shot.size_bytes,
         digest,
+        dimensions,
     });
     Ok(token)
 }
@@ -68,20 +98,50 @@ pub(super) fn revoke(token: &str) {
     }
 }
 
-pub(super) fn authorize(app: &AppHandle, token: &str) -> Result<(), String> {
-    // Do not hold the session lock while reading the source or querying SQLite.
+pub(super) fn with_authorized<T>(
+    app: &AppHandle,
+    token: &str,
+    operation: impl FnOnce((u32, u32)) -> Result<T, String>,
+) -> Result<T, String> {
     let source = matching_session(&lock(&SESSION), token)?;
-    let digest = registered_digest(app, &source.id, &source.path, source.size)?;
-    if source.digest != digest {
+    let (digest, dimensions) = registered_identity(app, &source.id, &source.path, source.size)?;
+    if source.digest != digest || source.dimensions != dimensions {
         return Err("Editor source content changed".into());
     }
-    matching_session(&lock(&SESSION), token)?;
-    Ok(())
+    // Serialize the short publication/read boundary against session replacement.
+    // Never call a native picker while holding this lock.
+    let slot = lock(&SESSION);
+    matching_session(&slot, token)?;
+    let result = operation(dimensions);
+    drop(slot);
+    result
+}
+
+pub(super) fn authorize(app: &AppHandle, token: &str) -> Result<(u32, u32), String> {
+    with_authorized(app, token, Ok)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_source_dimensions_reject_mismatched_projects() {
+        let mut header = [0_u8; 24];
+        header[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        header[12..16].copy_from_slice(b"IHDR");
+        header[16..20].copy_from_slice(&100_u32.to_be_bytes());
+        header[20..24].copy_from_slice(&50_u32.to_be_bytes());
+        let dimensions = png_dimensions(&header).unwrap();
+        assert_eq!(dimensions, (100, 50));
+        assert!(validate_project_dimensions(r#"{"width":100,"height":50}"#, dimensions).is_ok());
+        assert!(validate_project_dimensions(r#"{"width":50,"height":100}"#, dimensions).is_err());
+        assert!(validate_project_dimensions(r#"{"width":100}"#, dimensions).is_err());
+        assert!(validate_project_dimensions("invalid", dimensions).is_err());
+        header[16..20].copy_from_slice(&32769_u32.to_be_bytes());
+        assert!(png_dimensions(&header).is_err());
+        assert!(png_dimensions(&header[..20]).is_err());
+    }
 
     #[test]
     fn editor_tokens_cannot_select_another_source_session() {
@@ -91,6 +151,7 @@ mod tests {
             path: PathBuf::from("capture.png"),
             size: 42,
             digest: "a".repeat(64),
+            dimensions: (100, 50),
         };
         let slot = Some(source);
         assert!(matching_session(&None, "current-token").is_err());
