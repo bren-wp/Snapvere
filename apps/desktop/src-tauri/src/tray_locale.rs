@@ -430,46 +430,6 @@ pub(crate) fn batch_deletion_labels(language: &str) -> (&'static str, &'static s
     }
 }
 
-/// Separate native consent for hosted storage, never the direct-share warning.
-pub(crate) fn cloud_sharing_labels(language: &str) -> [&'static str; 4] {
-    let direct = sharing_labels(language);
-    let (title, warning) = match language {
-        "hr" => ("Spremiti u Snapvere Cloud?", "Izvorna datoteka prenijet će se u privatnu pohranu računa na snpv.re. Lokalna datoteka ostaje nepromijenjena."),
-        "de" => ("In Snapvere Cloud speichern?", "Die Originaldatei wird in den privaten Kontospeicher auf snpv.re hochgeladen. Die lokale Datei bleibt unverändert."),
-        "es" => ("¿Guardar en Snapvere Cloud?", "El archivo original se subirá al almacenamiento privado de la cuenta en snpv.re. El archivo local no cambiará."),
-        "fr" => ("Enregistrer dans Snapvere Cloud ?", "Le fichier original sera envoyé vers le stockage privé du compte sur snpv.re. Le fichier local reste inchangé."),
-        "it" => ("Salvare in Snapvere Cloud?", "Il file originale verrà caricato nello spazio privato dell'account su snpv.re. Il file locale resta invariato."),
-        "pt" => ("Guardar no Snapvere Cloud?", "O ficheiro original será enviado para o armazenamento privado da conta em snpv.re. O ficheiro local permanece inalterado."),
-        "nl" => ("Opslaan in Snapvere Cloud?", "Het oorspronkelijke bestand wordt geüpload naar de privéopslag van het account op snpv.re. Het lokale bestand blijft ongewijzigd."),
-        "pl" => ("Zapisać w Snapvere Cloud?", "Oryginalny plik zostanie przesłany do prywatnej przestrzeni konta na snpv.re. Plik lokalny pozostanie bez zmian."),
-        "cs" => ("Uložit do Snapvere Cloud?", "Původní soubor bude nahrán do soukromého úložiště účtu na snpv.re. Místní soubor zůstane beze změny."),
-        "sk" => ("Uložiť do Snapvere Cloud?", "Pôvodný súbor sa nahrá do súkromného úložiska účtu na snpv.re. Lokálny súbor zostane nezmenený."),
-        "sl" => ("Shrani v Snapvere Cloud?", "Izvirna datoteka bo naložena v zasebno shrambo računa na snpv.re. Lokalna datoteka ostane nespremenjena."),
-        _ => ("Save to Snapvere Cloud?", "The original file will be uploaded to private account storage on snpv.re. Your local file remains unchanged."),
-    };
-    [title, warning, direct[2], direct[3]]
-}
-
-/// Consent for the fixed, expiring Cloud copy scope.
-pub(crate) fn cloud_copy_labels(language: &str) -> [&'static str; 4] {
-    let direct = sharing_labels(language);
-    let (title, warning) = match language {
-        "hr" => ("Dopustiti Cloud sinkronizaciju?", "Najdulje jedan sat navedeni originali mogu se prenijeti na snpv.re, a Cloud datoteke kopirati u odabranu mapu. Datoteke se ne brišu niti prepisuju."),
-        "de" => ("Cloud-Kopiersitzung erlauben?", "Bis zu einer Stunde dürfen die aufgeführten Originale auf snpv.re hochgeladen und Cloud-Dateien in den gewählten Ordner kopiert werden. Keine Dateien werden gelöscht oder überschrieben."),
-        "es" => ("¿Autorizar sesión de copia Cloud?", "Durante una hora como máximo, los originales indicados podrán subirse a snpv.re y los archivos Cloud copiarse a la carpeta elegida. No se borrarán ni sobrescribirán archivos."),
-        "fr" => ("Autoriser la session de copie Cloud ?", "Pendant une heure au maximum, les originaux listés peuvent être envoyés sur snpv.re et les fichiers Cloud copiés dans le dossier choisi. Aucun fichier ne sera supprimé ni écrasé."),
-        "it" => ("Autorizzare la sessione Cloud?", "Per un massimo di un'ora, gli originali elencati possono essere caricati su snpv.re e i file Cloud copiati nella cartella scelta. Nessun file verrà eliminato o sovrascritto."),
-        "pt" => ("Autorizar sessão de cópia Cloud?", "Durante até uma hora, os originais listados podem ser enviados para snpv.re e os ficheiros Cloud copiados para a pasta escolhida. Nenhum ficheiro será eliminado ou substituído."),
-        "nl" => ("Cloud-kopieersessie toestaan?", "Maximaal één uur mogen de vermelde originelen naar snpv.re worden geüpload en Cloud-bestanden naar de gekozen map gekopieerd. Geen bestanden worden verwijderd of overschreven."),
-        "pl" => ("Zezwolić na sesję kopiowania Cloud?", "Przez maksymalnie godzinę wymienione oryginały mogą być przesyłane do snpv.re, a pliki Cloud kopiowane do wybranego folderu. Pliki nie będą usuwane ani nadpisywane."),
-        "cs" => ("Povolit relaci kopírování Cloud?", "Nejvýše jednu hodinu mohou být uvedené originály nahrány na snpv.re a soubory Cloud kopírovány do zvolené složky. Žádné soubory nebudou smazány ani přepsány."),
-        "sk" => ("Povoliť reláciu kopírovania Cloud?", "Najviac jednu hodinu možno uvedené originály nahrať na snpv.re a súbory Cloud kopírovať do vybraného priečinka. Súbory sa nevymažú ani neprepíšu."),
-        "sl" => ("Dovoliti sejo kopiranja Cloud?", "Največ eno uro se navedeni izvirniki lahko naložijo na snpv.re, datoteke Cloud pa kopirajo v izbrano mapo. Datoteke se ne izbrišejo ali prepišejo."),
-        _ => ("Authorize Cloud copy session?", "For up to one hour, the listed originals may be uploaded to snpv.re and Cloud files copied into the chosen folder. No files are deleted or overwritten."),
-    };
-    [title, warning, direct[2], direct[3]]
-}
-
 #[cfg(windows)]
 pub fn update_install_labels(language: &str) -> [&'static str; 4] {
     match language {

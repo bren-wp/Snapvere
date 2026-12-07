@@ -36,14 +36,6 @@
       "Delete selected media?",
       "The selected items will be removed from the gallery and deleted from disk.",
       "The selected items will be removed from the gallery. Files remain on disk for recovery; disk space will not be freed."
-    ],
-    "cloudSharing": [
-      "Save to Snapvere Cloud?",
-      "The original file will be uploaded to private account storage on snpv.re. Your local file remains unchanged."
-    ],
-    "cloudCopy": [
-      "Authorize Cloud copy session?",
-      "For up to one hour, the listed originals may be uploaded to snpv.re and Cloud files copied into the chosen folder. No files are deleted or overwritten."
     ]
   },
   "locales": {
@@ -70,11 +62,7 @@
       "Återställ",
       "Ta bort valda mediefiler?",
       "De valda objekten tas bort från galleriet och raderas från disken.",
-      "De valda objekten tas bort från galleriet. Filerna finns kvar på disken för återställning; inget diskutrymme frigörs.",
-      "Spara i Snapvere Cloud?",
-      "Originalfilen laddas upp till kontots privata lagring på snpv.re. Den lokala filen förblir oförändrad.",
-      "Godkänna Cloud-kopieringssessionen?",
-      "Under högst en timme får de listade originalfilerna laddas upp till snpv.re och Cloud-filer kopieras till den valda mappen. Inga filer raderas eller skrivs över."
+      "De valda objekten tas bort från galleriet. Filerna finns kvar på disken för återställning; inget diskutrymme frigörs."
     ],
     "da": [
       "Slet optagelse?",
@@ -99,11 +87,7 @@
       "Gendan",
       "Slet valgte mediefiler?",
       "De valgte elementer fjernes fra galleriet og slettes fra disken.",
-      "De valgte elementer fjernes fra galleriet. Filerne forbliver på disken til gendannelse; der frigøres ingen diskplads.",
-      "Gem i Snapvere Cloud?",
-      "Den oprindelige fil uploades til kontoens private lager på snpv.re. Den lokale fil forbliver uændret.",
-      "Godkend Cloud-kopieringssessionen?",
-      "I op til en time må de angivne originalfiler uploades til snpv.re, og Cloud-filer kopieres til den valgte mappe. Ingen filer slettes eller overskrives."
+      "De valgte elementer fjernes fra galleriet. Filerne forbliver på disken til gendannelse; der frigøres ingen diskplads."
     ],
     "nb": [
       "Slette opptaket?",
@@ -128,11 +112,7 @@
       "Gjenopprett",
       "Slette valgte mediefiler?",
       "De valgte elementene fjernes fra galleriet og slettes fra disken.",
-      "De valgte elementene fjernes fra galleriet. Filene blir liggende på disken for gjenoppretting; ingen diskplass frigjøres.",
-      "Lagre i Snapvere Cloud?",
-      "Originalfilen lastes opp til kontoens private lagring på snpv.re. Den lokale filen forblir uendret.",
-      "Godkjenne Cloud-kopieringsøkten?",
-      "I opptil én time kan de oppførte originalfilene lastes opp til snpv.re og Cloud-filer kopieres til valgt mappe. Ingen filer slettes eller overskrives."
+      "De valgte elementene fjernes fra galleriet. Filene blir liggende på disken for gjenoppretting; ingen diskplass frigjøres."
     ],
     "fi": [
       "Poistetaanko tallenne?",
@@ -157,11 +137,7 @@
       "Palauta",
       "Poistetaanko valitut mediatiedostot?",
       "Valitut kohteet poistetaan galleriasta ja levyltä.",
-      "Valitut kohteet poistetaan galleriasta. Tiedostot jäävät levylle palauttamista varten; levytilaa ei vapaudu.",
-      "Tallennetaanko Snapvere Cloudiin?",
-      "Alkuperäinen tiedosto lähetetään tilin yksityiseen tallennustilaan snpv.re-palvelussa. Paikallinen tiedosto pysyy muuttumattomana.",
-      "Valtuutetaanko Cloud-kopiointi-istunto?",
-      "Lueteltuja alkuperäistiedostoja voidaan lähettää snpv.re-palveluun ja Cloud-tiedostoja kopioida valittuun kansioon enintään tunnin ajan. Tiedostoja ei poisteta eikä korvata."
+      "Valitut kohteet poistetaan galleriasta. Tiedostot jäävät levylle palauttamista varten; levytilaa ei vapaudu."
     ],
     "et": [
       "Kustutada salvestis?",
@@ -186,11 +162,7 @@
       "Taasta",
       "Kustutada valitud meediafailid?",
       "Valitud üksused eemaldatakse galeriist ja kustutatakse kettalt.",
-      "Valitud üksused eemaldatakse galeriist. Failid jäävad taastamiseks kettale; kettaruumi ei vabastata.",
-      "Salvestada Snapvere Cloudi?",
-      "Algfail laaditakse konto privaatsesse salvestusruumi snpv.re serveris. Kohalik fail jääb muutmata.",
-      "Lubada Cloudi kopeerimisseanss?",
-      "Kuni ühe tunni jooksul võib loetletud algfaile snpv.re serverisse üles laadida ja Cloudi faile valitud kausta kopeerida. Faile ei kustutata ega kirjutata üle."
+      "Valitud üksused eemaldatakse galeriist. Failid jäävad taastamiseks kettale; kettaruumi ei vabastata."
     ],
     "lv": [
       "Dzēst ierakstu?",
@@ -215,11 +187,7 @@
       "Atjaunot",
       "Dzēst atlasītos multivides failus?",
       "Atlasītie vienumi tiks noņemti no galerijas un dzēsti no diska.",
-      "Atlasītie vienumi tiks noņemti no galerijas. Faili paliks diskā atkopšanai; diska vieta netiks atbrīvota.",
-      "Saglabāt Snapvere Cloud?",
-      "Sākotnējais fails tiks augšupielādēts konta privātajā krātuvē vietnē snpv.re. Lokālais fails paliks nemainīts.",
-      "Atļaut Cloud kopēšanas sesiju?",
-      "Ne ilgāk kā vienu stundu norādītos sākotnējos failus drīkst augšupielādēt snpv.re un Cloud failus kopēt atlasītajā mapē. Faili netiks dzēsti vai pārrakstīti."
+      "Atlasītie vienumi tiks noņemti no galerijas. Faili paliks diskā atkopšanai; diska vieta netiks atbrīvota."
     ],
     "lt": [
       "Ištrinti įrašą?",
@@ -244,11 +212,7 @@
       "Atkurti",
       "Ištrinti pasirinktus medijos failus?",
       "Pasirinkti elementai bus pašalinti iš galerijos ir ištrinti iš disko.",
-      "Pasirinkti elementai bus pašalinti iš galerijos. Failai liks diske, kad juos būtų galima atkurti; vieta diske nebus atlaisvinta.",
-      "Išsaugoti Snapvere Cloud?",
-      "Originalus failas bus įkeltas į privačią paskyros saugyklą snpv.re. Vietinis failas liks nepakeistas.",
-      "Leisti Cloud kopijavimo seansą?",
-      "Ne ilgiau kaip vieną valandą išvardyti originalūs failai gali būti įkeliami į snpv.re, o Cloud failai kopijuojami į pasirinktą aplanką. Failai nebus trinami ar perrašomi."
+      "Pasirinkti elementai bus pašalinti iš galerijos. Failai liks diske, kad juos būtų galima atkurti; vieta diske nebus atlaisvinta."
     ],
     "hu": [
       "Törli a felvételt?",
@@ -273,11 +237,7 @@
       "Visszaállítás",
       "Törli a kijelölt médiafájlokat?",
       "A kijelölt elemek eltűnnek a galériából, és törlődnek a lemezről.",
-      "A kijelölt elemek eltűnnek a galériából. A fájlok a helyreállításhoz a lemezen maradnak; nem szabadul fel lemezterület.",
-      "Mentés a Snapvere Cloudba?",
-      "Az eredeti fájl a fiók privát tárhelyére kerül a snpv.re szolgáltatásban. A helyi fájl változatlan marad.",
-      "Engedélyezi a Cloud másolási munkamenetet?",
-      "Legfeljebb egy órán át a felsorolt eredeti fájlok feltölthetők a snpv.re szolgáltatásba, a Cloud fájlok pedig a kiválasztott mappába másolhatók. Egyetlen fájl sem törlődik vagy íródik felül."
+      "A kijelölt elemek eltűnnek a galériából. A fájlok a helyreállításhoz a lemezen maradnak; nem szabadul fel lemezterület."
     ],
     "ro": [
       "Ștergi înregistrarea?",
@@ -302,11 +262,7 @@
       "Restaurează",
       "Ștergi fișierele media selectate?",
       "Elementele selectate vor fi eliminate din galerie și șterse de pe disc.",
-      "Elementele selectate vor fi eliminate din galerie. Fișierele rămân pe disc pentru recuperare; spațiul pe disc nu va fi eliberat.",
-      "Salvezi în Snapvere Cloud?",
-      "Fișierul original va fi încărcat în spațiul privat al contului pe snpv.re. Fișierul local rămâne neschimbat.",
-      "Autorizezi sesiunea de copiere Cloud?",
-      "Timp de cel mult o oră, fișierele originale enumerate pot fi încărcate pe snpv.re, iar fișierele Cloud pot fi copiate în dosarul ales. Niciun fișier nu este șters sau suprascris."
+      "Elementele selectate vor fi eliminate din galerie. Fișierele rămân pe disc pentru recuperare; spațiul pe disc nu va fi eliberat."
     ],
     "bg": [
       "Да се изтрие ли записът?",
@@ -331,11 +287,7 @@
       "Възстановяване",
       "Да се изтрият ли избраните медийни файлове?",
       "Избраните елементи ще бъдат премахнати от галерията и изтрити от диска.",
-      "Избраните елементи ще бъдат премахнати от галерията. Файловете остават на диска за възстановяване; дисково пространство няма да се освободи.",
-      "Да се запази ли в Snapvere Cloud?",
-      "Оригиналният файл ще бъде качен в частното хранилище на акаунта в snpv.re. Локалният файл остава непроменен.",
-      "Да се разреши ли сесията за Cloud копиране?",
-      "В продължение на най-много един час изброените оригинални файлове могат да се качват в snpv.re, а Cloud файловете да се копират в избраната папка. Файлове няма да бъдат изтривани или презаписвани."
+      "Избраните елементи ще бъдат премахнати от галерията. Файловете остават на диска за възстановяване; дисково пространство няма да се освободи."
     ],
     "el": [
       "Διαγραφή εγγραφής;",
@@ -360,11 +312,7 @@
       "Επαναφορά",
       "Διαγραφή επιλεγμένων αρχείων πολυμέσων;",
       "Τα επιλεγμένα στοιχεία θα αφαιρεθούν από τη συλλογή και θα διαγραφούν από τον δίσκο.",
-      "Τα επιλεγμένα στοιχεία θα αφαιρεθούν από τη συλλογή. Τα αρχεία παραμένουν στον δίσκο για ανάκτηση· δεν θα ελευθερωθεί χώρος.",
-      "Αποθήκευση στο Snapvere Cloud;",
-      "Το αρχικό αρχείο θα μεταφορτωθεί στον ιδιωτικό χώρο του λογαριασμού στο snpv.re. Το τοπικό αρχείο παραμένει αμετάβλητο.",
-      "Εξουσιοδότηση συνεδρίας αντιγραφής Cloud;",
-      "Για έως μία ώρα, τα αναφερόμενα πρωτότυπα αρχεία μπορούν να μεταφορτώνονται στο snpv.re και τα αρχεία Cloud να αντιγράφονται στον επιλεγμένο φάκελο. Κανένα αρχείο δεν διαγράφεται ούτε αντικαθίσταται."
+      "Τα επιλεγμένα στοιχεία θα αφαιρεθούν από τη συλλογή. Τα αρχεία παραμένουν στον δίσκο για ανάκτηση· δεν θα ελευθερωθεί χώρος."
     ],
     "uk": [
       "Видалити запис?",
@@ -389,11 +337,7 @@
       "Відновити",
       "Видалити вибрані медіафайли?",
       "Вибрані елементи буде вилучено з галереї та видалено з диска.",
-      "Вибрані елементи буде вилучено з галереї. Файли залишаться на диску для відновлення; дисковий простір не буде звільнено.",
-      "Зберегти у Snapvere Cloud?",
-      "Оригінальний файл буде завантажено до приватного сховища облікового запису на snpv.re. Локальний файл залишиться незмінним.",
-      "Дозволити сеанс копіювання Cloud?",
-      "Протягом не більше однієї години перелічені оригінальні файли можна завантажувати на snpv.re, а файли Cloud — копіювати до вибраної папки. Файли не видаляються й не перезаписуються."
+      "Вибрані елементи буде вилучено з галереї. Файли залишаться на диску для відновлення; дисковий простір не буде звільнено."
     ]
   }
 }

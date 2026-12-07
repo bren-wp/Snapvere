@@ -1,0 +1,72 @@
+{
+  "status": "draft-not-enabled",
+  "groups": {
+    "capture": [
+      "All displays",
+      "Recording saved — stopped because disk space is low.",
+      "Average encoder-accepted FPS / scheduled FPS / target FPS; not unique source or decoded output FPS."
+    ]
+  },
+  "locales": {
+    "sv": [
+      "Alla bildskärmar",
+      "Inspelningen sparades — stoppades på grund av lite ledigt diskutrymme.",
+      "Genomsnittlig FPS accepterad av kodaren / schemalagd FPS / mål-FPS; inte FPS för unika källbilder eller avkodad utdata."
+    ],
+    "da": [
+      "Alle skærme",
+      "Optagelsen er gemt — stoppet på grund af lav diskplads.",
+      "Gennemsnitlig FPS accepteret af koderen / planlagt FPS / mål-FPS; ikke FPS for unikke kildebilleder eller afkodet output."
+    ],
+    "nb": [
+      "Alle skjermer",
+      "Opptaket er lagret — stoppet på grunn av lite ledig diskplass.",
+      "Gjennomsnittlig FPS godtatt av koderen / planlagt FPS / mål-FPS; ikke FPS for unike kildebilder eller dekodet utdata."
+    ],
+    "fi": [
+      "Kaikki näytöt",
+      "Tallenne tallennettu — tallennus pysäytettiin levytilan vähyyden vuoksi.",
+      "Kooderin hyväksymä keskimääräinen FPS / ajoitettu FPS / tavoite-FPS; ei yksilöllisten lähdekuvien tai dekoodatun tulosteen FPS."
+    ],
+    "et": [
+      "Kõik kuvarid",
+      "Salvestis salvestatud — salvestamine peatati vähese kettaruumi tõttu.",
+      "Kodeerija aktsepteeritud keskmine FPS / ajastatud FPS / siht-FPS; mitte unikaalsete lähtekaadrite või dekodeeritud väljundi FPS."
+    ],
+    "lv": [
+      "Visi displeji",
+      "Ieraksts saglabāts — apturēts nepietiekamas diska vietas dēļ.",
+      "Kodētāja pieņemtais vidējais FPS / plānotais FPS / mērķa FPS; nevis unikālo avota kadru vai dekodētās izvades FPS."
+    ],
+    "lt": [
+      "Visi ekranai",
+      "Įrašas išsaugotas — sustabdytas dėl mažai laisvos vietos diske.",
+      "Vidutinis koduotuvo priimtas FPS / suplanuotas FPS / tikslinis FPS; ne unikalių šaltinio kadrų ar dekoduotos išvesties FPS."
+    ],
+    "hu": [
+      "Minden kijelző",
+      "A felvétel mentve — kevés szabad lemezterület miatt leállítva.",
+      "A kódoló által elfogadott átlagos FPS / ütemezett FPS / cél-FPS; nem az egyedi forrásképkockák vagy a dekódolt kimenet FPS-e."
+    ],
+    "ro": [
+      "Toate ecranele",
+      "Înregistrare salvată — oprită din cauza spațiului insuficient pe disc.",
+      "FPS mediu acceptat de codificator / FPS planificat / FPS țintă; nu FPS al cadrelor sursă unice sau al ieșirii decodificate."
+    ],
+    "bg": [
+      "Всички дисплеи",
+      "Записът е запазен — спрян поради недостатъчно дисково пространство.",
+      "Среден FPS, приет от кодиращия модул / планиран FPS / целеви FPS; не FPS на уникалните кадри от източника или на декодирания изход."
+    ],
+    "el": [
+      "Όλες οι οθόνες",
+      "Η εγγραφή αποθηκεύτηκε — διακόπηκε λόγω περιορισμένου χώρου στον δίσκο.",
+      "Μέσο FPS που αποδέχθηκε ο κωδικοποιητής / προγραμματισμένο FPS / FPS στόχος· όχι FPS μοναδικών καρέ πηγής ή αποκωδικοποιημένης εξόδου."
+    ],
+    "uk": [
+      "Усі дисплеї",
+      "Запис збережено — зупинено через нестачу місця на диску.",
+      "Середній FPS, прийнятий кодером / запланований FPS / цільовий FPS; не FPS унікальних кадрів джерела або декодованого виходу."
+    ]
+  }
+}

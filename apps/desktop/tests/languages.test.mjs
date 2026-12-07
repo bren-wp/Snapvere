@@ -287,8 +287,6 @@ test("native confirmation candidate groups preserve exact English source and rem
   const tuple=fn=>JSON.parse("["+body(fn).match(/_ => \(([^\n]*)\),/)[1]+"]");
   assert.deepEqual(draft.groups.quarantine,[single("quarantine_warning"),single("quarantine_restore_title"),single("quarantine_restore_action")]);
   assert.deepEqual(draft.groups.batch,tuple("batch_deletion_labels"));
-  assert.deepEqual(draft.groups.cloudSharing,tuple("cloud_sharing_labels"));
-  assert.deepEqual(draft.groups.cloudCopy,tuple("cloud_copy_labels"));
   for(const [group,fn] of Object.entries({deletion:"deletion_labels",sharing:"sharing_labels",vault:"vault_unlock_labels",update:"update_install_labels"})){
     const start=source.indexOf("fn "+fn+"(");
     const end=source.indexOf("\n}",start);
@@ -312,7 +310,7 @@ test("editor and navigation candidate catalogs match their source groups",()=>{
   const source=path=>readFileSync(new URL("../src/lib/"+path,import.meta.url),"utf8");
   const parse=(path,pattern)=>JSON.parse(source(path).match(pattern)[1]);
   assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(Object.fromEntries(Object.entries(draft.groups).filter(([key])=>["layers","project","navigation"].includes(key))),{
+  assert.deepEqual(draft.groups,{
     layers:parse("editorLayerCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
     project:parse("editorProjectCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
     navigation:parse("homeNavigationCopy.ts",/\n  en:\s*(\[[^\n]*\]),/)
@@ -326,7 +324,7 @@ test("editor and navigation candidate catalogs match their source groups",()=>{
 });
 
 test("update candidate catalogs cover source labels and messages",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-backup-update-candidates.json",import.meta.url),"utf8"));
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-update-candidates.json",import.meta.url),"utf8"));
   const updateSource=readFileSync(new URL("../src/components/UpdateNotice.tsx",import.meta.url),"utf8");
   const normalize=source=>source.replace(/\r\n/g,"\n");
   const capture=(source,pattern)=>{
@@ -348,7 +346,7 @@ test("update candidate catalogs cover source labels and messages",()=>{
   // Exercise both checkout conventions regardless of the runner's operating system.
   for(const [name,eol] of [["LF","\n"],["CRLF","\r\n"]]){
     const withEol=source=>normalize(source).replace(/\n/g,eol);
-    assert.deepEqual(groups(withEol(updateSource)),Object.fromEntries(Object.entries(draft.groups).filter(([key])=>["notice","unavailable","download","install"].includes(key))),name);
+    assert.deepEqual(groups(withEol(updateSource)),draft.groups,name);
   }
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
   for(const [code,values] of Object.entries(draft.locales)){
@@ -374,12 +372,12 @@ test("active language picker, native language allowlist and tray labels remain i
 });
 
 test("capture candidate catalogs cover exact live source copy without enabling unfinished locales",async()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-password-capture-candidates.json",import.meta.url),"utf8"));
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-capture-candidates.json",import.meta.url),"utf8"));
   const {allDisplaysCopy}=await import("../src/lib/allDisplaysCopy.ts");
   const {recordingDiskCopy}=await import("../src/lib/recordingDiskCopy.ts");
   const {frameRateCopy}=await import("../src/lib/frameRateCopy.ts");
   assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual({capture:draft.groups.capture},{
+  assert.deepEqual(draft.groups,{
     capture:[allDisplaysCopy.en,recordingDiskCopy.en,frameRateCopy.en]
   });
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
@@ -392,7 +390,7 @@ test("capture candidate catalogs cover exact live source copy without enabling u
       assert.ok(value.trim(),code+": "+keys[index]);
       assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
     }
-    assert.equal(values[8].split(" / ").length,3);
+    assert.equal(values[2].split(" / ").length,3);
   }
   for(const {code} of LANGUAGES){
     assert.equal(frameRateCopy[code].split(" / ").length,3,code+": FPS indicator groups");
@@ -480,5 +478,19 @@ test("reference recovery, indexing and recording candidate labels match live sou
     const values = Object.values(referenceToolsCopy(code));
     assert.equal(values.length, draft.keys.length);
     assert.ok(values.every(value => typeof value === "string" && value.trim()));
+  }
+});
+
+test("native tray candidate catalog preserves exact English source",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-tray-candidates.json",import.meta.url),"utf8"));
+  const tray=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
+  const expected=JSON.parse(tray.match(/"en" => (\[[\s\S]*?\]),/)[1].replace(/,\s*\]$/,"]"));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{tray:expected});
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,expected.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });

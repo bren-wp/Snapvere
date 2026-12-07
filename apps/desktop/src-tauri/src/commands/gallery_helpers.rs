@@ -94,8 +94,7 @@ pub(super) fn read_confirmed_chunk(token: &str, offset: u64) -> Result<Vec<u8>, 
     if session.token != token {
         return Err("Share session unavailable".into());
     }
-    if std::time::Instant::now() >= session.expires
-    {
+    if std::time::Instant::now() >= session.expires {
         *slot = None;
         return Err("Share session expired".into());
     }
