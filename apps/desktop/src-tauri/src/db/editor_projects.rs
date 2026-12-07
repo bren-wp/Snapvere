@@ -29,6 +29,90 @@ fn validate_source(source: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn valid_dimensions(width: u64, height: u64) -> bool {
+    width > 0
+        && height > 0
+        && width <= 32768
+        && height <= 32768
+        && width * height <= 50_000_000
+}
+
+fn transform_number(
+    value: &serde_json::Value,
+    key: &str,
+    fallback: u64,
+) -> anyhow::Result<u64> {
+    let text = value[key]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("Invalid transform field"))?;
+    anyhow::ensure!(
+        text.len() <= 10 && text.bytes().all(|b| b.is_ascii_digit()),
+        "Invalid transform number"
+    );
+    if text.is_empty() {
+        Ok(fallback)
+    } else {
+        Ok(text.parse()?)
+    }
+}
+
+fn validate_transform(
+    value: &serde_json::Value,
+    source_width: u64,
+    source_height: u64,
+) -> anyhow::Result<()> {
+    let fields = value
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("Invalid project transform"))?;
+    let has_effect = fields.contains_key("effect");
+    anyhow::ensure!(
+        fields.len() == if has_effect { 10 } else { 9 },
+        "Invalid transform fields"
+    );
+    if has_effect {
+        anyhow::ensure!(
+            matches!(
+                value["effect"].as_str(),
+                Some("grayscale" | "sepia" | "contrast")
+            ),
+            "Invalid image effect"
+        );
+    }
+    let x = transform_number(value, "x", 0)?;
+    let y = transform_number(value, "y", 0)?;
+    anyhow::ensure!(
+        x < source_width && y < source_height,
+        "Invalid crop origin"
+    );
+    let width = transform_number(value, "width", source_width - x)?;
+    let height = transform_number(value, "height", source_height - y)?;
+    anyhow::ensure!(
+        valid_dimensions(width, height)
+            && width <= source_width - x
+            && height <= source_height - y,
+        "Invalid crop dimensions"
+    );
+    let rotation = value["rotation"].as_u64();
+    anyhow::ensure!(
+        matches!(rotation, Some(0 | 90 | 180 | 270))
+            && value["flipX"].is_boolean()
+            && value["flipY"].is_boolean(),
+        "Invalid image orientation"
+    );
+    let (w, h) = if matches!(rotation, Some(90 | 270)) {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let output_width = transform_number(value, "outputWidth", w)?;
+    let output_height = transform_number(value, "outputHeight", h)?;
+    anyhow::ensure!(
+        valid_dimensions(output_width, output_height),
+        "Invalid output dimensions"
+    );
+    Ok(())
+}
+
 // The payload is inert JSON, never a path or native rendering instruction.
 // The editor additionally validates every layer and transform before use.
 pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()> {
@@ -50,11 +134,7 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
     let width = value["width"].as_u64().unwrap_or(0);
     let height = value["height"].as_u64().unwrap_or(0);
     anyhow::ensure!(
-        width > 0
-            && height > 0
-            && width <= 32768
-            && height <= 32768
-            && width * height <= 50_000_000,
+        valid_dimensions(width, height),
         "Invalid project dimensions"
     );
     let past = value["past"]
@@ -80,6 +160,7 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
                 && snapshot["transform"].is_object(),
             "Invalid project state"
         );
+        validate_transform(&snapshot["transform"], width, height)?;
     }
     Ok(())
 }
@@ -158,6 +239,53 @@ mod tests {
                 "rotation":rotation,"flipX":false,"flipY":false,"outputWidth":"","outputHeight":""}}
         })
         .to_string()
+    }
+
+    #[test]
+    fn invalid_transform_cannot_replace_a_saved_project() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let source = "a".repeat(64);
+        let original = payload(&source, 90);
+        db.store_editor_project(&source, false, &original)?;
+        let base: serde_json::Value = serde_json::from_str(&original)?;
+        for (field, invalid) in [
+            ("x", serde_json::json!("100")),
+            ("width", serde_json::json!("101")),
+            ("height", serde_json::json!("0")),
+            ("y", serde_json::json!("-1")),
+            ("rotation", serde_json::json!(45)),
+            ("flipX", serde_json::json!("false")),
+            ("outputWidth", serde_json::json!("32769")),
+            ("outputHeight", serde_json::json!("9999999999")),
+            ("effect", serde_json::json!(null)),
+            ("extra", serde_json::json!(true)),
+        ] {
+            let mut candidate = base.clone();
+            candidate["present"]["transform"][field] = invalid;
+            assert!(db
+                .store_editor_project(&source, false, &candidate.to_string())
+                .is_err());
+        }
+        let mut candidate = base.clone();
+        candidate["present"]["transform"]["outputWidth"] = serde_json::json!("10000");
+        candidate["present"]["transform"]["outputHeight"] = serde_json::json!("10000");
+        assert!(validate_payload(&source, &candidate.to_string()).is_err());
+        let mut candidate = base.clone();
+        candidate["past"] = serde_json::json!([base["present"].clone()]);
+        candidate["past"][0]["transform"]["rotation"] = serde_json::json!(13);
+        assert!(validate_payload(&source, &candidate.to_string()).is_err());
+        assert_eq!(
+            db.load_editor_project(&source, false, false)?,
+            Some(original)
+        );
+        assert_eq!(db.load_editor_project(&source, false, true)?, None);
+
+        let mut valid = base;
+        valid["present"]["transform"]["effect"] = serde_json::json!("sepia");
+        valid["present"]["transform"]["x"] = serde_json::json!("001");
+        valid["present"]["transform"]["outputWidth"] = serde_json::json!("200");
+        db.store_editor_project(&source, false, &valid.to_string())?;
+        Ok(())
     }
 
     #[test]

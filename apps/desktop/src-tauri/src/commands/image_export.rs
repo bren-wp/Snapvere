@@ -45,7 +45,7 @@ pub(super) fn validate_editor_png_header(bytes: &[u8]) -> Result<(), String> {
     let width = u32::from_be_bytes(bytes[16..20].try_into().map_err(estr)?);
     let height = u32::from_be_bytes(bytes[20..24].try_into().map_err(estr)?);
     let pixels = u64::from(width) * u64::from(height);
-    if pixels == 0 || pixels > MAX_EDITOR_PIXELS {
+    if pixels == 0 || width > 32768 || height > 32768 || pixels > MAX_EDITOR_PIXELS {
         return Err("Editor image exceeds supported pixel dimensions".into());
     }
     Ok(())
@@ -149,6 +149,22 @@ mod export_security_tests {
             }));
         }
         Ok(())
+    }
+
+    #[test]
+    fn editor_png_rejects_extreme_single_axis_dimensions() {
+        let header = |width: u32, height: u32| {
+            let mut bytes = vec![0; 24];
+            bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+            bytes[12..16].copy_from_slice(b"IHDR");
+            bytes[16..20].copy_from_slice(&width.to_be_bytes());
+            bytes[20..24].copy_from_slice(&height.to_be_bytes());
+            bytes
+        };
+        assert!(validate_editor_png_header(&header(32768, 1)).is_ok());
+        assert!(validate_editor_png_header(&header(32769, 1)).is_err());
+        assert!(validate_editor_png_header(&header(1, 32769)).is_err());
+        assert!(validate_editor_png_header(&header(10000, 10000)).is_err());
     }
 
     #[test]
