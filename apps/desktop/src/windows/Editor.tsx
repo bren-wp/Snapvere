@@ -30,7 +30,7 @@ import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
 import { BLUR_COPY } from "../lib/editorBlurCopy";
 import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
-import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor, createEditorProjectQueue } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
 import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, SOCIAL_IMAGE_PRESETS, socialImageTransform, isImageEffect, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy, socialImageCopy, imageEffectCopy } from "../lib/editorTransformCopy";
@@ -58,14 +58,9 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
 
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
 
-// Serialize native project operations within the editor; stale autosave
-// effects check their cancellation flag before dispatching.
-let projectIO: Promise<unknown> = Promise.resolve();
-function queueProjectIO<T>(task: () => Promise<T>): Promise<T> {
-  const result = projectIO.then(task);
-  projectIO = result.catch(() => undefined);
-  return result;
-}
+// One queue for all editor instances. Reopening must not overtake native
+// persistence from a previous editor instance.
+const queueProjectIO = createEditorProjectQueue();
 
 let counter = 0;
 const uid = () => `a${++counter}`;
@@ -145,6 +140,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   useEffect(() => {
     let active = true;
     setReady(false);
+    setNotice(null);
     baseImg.current = null;
     fingerprint.current = null;
     setAutosave(false);
@@ -179,7 +175,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     };
     img.onerror = () => { if (active) setNotice(t("The image could not be loaded. Check the saved file.")); };
     img.src = convertFileSrc(path);
-    return () => { active = false; img.onload = null; img.onerror = null; };
+    return () => {
+      active = false;
+      img.onload = null;
+      img.onerror = null;
+      // Invalidate queued writes and completion callbacks even on unmount.
+      if (baseImg.current === img) baseImg.current = null;
+      if (fingerprint.current?.image === img) fingerprint.current = null;
+    };
   }, [pathB64]);
 
   const redraw = useCallback(() => {
@@ -212,13 +215,12 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
           const source = await sourceFingerprint(image, pathB64);
           if (!active || image !== baseImg.current) return;
           const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-          await queueProjectIO(async () => {
-            if (!active || image !== baseImg.current) return;
+          await queueProjectIO(() => active && image === baseImg.current, async () => {
             await ipc.storeEditorProject(source, true, raw);
             if (active && image === baseImg.current) setRecoveryNotice(recoverySaved);
           });
         } catch {
-          if (active) setRecoveryNotice(recoveryFailed);
+          if (active && image === baseImg.current) setRecoveryNotice(recoveryFailed);
         }
       })();
     }, 350);
@@ -322,25 +324,25 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
   const handleProject = async (action: "save" | "open" | "recover" | "previous" | "export" | "import") => {
-    if (!beginOperation("project")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("project")) return;
+    const isCurrent = () => image === baseImg.current;
     try {
-      const image = baseImg.current;
-      if (!image) throw new Error("Image unavailable");
       const portable = action === "export" || action === "import";
       const source = portable ? await fingerprintPortableSource(image) : await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
       const key = projectHistoryKey(source, action === "recover");
       if (action === "export") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        const saved = await queueProjectIO(() => ipc.exportEditorProject(source, raw));
+        const saved = await queueProjectIO(isCurrent, () => ipc.exportEditorProject(source, raw));
         if (saved && image === baseImg.current) setNotice(projectSaved);
       } else if (action === "save") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        await queueProjectIO(() => ipc.storeEditorProject(source, false, raw));
+        await queueProjectIO(isCurrent, () => ipc.storeEditorProject(source, false, raw));
         if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const native = await queueProjectIO(() => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
-        if (image !== baseImg.current || (action === "import" && native === null)) return;
+        const native = await queueProjectIO(isCurrent, () => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
+        if (!isCurrent() || native === undefined || (action === "import" && native === null)) return;
         const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
@@ -354,7 +356,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
+      if (isCurrent()) setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -376,41 +378,46 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     finally { endOperation(); }
   };
   const onSave = async () => {
-    if (!beginOperation("save")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("save")) return;
     try {
       const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
+      if (image !== baseImg.current) return;
       await ipc.saveEditedImage(png, format, quality);
-      setNotice(t("Saved to gallery"));
+      if (image === baseImg.current) setNotice(t("Saved to gallery"));
     } catch (e) {
-      setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();
     }
   };
   const onSaveAs = async () => {
-    if (!beginOperation("export")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("export")) return;
     try {
       const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
+      if (image !== baseImg.current) return;
       // The native backend owns the file picker; the webview never supplies a path.
       const saved = await ipc.saveImageAs(png, format, quality);
-      if (saved) setNotice(t("Image exported successfully."));
+      if (saved && image === baseImg.current) setNotice(t("Image exported successfully."));
     } catch (e) {
-      setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();
     }
   };
   const onCopy = async () => {
-    if (!beginOperation("copy")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("copy")) return;
     try {
       await ipc.copyBase64ToClipboard(exportBase64());
-      setNotice(t("Image copied to clipboard."));
+      if (image === baseImg.current) setNotice(t("Image copied to clipboard."));
     } catch (e) {
-      setNotice(`${t("Could not copy image:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not copy image:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();

@@ -229,3 +229,40 @@ test("optional image effects persist with legacy geometry and reject unknown eff
   const bad=JSON.parse(raw); bad.present.transform.effect="invert";
   assert.throws(()=>readProjectHistory(JSON.stringify(bad),source,10,10));
 });
+
+test("editor project queue skips invalidated sources and survives failed native operations", async () => {
+  const {createEditorProjectQueue} = await import("../src/lib/editorProject.ts");
+  const enqueue = createEditorProjectQueue();
+  let release;
+  let source = "first";
+  const calls = [];
+  const first = enqueue(() => source === "first", async () => {
+    calls.push("first");
+    await new Promise(resolve => { release = resolve; });
+    return "committed";
+  });
+  const stale = enqueue(() => source === "first", async () => {
+    calls.push("stale");
+    throw Error("Must not dispatch");
+  });
+  await Promise.resolve();
+  assert.deepEqual(calls, ["first"]);
+  source = "second";
+  const failed = enqueue(() => source === "second", async () => {
+    calls.push("failed");
+    throw Error("Native failure");
+  });
+  const failure = assert.rejects(failed, /Native failure/);
+  const next = enqueue(() => source === "second", async () => {
+    calls.push("next");
+    return "new project";
+  });
+  release();
+  assert.equal(await first, "committed");
+  assert.equal(await stale, undefined);
+  await failure;
+  assert.equal(await next, "new project");
+  assert.deepEqual(calls, ["first", "failed", "next"]);
+  source = null;
+  assert.equal(await enqueue(() => source !== null, async () => { throw Error("Closed editor"); }), undefined);
+});

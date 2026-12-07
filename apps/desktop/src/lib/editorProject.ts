@@ -124,3 +124,15 @@ export async function fingerprintProjectSource(image: HTMLImageElement, pathRefe
 export function fingerprintPortableSource(image: HTMLImageElement): Promise<string> {
   return fingerprintProjectSource(image, "snapvere-portable-project-v1");
 }
+
+/** Serialize native project operations, but never dispatch a queued operation
+ * after its source has been replaced or its editor has been closed. A failure
+ * must not poison the queue. Already dispatched IPC is allowed to finish. */
+export function createEditorProjectQueue() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return function enqueue<T>(isCurrent: () => boolean, task: () => Promise<T>): Promise<T | undefined> {
+    const result = tail.then(() => isCurrent() ? task() : undefined);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+}
