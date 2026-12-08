@@ -13,7 +13,7 @@
 use std::sync::Mutex;
 
 use tauri::AppHandle;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::commands::{self, CaptureMode};
 use crate::logging::log;
@@ -68,11 +68,13 @@ pub fn register_defaults(app: &AppHandle) -> (Option<String>, Option<String>) {
             .map(|s| s.to_string())
     });
     let record = stored_hotkey(app, "recordHotkey")
-        .filter(|hk| Some(hk) != capture.as_ref())
+        .filter(|hk| validate_pair(capture.as_deref(), Some(hk.as_str())).is_ok())
         .or_else(|| {
             DEFAULT_RECORD_HOTKEYS
                 .iter()
-                .find(|hk| Some(hk.to_string()) != capture && is_free(app, hk))
+                .find(|hk| {
+                    validate_pair(capture.as_deref(), Some(**hk)).is_ok() && is_free(app, hk)
+                })
                 .map(|s| s.to_string())
         });
 
@@ -150,9 +152,18 @@ fn register_pair(
     Ok(())
 }
 
+/// Use the same parser and native identity as the registration plugin. Reject
+/// malformed or equivalent bindings before unregistering the working shortcuts.
 fn validate_pair(capture: Option<&str>, record: Option<&str>) -> Result<(), String> {
+    let parse = |value: &str| {
+        value
+            .parse::<Shortcut>()
+            .map_err(|error| format!("Invalid shortcut '{value}': {error}"))
+    };
+    let capture = capture.map(parse).transpose()?;
+    let record = record.map(parse).transpose()?;
     if let (Some(a), Some(b)) = (capture, record) {
-        if a.eq_ignore_ascii_case(b) {
+        if a.id() == b.id() {
             return Err("Capture and recording cannot share the same hotkey".into());
         }
     }
@@ -439,6 +450,20 @@ mod shortcut_validation_tests {
     #[test]
     fn the_same_shortcut_cannot_be_assigned_twice() {
         assert!(validate_pair(Some("Ctrl+Shift+R"), Some("ctrl+shift+r")).is_err());
+    }
+
+    #[test]
+    fn native_aliases_and_modifier_order_cannot_bypass_duplicate_validation() {
+        assert!(validate_pair(Some("Ctrl+Shift+R"), Some("Shift+Control+R")).is_err());
+        #[cfg(not(target_os = "macos"))]
+        assert!(validate_pair(Some("CmdOrCtrl+Shift+R"), Some("Ctrl+Shift+R")).is_err());
+    }
+
+    #[test]
+    fn invalid_single_shortcut_is_rejected_before_registration() {
+        assert!(validate_pair(Some("Ctrl+NotARealKey"), None).is_err());
+        assert!(validate_pair(None, Some("Ctrl+Shift")).is_err());
+        assert!(validate_pair(None, None).is_ok());
     }
 
     #[test]
