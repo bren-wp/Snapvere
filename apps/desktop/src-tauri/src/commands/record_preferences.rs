@@ -74,11 +74,11 @@ pub(super) fn session_configuration(
 ) -> Result<record::SessionConfiguration, String> {
     let _preferences_guard = super::lock(&super::RECORD_PREFERENCES_LOCK);
     let store = super::recording_preference_snapshot(app)?;
-    Ok(record::SessionConfiguration {
-        options: options.unwrap_or_else(|| options_from_snapshot(&store)),
-        destination: super::recording_destination(app, &store)?,
-        audio_gains: audio_gains_from_snapshot(&store),
-    })
+    record::SessionConfiguration::new(
+        options.unwrap_or_else(|| options_from_snapshot(&store)),
+        super::recording_destination(app, &store)?,
+        audio_gains_from_snapshot(&store),
+    )
 }
 
 fn audio_gains_from_snapshot(store: &serde_json::Map<String, serde_json::Value>) -> [u32; 2] {

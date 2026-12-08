@@ -347,9 +347,28 @@ fn ensure_audio_sources(requested: &[audio::Kind], opened: &[audio::Kind]) -> Re
 /// Pokreni snimanje. Vraća početni status (dimenzije, format) ili grešku ako
 /// se izvor/enkoder nije dao otvoriti — greška stiže PRIJE nego HUD ode gore.
 pub(crate) struct SessionConfiguration {
-    pub(crate) options: RecordOptions,
-    pub(crate) destination: PathBuf,
-    pub(crate) audio_gains: [u32; 2],
+    options: RecordOptions,
+    destination: PathBuf,
+    audio_gains: [u32; 2],
+    #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+    endpoints: Option<linux_audio::Selection>,
+}
+
+impl SessionConfiguration {
+    pub(crate) fn new(
+        options: RecordOptions,
+        destination: PathBuf,
+        audio_gains: [u32; 2],
+    ) -> Result<Self, String> {
+        validate_audio_options(&options)?;
+        Ok(Self {
+            options,
+            destination,
+            audio_gains,
+            #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+            endpoints: linux_audio::snapshot_selection(&options)?,
+        })
+    }
 }
 
 pub(crate) fn start(
@@ -366,6 +385,8 @@ pub(crate) fn start(
         options: opts,
         destination,
         audio_gains,
+        #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+        endpoints,
     } = configuration;
     if is_active(app) {
         return Err("Snimanje je već u tijeku".into());
@@ -447,6 +468,8 @@ pub(crate) fn start(
                     target,
                     opts,
                     audio_gains,
+                    #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+                    endpoints,
                     fps,
                     cursor_zoom,
                     (ox, oy, ow, oh),

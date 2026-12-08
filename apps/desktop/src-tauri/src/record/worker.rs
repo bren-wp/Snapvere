@@ -39,6 +39,9 @@ pub(super) fn run(
     target: RecordTarget,
     opts: RecordOptions,
     audio_gains: [u32; 2],
+    #[cfg(all(target_os = "linux", feature = "linux-native-media"))] endpoints: Option<
+        linux_audio::Selection,
+    >,
     fps: u32,
     cursor_zoom: bool,
     crop: (u32, u32, u32, u32),
@@ -125,7 +128,7 @@ pub(super) fn run(
     #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
     let mixer: Option<()> = None;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
-    let mut mixer = linux_audio::Mixer::selected(&opts, audio_gains)?;
+    let mut mixer = linux_audio::Mixer::selected(&opts, audio_gains, endpoints)?;
 
     let mut encoder = open_encoder(
         path,

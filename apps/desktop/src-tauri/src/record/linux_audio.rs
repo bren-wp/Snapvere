@@ -23,8 +23,8 @@ struct NativeNode {
     name: [u8; 256],
 }
 
-#[derive(Clone, Copy)]
-struct Selection {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Selection {
     mic: u64,
     monitor: u64,
     cookie: u32,
@@ -139,6 +139,35 @@ pub(crate) fn select(
     Ok(())
 }
 
+// Preserve consent and exact registry identity at configuration time.
+pub(super) fn snapshot_selection(opts: &RecordOptions) -> Result<Option<Selection>, String> {
+    selection_for_options(opts, *crate::state::lock(&SELECTED))
+}
+
+fn selection_for_options(
+    opts: &RecordOptions,
+    selection: Option<Selection>,
+) -> Result<Option<Selection>, String> {
+    if !opts.mic && !opts.system_audio {
+        return Ok(None);
+    }
+    let selected = selection.ok_or("Select audio targets in the current PipeWire session")?;
+    let mic = if opts.mic { selected.mic } else { 0 };
+    let monitor = if opts.system_audio {
+        selected.monitor
+    } else {
+        0
+    };
+    if (opts.mic && mic == 0) || (opts.system_audio && monitor == 0) || selected.cookie == 0 {
+        return Err("Select every requested audio device before recording".into());
+    }
+    Ok(Some(Selection {
+        mic,
+        monitor,
+        cookie: selected.cookie,
+    }))
+}
+
 struct Capture(NonNull<c_void>);
 
 impl Drop for Capture {
@@ -160,24 +189,20 @@ pub(super) struct Mixer {
 }
 
 impl Mixer {
-    pub(super) fn selected(opts: &RecordOptions, gains: [u32; 2]) -> Result<Option<Self>, String> {
-        if !opts.mic && !opts.system_audio {
+    pub(super) fn selected(
+        opts: &RecordOptions,
+        gains: [u32; 2],
+        selection: Option<Selection>,
+    ) -> Result<Option<Self>, String> {
+        if snapshot_selection(opts)? != selection {
+            return Err("Audio selection changed during recording setup".into());
+        }
+        let Some(selection) = selection else {
             return Ok(None);
-        }
-        let selection = (*crate::state::lock(&SELECTED))
-            .ok_or("Select audio targets in the current PipeWire session")?;
-        let mic = if opts.mic { selection.mic } else { 0 };
-        let monitor = if opts.system_audio {
-            selection.monitor
-        } else {
-            0
         };
-        if (opts.mic && mic == 0) || (opts.system_audio && monitor == 0) {
-            return Err("Select every requested audio device before recording".into());
-        }
         Ok(Some(Self {
-            mic,
-            monitor,
+            mic: selection.mic,
+            monitor: selection.monitor,
             cookie: selection.cookie,
             gains,
             capture: None,
@@ -276,4 +301,35 @@ impl Mixer {
         }
         Ok(peak)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn session_selection_binds_requested_serials_and_registry_cookie() {
+    let opts = RecordOptions {
+        mic: true,
+        system_audio: false,
+        ..RecordOptions::default()
+    };
+    let original = Selection {
+        mic: 12,
+        monitor: 34,
+        cookie: 56,
+    };
+    let selected = selection_for_options(&opts, Some(original)).unwrap().unwrap();
+    assert_eq!(
+        (selected.mic, selected.monitor, selected.cookie),
+        (12, 0, 56)
+    );
+    let changed = Selection {
+        mic: 99,
+        ..original
+    };
+    assert!(selection_for_options(&opts, Some(changed)).unwrap() != Some(selected));
+    assert!(selection_for_options(&opts, None).is_err());
+    let invalid = Selection {
+        cookie: 0,
+        ..original
+    };
+    assert!(selection_for_options(&opts, Some(invalid)).is_err());
 }
