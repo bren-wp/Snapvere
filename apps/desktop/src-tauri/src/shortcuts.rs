@@ -255,7 +255,7 @@ fn current() -> (Option<String>, Option<String>) {
 }
 
 // Run while REBIND is held: if persistence fails, restore the previous native pair.
-fn persist_home_binding(
+fn persist_binding(
     app: &AppHandle,
     key: &str,
     accelerator: &str,
@@ -317,10 +317,7 @@ pub fn update_hotkey(
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
     let previous = current();
     apply_unlocked(&app, Some(accelerator.clone()), previous.1.clone())?;
-    if window.label() == "home" {
-        persist_home_binding(&app, "hotkey", &accelerator, previous)?;
-    }
-    Ok(())
+    persist_binding(&app, "hotkey", &accelerator, previous)
 }
 
 /// Update recording hotkey without racing a screenshot hotkey update.
@@ -339,10 +336,7 @@ pub fn update_record_hotkey(
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
     let previous = current();
     apply_unlocked(&app, previous.0.clone(), Some(accelerator.clone()))?;
-    if window.label() == "home" {
-        persist_home_binding(&app, "recordHotkey", &accelerator, previous)?;
-    }
-    Ok(())
+    persist_binding(&app, "recordHotkey", &accelerator, previous)
 }
 
 #[cfg(test)]

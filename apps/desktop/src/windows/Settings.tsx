@@ -276,7 +276,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
         setNotice(`${t("Shortcut was not changed:")} ${active ? prettyAccel(active) : "—"}`);
         return;
       }
-      if (!embedded) set(key, prettyAccel(active));
+      // Both native entrypoints have already persisted the accepted binding.
       setNotice(null);
       setStatus(t(key === "hotkey" ? "Screenshot shortcut updated." : "Recording shortcut updated."));
     } catch (error) {

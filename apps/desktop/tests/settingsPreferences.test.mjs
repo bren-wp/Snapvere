@@ -78,8 +78,17 @@ test("settings expose the store only after loading saved values and serialize ho
   assert.match(hotkey,/if \(key === "hotkey"\) await ipc\.updateHotkey\(accelerator\);\s*else await ipc\.updateRecordHotkey\(accelerator\);\s*const \[capture, recording\] = await ipc\.activeHotkeys\(\);/);
   assert.match(hotkey,/setS\(prev => \(\{\s*\.\.\.prev,\s*hotkey: capture \? prettyAccel\(capture\) : "—",\s*recordHotkey: recording \? prettyAccel\(recording\) : "—",\s*\}\)\);/);
   assert.match(hotkey,/const active = key === "hotkey" \? capture : recording;/);
-  assert.match(hotkey,/if \(!active \|\| prettyAccel\(active\)\.toLowerCase\(\) !== prettyAccel\(accelerator\)\.toLowerCase\(\)\) \{\s*setNotice\([^;]+\);\s*return;\s*\}\s*if \(!embedded\) set\(key, prettyAccel\(active\)\);\s*setNotice\(null\);\s*setStatus\(t\(key === "hotkey" \? "Screenshot shortcut updated\." : "Recording shortcut updated\."\)\);/);
+  assert.match(hotkey,/if \(!active \|\| prettyAccel\(active\)\.toLowerCase\(\) !== prettyAccel\(accelerator\)\.toLowerCase\(\)\) \{\s*setNotice\([^;]+\);\s*return;\s*\}\s*\/\/ Both native entrypoints have already persisted the accepted binding\.\s*setNotice\(null\);\s*setStatus\(t\(key === "hotkey" \? "Screenshot shortcut updated\." : "Recording shortcut updated\."\)\);/);
   assert.doesNotMatch(hotkey,/active \?\? accelerator/);
+  assert.doesNotMatch(hotkey,/\bset\(key,|\bstore\.set\(/);
+  const native = readFileSync(new URL("../src-tauri/src/shortcuts.rs",import.meta.url),"utf8");
+  for (const [command, key] of [["update_hotkey", "hotkey"], ["update_record_hotkey", "recordHotkey"]]) {
+    const start = native.indexOf("pub fn " + command + "(");
+    assert.ok(start >= 0);
+    const handler = native.slice(start, native.indexOf("\n}", start));
+    assert.ok(handler.includes('persist_binding(&app, "' + key + '", &accelerator, previous)'));
+    assert.doesNotMatch(handler, /if window\.label\(\)/);
+  }
   assert.match(hotkey,/const current = await ipc\.activeHotkeys\(\)\.catch\(\(\) => null\);/);
   assert.match(hotkey,/hotkey: current\[0\] \? prettyAccel\(current\[0\]\) : "—",\s*recordHotkey: current\[1\] \? prettyAccel\(current\[1\]\) : "—"/);
   assert.match(hotkey,/setCaptureHotkeyActive\(null\);\s*setHotkeyRegistrationChecked\(false\);\s*setS\(state => \(\{ \.\.\.state, hotkey: "—", recordHotkey: "—" \}\)\);/);
