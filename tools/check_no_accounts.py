@@ -20,7 +20,7 @@ for path in (src / "lib/ipc.ts", native / "src/commands.rs", native / "src/lib.r
 # Scan all shipped source, not only previously known account entrypoints.
 retired = re.compile(
     r"(?i)(?:snpv\.re/cloud(?:/|\b)|stripe\.com|"
-    r"cloud[_-]?(?:account|session|vault|copy|download|upload|sync|billing|library|auth|registration|storage|backup|restore|provider|drive)|"
+    r"cloud[_-]?(?:account|session|vault|copy|download|upload|sync|billing|library|auth|registration)|"
     r"snapvere-(?:account-dialog|signin-form|auth-input)|"
     r"SNAPVERE_(?:CLOUD|STRIPE)_[A-Z_]+)"
 )
@@ -28,11 +28,18 @@ retired = re.compile(
 # Do not match generic authentication: signed updates and independent sharing
 # use authentication without user accounts.
 desktop_retired = re.compile(
-    r"(?i)(?:\b(?:account|user)[_-]?(?:login|logout|sign[_-]?in|sign[_-]?up|register|registration|session|profile|password|credential|storage|sync)\b|"
+    r"(?i)(?:\b(?:account|user)[_-]?(?:login|logout|sign[_-]?in|sign[_-]?up|register|registration|password)\b|"
     r"\b(?:login|logout|sign[_-]?in|sign[_-]?up|register)[_-]?(?:account|user)\b|"
     r"\b(?:Login|SignIn|SignUp|Register|Registration|Account)(?:Page|Form|Dialog|Screen|Window)\b|"
-    r"\b(?:CloudStorage|CloudSync|CloudBackup|CloudProvider|CloudDrive)\b)"
+    r"\bcloud[_-]?(?:storage|sync|backup|restore|provider|drive))"
 )
+# Keep the matcher narrow enough to allow local profiles, backup and sharing.
+for marker in ("user_login", "AccountRegistration", "SignInForm", "RegisterWindow",
+               "cloud_storage", "CloudBackup", "cloud-sync", "cloud_drive"):
+    assert desktop_retired.search(marker), f"Missing desktop retirement marker: {marker}"
+for marker in ("user_profile", "local_backup", "authenticated_update", "recording_profile",
+               "sharing_session", "local_storage"):
+    assert not desktop_retired.search(marker), f"Unexpected local feature match: {marker}"
 desktop_roots = (src, native / "src", native / "native")
 roots = (*desktop_roots, root / "deploy", root / "services/sharing")
 count = 0
@@ -41,6 +48,8 @@ for directory in roots:
         if path.suffix not in {".ts", ".tsx", ".rs", ".c", ".h", ".php", ".js", ".mjs", ".css", ".html"}:
             continue
         count += 1
+        if directory in desktop_roots:
+            assert not desktop_retired.search(path.stem), f"Retired desktop module in {path.relative_to(root)}"
         for line in path.read_text(encoding="utf-8").splitlines():
             # This exact negative regression verifies the old scope is rejected.
             if path == native / "src/credential_vault.rs" and line.strip() == 'assert!(entropy("cloud-session").is_err());':
