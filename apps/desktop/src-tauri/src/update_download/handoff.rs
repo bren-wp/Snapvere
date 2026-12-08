@@ -73,7 +73,9 @@ fn write_once(
     }
     let mut file = NamedTempFile::new_in(&directory.path).map_err(|error| error.to_string())?;
     file.write_all(&bytes).map_err(|error| error.to_string())?;
-    file.as_file().sync_all().map_err(|error| error.to_string())?;
+    file.as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
     file.persist_noclobber(directory.path.join(name))
         .map_err(|error| error.to_string())?;
     directory.sync_entries()
@@ -146,7 +148,8 @@ fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> 
     match directory.path.join(OBSERVED).symlink_metadata() {
         Ok(_) => {
             let existing: Observation = read_record(directory, OBSERVED)?;
-            let previous = version(&existing.running_version).ok_or("Invalid observation version")?;
+            let previous =
+                version(&existing.running_version).ok_or("Invalid observation version")?;
             if existing.schema != 1 || existing.token != intent.token || previous < target {
                 return Err("Invalid update version observation".into());
             }
@@ -188,9 +191,12 @@ pub(super) fn reconcile(root: &Path, running: &str) {
         };
         // Old staging directories without a write-ahead record are not
         // transactions. Never guess at their contents, delete or launch them.
-        if directory.path.join(INTENT).symlink_metadata().is_err_and(|error| {
-            error.kind() == std::io::ErrorKind::NotFound
-        }) {
+        if directory
+            .path
+            .join(INTENT)
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
             continue;
         }
         match observe(&directory, running) {
