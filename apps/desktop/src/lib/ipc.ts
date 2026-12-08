@@ -25,6 +25,7 @@ import type {
   Screenshot,
 } from "./types";
 
+export type EditorRequest = { pathB64: string; session: string };
 export type OcrResult = { text: string; meanConfidence: number | null };
 
 export type WindowSnapshot = {
@@ -70,6 +71,8 @@ export const ipc = {
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
   getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
   takeSettingsRequest: () => invoke<boolean>("take_settings_request"),
+  currentEditorRequest: () => invoke<EditorRequest|null>("current_editor_request"),
+  closeEditorSession: (session:string) => invoke<void>("close_editor_session", {session}),
   getStartupPreference: () => invoke<boolean>("get_startup_preference"),
   setStartupPreference: (enabled: boolean) => invoke<void>("set_startup_preference", { enabled }),
   openSettingsResource: (resource: "website" | "license" | "download" | "log") =>
@@ -173,13 +176,13 @@ export const ipc = {
     invoke<boolean>("export_editor_project", { source, payload, session }),
   importEditorProject: (source: string, session: string) =>
     invoke<string | null>("import_editor_project", { source, session }),
-  saveEditedImage: (base64Png: string, format: ImageFormat, quality: number) =>
-    invoke<Screenshot>("save_edited_image", { base64Png, format, quality }),
+  saveEditedImage: (base64Png: string, format: ImageFormat, quality: number, session?: string) =>
+    invoke<Screenshot>("save_edited_image", { base64Png, format, quality, session }),
   /** Rust opens the OS Save As picker. True = exported; false = user cancelled. */
-  saveImageAs: (base64Png: string, format: ImageFormat, quality: number) =>
-    invoke<boolean>("save_image_as", { base64Png, format, quality }),
-  copyBase64ToClipboard: (base64Png: string) =>
-    invoke<void>("copy_base64_to_clipboard", { base64Png }),
+  saveImageAs: (base64Png: string, format: ImageFormat, quality: number, session?: string) =>
+    invoke<boolean>("save_image_as", { base64Png, format, quality, session }),
+  copyBase64ToClipboard: (base64Png: string, session?: string) =>
+    invoke<void>("copy_base64_to_clipboard", { base64Png, session }),
   /** Import the PNG the user explicitly copied from a browser extension. */
   importClipboardImage: () =>
     invoke<Screenshot>("import_clipboard_image"),

@@ -81,6 +81,7 @@ import { sidebarCopy } from "../lib/homeNavigationCopy";
 type Filter = GalleryFilter;
 type Workspace = "studio" | "library" | "smart" | "manual" | "index" | "recovery" | "profiles" | "settings";
 const EmbeddedSettings = lazy(() => import("./Settings"));
+const EmbeddedEditor = lazy(() => import("./Editor"));
 const PAGE_SIZE = 120;
 
 export default function Home() {
@@ -91,6 +92,31 @@ export default function Home() {
   const batchWorkspaceCopy = profileBatchWorkspaceCopy(language);
   const scrollText = scrollStitchCopy(language);
   const [workspace, setWorkspace] = useState<Workspace>("studio");
+  const [editorRequest, setEditorRequest] = useState<import("../lib/ipc").EditorRequest|null>(null);
+  const closedEditorSession = useRef<string|null>(null);
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    let sequence = 0;
+    const consume = () => {
+      const current = ++sequence;
+      void ipc.currentEditorRequest().then(request => {
+        if (active && current === sequence && request && request.session !== closedEditorSession.current) {
+          setEditorRequest(previous => previous?.session === request.session ? previous : request);
+        }
+      }).catch(error => console.error("Editor navigation failed", error));
+    };
+    void listen("snapvere:open-editor", consume).then(unlisten => {
+      if (!active) { unlisten(); return; }
+      stop = unlisten;
+      consume();
+    }).catch(error => console.error("Editor navigation listener failed", error));
+    return () => { active = false; stop?.(); };
+  }, []);
+  const closeEditor = useCallback((session: string) => {
+    closedEditorSession.current = session;
+    setEditorRequest(previous => previous?.session === session ? null : previous);
+  }, []);
   const [settingsTab, setSettingsTab] = useState<EmbeddedSettingsTab>("capture");
   const [settingsRevision, setSettingsRevision] = useState(0);
   const [compactNavigation, setCompactNavigation] = useState(false);
@@ -352,6 +378,10 @@ export default function Home() {
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (editorRequest) {
+        if (event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r")) event.preventDefault();
+        return;
+      }
       const action = galleryKeyboardShortcut(
         event.key, event.ctrlKey, event.metaKey, event.altKey, event.shiftKey,
       );
@@ -377,7 +407,7 @@ export default function Home() {
     // F5 must not hard-reload the WebView while a gallery control owns focus.
     window.addEventListener("keydown", onShortcut, true);
     return () => window.removeEventListener("keydown", onShortcut, true);
-  }, [load, loading, viewId, workspace]);
+  }, [load, loading, viewId, workspace, editorRequest]);
 
   // Fokus i periodična provjera dijele isti zahtjev; ne resetiraj stranice
   // ako se trajna revizija galerije nije promijenila.
@@ -838,6 +868,7 @@ export default function Home() {
     let active = true;
     let stop: (() => void) | undefined;
     const consume = () => {
+      if (editorRequest) return;
       void ipc.takeSettingsRequest().then(requested => {
         if (active && requested) openSettings();
       }).catch(error => console.error("Settings navigation failed", error));
@@ -848,7 +879,7 @@ export default function Home() {
       consume();
     }).catch(error => console.error("Settings navigation listener failed", error));
     return () => { active = false; stop?.(); };
-  }, [openSettings]);
+  }, [openSettings, editorRequest]);
 
   const navigation: { id: Workspace; label: string; icon: typeof Crop }[] = [
     { id: "studio", label: t("Capture"), icon: Crop },
@@ -862,7 +893,11 @@ export default function Home() {
   ];
   const collapseLabel = sidebarCopy[language][compactNavigation ? 1 : 0];
   return (
-    <WindowFrame title={APP_NAME}>
+    <WindowFrame title={editorRequest ? "Snapvere — Editor" : APP_NAME}>
+      {editorRequest && <Suspense fallback={<div role="status" className="p-5">{t("Loading…")}</div>}>
+        <EmbeddedEditor key={editorRequest.session} pathB64={editorRequest.pathB64} session={editorRequest.session} onClose={closeEditor} />
+      </Suspense>}
+      <div style={{ display: editorRequest ? "none" : "contents" }} inert={editorRequest !== null}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
       {recordingError && <RecordingError detail={recordingError} onDismiss={() => setRecordingError(null)} />}
       <div className="snapvere-home-layout" data-compact={compactNavigation}>
@@ -1518,6 +1553,7 @@ export default function Home() {
         <Viewer
           items={visible}
           id={viewId}
+          active={editorRequest === null}
           onNavigate={setViewId}
           onClose={closeViewer}
           onDelete={onDelete}
@@ -1555,6 +1591,7 @@ export default function Home() {
         </div>
       </div>}
       {toast && <BrandToast message={toast} />}
+      </div>
     </WindowFrame>
   );
 }

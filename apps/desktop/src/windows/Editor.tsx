@@ -65,7 +65,7 @@ const queueProjectIO = createEditorProjectQueue();
 let counter = 0;
 const uid = () => `a${++counter}`;
 
-export default function Editor({ pathB64, session = "" }: { pathB64: string; session?: string }) {
+export default function Editor({ pathB64, session = "", onClose }: { pathB64: string; session?: string; onClose?: (session:string) => void }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
@@ -384,7 +384,7 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
       const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
       if (image !== baseImg.current) return;
-      await ipc.saveEditedImage(png, format, quality);
+      await ipc.saveEditedImage(png, format, quality, session);
       if (image === baseImg.current) setNotice(t("Saved to gallery"));
     } catch (e) {
       if (image === baseImg.current) setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
@@ -401,7 +401,7 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
       const { format, quality } = await readCapturePreferences();
       if (image !== baseImg.current) return;
       // The native backend owns the file picker; the webview never supplies a path.
-      const saved = await ipc.saveImageAs(png, format, quality);
+      const saved = await ipc.saveImageAs(png, format, quality, session);
       if (saved && image === baseImg.current) setNotice(t("Image exported successfully."));
     } catch (e) {
       if (image === baseImg.current) setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
@@ -414,7 +414,7 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
     const image = baseImg.current;
     if (!image || !beginOperation("copy")) return;
     try {
-      await ipc.copyBase64ToClipboard(exportBase64());
+      await ipc.copyBase64ToClipboard(exportBase64(), session);
       if (image === baseImg.current) setNotice(t("Image copied to clipboard."));
     } catch (e) {
       if (image === baseImg.current) setNotice(`${t("Could not copy image:")} ${String(e)}`);
@@ -422,6 +422,29 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
     } finally {
       endOperation();
     }
+  };
+
+  // Explicit workspace exit saves a recovery snapshot before revoking native
+  // access. Existing explicit project slots and the original are untouched.
+  const closeWorkspace = async () => {
+    if (!onClose || operationLock.current || drawing.current || drag.current || pendingText) return;
+    operationLock.current = true;
+    setOperation("project");
+    const image = baseImg.current;
+    try {
+      await queueProjectIO(() => image === baseImg.current, async () => {
+        if (image && (history.past.length || history.future.length || annotations.length)) {
+          const source = await sourceFingerprint(image, pathB64);
+          if (image !== baseImg.current) return;
+          const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+          await ipc.storeEditorProject(source, true, raw, session);
+        }
+        await ipc.closeEditorSession(session);
+        onClose(session);
+      });
+    } catch {
+      setRecoveryNotice(recoveryFailed);
+    } finally { endOperation(); }
   };
 
   // tipkovnica
@@ -440,12 +463,14 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  return (
-    <WindowFrame title={`Snapvere — ${t("Editor")}`}>
-      <div className="flex min-h-0 flex-1 flex-col text-text">
+  const content = (
+      <div className="flex min-h-0 flex-1 flex-col text-text" aria-label={t("Image editor")}>
       {notice && <BrandNotice className="snapvere-editor-notice">{notice}</BrandNotice>}
       {/* kontekstni bar */}
       <div className="snapvere-editor-toolbar flex flex-wrap items-center gap-3 px-3 py-2" inert={pendingText !== null}>
+        {onClose && <button type="button" className="snapvere-home-nav-button" autoFocus
+          aria-label={t("Close")} title={t("Close")} disabled={operation !== null || pendingText !== null}
+          onClick={() => void closeWorkspace()}>{t("Close")}</button>}
         <div className="snapvere-editor-heading" aria-label={t("Image editor")}>
           <span className="snapvere-section-eyebrow">{t("Image editor").toLocaleUpperCase()}</span>
           <strong>{t("Refine your capture")}</strong>
@@ -685,9 +710,8 @@ export default function Editor({ pathB64, session = "" }: { pathB64: string; ses
         </aside>
       </div>
       </div>
-
-    </WindowFrame>
   );
+  return onClose ? content : <WindowFrame title={`Snapvere — ${t("Editor")}`}>{content}</WindowFrame>;
 }
 
 function IconBtn({

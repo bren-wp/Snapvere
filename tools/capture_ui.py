@@ -127,6 +127,15 @@ TAURI_PREVIEW = r"""
         return new URL(window.location.href).searchParams.has("previewUpdate") ? "99.0.0" : null;
       }
       if (command === "get_app_language") return "en";
+      if (command === "current_editor_request") {
+        if (window.__SNAPVERE_TEST_EDITOR_CLOSED || !new URL(window.location.href).searchParams.has("previewEmbeddedEditor")) return null;
+        return {pathB64:btoa("Snapvere-frontend-preview.png"), session:"embedded-editor-fixture"};
+      }
+      if (command === "close_editor_session") {
+        if (args.session !== "embedded-editor-fixture") throw new Error("Wrong editor session");
+        window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
+        return null;
+      }
       if (command === "take_settings_request") return false;
       if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
       if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
@@ -1288,6 +1297,16 @@ with sync_playwright() as p:
     light_settings.screenshot(path=str(OUTPUT / "settings-legacy-light-host.png"))
 
     light_editor = light.new_page()
+    embedded_editor = app.new_page()
+    embedded_editor.goto("http://127.0.0.1:1420/?previewEmbeddedEditor=1", wait_until="networkidle")
+    embedded_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+    assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
+    assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.get_by_role("button", name="Close", exact=True).click()
+    embedded_editor.locator(".snapvere-home-nav").wait_for(state="visible", timeout=10000)
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_CLOSED === true")
+    assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
+    embedded_editor.close()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")
     light_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900",
                                    timeout=20000)

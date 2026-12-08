@@ -77,6 +77,8 @@ protected_ipc = {
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_capture_recording_settings": ["home"],
     "take_settings_request": ["home"],
+    "current_editor_request": ["home"],
+    "close_editor_session": ["home"],
     "get_startup_preference": ["home"],
     "set_startup_preference": ["home"],
     "open_settings_resource": ["home"],
@@ -93,8 +95,8 @@ protected_ipc = {
     "get_overlay_recording_preferences": ["overlay"],
     "set_overlay_audio_preference": ["overlay"],
     "list_monitors": ["home", "settings", "overlay"],
-    "save_image_as": ["editor", "overlay"],
-    "copy_base64_to_clipboard": ["overlay", "editor"],
+    "save_image_as": ["home", "overlay"],
+    "copy_base64_to_clipboard": ["overlay", "home"],
     "pro_export_batch": ["home"],
     "update_hotkey": ["home", "settings"],
     "update_record_hotkey": ["home", "settings"],
@@ -126,13 +128,13 @@ protected_ipc = {
     "import_clipboard_image": ["home"],
     "import_local_image": ["home"],
     "drag_gallery_media": ["home"],
-    "save_edited_image": ["overlay", "editor"],
-    "store_editor_project": ["editor"],
-    "load_editor_project": ["editor"],
+    "save_edited_image": ["overlay", "home"],
+    "store_editor_project": ["home"],
+    "load_editor_project": ["home"],
     "store_video_review": ["home"],
     "load_video_review": ["home"],
-    "export_editor_project": ["editor"],
-    "import_editor_project": ["editor"],
+    "export_editor_project": ["home"],
+    "import_editor_project": ["home"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
     "remove_smart_collection": ["home"],
@@ -209,8 +211,8 @@ for name, allowed in protected_ipc.items():
     if name == "save_image_as":
         assert first_statements.lstrip().startswith("image_export::validate_export_origin(window.label())?;")
         export_source = (native_root / "commands" / "image_export.rs").read_text(encoding="utf-8")
-        assert 'matches!(label, "editor" | "overlay")' in export_source
-        assert allowed == ["editor", "overlay"]
+        assert 'matches!(label, "home" | "overlay")' in export_source
+        assert allowed == ["home", "overlay"]
         continue
     guard = re.search(
         r'require_window_label\(\s*window\.label\(\),\s*&\[([^\]]+)\],?\s*\)\?;',
@@ -281,3 +283,11 @@ assert "DROPEFFECT_COPY" in drag_source and "DragAction::COPY" in drag_source
 
 assert 'ctx.webview_label() == "home"' in registry
 assert 'register_asynchronous_uri_scheme_protocol("snapvere-media"' in registry
+
+# Integrated editor uses Home only with a native source session. No additional
+# WebView permission or editor window is required.
+assert 'WebviewWindowBuilder::new(app, "editor"' not in commands
+assert 'editor_source::active()' in commands
+for name in ("save_edited_image", "copy_base64_to_clipboard", "save_image_as", "store_editor_project", "load_editor_project", "export_editor_project", "import_editor_project"):
+    body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
+    assert "editor_source::with_authorized(" in body or "editor_source::authorize(" in body, name

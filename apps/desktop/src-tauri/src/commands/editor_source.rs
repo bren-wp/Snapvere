@@ -17,6 +17,33 @@ struct EditorSource {
 
 static SESSION: std::sync::Mutex<Option<EditorSource>> = std::sync::Mutex::new(None);
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorRequest {
+    path_b64: String,
+    session: String,
+}
+
+pub(super) fn active() -> bool {
+    lock(&SESSION).is_some()
+}
+
+pub(super) fn request() -> Option<EditorRequest> {
+    use base64::Engine;
+    lock(&SESSION).as_ref().map(|source| EditorRequest {
+        path_b64: base64::engine::general_purpose::STANDARD
+            .encode(source.path.to_string_lossy().as_bytes()),
+        session: source.token.clone(),
+    })
+}
+
+pub(super) fn close(token: &str) -> Result<(), String> {
+    let mut slot = lock(&SESSION);
+    matching_session(&slot, token)?;
+    *slot = None;
+    Ok(())
+}
+
 fn matching_session(slot: &Option<EditorSource>, token: &str) -> Result<EditorSource, String> {
     slot.as_ref()
         .filter(|source| source.token == token)
@@ -83,7 +110,11 @@ pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String
     let path = PathBuf::from(&shot.file_path);
     let (digest, dimensions) = registered_identity(app, &shot.id, &path, shot.size_bytes)?;
     let token = Uuid::new_v4().simple().to_string();
-    *lock(&SESSION) = Some(EditorSource {
+    let mut slot = lock(&SESSION);
+    if slot.is_some() {
+        return Err("Close the current image editor before editing another capture".into());
+    }
+    *slot = Some(EditorSource {
         token: token.clone(),
         id: shot.id.clone(),
         path,

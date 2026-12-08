@@ -15,12 +15,14 @@ import { proTimelineCopy, savedReviewCopy } from "../../lib/proTimelineCopy";
 
 export default function VideoStage({
   shot,
+  active = true,
   chromeHidden,
   onPlayingChange,
   onToggleFullscreen,
   onOpenExternal,
 }: {
   shot: Screenshot;
+  active?: boolean;
   chromeHidden: boolean;
   onPlayingChange: (p: boolean) => void;
   onToggleFullscreen: () => void;
@@ -107,6 +109,9 @@ export default function VideoStage({
     });
   }, []);
 
+  useEffect(() => {
+    if (!active) ref.current?.pause();
+  }, [active, sourceUrl]);
   useEffect(() => onPlayingChange(playing), [playing, onPlayingChange]);
   useEffect(() => () => onPlayingChange(false), [onPlayingChange]);
 
@@ -172,6 +177,7 @@ export default function VideoStage({
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof HTMLElement) || !e.target.closest(".viewer")) return;
       if (e.target instanceof HTMLElement &&
@@ -189,7 +195,7 @@ export default function VideoStage({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, seekTo]);
+  }, [active, toggle, seekTo]);
 
   if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} onRetry={() => setAttempt(value => value + 1)} />;
   if (!streamToken || !sourceUrl) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;

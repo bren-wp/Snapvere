@@ -171,6 +171,8 @@ pub fn run() {
             commands::get_capture_preferences,
             commands::get_capture_recording_settings,
             commands::take_settings_request,
+            commands::current_editor_request,
+            commands::close_editor_session,
             commands::get_startup_preference,
             commands::set_startup_preference,
             commands::open_settings_resource,

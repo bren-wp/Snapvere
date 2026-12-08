@@ -26,7 +26,7 @@ impl Drop for SaveAsGuard {
 /// Custom IPC commands are available to multiple Tauri windows by default.
 /// Exports are allowed only from the editor and screenshot-selection webviews.
 pub(super) fn validate_export_origin(label: &str) -> Result<(), String> {
-    if !matches!(label, "editor" | "overlay") {
+    if !matches!(label, "home" | "overlay") {
         return Err("Save As is only available from the editor or screenshot overlay".into());
     }
     Ok(())
@@ -169,10 +169,10 @@ mod export_security_tests {
 
     #[test]
     fn save_as_is_restricted_to_authorized_windows() {
-        assert!(validate_export_origin("editor").is_ok());
+        assert!(validate_export_origin("home").is_ok());
         assert!(validate_export_origin("overlay").is_ok());
         for label in [
-            "home",
+            "editor",
             "settings",
             "overlay-evil",
             "recdraw",

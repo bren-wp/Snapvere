@@ -35,6 +35,7 @@ import VideoStage from "./viewer/VideoStage";
 type Props = {
   items: Screenshot[];
   id: string;
+  active?: boolean;
   onNavigate: (id: string) => void;
   onClose: () => void;
   /** true = obrisano (korisnik potvrdio). */
@@ -48,7 +49,7 @@ const fullscreenController = createViewerFullscreenController(on => getCurrentWi
 /** MP4 ide u <video>; GIF je animirana slika i ide u preglednik slika. */
 const playsAsVideo = (s: Screenshot) => s.format === "mp4";
 
-export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToast }: Props) {
+export default function Viewer({ items, id, active = true, onNavigate, onClose, onDelete, onToast }: Props) {
   const { t, language } = useLanguage();
   const index = items.findIndex((s) => s.id === id);
   const shot = index >= 0 ? items[index] : null;
@@ -71,8 +72,8 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
 
   // Inline media navigation does not trap focus in the workspace.
   useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, [id]);
+    if (active) dialogRef.current?.focus({ preventScroll: true });
+  }, [id, active]);
 
   // The native deletion refresh can remove the current item before its promise
   // resolves. Let the active operation choose the next item or close once.
@@ -173,6 +174,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   );
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       // Focused sliders own their arrow/home/end keys; never navigate away
       // from a recording while the user is scrubbing its timeline.
@@ -206,7 +208,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prev, next, shot?.format, fullscreen, onClose, onNavigate, setWindowFullscreen, remove, copy, copyPath, wake]);
+  }, [active, prev, next, shot?.format, fullscreen, onClose, onNavigate, setWindowFullscreen, remove, copy, copyPath, wake]);
 
   if (!shot) return null;
   const video = playsAsVideo(shot);
@@ -311,6 +313,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
           <VideoStage
             key={shot.id}
             shot={shot}
+            active={active}
             chromeHidden={chromeHidden}
             onPlayingChange={setPlaying}
             onToggleFullscreen={() => void setWindowFullscreen(!fullscreen)}
