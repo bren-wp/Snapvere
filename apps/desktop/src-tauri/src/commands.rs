@@ -3807,6 +3807,27 @@ pub async fn load_video_review(
     .map_err(estr)?
 }
 
+/// Edit a local non-destructive timeline bound to the active MP4 source.
+#[tauri::command]
+pub async fn edit_video_timeline(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    stream_token: String,
+    action: crate::db::video_timeline::TimelineAction,
+) -> Result<Option<crate::db::video_timeline::TimelineSnapshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).edit_video_timeline(&id, &digest, action);
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Issue a short-lived native stream capability for a registered MP4.
 #[tauri::command]
 pub async fn open_video_stream(

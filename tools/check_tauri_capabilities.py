@@ -137,6 +137,7 @@ protected_ipc = {
     "load_editor_project": ["home"],
     "store_video_review": ["home"],
     "load_video_review": ["home"],
+    "edit_video_timeline": ["home"],
     "export_editor_project": ["home"],
     "import_editor_project": ["home"],
     "load_smart_collections": ["home"],

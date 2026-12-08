@@ -256,6 +256,8 @@ export const ipc = {
   storeVideoReview: (id: string, streamToken: string, review: { duration: number; start: number; end: number }) =>
     invoke<void>("store_video_review", { id, streamToken, review }),
   loadVideoReview: (id: string, streamToken: string, previous = false) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id, streamToken, previous }),
+  editVideoTimeline: (id: string, streamToken: string, action: VideoTimelineAction) =>
+    invoke<VideoTimelineSnapshot | null>("edit_video_timeline", { id, streamToken, action }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
@@ -280,4 +282,20 @@ export const ipc = {
   logFilePath: () => invoke<string | null>("log_file_path"),
   openCaptureFolder: () => invoke<void>("open_capture_folder"),
   openDataFolder: () => invoke<void>("open_data_folder"),
+};
+
+// Local timeline metadata only; no source paths or encoded media.
+export type VideoTimeline = {
+  durationMs: number;
+  clips: { startMs: number; endMs: number; speedPermille: number; muted: boolean }[];
+};
+export type VideoTimelineAction =
+  | { action: "load" }
+  | { action: "save"; expectedRevision: number; timeline: VideoTimeline }
+  | { action: "undo" | "redo"; expectedRevision: number };
+export type VideoTimelineSnapshot = {
+  revision: number;
+  timeline: VideoTimeline;
+  canUndo: boolean;
+  canRedo: boolean;
 };

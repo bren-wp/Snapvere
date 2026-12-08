@@ -275,6 +275,7 @@ pub fn run() {
             commands::trim_gallery_gif,
             commands::store_video_review,
             commands::load_video_review,
+            commands::edit_video_timeline,
             commands::open_video_stream,
             commands::close_video_stream,
             commands::read_buffered_video,
