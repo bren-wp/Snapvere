@@ -1498,7 +1498,7 @@ with sync_playwright() as p:
                 assert gallery.evaluate("() => Object.keys(localStorage).some(k => k.startsWith('snapvere-preview-native-project.') && k.endsWith('.true') && JSON.parse(localStorage.getItem(k)).present.layers.length > 0)")
                 media_workspace.get_by_role("button", name="Image editor", exact=True).click()
                 gallery.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
-                gallery.get_by_role("button", name="Recover project", exact=True).click()
+                gallery.get_by_role("button", name="Recover draft", exact=True).click()
                 gallery.get_by_text("Project opened", exact=True).wait_for(timeout=10000)
                 gallery.get_by_role("button", name="Close", exact=True).click()
                 media_workspace.wait_for(state="visible", timeout=10000)
