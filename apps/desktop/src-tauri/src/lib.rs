@@ -114,6 +114,13 @@ pub fn run() {
                 }
             };
             app.manage(AppState::new(db, recovery_lock));
+            #[cfg(windows)]
+            {
+                let update_root = data_dir.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    update_download::reconcile_handoffs(&update_root);
+                });
+            }
 
             // A resident process must have a working tray icon before startup is enabled.
             tray::build_tray(app.handle()).map_err(|error| {

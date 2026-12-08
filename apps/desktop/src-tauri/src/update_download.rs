@@ -10,6 +10,14 @@ use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+#[cfg(windows)]
+mod handoff;
+
+#[cfg(windows)]
+pub(crate) fn reconcile_handoffs(root: &Path) {
+    handoff::reconcile(root, env!("CARGO_PKG_VERSION"));
+}
+
 const MAX_SIZE: u64 = 512 * 1024 * 1024;
 const BLOCK: usize = 65536;
 const IDLE: Duration = Duration::from_secs(120);
@@ -387,7 +395,7 @@ pub(crate) fn begin_installer(
     admission: AuthenticatedUpdate,
 ) -> Result<String, String> {
     if !admission.is_installer() || admission.name != "Snapvere-Update.exe" {
-        return Err("Signed installer admission required".into());
+        return Err("Independently verified installer admission required".into());
     }
     let AuthenticatedUpdate {
         version,
@@ -466,7 +474,7 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         return Err("Verified installer changed before installation".into());
     }
     // Hold the exact read-only file and directory handles across both launches.
-    // The path is derived exclusively from native signed-download staging.
+    // The path is derived exclusively from independently admitted native staging.
     let path = directory.path.join(name);
     let status = std::process::Command::new(&path)
         .arg("--check")
@@ -477,15 +485,24 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
             "This installation type or version cannot use the Windows update package".into(),
         );
     }
+    // Persist the intent before any installation process can mutate the
+    // application. A journal entry is diagnostic evidence, never authority.
+    handoff::record(
+        &directory,
+        &stage.token,
+        env!("CARGO_PKG_VERSION"),
+        &stage.version,
+        stage.size,
+        &stage.digest,
+    )?;
+    // Retain evidence even when spawning fails. Never automatically replay.
+    let _ = stage.directory.keep();
     std::process::Command::new(&path)
         .arg("--apply")
         .spawn()
         .map_err(|error| error.to_string())?;
     drop(file);
     drop(directory);
-    // Windows keeps the running image mapped; retain the private handoff
-    // directory instead of trying to delete the executable during activation.
-    let _ = stage.directory.keep();
     Ok(())
 }
 

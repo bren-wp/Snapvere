@@ -1,0 +1,248 @@
+// Snapvere by Brendigo
+//! Write-ahead NSIS handoff evidence. Never grants authority to execute a file.
+use crate::pinned_directory::{open_pinned_child, PinnedDirectory};
+use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
+use std::io::{Read, Write};
+use std::path::Path;
+use tempfile::NamedTempFile;
+
+const INTENT: &str = "handoff.json";
+const OBSERVED: &str = "version-observed.json";
+const MAX_RECORD: u64 = 4096;
+const MAX_SCAN: usize = 4096;
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Intent {
+    schema: u8,
+    token: String,
+    from: String,
+    to: String,
+    package: String,
+    size: u64,
+    sha256: String,
+}
+
+fn version(text: &str) -> Option<[u16; 3]> {
+    let mut parts = text.split('.');
+    let mut result = [0; 3];
+    for part in &mut result {
+        let value = parts.next()?;
+        if value.is_empty()
+            || value.len() > 5
+            || (value.len() > 1 && value.starts_with('0'))
+            || !value.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
+        *part = value.parse().ok()?;
+    }
+    parts.next().is_none().then_some(result)
+}
+
+impl Intent {
+    fn validate(&self) -> Result<(), String> {
+        let from = version(&self.from).ok_or("Invalid installed version")?;
+        let to = version(&self.to).ok_or("Invalid target version")?;
+        if self.schema != 1
+            || !uuid::Uuid::parse_str(&self.token).is_ok_and(|id| id.to_string() == self.token)
+            || from >= to
+            || self.package != "Snapvere-Update.exe"
+            || !(1..=512 * 1024 * 1024).contains(&self.size)
+            || self.sha256.len() != 64
+            || !self
+                .sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err("Invalid update handoff record".into());
+        }
+        Ok(())
+    }
+}
+
+fn write_once(
+    directory: &PinnedDirectory,
+    name: &str,
+    value: &impl Serialize,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_RECORD {
+        return Err("Invalid update record size".into());
+    }
+    let mut file = NamedTempFile::new_in(&directory.path).map_err(|error| error.to_string())?;
+    file.write_all(&bytes).map_err(|error| error.to_string())?;
+    file.as_file().sync_all().map_err(|error| error.to_string())?;
+    file.persist_noclobber(directory.path.join(name))
+        .map_err(|error| error.to_string())?;
+    directory.sync_entries()
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(
+    directory: &PinnedDirectory,
+    name: &str,
+) -> Result<T, String> {
+    let (file, size) = open_pinned_child(directory, OsStr::new(name), MAX_RECORD, false)?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_RECORD + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 != size {
+        return Err("Update record changed during read".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+pub(super) fn record(
+    directory: &PinnedDirectory,
+    token: &str,
+    from: &str,
+    to: &str,
+    size: u64,
+    digest: &str,
+) -> Result<(), String> {
+    let intent = Intent {
+        schema: 1,
+        token: token.to_owned(),
+        from: from.to_owned(),
+        to: to.to_owned(),
+        package: "Snapvere-Update.exe".into(),
+        size,
+        sha256: digest.to_owned(),
+    };
+    intent.validate()?;
+    write_once(directory, INTENT, &intent)
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    schema: u8,
+    token: String,
+    running_version: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum State {
+    NotYetObserved,
+    TargetObserved,
+    NewerObserved,
+}
+
+fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> {
+    let intent: Intent = read_record(directory, INTENT)?;
+    intent.validate()?;
+    let current = version(running).ok_or("Invalid running version")?;
+    let target = version(&intent.to).ok_or("Invalid journal target")?;
+    if current < target {
+        return Ok(State::NotYetObserved);
+    }
+    let observation = Observation {
+        schema: 1,
+        token: intent.token.clone(),
+        running_version: running.to_owned(),
+    };
+    match directory.path.join(OBSERVED).symlink_metadata() {
+        Ok(_) => {
+            let existing: Observation = read_record(directory, OBSERVED)?;
+            let previous = version(&existing.running_version).ok_or("Invalid observation version")?;
+            if existing.schema != 1 || existing.token != intent.token || previous < target {
+                return Err("Invalid update version observation".into());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            write_once(directory, OBSERVED, &observation)?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(if current == target {
+        State::TargetObserved
+    } else {
+        State::NewerObserved
+    })
+}
+
+/// Bounded, local-only startup reconciliation. This is version evidence,
+/// not an installer exit receipt, health check, rollback or permission to replay.
+pub(super) fn reconcile(root: &Path, running: &str) {
+    let Ok(root) = PinnedDirectory::open(root) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&root.path) else {
+        return;
+    };
+    let (mut pending, mut observed, mut invalid) = (0, 0, 0);
+    for entry in entries.take(MAX_SCAN).flatten() {
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .is_some_and(|name| name.starts_with("snapvere-update-") && name.len() <= 80)
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let Ok(directory) = PinnedDirectory::open(&entry.path()) else {
+            invalid += 1;
+            continue;
+        };
+        // Old staging directories without a write-ahead record are not
+        // transactions. Never guess at their contents, delete or launch them.
+        if directory.path.join(INTENT).symlink_metadata().is_err_and(|error| {
+            error.kind() == std::io::ErrorKind::NotFound
+        }) {
+            continue;
+        }
+        match observe(&directory, running) {
+            Ok(State::NotYetObserved) => pending += 1,
+            Ok(State::TargetObserved | State::NewerObserved) => observed += 1,
+            Err(_) => invalid += 1,
+        }
+    }
+    if pending + observed + invalid > 0 {
+        crate::logging::log(&format!(
+            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; no replay or deletion"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handoff_survives_reopen_and_never_overwrites() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let digest = "a".repeat(64);
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &digest)?;
+        assert!(record(&directory, &token, "1.0.13", "1.0.15", 42, &digest).is_err());
+        drop(directory);
+        let reopened = PinnedDirectory::open(root.path())?;
+        assert_eq!(observe(&reopened, "1.0.13")?, State::NotYetObserved);
+        assert!(!reopened.path.join(OBSERVED).exists());
+        assert_eq!(observe(&reopened, "1.0.14")?, State::TargetObserved);
+        let first = std::fs::read(reopened.path.join(OBSERVED)).map_err(|e| e.to_string())?;
+        assert_eq!(observe(&reopened, "1.0.15")?, State::NewerObserved);
+        assert_eq!(
+            std::fs::read(reopened.path.join(OBSERVED)).map_err(|e| e.to_string())?,
+            first
+        );
+        assert_eq!(observe(&reopened, "1.0.13")?, State::NotYetObserved);
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_or_downgrade_records_never_observe() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        assert!(record(&directory, &token, "1.0.14", "1.0.13", 42, &"a".repeat(64)).is_err());
+        assert!(record(&directory, &token, "1.0.13", "1.0.14", 42, "bad").is_err());
+        std::fs::write(directory.path.join(INTENT), b"{}").map_err(|error| error.to_string())?;
+        assert!(observe(&directory, "1.0.14").is_err());
+        assert!(!directory.path.join(OBSERVED).exists());
+        Ok(())
+    }
+}
