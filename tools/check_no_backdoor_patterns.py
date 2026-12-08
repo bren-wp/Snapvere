@@ -146,7 +146,33 @@ for path in CODE:
             assert not SUSPICIOUS_NATIVE.search(production)
             assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
             assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
-        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or fixed_update_origin or linux_update_origin):
+        # The preference crash fixture can only spawn the current test executable
+        # with a fixed test filter and a temporary database path. No production
+        # command, external executable or arbitrary caller arguments are allowed.
+        preference_crash_probe = (
+            path == NATIVE / "src/db/recording_preferences.rs"
+            and line.strip() == "let mut child = std::process::Command::new(std::env::current_exe()?);"
+        )
+        if preference_crash_probe:
+            source = path.read_text(encoding="utf-8")
+            boundary = "#[cfg(test)]\nmod tests {"
+            assert source.count(boundary) == 1
+            production, tests = source.split(boundary)
+            assert not SUSPICIOUS_NATIVE.search(production)
+            assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
+            assert tests.count("std::process::Command::new(std::env::current_exe()?)") == 1
+            invocation = tests.split("let mut child = std::process::Command::new(std::env::current_exe()?);", 1)[1]
+            invocation = invocation.split("assert_eq!(child.status()?.code(), Some(73));", 1)
+            assert len(invocation) == 2
+            assert re.sub(r"\s+", "", invocation[0]) == (
+                'child.args(["--exact","db::recording_preferences::tests::abrupt_exit_fixture",'
+                '"--nocapture",]).env("SNAPVERE_TEST_PREFERENCES_DB",&path)'
+                '.env_remove("SNAPVERE_TEST_PREFERENCES_COMMIT");'
+                'ifcommit{child.env("SNAPVERE_TEST_PREFERENCES_COMMIT","1");}'
+            )
+            assert 'let path = dir.path().join("preferences.sqlite");' in tests
+            assert "std::process::exit(73);" in tests
+        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or preference_crash_probe or fixed_update_origin or linux_update_origin):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )
