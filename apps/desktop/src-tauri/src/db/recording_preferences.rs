@@ -32,7 +32,10 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
 
 fn write_snapshot(conn: &Connection, values: &Map<String, Value>) -> anyhow::Result<()> {
     let payload = serde_json::to_string(values)?;
-    anyhow::ensure!(payload.len() <= MAX_BYTES, "Recording preferences too large");
+    anyhow::ensure!(
+        payload.len() <= MAX_BYTES,
+        "Recording preferences too large"
+    );
     let digest = crate::media_journal::digest_bytes(payload.as_bytes());
     anyhow::ensure!(
         conn.execute(
@@ -76,7 +79,10 @@ impl Db {
                 .filter(|(key, _)| KEYS.contains(&key.as_str()))
                 .collect();
             let payload = serde_json::to_string(&values)?;
-            anyhow::ensure!(payload.len() <= MAX_BYTES, "Recording preferences too large");
+            anyhow::ensure!(
+                payload.len() <= MAX_BYTES,
+                "Recording preferences too large"
+            );
             let digest = crate::media_journal::digest_bytes(payload.as_bytes());
             tx.execute(
                 "INSERT INTO active_recording_preferences(id,payload,digest) VALUES (1,?1,?2)",
