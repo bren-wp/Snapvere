@@ -279,17 +279,15 @@ pub fn get_overlay_recording_preferences(
 ) -> Result<OverlayRecordingPreferences, String> {
     require_window_label(window.label(), &["overlay"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
+    let store = recording_preference_snapshot(&app)?;
     let get_flag = |key| {
         store
             .get(key)
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
     };
-    let stored_format = store.get("recordFormat");
-    let record_format = record_preferences::normalize_record_format(
-        stored_format.as_ref().and_then(|v| v.as_str()),
-    );
+    let stored_format = store.get("recordFormat").and_then(|v| v.as_str());
+    let record_format = record_preferences::normalize_record_format(stored_format);
     let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
@@ -313,13 +311,48 @@ const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
 // Serialize native profile read/modify/write and embedded settings operations.
 static RECORD_PREFERENCES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-// Callers hold RECORD_PREFERENCES_LOCK. Use one save and restore every
-// changed key if it fails, including keys that were previously absent.
-// This is an in-memory rollback, not a power-loss atomic disk transaction.
+// Initialize before any window or tray can read the preferences. An existing
+// committed snapshot is authoritative even when the legacy store has changed.
+pub(crate) fn initialize_recording_preferences(
+    app: &AppHandle,
+    db: &crate::db::Db,
+) -> Result<(), String> {
+    if db.recording_preferences().map_err(estr)?.is_some() {
+        return Ok(());
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = crate::db::recording_preferences::KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    db.initialize_recording_preferences(legacy).map_err(estr)
+}
+
+pub(crate) fn recording_preference_snapshot(
+    app: &AppHandle,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let state = app.state::<AppState>();
+    let result = lock(&state.db).recording_preferences().map_err(estr)?;
+    result.ok_or_else(|| "Recording preferences not initialized".into())
+}
+
+// Callers hold RECORD_PREFERENCES_LOCK. Recording fields commit in SQLite;
+// screenshot and destination preferences still use the legacy store.
 fn persist_recording_updates(
     app: &AppHandle,
     updates: &[(&str, serde_json::Value)],
 ) -> Result<(), String> {
+    let recording = crate::db::recording_preferences::KEYS;
+    if updates.iter().all(|(key, _)| recording.contains(key)) {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db)
+            .update_recording_preferences(updates)
+            .map_err(estr);
+        return result;
+    }
+    if updates.iter().any(|(key, _)| recording.contains(key)) {
+        return Err("Mixed recording and legacy preference update".into());
+    }
     let store = app.store("settings.json").map_err(estr)?;
     let previous: Vec<_> = updates
         .iter()
@@ -386,9 +419,14 @@ pub fn get_recording_profiles(
     require_window_label(window.label(), &["home", "settings"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
+    let snapshot = recording_preference_snapshot(&app)?;
     let current: serde_json::Map<String, serde_json::Value> = RECORD_PROFILE_KEYS
         .iter()
-        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .filter_map(|key| {
+            snapshot
+                .get(*key)
+                .map(|value| ((*key).to_owned(), value.clone()))
+        })
         .collect();
     let legacy = store
         .get(RECORD_PROFILE_CATALOG)
@@ -722,9 +760,17 @@ pub fn get_capture_recording_settings(
     require_window_label(window.label(), &["home"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
+    let snapshot = recording_preference_snapshot(&app)?;
     let mut values: serde_json::Map<String, serde_json::Value> = CAPTURE_RECORDING_SETTING_KEYS
         .iter()
-        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .filter_map(|key| {
+            let value = if crate::db::recording_preferences::KEYS.contains(key) {
+                snapshot.get(*key).cloned()
+            } else {
+                store.get(*key)
+            };
+            value.map(|value| ((*key).to_owned(), value))
+        })
         .collect();
     values.insert(
         "saveFolder".into(),
@@ -809,15 +855,14 @@ pub fn set_capture_recording_setting(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
-    let format = store.get("recordFormat");
-    let mp4 = cfg!(windows)
-        && (key == "recordFormat" || format.as_ref().and_then(|v| v.as_str()) != Some("gif"));
+    let store = recording_preference_snapshot(&app)?;
+    let format = store.get("recordFormat").and_then(|v| v.as_str());
+    let mp4 = cfg!(windows) && (key == "recordFormat" || format != Some("gif"));
     if !valid_capture_recording_setting(&key, &value, mp4) {
         return Err("Invalid capture or recording setting".into());
     }
     let previous_fps = store.get("recordFps");
-    let updates = capture_setting_updates(&key, value, previous_fps.as_ref());
+    let updates = capture_setting_updates(&key, value, previous_fps);
     persist_recording_updates(&app, &updates)
 }
 
@@ -896,13 +941,10 @@ pub fn set_overlay_audio_preference(
         return Err("Audio recording is not supported on Linux".into());
     }
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
-    let stored_format = store.get("recordFormat");
-    if enabled
-        && !record_preferences::record_audio_allowed(record_preferences::normalize_record_format(
-            stored_format.as_ref().and_then(|v| v.as_str()),
-        ))
-    {
+    let store = recording_preference_snapshot(&app)?;
+    let stored_format = store.get("recordFormat").and_then(|v| v.as_str());
+    let format = record_preferences::normalize_record_format(stored_format);
+    if enabled && !record_preferences::record_audio_allowed(format) {
         return Err("GIF recordings cannot enable audio".into());
     }
     persist_recording_updates(&app, &[(&key, serde_json::json!(enabled))])
@@ -2453,7 +2495,10 @@ pub async fn start_recording(
         }
         let state = app.state::<AppState>();
         let _claim = crate::state::RecordingSetupClaim::acquire(&state.frozen, token)?;
-        let opts = options.unwrap_or_else(|| record_options(&app));
+        let opts = match options {
+            Some(options) => options,
+            None => record_options(&app)?,
+        };
         let result = start_recording_inner(
             &app,
             region,
@@ -2616,7 +2661,15 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                 let _ = record::stop(&app);
                 return;
             }
-            let opts = record_options(&app);
+            let opts = match record_options(&app) {
+                Ok(options) => options,
+                Err(error) => {
+                    let _ = show_home_native(app.clone());
+                    let _ = app.emit("snapvere:recording-error", &error);
+                    log(&format!("dispatch_record_fullscreen: {error}"));
+                    return;
+                }
+            };
             if let Err(e) = start_recording_inner(&app, None, None, opts, None, false) {
                 let _ = show_home_native(app.clone());
                 let _ = app.emit("snapvere:recording-error", &e);

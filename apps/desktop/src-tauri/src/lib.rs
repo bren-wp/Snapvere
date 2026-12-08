@@ -113,6 +113,7 @@ pub fn run() {
                     return Err(e.to_string().into());
                 }
             };
+            commands::initialize_recording_preferences(app.handle(), &db)?;
             app.manage(AppState::new(db, recovery_lock));
             #[cfg(windows)]
             {

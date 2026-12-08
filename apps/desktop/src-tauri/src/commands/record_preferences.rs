@@ -3,7 +3,6 @@
 use crate::models::{RecordFormat, RecordOptions};
 use crate::record;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 
 /// Clamp before narrowing: a corrupt u64 setting must never wrap to a
 /// misleading small frame rate on Windows or Linux.
@@ -67,13 +66,12 @@ fn persisted_format_and_audio_follow_the_native_platform() {
     assert_eq!(record_audio_allowed(RecordFormat::Mp4), cfg!(windows));
 }
 
-/// Opcije snimanja iz Settings store-a; svaka greška → razumni default.
-pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
+/// Read one committed snapshot. Corrupt persistence must not start a recording
+/// with silently substituted audio or format preferences.
+pub(super) fn record_options(app: &AppHandle) -> Result<RecordOptions, String> {
     let _preferences_guard = super::lock(&super::RECORD_PREFERENCES_LOCK);
     let mut o = RecordOptions::default();
-    let Ok(store) = app.store("settings.json") else {
-        return o;
-    };
+    let store = super::recording_preference_snapshot(app)?;
     if let Some(v) = store.get("recordFps").and_then(|v| v.as_u64()) {
         o.fps = normalize_record_fps(v);
     }
@@ -93,9 +91,9 @@ pub(super) fn record_options(app: &AppHandle) -> RecordOptions {
         o.system_audio = v;
     }
     let stored_format = store.get("recordFormat");
-    o.format = normalize_record_format(stored_format.as_ref().and_then(|v| v.as_str()));
+    o.format = normalize_record_format(stored_format.and_then(|v| v.as_str()));
     normalize_record_audio_preferences(&mut o);
-    o
+    Ok(o)
 }
 
 // Persisted audio preferences are MP4-specific. A temporary GIF selection

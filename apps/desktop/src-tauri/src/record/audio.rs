@@ -120,10 +120,7 @@ impl Mixer {
     /// Snapshot local audio preferences at recording start, never during mixing.
     /// These values do not select or authorize any additional audio source.
     pub(super) fn with_saved_gains(mut self, app: &tauri::AppHandle) -> Result<Self, String> {
-        use tauri_plugin_store::StoreExt;
-        let store = app
-            .store("settings.json")
-            .map_err(|error| error.to_string())?;
+        let store = crate::commands::recording_preference_snapshot(app)?;
         self.gains = [
             gain_from_percent(store.get("proMicGain").and_then(|v| v.as_u64())),
             gain_from_percent(store.get("proSystemGain").and_then(|v| v.as_u64())),
