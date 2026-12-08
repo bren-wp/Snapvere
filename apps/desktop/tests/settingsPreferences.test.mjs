@@ -161,3 +161,40 @@ test("failed first-time settings writes restore defaults rather than retain opti
   assert.equal(recovered.hotkey, "Ctrl+F9");
   assert.equal(recovered.saveFolder, "D:/Captures");
 });
+
+test("recording profile operations are barriers across settings writes and survive failure", async () => {
+  const { createSettingWriteQueue } = await import("../src/windows/settings/settingWriteQueue.ts");
+  const calls = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createSettingWriteQueue(async (key, value) => {
+    calls.push([key, value]);
+    if (calls.length === 1) await gate;
+  });
+  const first = queue.enqueue("recordFps", 24);
+  const old = queue.enqueue("recordFps", 30);
+  const latest = queue.enqueue("recordFps", 60);
+  const apply = queue.run(async () => { calls.push(["apply", 120]); return "applied"; });
+  const after = queue.enqueue("recordFps", 90);
+  const failed = queue.run(async () => { calls.push(["failed"]); throw new Error("profile failure"); });
+  const rejection = assert.rejects(failed, /profile failure/);
+  const snapshot = queue.run(async () => { calls.push(["snapshot"]); return 90; });
+  release();
+  assert.equal(await apply, "applied");
+  assert.equal(await snapshot, 90);
+  await Promise.all([first, old, latest, after, rejection, queue.idle()]);
+  assert.deepEqual(calls, [
+    ["recordFps", 24], ["recordFps", 60], ["apply", 120],
+    ["recordFps", 90], ["failed"], ["snapshot"],
+  ]);
+});
+
+test("integrated profile and settings workspaces share their preference operation queue", async () => {
+  const { readFileSync } = await import("node:fs");
+  const settings = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  const profiles = readFileSync(new URL("../src/components/ProRecordingProfiles.tsx", import.meta.url), "utf8");
+  assert.ok(settings.includes('from "../lib/recordingPreferenceQueue"'));
+  assert.ok(profiles.includes('from "../lib/recordingPreferenceQueue"'));
+  assert.ok(profiles.includes("embeddedSettingsWriter.run(fn)"));
+  assert.ok(profiles.includes("embeddedSettingsWriter.run(() => ipc.getRecordingProfiles())"));
+});

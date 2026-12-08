@@ -4,6 +4,7 @@ import { Video, Monitor, AudioLines, Mic, MousePointer2, Gauge, Folder, Image, C
 import { useLanguage } from "../lib/LanguageProvider";
 import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import { ipc } from "../lib/ipc";
+import { embeddedSettingsWriter } from "../lib/recordingPreferenceQueue";
 import { frameRateOptions, normalizeSettings } from "../windows/settings/preferences";
 import type { Language } from "../lib/i18n";
 import { PRO_PRESET_NAMES, profileSlots, profileSlotNames, profileSlotStates, validProfileName, safeProfile, presetProfile, type Profile, type PresetName } from "../lib/proProfiles";
@@ -41,7 +42,7 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
   useEffect(() => {
     let active = true;
     setSlotsReady(false);
-    if (ready) void ipc.getRecordingProfiles()
+    if (ready) void embeddedSettingsWriter.run(() => ipc.getRecordingProfiles())
       .then(value => { if (active) { loadSlots(value.slots); setSlotsReady(true); } })
       .catch(() => { if (active) setStatus(copy.failed); });
     return () => { active = false; };
@@ -52,7 +53,7 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
     lock.current=true;
     setBusy(true);
     setStatus("");
-    try { setStatus(await fn()); } catch { setStatus(copy.failed); }
+    try { setStatus(await embeddedSettingsWriter.run(fn)); } catch { setStatus(copy.failed); }
     finally { lock.current=false; setBusy(false); }
   };
   const persist = async (index: number, profile: Profile | null) => {

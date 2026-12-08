@@ -23,10 +23,7 @@ import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/Setting
 import NamingSettings from "./settings/NamingSettings";
 import PrivacySettings from "./settings/PrivacySettings";
 import AboutSettings from "./settings/AboutSettings";
-import { createSettingWriteQueue } from "./settings/settingWriteQueue";
-
-// Remounting Settings must not race a write already accepted by the UI.
-const embeddedSettingsWriter = createSettingWriteQueue((key, value) => ipc.setCaptureRecordingSetting(key, value));
+import { embeddedSettingsWriter } from "../lib/recordingPreferenceQueue";
 
 type Tab =
   | "general"
@@ -122,7 +119,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
   useEffect(() => {
     if (embedded) {
       let active = true;
-      void embeddedSettingsWriter.idle().then(() => ipc.getCaptureRecordingSettings()).then(async value => {
+      void embeddedSettingsWriter.run(() => ipc.getCaptureRecordingSettings()).then(async value => {
         const loaded = normalizeSettings(value);
         const shortcuts = await ipc.activeHotkeys().catch(() => null);
         const startup = await ipc.getStartupPreference().catch(() => null);
@@ -229,7 +226,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
           // Reconcile dependent values and failed writes with the native store.
           const failed = embeddedWriteFailed.current;
           try {
-            const snapshot = await ipc.getCaptureRecordingSettings();
+            const snapshot = await embeddedSettingsWriter.run(() => ipc.getCaptureRecordingSettings());
             if (revision !== embeddedRevision.current) return;
             if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("Invalid settings snapshot");
             setS(prev => reconcileEmbeddedSettings(snapshot, prev));
