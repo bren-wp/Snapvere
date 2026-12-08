@@ -73,7 +73,16 @@ test("settings expose the store only after loading saved values and serialize ho
   assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
   assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
   assert.match(source,/if \(!\(store \|\| embeddedReady\) \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
-  assert.match(source,/if \(embedded\) setS\(prev => \(\{ \.\.\.prev, \[key\]: prettyAccel\(active \?\? accelerator\) \}\)\);/);
+  // A requested accelerator is not evidence that the OS registered it.
+  const hotkey = source.slice(source.indexOf("const applyHotkey = async"), source.indexOf("  useEffect(() => {", source.indexOf("const applyHotkey = async")));
+  assert.match(hotkey,/if \(key === "hotkey"\) await ipc\.updateHotkey\(accelerator\);\s*else await ipc\.updateRecordHotkey\(accelerator\);\s*const \[capture, recording\] = await ipc\.activeHotkeys\(\);/);
+  assert.match(hotkey,/setS\(prev => \(\{\s*\.\.\.prev,\s*hotkey: capture \? prettyAccel\(capture\) : "—",\s*recordHotkey: recording \? prettyAccel\(recording\) : "—",\s*\}\)\);/);
+  assert.match(hotkey,/const active = key === "hotkey" \? capture : recording;/);
+  assert.match(hotkey,/if \(!active \|\| prettyAccel\(active\)\.toLowerCase\(\) !== prettyAccel\(accelerator\)\.toLowerCase\(\)\) \{\s*setNotice\([^;]+\);\s*return;\s*\}\s*if \(!embedded\) set\(key, prettyAccel\(active\)\);\s*setNotice\(null\);\s*setStatus\(t\(key === "hotkey" \? "Screenshot shortcut updated\." : "Recording shortcut updated\."\)\);/);
+  assert.doesNotMatch(hotkey,/active \?\? accelerator/);
+  assert.match(hotkey,/const current = await ipc\.activeHotkeys\(\)\.catch\(\(\) => null\);/);
+  assert.match(hotkey,/hotkey: current\[0\] \? prettyAccel\(current\[0\]\) : "—",\s*recordHotkey: current\[1\] \? prettyAccel\(current\[1\]\) : "—"/);
+  assert.match(hotkey,/setCaptureHotkeyActive\(null\);\s*setHotkeyRegistrationChecked\(false\);\s*setS\(state => \(\{ \.\.\.state, hotkey: "—", recordHotkey: "—" \}\)\);/);
   assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
   assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
   assert.match(controls,/if \(e.key === "Escape"/);
