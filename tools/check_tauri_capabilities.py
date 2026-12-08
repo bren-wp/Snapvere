@@ -289,9 +289,38 @@ assert 'register_asynchronous_uri_scheme_protocol("snapvere-media"' in registry
 # WebView permission or editor window is required.
 assert 'WebviewWindowBuilder::new(app, "editor"' not in commands
 assert 'editor_source::active()' in commands
-for name in ("save_edited_image", "copy_base64_to_clipboard", "save_image_as", "store_editor_project", "load_editor_project", "export_editor_project", "import_editor_project"):
+for name in ("save_edited_image", "copy_base64_to_clipboard", "save_image_as", "export_editor_project", "import_editor_project"):
     body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
     assert "editor_source::with_authorized(" in body or "editor_source::authorize(" in body, name
+
+# Persistent snapshots must use the stronger native media binding, not merely
+# an authorized session or renderer-supplied source key.
+for name, operation in (
+    ("store_editor_project", "store_bound_editor_project(&source, recovery, &payload, id, digest)"),
+    ("load_editor_project", "load_bound_editor_project(&source, recovery, previous, id, digest)"),
+):
+    body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
+    authorization = "editor_source::with_authorized_source(&app, &session, |dimensions, id, digest|"
+    assert authorization in body and operation in body, name
+    assert body.index(authorization) < body.index(operation), name
+    assert "editor_source::validate_project_dimensions(" in body, name
+
+# Both authorization APIs share the same validated, locked native boundary.
+source_authority = (native_root / "commands" / "editor_source.rs").read_text(encoding="utf-8")
+wrapper = source_authority.split("fn with_authorized<T>(", 1)[1].split("pub(super) fn with_authorized_source", 1)[0]
+assert "with_authorized_source(app, token, |dimensions, _, _| operation(dimensions))" in wrapper
+bound = source_authority.split("fn with_authorized_source<T>(", 1)[1].split("pub(super) fn authorize(", 1)[0]
+ordered_checks = (
+    "matching_session(&lock(&SESSION), token)?",
+    "registered_identity(app, &source.id, &source.path, source.size)?",
+    "if source.digest != digest || source.dimensions != dimensions",
+    "let slot = lock(&SESSION);",
+    "matching_session(&slot, token)?",
+    "operation(dimensions, &source.id, &source.digest)",
+    "drop(slot);",
+)
+assert all(check in bound for check in ordered_checks)
+assert [bound.index(check) for check in ordered_checks] == sorted(bound.index(check) for check in ordered_checks)
 
 assert 'if commands::editor_session_active()' in registry
 assert 'open_editor_workspace(&app, &shot)' in commands.split('fn open_gallery_editor(', 1)[1].split('#[tauri::command]', 1)[0]
