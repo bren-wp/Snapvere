@@ -100,6 +100,24 @@ fn is_free(app: &AppHandle, accel: &str) -> bool {
 /// Updates arrive from two different Settings controls and must be serialized.
 static REBIND: Mutex<()> = Mutex::new(());
 
+/// Reject callbacks from a partial registration, an uncommitted rebind or
+/// a failed cleanup. Never wait for REBIND on the native event thread.
+fn confirmed_binding(
+    registry: &Mutex<()>,
+    active: &Mutex<Bindings>,
+    capture: bool,
+    expected: &str,
+) -> bool {
+    let Ok(_guard) = registry.try_lock() else {
+        return false;
+    };
+    let Ok(pair) = active.lock() else {
+        return false;
+    };
+    let binding = if capture { &pair.0 } else { &pair.1 };
+    binding.as_deref() == Some(expected)
+}
+
 /// Register both handlers, or return the first error without claiming success.
 fn register_pair(
     app: &AppHandle,
@@ -108,16 +126,22 @@ fn register_pair(
 ) -> Result<(), String> {
     let gs = app.global_shortcut();
     if let Some(accel) = capture {
+        let expected = accel.to_owned();
         gs.on_shortcut(accel, move |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
+            if event.state() == ShortcutState::Pressed
+                && confirmed_binding(&REBIND, &ACTIVE, true, &expected)
+            {
                 commands::dispatch_region_capture(app, CaptureMode::Shot);
             }
         })
         .map_err(|e| format!("capture '{accel}': {e}"))?;
     }
     if let Some(accel) = record {
+        let expected = accel.to_owned();
         gs.on_shortcut(accel, move |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
+            if event.state() == ShortcutState::Pressed
+                && confirmed_binding(&REBIND, &ACTIVE, false, &expected)
+            {
                 commands::dispatch_quick_record(app);
             }
         })
@@ -312,7 +336,27 @@ pub fn update_record_hotkey(
 
 #[cfg(test)]
 mod shortcut_validation_tests {
-    use super::{restore_pair, validate_pair, DEFAULT_HOTKEYS};
+    use super::{confirmed_binding, restore_pair, validate_pair, DEFAULT_HOTKEYS};
+    use std::sync::Mutex;
+
+    #[test]
+    fn callbacks_ignore_pending_rebind_and_stale_bindings() {
+        let registry = Mutex::new(());
+        let active = Mutex::new((Some("PrintScreen".into()), Some("Ctrl+Shift+R".into())));
+        assert!(confirmed_binding(&registry, &active, true, "PrintScreen"));
+        assert!(confirmed_binding(&registry, &active, false, "Ctrl+Shift+R"));
+        assert!(!confirmed_binding(&registry, &active, false, "PrintScreen"));
+        let pending = registry.lock().unwrap();
+        assert!(!confirmed_binding(&registry, &active, true, "PrintScreen"));
+        *active.lock().unwrap() = (Some("Ctrl+F9".into()), None);
+        assert!(!confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+        drop(pending);
+        assert!(!confirmed_binding(&registry, &active, true, "PrintScreen"));
+        assert!(confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+        assert!(!confirmed_binding(&registry, &active, false, "Ctrl+Shift+R"));
+        *active.lock().unwrap() = (None, None);
+        assert!(!confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+    }
 
     #[test]
     fn rollback_restores_exact_previous_pair_after_cleanup() {
@@ -404,5 +448,8 @@ pub fn active_hotkeys(
     window: tauri::WebviewWindow,
 ) -> Result<(Option<String>, Option<String>), String> {
     commands::require_window_label(window.label(), &["home", "settings"])?;
+    let _guard = REBIND
+        .try_lock()
+        .map_err(|_| "Shortcut registry is changing or unavailable".to_string())?;
     Ok(current())
 }
