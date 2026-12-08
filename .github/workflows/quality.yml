@@ -80,7 +80,9 @@ jobs:
       - name: Enforce reachable Rust modules (dead-code graph)
         run: python tools/check_rust_modules.py
       - name: Audit duplicate maintained desktop and QA source files
-        run: python tools/audit_duplicate_sources.py
+        run: |
+          python tools/test_duplicate_sources.py
+          python tools/audit_duplicate_sources.py --out audit-evidence/repeated-source-windows.json
       - name: Inventory structural clone candidates across maintained code
         run: |
           python tools/test_semantic_clone_audit.py
