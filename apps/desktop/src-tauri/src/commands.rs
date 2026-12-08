@@ -3744,9 +3744,9 @@ pub async fn trim_gallery_gif(
 }
 
 // Source hashing is bounded and runs off the UI thread. No raw path accepted.
-fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
-    if id.is_empty() || id.len() > 128 {
-        return Err("Invalid media id".into());
+fn video_review_source(app: &AppHandle, id: &str, stream_token: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 128 || stream_token.len() != 36 {
+        return Err("Invalid video review session".into());
     }
     let state = app.state::<AppState>();
     let shot = lock(&state.db)
@@ -3762,6 +3762,7 @@ fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
     lock(&state.db)
         .check_media_digest(id, &digest)
         .map_err(estr)?;
+    crate::streaming::video::verify_review_source(stream_token, id, &digest)?;
     Ok(digest)
 }
 
@@ -3770,12 +3771,13 @@ pub async fn store_video_review(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    stream_token: String,
     review: crate::db::video_reviews::VideoReview,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let digest = video_review_source(&app, &id)?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
         let state = app.state::<AppState>();
         let result = lock(&state.db).store_video_review(&id, &digest, review);
         result.map_err(estr)
@@ -3789,12 +3791,13 @@ pub async fn load_video_review(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    stream_token: String,
     previous: Option<bool>,
 ) -> Result<Option<crate::db::video_reviews::VideoReview>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let digest = video_review_source(&app, &id)?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
         let state = app.state::<AppState>();
         let result =
             lock(&state.db).load_video_review_revision(&id, &digest, previous.unwrap_or(false));
@@ -3825,7 +3828,7 @@ pub async fn open_video_stream(
             return Err("Only MP4 can be streamed".into());
         }
         let (_, file) = media_path(&app, &id)?;
-        crate::streaming::video::open(file, shot.size_bytes)
+        crate::streaming::video::open(file, shot.size_bytes, &id)
     })
     .await
     .map_err(estr)?

@@ -198,11 +198,12 @@ export default function VideoStage({
   }, [active, toggle, seekTo]);
 
   const openReviewRevision = async (previous: boolean) => {
+    if (!streamToken) return;
     const operation = reviewGate.begin();
     if (!operation) return;
     setReviewBusy(true); setReviewNotice(null);
     try {
-      const native = await ipc.loadVideoReview(shot.id, previous);
+      const native = await ipc.loadVideoReview(shot.id, streamToken, previous);
       if (!reviewGate.isCurrent(operation)) return;
       if (native && Math.abs(native.duration - duration) > 0.001) throw new Error("Video duration changed");
       // Legacy data is not a previous committed revision and must never be
@@ -307,7 +308,7 @@ export default function VideoStage({
                   if (!operation) return;
                   setReviewBusy(true); setReviewNotice(null);
                   try {
-                    await ipc.storeVideoReview(shot.id,{duration,start:review.start,end:review.end});
+                    await ipc.storeVideoReview(shot.id,streamToken,{duration,start:review.start,end:review.end});
                     if (reviewGate.isCurrent(operation)) setReviewNotice("saved");
                   } catch { if (reviewGate.isCurrent(operation)) setReviewNotice("error"); }
                   finally {

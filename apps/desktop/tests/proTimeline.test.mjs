@@ -91,3 +91,14 @@ test("review operations lock range edits and survive session replacement", () =>
   assert.equal(gate.busy, false);
   assert.equal(gate.canEdit, false);
 });
+
+
+test("native review operations require the active playback token", async () => {
+  const { readFileSync } = await import("node:fs");
+  const stage = readFileSync(new URL("../src/components/viewer/VideoStage.tsx", import.meta.url), "utf8");
+  const ipc = readFileSync(new URL("../src/lib/ipc.ts", import.meta.url), "utf8");
+  assert.ok(stage.includes("ipc.loadVideoReview(shot.id, streamToken, previous)"));
+  assert.ok(stage.includes("ipc.storeVideoReview(shot.id,streamToken,"));
+  assert.ok(ipc.includes('("store_video_review", { id, streamToken, review })'));
+  assert.ok(ipc.includes('("load_video_review", { id, streamToken, previous })'));
+});
