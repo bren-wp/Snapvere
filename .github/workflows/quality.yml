@@ -99,8 +99,8 @@ jobs:
           name: Snapvere-structural-clone-review
           path: audit-evidence/*.json
           if-no-files-found: error
-      - name: Enforce PHP Cloud entrypoint and browser asset reachability
-        run: python tools/check_cloud_modules.py
+      - name: Enforce retired account service absence
+        run: python tools/check_no_accounts.py
       - name: Enforce production-only TypeScript module reachability
         working-directory: apps/desktop
         run: node ../../tools/check_dead_code.mjs
@@ -455,12 +455,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev \
+            build-essential pkg-config libssl-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
-            sway dbus-daemon gnome-keyring libsecret-1-0 libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
+            sway dbus-daemon libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
             python3-pil fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
       - name: Verify required GBM development linker library
@@ -481,6 +481,10 @@ jobs:
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --all -- --check
+      - name: Verify native Linux update transport buffer boundaries
+        run: |
+          cc -Wall -Wextra -Werror -DSNAPVERE_UPDATE_ORIGIN_TEST apps/desktop/src-tauri/native/linux_update_origin.c $(pkg-config --cflags --libs libcurl) -pthread -o "$RUNNER_TEMP/snapvere-linux-update-origin-test"
+          "$RUNNER_TEMP/snapvere-linux-update-origin-test"
       - name: Install locked JS dependencies without postinstall scripts
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -495,10 +499,6 @@ jobs:
           cargo test --locked --example gallery_snapshot
       - name: Exercise actual offline OCR C ABI and cancellation
         run: /usr/bin/python3 tools/native/test_ocr.py
-      - name: Exercise actual Linux Secret Service in an isolated session
-        working-directory: apps/desktop/src-tauri
-        shell: bash
-        run: bash ../../../tools/native/test_cloud_keyring.sh
       - name: Verify native Rust delta staging against Python release codec
         run: python tools/test_native_delta.py
       - name: Verify signed native delta end-to-end before any activation

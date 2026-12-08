@@ -25,6 +25,7 @@ import type {
   Screenshot,
 } from "./types";
 
+export type EditorRequest = { pathB64: string; session: string; projectSource?: string | null };
 export type OcrResult = { text: string; meanConfidence: number | null };
 
 export type WindowSnapshot = {
@@ -70,6 +71,9 @@ export const ipc = {
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
   getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
   takeSettingsRequest: () => invoke<boolean>("take_settings_request"),
+  openGalleryEditor: (id: string) => invoke<void>("open_gallery_editor", {id}),
+  currentEditorRequest: () => invoke<EditorRequest|null>("current_editor_request"),
+  closeEditorSession: (session:string) => invoke<void>("close_editor_session", {session}),
   getStartupPreference: () => invoke<boolean>("get_startup_preference"),
   setStartupPreference: (enabled: boolean) => invoke<void>("set_startup_preference", { enabled }),
   openSettingsResource: (resource: "website" | "license" | "download" | "log") =>
@@ -165,21 +169,21 @@ export const ipc = {
     invoke<number>("set_blur_regions", { sessionId, rects, viewportWidth, viewportHeight }),
 
   // ── editor ──
-  storeEditorProject: (source: string, recovery: boolean, payload: string) =>
-    invoke<void>("store_editor_project", { source, recovery, payload }),
-  loadEditorProject: (source: string, recovery: boolean, previous: boolean) =>
-    invoke<string | null>("load_editor_project", { source, recovery, previous }),
-  exportEditorProject: (source: string, payload: string) =>
-    invoke<boolean>("export_editor_project", { source, payload }),
-  importEditorProject: (source: string) =>
-    invoke<string | null>("import_editor_project", { source }),
-  saveEditedImage: (base64Png: string, format: ImageFormat, quality: number) =>
-    invoke<Screenshot>("save_edited_image", { base64Png, format, quality }),
+  storeEditorProject: (source: string, recovery: boolean, payload: string, session: string) =>
+    invoke<void>("store_editor_project", { source, recovery, payload, session }),
+  loadEditorProject: (source: string, recovery: boolean, previous: boolean, session: string) =>
+    invoke<string | null>("load_editor_project", { source, recovery, previous, session }),
+  exportEditorProject: (source: string, payload: string, session: string) =>
+    invoke<boolean>("export_editor_project", { source, payload, session }),
+  importEditorProject: (source: string, session: string) =>
+    invoke<string | null>("import_editor_project", { source, session }),
+  saveEditedImage: (base64Png: string, format: ImageFormat, quality: number, session?: string) =>
+    invoke<Screenshot>("save_edited_image", { base64Png, format, quality, session }),
   /** Rust opens the OS Save As picker. True = exported; false = user cancelled. */
-  saveImageAs: (base64Png: string, format: ImageFormat, quality: number) =>
-    invoke<boolean>("save_image_as", { base64Png, format, quality }),
-  copyBase64ToClipboard: (base64Png: string) =>
-    invoke<void>("copy_base64_to_clipboard", { base64Png }),
+  saveImageAs: (base64Png: string, format: ImageFormat, quality: number, session?: string) =>
+    invoke<boolean>("save_image_as", { base64Png, format, quality, session }),
+  copyBase64ToClipboard: (base64Png: string, session?: string) =>
+    invoke<void>("copy_base64_to_clipboard", { base64Png, session }),
   /** Import the PNG the user explicitly copied from a browser extension. */
   importClipboardImage: () =>
     invoke<Screenshot>("import_clipboard_image"),
@@ -232,14 +236,7 @@ export const ipc = {
   // ── preglednik (po id-u zapisa, ne po putanji) ──
   /** Otvori u zadanom programu sustava. */
   openMedia: (id: string) => invoke<void>("open_media", { id }),
-  beginCloudCopySession: (ids:string[]) => invoke<string|null>("begin_cloud_copy_session", {ids}),
-  beginCloudCopyUpload: (session:string,id:string) => invoke<{token:string;size:number;sha256:string;name:string}>("begin_cloud_copy_upload", {session,id}),
-  beginCloudCopyDownload: (session:string,id:string,format:string,size:number,sha256:string) => invoke<string|null>("begin_cloud_copy_download", {session,id,format,size,sha256}),
-  revokeCloudCopyAuthority: () => invoke<void>("revoke_cloud_copy_authority"),
-  stopCloudCopySession: (session:string) => invoke<void>("stop_cloud_copy_session", {session}),
-  writeCloudDownload: (token:string, offset:number, block:string) => invoke<void>("write_cloud_download", {token,offset,block}),
-  finishCloudDownload: (token:string) => invoke<void>("finish_cloud_download", {token}),
-  abortCloudDownload: (token:string) => invoke<void>("abort_cloud_download", {token}),
+  checkLinuxFullUpdate: () => invoke<string|null>("check_linux_full_update"),
   beginUpdateDownload: (catalog:string, version:string, name:string, size:number, sha256:string) => invoke<string|null>("begin_update_download", {catalog,version,name,size,sha256}),
   writeUpdateDownload: (token:string, offset:number, block:string) => invoke<void>("write_update_download", {token,offset,block}),
   finishUpdateDownload: (token:string) => invoke<void>("finish_update_download", {token}),
@@ -257,14 +254,12 @@ export const ipc = {
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
-  beginShareMedia: (id: string, cloud = false) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id, cloud }),
+  beginShareMedia: (id: string) => invoke<{token:string;size:number;sha256:string}>("begin_share_media", { id }),
   readShareChunk: (token: string, offset: number) => invoke<ArrayBuffer>("read_share_chunk", { token, offset }),
   closeShareMedia: (token: string) => invoke<void>("close_share_media", { token }),
-  cloudSessionVaultAvailable: () => invoke<boolean>("cloud_session_vault_available"),
-  forgetCloudVaultRecord: (wrapped: string) => invoke<void>("forget_cloud_vault_record", { wrapped }),
-  protectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", passphrase: string) =>
+  protectVaultPassphrase: (scope: "history" | "transfer", passphrase: string) =>
     invoke<string>("protect_vault_passphrase", { scope, passphrase }),
-  unprotectVaultPassphrase: (scope: "history" | "transfer" | "cloud-session", wrapped: string) =>
+  unprotectVaultPassphrase: (scope: "history" | "transfer", wrapped: string) =>
     invoke<string>("unprotect_vault_passphrase", { scope, wrapped }),
   /** Pro native builds only: bounded, ID-based, user-approved local folder export. */
   proExportBatch: (ids: string[], preset: ProExportPreset) =>

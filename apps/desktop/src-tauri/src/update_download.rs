@@ -10,6 +10,14 @@ use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+#[cfg(windows)]
+mod handoff;
+
+#[cfg(windows)]
+pub(crate) fn reconcile_handoffs(root: &Path) {
+    handoff::reconcile(root, env!("CARGO_PKG_VERSION"));
+}
+
 const MAX_SIZE: u64 = 512 * 1024 * 1024;
 const BLOCK: usize = 65536;
 const IDLE: Duration = Duration::from_secs(120);
@@ -22,7 +30,6 @@ fn check_capacity(available: u64, remaining: u64) -> Result<(), String> {
     Ok(())
 }
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
-static CLOUD: Mutex<Option<Download>> = Mutex::new(None);
 
 #[cfg(windows)]
 struct InstallerStage {
@@ -141,6 +148,88 @@ fn admit_catalog(
     })
 }
 
+#[cfg(windows)]
+fn validate_full_installer(
+    catalog: &str,
+    version: &str,
+    name: &str,
+    size: u64,
+    digest: &str,
+) -> Result<AuthenticatedUpdate, String> {
+    unsafe extern "C" {
+        fn snapvere_fetch_release(buffer: *mut u8, capacity: u32) -> u32;
+    }
+    validate(name, size, digest)?;
+    let mut metadata = vec![0_u8; 131072];
+    // The C adapter owns the fixed HTTPS origin and writes only into this buffer.
+    let length = unsafe { snapvere_fetch_release(metadata.as_mut_ptr(), 131072) } as usize;
+    if length == 0 || length >= metadata.len() {
+        return Err("Independent release verification unavailable".into());
+    }
+    let selection = snapvere_native_update_auth::verify_full_release(
+        catalog.as_bytes(),
+        &metadata[..length],
+        "windows-nsis-upgrade",
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map_err(|error| error.to_string())?;
+    if selection.version != version
+        || selection.name != name
+        || selection.size != size
+        || selection.sha256 != digest
+    {
+        return Err("Update request differs from the independently verified release".into());
+    }
+    Ok(AuthenticatedUpdate {
+        version: selection.version,
+        name: selection.name,
+        size: selection.size,
+        digest: selection.sha256,
+        installer: true,
+    })
+}
+
+/// Linux uses a fixed native HTTPS origin for each of the independent inputs.
+/// No bytes, URL, version or destination are supplied by the renderer.
+#[cfg(target_os = "linux")]
+pub(crate) fn check_linux_full_update() -> Result<Option<String>, String> {
+    unsafe extern "C" {
+        fn snapvere_linux_release_metadata(source: u32, buffer: *mut u8, capacity: u32) -> u32;
+    }
+    static CHECK: Mutex<()> = Mutex::new(());
+    let _guard = CHECK
+        .try_lock()
+        .map_err(|_| "Another Linux update check is active")?;
+    fn fetch(source: u32, capacity: u32) -> Result<Vec<u8>, String> {
+        let mut bytes = vec![0_u8; capacity as usize];
+        // The native adapter owns fixed URLs and respects the buffer bound.
+        let length =
+            unsafe { snapvere_linux_release_metadata(source, bytes.as_mut_ptr(), capacity) }
+                as usize;
+        if length == 0 || length > bytes.len() {
+            return Err("Independent Linux release metadata unavailable".into());
+        }
+        bytes.truncate(length);
+        Ok(bytes)
+    }
+    let web = fetch(0, 8192)?;
+    let official = fetch(1, 131072)?;
+    // Read-only candidate selection, never an activation authorization.
+    let distribution = if std::env::var_os("APPIMAGE").is_some() {
+        "linux-appimage-x86_64"
+    } else {
+        "linux-deb-amd64"
+    };
+    snapvere_native_update_auth::verify_full_release_status(
+        &web,
+        &official,
+        distribution,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map(|selection| selection.map(|item| item.version))
+    .map_err(|error| error.to_string())
+}
+
 pub(crate) fn validate_catalog(
     catalog: &str,
     version: &str,
@@ -148,6 +237,15 @@ pub(crate) fn validate_catalog(
     size: u64,
     digest: &str,
 ) -> Result<AuthenticatedUpdate, String> {
+    if catalog.len() > 8192 {
+        return Err("Oversized update catalog".into());
+    }
+    #[cfg(windows)]
+    if serde_json::from_str::<serde_json::Value>(catalog)
+        .is_ok_and(|value| value["product"] == "snapvere-full-release-v1")
+    {
+        return validate_full_installer(catalog, version, name, size, digest);
+    }
     let key = option_env!("SNAPVERE_UPDATE_PUBLIC_KEY_HEX")
         .ok_or("Native update public key not configured")?;
     let pin = option_env!("SNAPVERE_UPDATE_KEY_PIN")
@@ -297,7 +395,7 @@ pub(crate) fn begin_installer(
     admission: AuthenticatedUpdate,
 ) -> Result<String, String> {
     if !admission.is_installer() || admission.name != "Snapvere-Update.exe" {
-        return Err("Signed installer admission required".into());
+        return Err("Independently verified installer admission required".into());
     }
     let AuthenticatedUpdate {
         version,
@@ -376,7 +474,7 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         return Err("Verified installer changed before installation".into());
     }
     // Hold the exact read-only file and directory handles across both launches.
-    // The path is derived exclusively from native signed-download staging.
+    // The path is derived exclusively from independently admitted native staging.
     let path = directory.path.join(name);
     let status = std::process::Command::new(&path)
         .arg("--check")
@@ -387,15 +485,24 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
             "This installation type or version cannot use the Windows update package".into(),
         );
     }
+    // Persist the intent before any installation process can mutate the
+    // application. A journal entry is diagnostic evidence, never authority.
+    handoff::record(
+        &directory,
+        &stage.token,
+        env!("CARGO_PKG_VERSION"),
+        &stage.version,
+        stage.size,
+        &stage.digest,
+    )?;
+    // Retain evidence even when spawning fails. Never automatically replay.
+    let _ = stage.directory.keep();
     std::process::Command::new(&path)
         .arg("--apply")
         .spawn()
         .map_err(|error| error.to_string())?;
     drop(file);
     drop(directory);
-    // Windows keeps the running image mapped; retain the private handoff
-    // directory instead of trying to delete the executable during activation.
-    let _ = stage.directory.keep();
     Ok(())
 }
 
@@ -492,95 +599,16 @@ fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Cloud exports use a separate slot and only media extensions. The name
-/// is generated from a validated account-local ID, not an untrusted path.
-pub(crate) fn cloud_name(
-    id: &str,
-    format: &str,
-    size: u64,
-    digest: &str,
-) -> Result<String, String> {
-    let hex = |value: &str, len: usize| {
-        value.len() == len
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    };
-    if !hex(id, 32)
-        || !hex(digest, 64)
-        || !(1..=2 * 1024 * 1024 * 1024).contains(&size)
-        || !matches!(format, "png" | "jpg" | "webp" | "gif" | "mp4")
-    {
-        return Err("Invalid Cloud media".into());
-    }
-    Ok(format!("Snapvere-{id}.{format}"))
-}
-
-pub(crate) fn cloud_begin(
-    directory: PinnedDirectory,
-    id: &str,
-    format: &str,
-    size: u64,
-    digest: &str,
-) -> Result<String, String> {
-    let name = cloud_name(id, format, size, digest)?;
-    begin_in(&CLOUD, || {
-        Download::new_pinned(directory, &name, size, digest)
-    })
-}
-
-pub(crate) fn cloud_write(token: &str, offset: u64, block: &str) -> Result<(), String> {
-    write_in(&CLOUD, token, offset, block)
-}
-
-pub(crate) fn cloud_finish(token: &str) -> Result<(), String> {
-    finish_in(&CLOUD, token)
-}
-
-pub(crate) fn cloud_abort(token: &str) -> Result<(), String> {
-    abort_in(&CLOUD, token)
-}
-
-// Called with the native Cloud authority lock held. Dropping this private
-// staging slot never touches the already published destination or updater.
-pub(crate) fn cloud_abort_all() {
-    clear_download_slot(&CLOUD);
-}
-
-fn clear_download_slot(active: &Mutex<Option<Download>>) {
-    let mut slot = active.lock().unwrap_or_else(|error| error.into_inner());
-    *slot = None;
-}
-
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 
     #[test]
-    fn revoked_cloud_staging_cannot_publish_or_resume() -> Result<(), String> {
-        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let target = dir.path().join("copy.png");
-        let bytes = b"private fixture";
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        let download = Download::new_validated(&target, "copy.png", bytes.len() as u64, &digest)?;
-        let token = download.token.clone();
-        let slot = Mutex::new(Some(download));
-        write_in(&slot, &token, 0, &STANDARD.encode(bytes))?;
-        clear_download_slot(&slot);
-        assert!(finish_in(&slot, &token).is_err());
-        assert!(!target.exists());
-        Ok(())
-    }
-
-    #[test]
-    fn cloud_sink_accepts_only_media_and_verifies_before_publication() -> Result<(), String> {
+    fn download_sink_verifies_before_publication() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let id = "a".repeat(32);
         let bytes = b"media fixture";
         let digest = format!("{:x}", Sha256::digest(bytes));
-        let name = cloud_name(&id, "png", bytes.len() as u64, &digest)?;
-        assert!(cloud_name("../file", "png", 1, &digest).is_err());
-        assert!(cloud_name(&id, "exe", 1, &digest).is_err());
+        let name = "copy.png".to_string();
         let target = dir.path().join(&name);
         let mut download = Download::new_validated(&target, &name, bytes.len() as u64, &digest)?;
         download.write(0, &STANDARD.encode(bytes))?;

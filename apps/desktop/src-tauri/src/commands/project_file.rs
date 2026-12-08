@@ -34,6 +34,7 @@ pub(super) fn export(
     window: &tauri::WebviewWindow,
     source: &str,
     payload: &str,
+    session: &str,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -50,14 +51,19 @@ pub(super) fn export(
     let Some(selected) = selected else {
         return Ok(false);
     };
-    write_project_file(&selected.into_path().map_err(estr)?, source, payload)?;
-    Ok(true)
+    let path = selected.into_path().map_err(estr)?;
+    editor_source::with_authorized(app, session, |dimensions| {
+        editor_source::validate_project_dimensions(payload, dimensions)?;
+        write_project_file(&path, source, payload)?;
+        Ok(true)
+    })
 }
 
 pub(super) fn import(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     source: &str,
+    session: &str,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -72,7 +78,12 @@ pub(super) fn import(
     let Some(selected) = selected else {
         return Ok(None);
     };
-    read_project_file(&selected.into_path().map_err(estr)?, source).map(Some)
+    let path = selected.into_path().map_err(estr)?;
+    editor_source::with_authorized(app, session, |dimensions| {
+        let payload = read_project_file(&path, source)?;
+        editor_source::validate_project_dimensions(&payload, dimensions)?;
+        Ok(Some(payload))
+    })
 }
 
 #[cfg(test)]

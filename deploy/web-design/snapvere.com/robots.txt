@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /core/
+Disallow: /files/
+Disallow: /storage/
+
+Sitemap: https://snapvere.com/sitemap.xml

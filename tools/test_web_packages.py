@@ -62,11 +62,75 @@ def extract(directory, name, target):
         assert "index.php" in names and ".htaccess" in names
         assert all(not Path(n).is_absolute() and ".." not in Path(n).parts for n in names)
         assert not any(n.endswith("/key") or n == "key" for n in names)
+        assert not any(n.lower().startswith("cloud/") for n in names), "Retired account service in package"
         z.extractall(target)
 
 
+def test_web_asset_mirror_contract():
+    from build_owner_web import WEB_ASSET_MIRRORS, verified_web_asset_mirrors
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        assert not verified_web_asset_mirrors(root)
+        for mirror, canonical in WEB_ASSET_MIRRORS.items():
+            for name in (canonical, mirror):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(canonical.encode("ascii"))
+        assert verified_web_asset_mirrors(root) == set(WEB_ASSET_MIRRORS)
+        mirror = root / next(iter(WEB_ASSET_MIRRORS))
+        mirror.write_bytes(b"unexpected change")
+        try:
+            verified_web_asset_mirrors(root)
+        except ValueError as error:
+            assert "differs from canonical source" in str(error)
+        else:
+            raise AssertionError("Divergent deployment mirror was accepted")
+        mirror.unlink()
+        try:
+            verified_web_asset_mirrors(root)
+        except ValueError as error:
+            assert "Missing or unsafe" in str(error)
+        else:
+            raise AssertionError("Missing deployment mirror was accepted")
+
+
 def main(directory):
-    assert {path.name for path in directory.glob("*.zip")} == {"snpv.re-English.zip", "update.snapvere.com-English.zip"}, "Unexpected web package inventory"
+    from build_owner_web import design_ready, MARKETING_PACKAGES
+    test_web_asset_mirror_contract()
+    expected = {"snpv.re-English.zip", "update.snapvere.com-English.zip"}
+    if design_ready():
+        expected.add("snapvere.com-English.zip")
+    assert {path.name for path in directory.glob("*.zip")} == expected, "Unexpected web package inventory"
+    if "snapvere.com-English.zip" in expected:
+        with zipfile.ZipFile(directory / "snapvere.com-English.zip") as z:
+            names = set(z.namelist())
+            assert {"index.html", ".htaccess", "early-access/index.php", "assets/css/cloud/plans.css"} <= names
+            assert not any(n.lower().startswith(("cloud/", "core/cloud/", "assets/js/cloud/")) for n in names)
+            assert all("files/current/" + name in names for name in MARKETING_PACKAGES.values())
+            page = z.read("index.html").decode("utf-8")
+            assert "Personal" in page and "250" in page and "Studio" in page
+            assert "{{SNAPVERE_VERSION}}" not in page
+            assert 'href="/cloud/register"' not in page and 'href="/cloud/"' not in page
+            for line in z.read("files/current/SHA256SUMS.txt").decode("ascii").splitlines():
+                digest, name = line.split("  ", 1)
+                assert hashlib.sha256(z.read("files/current/" + name)).hexdigest() == digest
+    if design_ready():
+        from build_web_packages import FULL_FORMATS
+        with zipfile.ZipFile(directory / "update.snapvere.com-English.zip") as z:
+            inventory = json.loads(z.read("release-assets.json"))
+            assert inventory["product"] == "snapvere-full-release-v1"
+            assert {p["distribution"] for p in inventory["packages"]} == set(FULL_FORMATS.values())
+            assert len(inventory["packages"]) == len(FULL_FORMATS)
+            receipt = json.loads((directory / "deployment-manifest.json").read_bytes())
+            assert inventory["version"] == receipt["version"]
+            assert inventory["release_id"] == receipt["release_id"]
+            assert inventory["source_sha"] == receipt["release_target"]
+            for item in inventory["packages"]:
+                assert item["path"] == f"/releases/v{inventory['version']}/{item['name']}"
+                name = item["path"].lstrip("/")
+                assert z.getinfo(name).file_size == item["size"]
+                with z.open(name) as stream:
+                    assert hashlib.file_digest(stream, "sha256").hexdigest() == item["sha256"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         share = tmp / "share"
@@ -77,6 +141,8 @@ def main(directory):
         production_env = dict(env, SNAPVERE_SHARE_STORAGE=str(tmp / "direct-only"), SNAPVERE_TEST_LEGACY_UPLOADS="0")
         proc, base = start(share, production_env, "index.php")
         try:
+            for retired in ("/cloud", "/cloud/", "/cloud/register.php", "/cloud/api.php?action=account"):
+                assert request(base+retired)[0]==410, retired
             code, headers, body = request(base+"/direct")
             assert code==200 and b"Direct transfer" in body and "no-store" in headers.get("Cache-Control","")
             assert request(base+"/direct.mjs")[0]==200

@@ -1,0 +1,76 @@
+# Explicit index order, independent of inherited hosting defaults.
+DirectoryIndex disabled
+DirectoryIndex index.html index.php
+# Avoid recursive 403 when a host's inherited custom error page is also denied.
+# Retain the original denial status; do not grant access to blocked resources.
+ErrorDocument 403 default
+Options -Indexes -MultiViews
+RewriteEngine On
+# Keep old account URLs retired even during an in-place upgrade.
+RewriteRule ^cloud/early-access(?:\.php)?/?$ /early-access/ [R=301,L,NE]
+RewriteRule ^cloud(?:/|$) - [G,L,NC]
+RewriteRule ^download/legacy(?:/|$) - [G,L,NC]
+# Block dotfiles and accidental deployment backups, except ACME verification.
+RewriteRule (?:^|/)\.(?!well-known(?:/|$)) - [F,NC,L]
+RewriteRule (?:^|/)(?:_headers|README\.(?:txt|md)|composer\.(?:json|lock)|package(?:-lock)?\.json)$ - [F,NC,L]
+RewriteRule \.(?:bak|old|orig|swp|sql|log|ini|env|zip|tar|gz)(?:/|$) - [F,NC,L]
+<IfModule mod_headers.c>
+ Header onsuccess unset X-Content-Type-Options
+ Header onsuccess unset X-Frame-Options
+ Header onsuccess unset X-Permitted-Cross-Domain-Policies
+ Header always set X-Content-Type-Options "nosniff"
+ Header always set X-Frame-Options "DENY"
+ Header always set X-Permitted-Cross-Domain-Policies "none"
+ Header always set Strict-Transport-Security "max-age=31536000" "expr=%{HTTPS} == 'on'"
+</IfModule>
+# Internal implementation files are never public.
+RewriteRule ^(?:core|storage)(?:/|$) - [F,NC,L]
+# Compatibility for previously published asset URLs.
+RewriteRule ^stats\.js$ assets/js/stats.js [L]
+RewriteRule ^config\.js$ assets/js/config.js [L]
+RewriteRule ^icon\.png$ assets/slike/icon.png [L]
+RewriteRule ^gate\.css$ assets/css/gate.css [L]
+RewriteRule ^brand\-r8\.css$ assets/css/brand.css [L]
+RewriteRule ^favicon\.svg$ assets/slike/favicon.svg [L]
+RewriteRule ^styles\.css$ assets/css/styles.css [L]
+RewriteRule ^og\.png$ assets/slike/og.png [L]
+RewriteRule ^r8\.js$ assets/js/motion.js [L]
+RewriteRule ^fonts/(.*)$ assets/fonts/$1 [L]
+RewriteRule ^screenshots/(.*)$ assets/slike/screenshots/$1 [L]
+# Installers must pass the server-side verification gate.
+RewriteRule ^files/.*\.(?:exe|msi|deb|appimage)$ - [F,NC,L]
+RewriteRule ^download/(?:gate-core\.php|disposable-domains\.txt)$ - [F,NC,L]
+<FilesMatch "(?i)\.(exe|msi|deb|appimage)$">
+  Require all denied
+</FilesMatch>
+
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+# Canonical redirects only for direct GET/HEAD page requests.
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteCond %{THE_REQUEST} "\s/+index\.(?:html|php)(?:[?\s])" [NC]
+RewriteRule ^index\.(?:html|php)$ / [R=301,L,NE]
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteCond %{THE_REQUEST} "\s/+(?:contact|privacy|license)/index\.(?:html|php)(?:[?\s])" [NC]
+RewriteRule ^(contact|privacy|license)/index\.(?:html|php)$ /$1/ [R=301,L,NE]
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteCond %{THE_REQUEST} "\s/+download/request\.php(?:[?\s])" [NC]
+RewriteCond %{QUERY_STRING} ^package=(windows-exe|windows-msi|linux-deb|linux-appimage)$
+RewriteRule ^download/request\.php$ /download/%1 [R=301,L,NE,QSD]
+RewriteRule ^download/(windows-exe|windows-msi|linux-deb|linux-appimage)/?$ download/request.php?package=$1 [END]
+RewriteRule ^download/request/?$ download/request.php [END]
+RewriteRule ^stats/?$ stats.php [END]
+RewriteRule ^(?:features|use-cases)/?$ /#features [R=301,NE,L]
+RewriteRule ^(?:docs|faq)/?$ /#faq [R=301,NE,L]
+RewriteRule ^(?:compare|about|changelog)/?$ / [R=302,L]
+RewriteRule ^download/(?:tauri/)?$ /#download [R=302,NE,L]
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "DENY"
+Header always set Referrer-Policy "strict-origin-when-cross-origin" 
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.html$">
+    Header always set Content-Security-Policy "default-src 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-{{MARKETING_JSONLD_SHA256}}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; worker-src 'none'; upgrade-insecure-requests"
+  </FilesMatch>
+</IfModule>

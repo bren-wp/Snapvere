@@ -6,7 +6,7 @@ use super::{batch_control, estr, media_path, pro_batch};
 use crate::media_source::SourceStamp;
 use crate::state::{lock, AppState};
 use gif::{ColorOutput, DecodeOptions, Encoder, Repeat};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -115,7 +115,7 @@ pub(super) fn export(
     if shot.format != "gif" || shot.size_bytes > MAX_INPUT_BYTES {
         return Err("Only supported GIF recordings can be trimmed".into());
     }
-    let (_, mut source) = media_path(app, id)?;
+    let (_, source) = media_path(app, id)?;
     let stamp = SourceStamp::capture(&source, shot.size_bytes).map_err(estr)?;
     let selected = app
         .dialog()
@@ -128,6 +128,19 @@ pub(super) fn export(
     let Some(selected) = selected else {
         return Ok(false);
     };
+    if ticket.stopped() {
+        return Ok(false);
+    }
+    // Authenticate the same opened original before decoding or publishing.
+    // The native registry permits legacy media without an existing digest.
+    stamp.verify(&source).map_err(estr)?;
+    let (mut source, digest) =
+        crate::media_journal::digest_opened_file(source, shot.size_bytes, shot.size_bytes)?;
+    lock(&state.db)
+        .check_media_digest(id, &digest)
+        .map_err(estr)?;
+    stamp.verify(&source).map_err(estr)?;
+    source.seek(SeekFrom::Start(0)).map_err(estr)?;
     if ticket.stopped() {
         return Ok(false);
     }
@@ -150,6 +163,17 @@ pub(super) fn export(
         stamp.verify(&source).map_err(estr)?;
         trim(&mut source, writer, start, end, || ticket.stopped())?;
         stamp.verify(&source).map_err(estr)?;
+        if ticket.stopped() {
+            return Err("GIF export cancelled".into());
+        }
+        // Recheck the opened bytes before the temporary output can be published.
+        source.seek(SeekFrom::Start(0)).map_err(estr)?;
+        let (verified, after) =
+            crate::media_journal::digest_opened_file(source, shot.size_bytes, shot.size_bytes)?;
+        stamp.verify(&verified).map_err(estr)?;
+        if after != digest {
+            return Err("GIF source changed during export".into());
+        }
         if ticket.stopped() {
             return Err("GIF export cancelled".into());
         }

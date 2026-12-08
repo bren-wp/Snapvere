@@ -111,8 +111,6 @@ TAURI_PREVIEW = r"""
         window.__SNAPVERE_TEST_RESTORE_ATTEMPTS = (window.__SNAPVERE_TEST_RESTORE_ATTEMPTS || 0) + 1;
         return true;
       }
-      if (command === "cloud_session_vault_available") return !new URL(window.location.href).searchParams.has("previewLinux");
-      if (command === "revoke_cloud_copy_authority") return null;
       if (command === "get_platform_capabilities") {
         const linux = new URL(window.location.href).searchParams.has("previewLinux");
         return {
@@ -124,7 +122,31 @@ TAURI_PREVIEW = r"""
           installedUpdateEligible: !new URL(window.location.href).searchParams.has("previewPortable")
         };
       }
+      if (command === "check_linux_full_update") {
+        window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS = (window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS || 0) + 1;
+        return new URL(window.location.href).searchParams.has("previewUpdate") ? "99.0.0" : null;
+      }
       if (command === "get_app_language") return "en";
+      if (command === "open_gallery_editor") {
+        if (args.id !== "parity-image") throw new Error("Unregistered editor source fixture");
+        window.__SNAPVERE_TEST_EDITOR_CLOSED = false;
+        window.__SNAPVERE_TEST_GALLERY_EDITOR = (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0) + 1;
+        const callback = callbacks.get(eventCallbacks.get("snapvere:open-editor"));
+        if (!callback) throw new Error("Missing editor navigation listener");
+        callback({event:"snapvere:open-editor",payload:null,id:1});
+        return null;
+      }
+      if (command === "current_editor_request") {
+        if (window.__SNAPVERE_TEST_EDITOR_CLOSED || !(window.__SNAPVERE_TEST_GALLERY_EDITOR || new URL(window.location.href).searchParams.has("previewEmbeddedEditor"))) return null;
+        return {pathB64:btoa("Snapvere-frontend-preview.png"),
+          session:"embedded-editor-fixture-" + (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0)};
+      }
+      if (command === "close_editor_session") {
+        if (args.session !== "embedded-editor-fixture-" + (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0)) throw new Error("Wrong editor session");
+        if (window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE) throw new Error("Fixture close failed");
+        window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
+        return null;
+      }
       if (command === "take_settings_request") return false;
       if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
       if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
@@ -518,194 +540,14 @@ with sync_playwright() as p:
     assert selection["expectedMonitors"] == combined["expectedMonitors"]
     assert selection["region"] == {"x": -100, "y": 20, "width": 300, "height": 150}
     displays.close()
-    # Real rendered guest UI; IPC is the existing preview fixture, not native QA.
-    # No account network calls may occur merely by opening or switching surfaces.
-    header_account = page.locator(".snapvere-home-account")
+    # Owner retired account registration and Cloud. Verify their absence without
+    # weakening the independent native capture and sharing acceptance below.
     nav = page.get_by_role("navigation", name="Library")
-    assert header_account.get_by_text("Free plan", exact=True).count() == 0
+    assert page.get_by_role("button", name="Sign in", exact=True).count() == 0
+    assert page.get_by_role("button", name="Create account", exact=True).count() == 0
+    assert page.locator(".snapvere-account-dialog").count() == 0
     assert nav.get_by_role("button", name="Cloud library", exact=True).count() == 0
     assert page.get_by_role("button", name="Settings", exact=True).count() == 1
-    assert page.get_by_text("Professional capture studio", exact=True).count() == 0
-    account_requests = []
-    def block_account_request(route):
-        account_requests.append(route.request.url)
-        route.abort()
-    page.route("https://snpv.re/cloud/**", block_account_request)
-    initial_workspace = nav.locator("button[aria-current=page]").get_attribute("aria-label")
-    sign_in = header_account.get_by_role("button", name="Sign in", exact=True)
-    sign_in.click()
-    cloud = page.locator(".snapvere-account-dialog")
-    cloud.get_by_role("heading", name="Sign in", exact=True).wait_for()
-    cloud.get_by_label("Password", exact=True).wait_for()
-    assert cloud.evaluate("(el) => el.matches(\":modal\")")
-    assert cloud.get_by_label("Account ID", exact=True).count() == 0
-    assert cloud.get_by_label("Authenticator or one-time recovery code (if enabled)", exact=True).count() == 0
-    assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
-    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
-    cloud.get_by_role("button", name="Show password", exact=True).click()
-    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "text"
-    cloud.get_by_role("button", name="Hide password", exact=True).click()
-    assert cloud.get_by_label("Password", exact=True).get_attribute("type") == "password"
-    for _ in range(12):
-        page.keyboard.press("Tab")
-        assert cloud.evaluate("(el) => el.contains(document.activeElement)")
-    english_screenshot(page, path=str(OUTPUT / "auth-sign-in.png"))
-    cloud.get_by_role("button", name="Create account", exact=True).click()
-    cloud.get_by_role("button", name="Send verification code", exact=True).wait_for()
-    assert cloud.get_by_label("Account ID", exact=True).count() == 0
-    assert cloud.get_by_label("Password", exact=True).is_visible()
-    assert cloud.get_by_label("Confirm password", exact=True).is_visible()
-    assert cloud.get_by_role("button", name="Send verification code", exact=True).is_disabled()
-    assert cloud.get_by_role("heading", name="Create account", exact=True).is_visible()
-    english_screenshot(page, path=str(OUTPUT / "auth-registration.png"))
-    cloud.get_by_role("button", name="Forgot password?", exact=True).click()
-    cloud.get_by_role("button", name="Request code", exact=True).wait_for()
-    assert cloud.get_by_label("Account ID", exact=True).count() == 0
-    assert cloud.get_by_role("button", name="Send verification code", exact=True).count() == 0
-    cloud.get_by_role("button", name="Account recovery", exact=True).click()
-    cloud.get_by_role("region", name="Access token", exact=True).get_by_label("Access token", exact=True).wait_for()
-    assert cloud.get_by_role("button", name="Request code", exact=True).count() == 0
-    cloud.get_by_role("button", name="Sign in with account ID", exact=True).click()
-    cloud.get_by_label("Account ID", exact=True).wait_for()
-    assert cloud.get_by_role("heading", name="Sign in with account ID", exact=True).is_visible()
-    page.keyboard.press("Escape")
-    cloud.wait_for(state="hidden")
-    assert nav.locator("button[aria-current=page]").get_attribute("aria-label") == initial_workspace
-    assert sign_in.evaluate("(el) => document.activeElement === el")
-    header_account.get_by_role("button", name="Create account", exact=True).click()
-    cloud.get_by_role("heading", name="Create account", exact=True).wait_for()
-    cloud.get_by_role("button", name="Close", exact=True).click()
-    cloud.wait_for(state="hidden")
-    assert not account_requests, "Opening guest authentication triggered a Cloud network request"
-    page.unroute("https://snpv.re/cloud/**")
-    # Isolated transport fixture tests the real renderer challenge transitions,
-    # not production credentials or production MFA delivery.
-    sent_login = []
-    def challenge_response(route):
-        body = route.request.post_data_json
-        assert set(body) == {"email", "password", "token"}
-        sent_login.append(body)
-        route.fulfill(status=200, json={"mfaRequired": True, "challenge": "b"*64})
-    page.route("https://snpv.re/cloud/api.php?action=email_device_login", challenge_response)
-    sign_in.click()
-    cloud.get_by_label("Email", exact=True).fill("preview@example.invalid")
-    cloud.get_by_label("Password", exact=True).fill("isolated preview password")
-    cloud.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).click()
-    cloud.get_by_role("heading", name="Two-factor authentication", exact=True).wait_for()
-    cloud.get_by_label("Authenticator or recovery code", exact=True).wait_for()
-    assert cloud.get_by_label("Password", exact=True).count() == 0
-    assert cloud.get_by_label("Account ID", exact=True).count() == 0
-    assert len(sent_login) == 1
-    page.keyboard.press("Escape")
-    cloud.wait_for(state="hidden")
-    sign_in.click()
-    cloud.get_by_label("Password", exact=True).wait_for()
-    assert cloud.get_by_label("Authenticator or recovery code", exact=True).count() == 0
-    cloud.get_by_role("button", name="Close", exact=True).click()
-    cloud.wait_for(state="hidden")
-    page.unroute("https://snpv.re/cloud/api.php?action=email_device_login")
-    # Only an isolated test server response supplies legal text; never capture
-    # fixture policy or verification details for the marketing README.
-    policy_fixture={"version":"preview-test-policy","digest":"c"*64,"terms":"Isolated test terms","privacy":"Isolated test privacy"}
-    page.route("https://snpv.re/cloud/api.php?action=registration_policy", lambda route: route.fulfill(status=200,json=policy_fixture))
-    registration_requests=[]
-    def registration_response(route):
-        body=route.request.post_data_json
-        assert set(body)=={"email","password","policyVersion","policyDigest","accepted"}
-        assert body["policyDigest"]==policy_fixture["digest"] and body["accepted"]=="yes"
-        registration_requests.append(body)
-        route.fulfill(status=200,json={"sent":True,"registration":"d"*32})
-    page.route("https://snpv.re/cloud/api.php?action=email_registration_start", registration_response)
-    header_account.get_by_role("button",name="Create account",exact=True).click()
-    cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
-    cloud.get_by_label("Password",exact=True).fill("isolated registration password")
-    cloud.get_by_label("Confirm password",exact=True).fill("isolated registration password")
-    cloud.get_by_role("button",name="Read terms and privacy policy",exact=True).click()
-    cloud.get_by_role("checkbox",name="I accept the terms and acknowledge the privacy policy.",exact=True).check()
-    cloud.get_by_role("button",name="Send verification code",exact=True).click()
-    cloud.get_by_role("heading",name="Verify email",exact=True).wait_for()
-    cloud.get_by_label("Verification code",exact=True).wait_for()
-    assert cloud.get_by_label("Password",exact=True).count()==0
-    assert cloud.get_by_label("Account ID",exact=True).count()==0
-    assert cloud.get_by_label("Access token",exact=True).count()==0
-    assert len(registration_requests)==1
-    page.keyboard.press("Escape")
-    cloud.wait_for(state="hidden")
-    page.unroute("https://snpv.re/cloud/api.php?action=registration_policy")
-    page.unroute("https://snpv.re/cloud/api.php?action=email_registration_start")
-    page.route("https://snpv.re/cloud/api.php?action=email_password_reset_request",lambda route:route.fulfill(status=200,json={"sent":True}))
-    def reset_response(route):
-        assert set(route.request.post_data_json)=={"email","code","password","token"}
-        route.fulfill(status=200,json={"mfaRequired":True,"challenge":"e"*64})
-    page.route("https://snpv.re/cloud/api.php?action=email_password_reset_finish",reset_response)
-    sign_in.click()
-    cloud.get_by_role("button",name="Forgot password?",exact=True).click()
-    cloud.get_by_label("Verified email",exact=True).fill("preview@example.invalid")
-    cloud.get_by_role("button",name="Request code",exact=True).click()
-    cloud.get_by_role("heading",name="Reset password",exact=True).wait_for()
-    cloud.get_by_label("Recovery code from email",exact=True).fill("f"*64)
-    cloud.get_by_label("New password",exact=True).fill("isolated reset password")
-    cloud.get_by_label("Confirm password",exact=True).fill("isolated reset password")
-    cloud.get_by_role("button",name="Reset password",exact=True).click()
-    cloud.get_by_role("heading",name="Two-factor authentication",exact=True).wait_for()
-    cloud.get_by_label("Authenticator or recovery code",exact=True).wait_for()
-    assert cloud.get_by_label("New password",exact=True).count()==0
-    assert cloud.get_by_label("Account ID",exact=True).count()==0
-    page.keyboard.press("Escape")
-    cloud.wait_for(state="hidden")
-    page.unroute("https://snpv.re/cloud/api.php?action=email_password_reset_request")
-    page.unroute("https://snpv.re/cloud/api.php?action=email_password_reset_finish")
-    # Authenticated renderer navigation, real component projection validation
-    # and sign-out while a Cloud list request is deliberately outstanding.
-    # These are isolated network fixtures, not production account screenshots.
-    import time
-    account_fixture={"account":"a"*32,"deviceSession":True,"sessionExpires":int(time.time())+3600}
-    profile_fixture={**account_fixture,"email":"preview@example.invalid","emailVerifiedAt":1700000000,"quota":8192,"used":512,"uploadAllowed":True,"hasSubscription":False,"mfaEnabled":True,"recoveryEnabled":False,"consent":{"version":"preview-test-policy","acceptedAt":1700000000}}
-    api_url="https://snpv.re/cloud/api.php?action="
-    page.route(api_url+"email_device_login",lambda route:route.fulfill(status=200,json={"updated":True}))
-    page.route(api_url+"account",lambda route:route.fulfill(status=200,json=account_fixture))
-    page.route(api_url+"account_profile",lambda route:route.fulfill(status=200,json=profile_fixture))
-    page.route(api_url+"session_logout",lambda route:route.fulfill(status=200,json={"updated":True}))
-    unexpected_lists=[]
-    page.route(api_url+"list",lambda route:(unexpected_lists.append(route.request.url),route.abort()))
-    sign_in.click()
-    cloud.get_by_label("Email",exact=True).fill("preview@example.invalid")
-    cloud.get_by_label("Password",exact=True).fill("isolated preview password")
-    cloud.locator(".snapvere-signin-form").get_by_role("button",name="Sign in",exact=True).click()
-    cloud.get_by_role("heading",name="My account",exact=True).wait_for()
-    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\") && !!el.closest(\".snapvere-home-content\")")
-    assert page.locator(".snapvere-app-brandbar").count() == 1
-    assert header_account.get_by_role("button",name="Sign in",exact=True).count()==0
-    assert header_account.get_by_role("button",name="Create account",exact=True).count()==0
-    assert nav.get_by_role("button",name="Cloud library",exact=True).count()==0
-    for name in ("Overview","Profile","Storage","Subscription","Security","Connected devices","Backup & sync","Privacy"):
-        cloud.get_by_role("button",name=name,exact=True).wait_for()
-    cloud.get_by_role("button",name="Profile",exact=True).click()
-    cloud.get_by_role("button",name="Refresh account details",exact=True).click()
-    cloud.get_by_text("preview@example.invalid",exact=True).wait_for()
-    cloud.get_by_role("button",name="Storage",exact=True).click()
-    cloud.get_by_role("button",name="Refresh account details",exact=True).click()
-    cloud.get_by_text("Used storage",exact=True).wait_for()
-    cloud.get_by_role("button",name="Privacy",exact=True).click()
-    cloud.get_by_role("button",name="Refresh account details",exact=True).click()
-    cloud.get_by_text("preview-test-policy",exact=True).wait_for()
-    page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
-    cloud.wait_for(state="hidden")
-    header_account.get_by_role("button", name="Account", exact=True).click()
-    cloud.get_by_role("heading", name="My account", exact=True).wait_for()
-    assert cloud.evaluate("(el) => el.open && !el.matches(\":modal\")")
-    assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
-    assert cloud.get_by_role("button",name="Load library",exact=True).count()==0
-    assert not unexpected_lists, "Account views must not fetch the retired desktop catalog"
-    with page.expect_request(api_url+"session_logout"):
-        cloud.get_by_role("button",name="Sign out",exact=True).click()
-    cloud.get_by_role("heading",name="Sign in",exact=True).wait_for()
-    assert cloud.get_by_role("button",name="Cloud library",exact=True).count()==0
-    cloud.get_by_role("button",name="Close",exact=True).click()
-    cloud.wait_for(state="hidden")
-    assert header_account.get_by_role("button",name="Sign in",exact=True).is_visible()
-    for action in ("email_device_login","account","account_profile","session_logout","list"):
-        page.unroute(api_url+action)
     page.get_by_role("navigation", name="Library").get_by_role("button", name="Capture", exact=True).click()
     capture_actions = page.get_by_role("group", name="Capture actions").get_by_role("button")
     assert capture_actions.count() == 3
@@ -753,11 +595,8 @@ with sync_playwright() as p:
         nav.get_by_role("button", name="Capture", exact=True).click()
         assert page.get_by_role("group", name="Capture actions").get_by_role("button").count() == 3
         assert nav.get_by_role("button", name="Cloud library", exact=True).count() == 0
-        header_account.get_by_role("button", name="Sign in", exact=True).click()
-        cloud.get_by_label("Password", exact=True).wait_for()
-        assert cloud.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), (width, height)
-        cloud.get_by_role("button", name="Close", exact=True).click()
-        cloud.wait_for(state="hidden")
+        assert page.get_by_role("button", name="Sign in", exact=True).count() == 0
+        assert page.get_by_role("button", name="Create account", exact=True).count() == 0
     # Fresh wide Chromium evidence for the combined Capture/Library reference.
     # This is a geometry regression, NOT a native reference match.
     wide = app.new_page()
@@ -829,17 +668,7 @@ with sync_playwright() as p:
     wide_library.get_by_role("button", name="Done", exact=True).click()
     wide_nav.get_by_role("button", name="Capture", exact=True).click()
     wide.locator(".snapvere-quick-options summary").click()
-    wide.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
-    wide_dialog = wide.get_by_role("dialog")
-    wide_dialog.get_by_label("Password", exact=True).wait_for()
-    assert wide_dialog.locator(".snapvere-account-tabs").get_by_role("button", name="Sign in", exact=True).get_attribute("aria-current") == "page"
-    assert wide_dialog.locator(".snapvere-dialog-identity svg").evaluate("(el) => el.getBoundingClientRect().width === 70")
-    assert wide_dialog.evaluate("el => el.querySelector('.snapvere-account-tabs').getBoundingClientRect().bottom <= el.querySelector('.snapvere-auth-entry-title').getBoundingClientRect().top && el.querySelector('.snapvere-auth-entry-title').getBoundingClientRect().bottom <= el.querySelector('.snapvere-signin-form').getBoundingClientRect().top")
-    assert wide_dialog.locator(".snapvere-signin-form").get_by_role("button", name="Sign in", exact=True).is_disabled()
-    assert wide_dialog.evaluate("(el) => {const r=el.getBoundingClientRect();return Math.abs(r.width-578)<2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}")
-    english_screenshot(wide, path=str(OUTPUT / "home-wide-sign-in.png"))
-    wide.keyboard.press("Escape")
-    wide_dialog.wait_for(state="hidden")
+    assert wide.get_by_role("button", name="Sign in", exact=True).count() == 0
     # Owner references 07/08: capture actual empty workspace states.
     wide_nav.get_by_role("button", name="My collections", exact=True).click()
     wide.get_by_role("heading", name="No collections yet", exact=True).wait_for()
@@ -941,8 +770,9 @@ with sync_playwright() as p:
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
     portable.get_by_role("button", name="Check for updates", exact=True).click()
     portable.get_by_text("New Snapvere version available", exact=False).wait_for(timeout=10000)
-    portable.get_by_role("button", name="Official downloads", exact=True).wait_for(timeout=10000)
-    assert portable.get_by_role("button", name="Download update", exact=True).count() == 0
+    portable.get_by_text("Automatic installation is not available for this distribution.", exact=True).wait_for(timeout=10000)
+    assert portable.get_by_role("button", name="Official downloads", exact=True).count() == 0
+    assert portable.get_by_role("button", name="Install update", exact=True).count() == 0
     assert portable.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) >= 1")
     assert not portable.get_by_label("Check automatically on startup").is_checked()
     portable.close()
@@ -967,6 +797,13 @@ with sync_playwright() as p:
         "() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0"
     ), "Linux preview must remain offline until explicit update opt-in"
     linux_settings.screenshot(path=str(OUTPUT / "settings-linux-preview.png"))
+    assert linux_settings.evaluate("() => (window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS || 0) === 0")
+    linux_settings.get_by_role("navigation").get_by_role("button", name="About settings", exact=True).click()
+    linux_settings.get_by_role("button", name="Check for updates", exact=True).click()
+    linux_settings.get_by_text("New Snapvere version available: 99.0.0", exact=True).wait_for(timeout=10000)
+    assert linux_settings.evaluate("() => window.__SNAPVERE_TEST_LINUX_UPDATE_REQUESTS === 1")
+    assert linux_settings.evaluate("() => (window.__SNAPVERE_TEST_UPDATE_REQUESTS || 0) === 0")
+    assert linux_settings.get_by_role("button", name="Install update", exact=True).count() == 0
     linux_settings.close()
 
     # Reproducible hover/focus captures; never assert these match native Windows
@@ -1441,12 +1278,7 @@ with sync_playwright() as p:
     assert style["primaryText"] == "rgb(255, 255, 255)", style
     assert not light_home.evaluate("() => document.documentElement.scrollWidth > innerWidth + 2")
     light_home.screenshot(path=str(OUTPUT / "home-legacy-light-host.png"))
-    light_home.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
-    light_dialog = light_home.get_by_role("dialog")
-    light_dialog.get_by_label("Password", exact=True).wait_for()
-    english_screenshot(light_home, path=str(OUTPUT / "auth-sign-in-legacy-light-host.png"))
-    light_dialog.get_by_role("button", name="Close", exact=True).click()
-    light_dialog.wait_for(state="hidden")
+    assert light_home.get_by_role("button", name="Sign in", exact=True).count() == 0
     light_home.get_by_role("group", name="Capture actions").get_by_role(
         "button", name="Capture region", exact=True
     ).hover()
@@ -1476,6 +1308,21 @@ with sync_playwright() as p:
     light_settings.screenshot(path=str(OUTPUT / "settings-legacy-light-host.png"))
 
     light_editor = light.new_page()
+    embedded_editor = app.new_page()
+    embedded_editor.goto("http://127.0.0.1:1420/?previewEmbeddedEditor=1", wait_until="networkidle")
+    embedded_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+    assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
+    assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = true")
+    embedded_editor.get_by_role("button", name="Close", exact=True).click()
+    embedded_editor.locator(".snapvere-editor-notice").wait_for(state="visible", timeout=10000)
+    assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = false")
+    embedded_editor.get_by_role("button", name="Close", exact=True).click()
+    embedded_editor.locator(".snapvere-home-nav").wait_for(state="visible", timeout=10000)
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_CLOSED === true")
+    assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
+    embedded_editor.close()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")
     light_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900",
                                    timeout=20000)
@@ -1507,13 +1354,7 @@ with sync_playwright() as p:
             assert button.is_visible(), (scale, control)
             assert button.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2;}"), (scale, control)
         assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
-        dpi_page.locator(".snapvere-home-account").get_by_role("button", name="Sign in", exact=True).click()
-        dpi_dialog = dpi_page.get_by_role("dialog")
-        dpi_dialog.get_by_label("Password", exact=True).wait_for()
-        assert dpi_dialog.evaluate("(el) => {const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+2 && r.top>=0 && r.bottom<=innerHeight+2 && el.scrollWidth<=el.clientWidth+2;}"), scale
-        dpi_page.keyboard.press("Escape")
-        dpi_dialog.wait_for(state="hidden")
-        assert dpi_page.evaluate("() => {const el=document.querySelector('.snapvere-home-content');return el.scrollWidth<=el.clientWidth+2;}"), scale
+        assert dpi_page.get_by_role("button", name="Sign in", exact=True).count() == 0
         dpi.close()
 
     # Compare the unified app with the same platform-specific IPC contract at the
@@ -1640,6 +1481,27 @@ with sync_playwright() as p:
                 assert gallery.locator(".snapvere-home-nav").is_visible()
                 assert not image_card.is_visible()
                 assert media_workspace.get_by_role("button", name="Copy image", exact=True).is_visible()
+                media_workspace.get_by_role("button", name="Image editor", exact=True).click()
+                gallery.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+                assert not media_workspace.is_visible()
+                assert gallery.locator(".snapvere-app-brandbar").count() == 1
+                canvas = gallery.locator("canvas")
+                bounds = canvas.bounding_box()
+                assert bounds is not None
+                gallery.get_by_role("group", name="Annotation tools").get_by_role("button", name="Arrow", exact=True).click()
+                gallery.mouse.move(bounds["x"] + bounds["width"] * .2, bounds["y"] + bounds["height"] * .2)
+                gallery.mouse.down()
+                gallery.mouse.move(bounds["x"] + bounds["width"] * .4, bounds["y"] + bounds["height"] * .4, steps=4)
+                gallery.mouse.up()
+                gallery.get_by_role("button", name="Close", exact=True).click()
+                media_workspace.wait_for(state="visible", timeout=10000)
+                assert gallery.evaluate("() => Object.keys(localStorage).some(k => k.startsWith('snapvere-preview-native-project.') && k.endsWith('.true') && JSON.parse(localStorage.getItem(k)).present.layers.length > 0)")
+                media_workspace.get_by_role("button", name="Image editor", exact=True).click()
+                gallery.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+                gallery.get_by_role("button", name="Recover draft", exact=True).click()
+                gallery.get_by_text("Project opened", exact=True).wait_for(timeout=10000)
+                gallery.get_by_role("button", name="Close", exact=True).click()
+                media_workspace.wait_for(state="visible", timeout=10000)
                 gallery.keyboard.press("Escape")
                 media_workspace.wait_for(state="hidden")
                 open_capture.wait_for()

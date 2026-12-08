@@ -51,7 +51,7 @@ switch (kind) {
     node = <Overlay />;
     break;
   case "editor":
-    node = <Editor pathB64={params.get("p") ?? ""} />;
+    node = <Editor pathB64={params.get("p") ?? ""} session={params.get("session") ?? ""} />;
     break;
   case "recbar":
     document.body.classList.add("hud");

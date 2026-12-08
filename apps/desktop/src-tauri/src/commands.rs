@@ -8,7 +8,7 @@
 //! što je uz `panic = "abort"` značilo trenutni nestanak aplikacije.
 
 mod batch_control;
-mod cloud_copy;
+mod editor_source;
 mod fullscreen_selection;
 mod gallery_cursor;
 mod gallery_helpers;
@@ -1556,29 +1556,72 @@ fn rec_hud_height(expanded: bool) -> u32 {
 // user's back: its unsaved annotation history belongs to that window.
 static EDITOR_LAUNCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn open_editor_window(app: &AppHandle, file_path: &str) -> Result<(), String> {
-    if app.get_webview_window("editor").is_some() {
-        return Err("Close the current image editor before editing another capture".into());
+fn open_editor_workspace(app: &AppHandle, shot: &Screenshot) -> Result<(), String> {
+    let session = editor_source::begin(app, shot)?;
+    let result = (|| {
+        app.asset_protocol_scope()
+            .allow_file(Path::new(&shot.file_path))
+            .map_err(|e| format!("Cannot authorize screenshot for editor: {e}"))?;
+        show_home_native(app.clone())?;
+        // Home also reads the pending native session on mount. An event sent
+        // before the WebView listener exists cannot lose the editor request.
+        app.emit_to("home", "snapvere:open-editor", ())
+            .map_err(estr)
+    })();
+    if result.is_err() {
+        editor_source::revoke(&session);
     }
-    // Newly saved gallery images may not have been listed yet, so their
-    // file:// asset URLs would otherwise be blocked in the editor WebView.
-    // Permit the exact saved file, never an arbitrary directory.
-    let image = Path::new(file_path);
-    let (_verified_file, _) = crate::pinned_directory::open_bounded_source(image, u64::MAX)?;
-    app.asset_protocol_scope()
-        .allow_file(image)
-        .map_err(|e| format!("Cannot authorize screenshot for editor: {e}"))?;
-    // Putanju proslijedimo base64-encoded u hashu (izbjegava probleme s razmacima/\).
-    let enc = base64::engine::general_purpose::STANDARD.encode(file_path);
-    let url = format!("index.html#editor?p={enc}");
-    WebviewWindowBuilder::new(app, "editor", WebviewUrl::App(url.into()))
-        .title("Snapvere — Editor")
-        .inner_size(1120.0, 760.0)
-        .min_inner_size(800.0, 560.0)
-        .center()
-        .build()
-        .map_err(estr)?;
-    Ok(())
+    result
+}
+
+pub use editor_source::EditorRequest;
+
+pub(crate) fn editor_session_active() -> bool {
+    editor_source::active()
+}
+
+/// Reopen an existing registered PNG in the shared Home editor. This is
+/// necessary for recovering projects after a normal exit or app restart.
+#[tauri::command]
+pub async fn open_gallery_editor(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
+        if editor_source::active() {
+            return Err("Close the current image editor before editing another capture".into());
+        }
+        let state = app.state::<AppState>();
+        let shot = lock(&state.db)
+            .get(&id)
+            .map_err(estr)?
+            .ok_or("Media unavailable")?;
+        open_editor_workspace(&app, &shot)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn current_editor_request(
+    window: tauri::WebviewWindow,
+) -> Result<Option<EditorRequest>, String> {
+    require_window_label(window.label(), &["home"])?;
+    Ok(editor_source::request())
+}
+
+#[tauri::command]
+pub async fn close_editor_session(
+    window: tauri::WebviewWindow,
+    session: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || editor_source::close(&session))
+        .await
+        .map_err(estr)?
 }
 
 // ──────────────────────────────── komande ────────────────────────────────
@@ -1920,7 +1963,7 @@ pub async fn finish_region_capture(
             .map(Some),
             CaptureAction::Edit => {
                 let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
-                if app.get_webview_window("editor").is_some() {
+                if editor_source::active() {
                     return Err(
                         "Close the current image editor before editing another capture".into(),
                     );
@@ -1933,7 +1976,7 @@ pub async fn finish_region_capture(
                     ImageFormat::Png,
                     100,
                 )?;
-                open_editor_window(&app, &shot.file_path)?;
+                open_editor_workspace(&app, &shot)?;
                 Ok(Some(shot))
             }
         }
@@ -2130,14 +2173,19 @@ pub async fn store_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     recovery: bool,
     payload: String,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["editor"])?;
+    require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
-        result.map_err(estr)
+        editor_source::with_authorized_source(&app, &session, |dimensions, id, digest| {
+            editor_source::validate_project_dimensions(&payload, dimensions)?;
+            let state = app.state::<AppState>();
+            let result =
+                lock(&state.db).store_bound_editor_project(&source, recovery, &payload, id, digest);
+            result.map_err(estr)
+        })
     })
     .await
     .map_err(estr)?
@@ -2148,14 +2196,22 @@ pub async fn load_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     recovery: bool,
     previous: bool,
 ) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["editor"])?;
+    require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let result = lock(&state.db).load_editor_project(&source, recovery, previous);
-        result.map_err(estr)
+        editor_source::with_authorized_source(&app, &session, |dimensions, id, digest| {
+            let state = app.state::<AppState>();
+            let result =
+                lock(&state.db).load_bound_editor_project(&source, recovery, previous, id, digest);
+            let payload = result.map_err(estr)?;
+            if let Some(ref payload) = payload {
+                editor_source::validate_project_dimensions(payload, dimensions)?;
+            }
+            Ok(payload)
+        })
     })
     .await
     .map_err(estr)?
@@ -2167,11 +2223,14 @@ pub async fn export_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
     payload: String,
 ) -> Result<bool, String> {
-    require_window_label(window.label(), &["editor"])?;
+    require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        project_file::export(&app, &window, &source, &payload)
+        let dimensions = editor_source::authorize(&app, &session)?;
+        editor_source::validate_project_dimensions(&payload, dimensions)?;
+        project_file::export(&app, &window, &source, &payload, &session)
     })
     .await
     .map_err(estr)?
@@ -2182,11 +2241,15 @@ pub async fn import_editor_project(
     window: tauri::WebviewWindow,
     app: AppHandle,
     source: String,
+    session: String,
 ) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["editor"])?;
-    tauri::async_runtime::spawn_blocking(move || project_file::import(&app, &window, &source))
-        .await
-        .map_err(estr)?
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        editor_source::authorize(&app, &session)?;
+        project_file::import(&app, &window, &source, &session)
+    })
+    .await
+    .map_err(estr)?
 }
 
 /// Spremi sliku iz editora (base64 PNG s canvasa) u galeriju.
@@ -2198,10 +2261,18 @@ pub fn save_edited_image(
     base64_png: String,
     format: ImageFormat,
     quality: u8,
+    session: Option<String>,
 ) -> Result<Screenshot, String> {
-    require_window_label(window.label(), &["overlay", "editor"])?;
-    let img = decode_editor_png(&base64_png)?;
-    save_to_gallery(&app, &state, &img, CaptureSource::Region, format, quality)
+    require_window_label(window.label(), &["overlay", "home"])?;
+    let save = || {
+        let img = decode_editor_png(&base64_png)?;
+        save_to_gallery(&app, &state, &img, CaptureSource::Region, format, quality)
+    };
+    if window.label() == "home" {
+        editor_source::with_authorized(&app, session.as_deref().unwrap_or(""), |_| save())
+    } else {
+        save()
+    }
 }
 
 /// Save As uses a *native* picker owned by the Rust backend. A renderer cannot
@@ -2214,13 +2285,19 @@ pub async fn save_image_as(
     base64_png: String,
     format: ImageFormat,
     quality: u8,
+    session: Option<String>,
 ) -> Result<bool, String> {
     image_export::validate_export_origin(window.label())?;
+    let from_home = window.label() == "home";
     let dialog_guard = image_export::SaveAsGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         // Keeps the global picker slot occupied until this background task exits.
         let _dialog_guard = dialog_guard;
         use tauri_plugin_dialog::DialogExt;
+        let token = session.as_deref().unwrap_or("");
+        if from_home {
+            editor_source::authorize(&app, token)?;
+        }
 
         let selected = app
             .dialog()
@@ -2238,13 +2315,19 @@ pub async fn save_image_as(
         let selected = selected.into_path().map_err(estr)?;
         let selected_format = image_export::format_from_export_path(&selected)?;
         let target = validate_export_path(&selected.to_string_lossy(), selected_format)?;
-        let img = decode_editor_png(&base64_png)?;
-        let out = capture::encode(&img, selected_format, quality).map_err(estr)?;
+        let save = || {
+            let img = decode_editor_png(&base64_png)?;
+            let out = capture::encode(&img, selected_format, quality).map_err(estr)?;
 
-        // A Save As target may be the original or another user's existing file.
-        // Publish only a new file, using the same no-clobber primitive as batch export.
-        pro_batch::publish_exclusively(&target, |writer| writer.write_all(&out).map_err(estr))?;
-        Ok(true)
+            // A Save As target may be the original or another user's existing file.
+            pro_batch::publish_exclusively(&target, |writer| writer.write_all(&out).map_err(estr))?;
+            Ok(true)
+        };
+        if from_home {
+            editor_source::with_authorized(&app, token, |_| save())
+        } else {
+            save()
+        }
     })
     .await
     .map_err(|e| format!("Save As task failed: {e}"))?
@@ -2256,10 +2339,18 @@ pub fn copy_base64_to_clipboard(
     window: tauri::WebviewWindow,
     app: AppHandle,
     base64_png: String,
+    session: Option<String>,
 ) -> Result<(), String> {
-    require_window_label(window.label(), &["overlay", "editor"])?;
-    let img = decode_editor_png(&base64_png)?;
-    copy_rgba_to_clipboard(&app, &img)
+    require_window_label(window.label(), &["overlay", "home"])?;
+    let copy = || {
+        let img = decode_editor_png(&base64_png)?;
+        copy_rgba_to_clipboard(&app, &img)
+    };
+    if window.label() == "home" {
+        editor_source::with_authorized(&app, session.as_deref().unwrap_or(""), |_| copy())
+    } else {
+        copy()
+    }
 }
 
 /// Import an image copied in the SNAPVERE browser editor (or any PNG-capable
@@ -3492,11 +3583,8 @@ pub async fn begin_share_media(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
-    cloud: Option<bool>,
 ) -> Result<gallery_helpers::ShareSessionInfo, String> {
     require_window_label(window.label(), &["home"])?;
-    let cloud = cloud.unwrap_or(false);
-    let epoch = cloud.then(cloud_copy::authority_epoch);
     tauri::async_runtime::spawn_blocking(move || {
         // Hold the local media operation guard, not the database mutex,
         // during the native consent dialog. Bind consent to the same handle.
@@ -3506,17 +3594,10 @@ pub async fn begin_share_media(
             .get(&id)
             .map_err(estr)?
             .ok_or("This capture is no longer in the gallery")?;
-        if cloud && shot.size_bytes > 2 * 1024 * 1024 * 1024 {
-            return Err("Cloud media size limit".into());
-        }
         let path = PathBuf::from(&shot.file_path);
         let source = gallery_helpers::ShareSource::open(&path, shot.size_bytes)?;
         let language = get_app_language(window.clone(), app.clone())?;
-        let labels = if cloud {
-            crate::tray_locale::cloud_sharing_labels(&language)
-        } else {
-            crate::tray_locale::sharing_labels(&language)
-        };
+        let labels = crate::tray_locale::sharing_labels(&language);
         let name: String = shot
             .name
             .chars()
@@ -3547,17 +3628,13 @@ pub async fn begin_share_media(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        let info = gallery_helpers::begin_confirmed_share(path, source, epoch)?;
+        let info = gallery_helpers::begin_confirmed_share(path, source)?;
         let integrity = lock(&state.db).check_media_digest(&id, &info.sha256);
         if let Err(error) = integrity {
             gallery_helpers::close_confirmed_share(&info.token);
             return Err(estr(error));
         }
-        if let Some(epoch) = epoch {
-            cloud_copy::with_authority_epoch(epoch, || Ok(info))
-        } else {
-            Ok(info)
-        }
+        Ok(info)
     })
     .await
     .map_err(estr)?
@@ -3572,9 +3649,7 @@ pub async fn read_share_chunk(
 ) -> Result<Response, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || {
-            gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
-        })
+        gallery_helpers::read_confirmed_chunk(&token, offset).map(Response::new)
     })
     .await
     .map_err(estr)?
@@ -3585,29 +3660,6 @@ pub fn close_share_media(window: tauri::WebviewWindow, token: String) -> Result<
     require_window_label(window.label(), &["home"])?;
     gallery_helpers::close_confirmed_share(&token);
     Ok(())
-}
-
-/// Query the system Cloud credential provider without revealing a credential.
-#[tauri::command]
-pub async fn cloud_session_vault_available(window: tauri::WebviewWindow) -> Result<bool, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(crate::credential_vault::cloud_session_available)
-        .await
-        .map_err(estr)
-}
-
-/// Remove only an application-owned Linux Secret Service record.
-#[tauri::command]
-pub async fn forget_cloud_vault_record(
-    window: tauri::WebviewWindow,
-    wrapped: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::credential_vault::forget_cloud_session(&wrapped)
-    })
-    .await
-    .map_err(estr)?
 }
 
 /// Wrap a user-selected passphrase for this user and vault scope.
@@ -3634,7 +3686,7 @@ pub async fn unprotect_vault_passphrase(
     wrapped: String,
 ) -> Result<String, String> {
     require_window_label(window.label(), &["home"])?;
-    if !cfg!(windows) && !(cfg!(target_os = "linux") && scope == "cloud-session") {
+    if !cfg!(windows) {
         return Err("System credential protection unavailable".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -4044,101 +4096,20 @@ pub fn open_capture_folder(window: tauri::WebviewWindow, app: AppHandle) -> Resu
     show_capture_folder(&app)
 }
 
-/// Authorize only the selected originals and a native-picker copy destination.
+/// Read-only native Linux release check. No arbitrary network or file access.
 #[tauri::command]
-pub async fn begin_cloud_copy_session(
+pub async fn check_linux_full_update(
     window: tauri::WebviewWindow,
-    app: AppHandle,
-    ids: Vec<String>,
 ) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["home"])?;
-    let epoch = cloud_copy::authority_epoch();
-    tauri::async_runtime::spawn_blocking(move || cloud_copy::start(&app, &window, ids, epoch))
-        .await
-        .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn begin_cloud_copy_upload(
-    window: tauri::WebviewWindow,
-    app: AppHandle,
-    session: String,
-    id: String,
-) -> Result<cloud_copy::CloudCopyUpload, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || cloud_copy::upload(&app, &session, &id))
-        .await
-        .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn begin_cloud_copy_download(
-    window: tauri::WebviewWindow,
-    session: String,
-    id: String,
-    format: String,
-    size: u64,
-    sha256: String,
-) -> Result<Option<String>, String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::download(&session, &id, &format, size, &sha256)
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub fn revoke_cloud_copy_authority(window: tauri::WebviewWindow) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    cloud_copy::revoke_all();
-    Ok(())
-}
-
-#[tauri::command]
-pub fn stop_cloud_copy_session(
-    window: tauri::WebviewWindow,
-    session: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    cloud_copy::stop(&session);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn write_cloud_download(
-    window: tauri::WebviewWindow,
-    token: String,
-    offset: u64,
-    block: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || {
-            crate::update_download::cloud_write(&token, offset, &block)
-        })
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub async fn finish_cloud_download(
-    window: tauri::WebviewWindow,
-    token: String,
-) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cloud_copy::with_transfer(&token, || crate::update_download::cloud_finish(&token))
-    })
-    .await
-    .map_err(estr)?
-}
-
-#[tauri::command]
-pub fn abort_cloud_download(window: tauri::WebviewWindow, token: String) -> Result<(), String> {
-    require_window_label(window.label(), &["home"])?;
-    crate::update_download::cloud_abort(&token)
+    require_window_label(window.label(), &["home", "settings"])?;
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(crate::update_download::check_linux_full_update)
+            .await
+            .map_err(estr)?
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("Linux update check unavailable".into())
 }
 
 /// Save an explicitly selected update package without executing it.
@@ -4156,9 +4127,9 @@ pub async fn begin_update_download(
     if !installed_update_eligible(&app) {
         return Err("Installed update package unavailable".into());
     }
-    let admission =
-        crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let admission =
+            crate::update_download::validate_catalog(&catalog, &version, &name, size, &sha256)?;
         if admission.is_installer() {
             #[cfg(windows)]
             return crate::update_download::begin_installer(
@@ -4248,7 +4219,8 @@ pub async fn install_update(
                     && !record::is_starting()
                     && !CAPTURE_BUSY.load(Ordering::Acquire)
                     && !lock(&app.state::<AppState>().frozen).recording_start_in_progress()
-                    && !["overlay", "editor"].iter().any(|label| {
+                    && !editor_source::active()
+                    && !["overlay"].iter().any(|label| {
                         app.get_webview_window(label)
                             .is_some_and(|win| win.is_visible().unwrap_or(true))
                     })

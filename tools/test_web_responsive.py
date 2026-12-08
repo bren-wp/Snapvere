@@ -40,12 +40,11 @@ with tempfile.TemporaryDirectory() as tmp:
     router=root/"router.php"
     router.write_text("""<?php $p=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH); if ($p==='/' || $p==='/direct' || $p==='/direct.mjs' || $p==='/direct.css' || str_starts_with($p,'/api/v1/')) {require $_SERVER['DOCUMENT_ROOT'].'/index.php';return true;} return false;""")
     env={k:v for k,v in os.environ.items() if not k.startswith("SNAPVERE_")}
-    env["SNAPVERE_CLOUD_TEST_HTTP"]="1"
     processes=[]
     try:
         p,links=start(share,env,router);processes.append(p)
         p,updates=start(update,env);processes.append(p)
-        pages={"links":links+"/","direct":links+"/direct","signin":links+"/cloud/","register":links+"/cloud/register.php","recovery":links+"/cloud/forgot.php","updates":updates+"/"}
+        pages={"links":links+"/","direct":links+"/direct","updates":updates+"/"}
         report=[]
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
@@ -55,23 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     errors=[];page.on("pageerror",lambda error: errors.append(str(error)))
                     # A page may keep network connections active after its UI is ready.
                     # Verify the actual document, font and application readiness instead.
-                    if label=="register":
-                        with page.expect_response(
-                            lambda response: response.url==links+"/cloud/api.php?action=registration_status",
-                            timeout=45000,
-                        ) as registration_response:
-                            response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
-                        # No cloud storage or live account configuration is provided here.
-                        # The real API must fail closed, and the UI must display that state.
-                        assert registration_response.value.status==503,(label,width,registration_response.value.status)
-                        expect(page.locator("#registration-status")).to_have_text(
-                            "New cloud accounts are not available at the moment. You can still use all desktop tools and short links for free.",
-                            timeout=15000,
-                        )
-                        expect(page.locator("#register-start")).to_be_hidden()
-                        expect(page.locator("#register-finish")).to_be_hidden()
-                    else:
-                        response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
+                    response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
                     assert response is not None and response.ok,(label,width,response.status if response else None)
                     expect(page.locator("h1")).to_be_visible(timeout=15000)
                     page.wait_for_function("document.fonts.status === 'loaded'",timeout=15000)
@@ -80,15 +63,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     assert size["scroll"]<=size["width"]+1,(label,width,size)
                     assert not errors,(label,width,errors)
                     assert page.locator("h1").count()==1,(label,width)
-                    if label=="signin":
-                        assert page.locator("#library").is_hidden()
-                        assert page.locator("#device-login").is_visible()
                     page.screenshot(path=str(OUT/f"{label}-{width}.png"),full_page=True,animations="disabled")
                     report.append({"page":label,"width":width,"overflow":False,"javascriptErrors":errors})
                     page.close()
             browser.close()
-        (OUT/"report.json").write_text(json.dumps({"scope":"Public and signed-out pages only; no live billing or native screenshots", "checks":report},indent=2))
+        (OUT/"report.json").write_text(json.dumps({"scope":"Public sharing and update pages; no native screenshots", "checks":report},indent=2))
     finally:
         for p in processes:p.terminate()
         for p in processes:p.wait()
-print("24 responsive sharing, account and update page checks passed")
+print("12 responsive sharing and update page checks passed")

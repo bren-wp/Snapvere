@@ -30,7 +30,7 @@ import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
 import { BLUR_COPY } from "../lib/editorBlurCopy";
 import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
-import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor } from "../lib/editorProject";
+import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor, createEditorProjectQueue, nextEditorNumber } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
 import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, SOCIAL_IMAGE_PRESETS, socialImageTransform, isImageEffect, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy, socialImageCopy, imageEffectCopy } from "../lib/editorTransformCopy";
@@ -58,19 +58,12 @@ const TOOLS: { id: Tool; icon: typeof Square; label: string }[] = [
 
 const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff", "#18181b"];
 
-// Serialize native project operations within the editor; stale autosave
-// effects check their cancellation flag before dispatching.
-let projectIO: Promise<unknown> = Promise.resolve();
-function queueProjectIO<T>(task: () => Promise<T>): Promise<T> {
-  const result = projectIO.then(task);
-  projectIO = result.catch(() => undefined);
-  return result;
-}
+// One queue for all editor instances. Reopening must not overtake native
+// persistence from a previous editor instance.
+const queueProjectIO = createEditorProjectQueue();
 
-let counter = 0;
-const uid = () => `a${++counter}`;
 
-export default function Editor({ pathB64 }: { pathB64: string }) {
+export default function Editor({ pathB64, session = "", projectSource, onClose }: { pathB64: string; session?: string; projectSource?: string | null; onClose?: (session:string) => void }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
@@ -105,6 +98,9 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const [autosaveLabel, recoverLabel, recoveryUnavailable, recoverySaved, recoveryFailed] = RECOVERY_COPY[language];
   const fingerprint = useRef<{ image: HTMLImageElement; path: string; value: Promise<string> } | null>(null);
   const sourceFingerprint = (image: HTMLImageElement, path: string) => {
+    // The native session may recover an existing bound key after a move.
+    // Portable sidecars still use their independent decoded-pixel fingerprint.
+    if (projectSource && /^[a-f0-9]{64}$/.test(projectSource)) return Promise.resolve(projectSource);
     if (fingerprint.current?.image === image && fingerprint.current.path === path) return fingerprint.current.value;
     const value = fingerprintProjectSource(image, path);
     fingerprint.current = { image, path, value };
@@ -136,6 +132,20 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const effectText = imageEffectCopy(language);
   const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
+  const counter = useRef(0);
+  const allocateNumber = (kind: "id" | "step") => {
+    const occupied = new Set<number>();
+    for (const state of [...history.past, history.present, ...history.future]) {
+      for (const layer of state.layers) {
+        if (kind === "id") occupied.add(Number(layer.id.slice(1)));
+        else if (layer.tool === "step") occupied.add(Number(layer.text));
+      }
+    }
+    const cursor = kind === "id" ? counter : step;
+    cursor.current = nextEditorNumber(cursor.current, occupied);
+    return cursor.current;
+  };
+  const uid = () => `a${allocateNumber("id")}`;
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
     if (!operationLock.current) setHistory(previous => commitProject(previous, {...previous.present, layers:change(previous.present.layers)}));
@@ -145,6 +155,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   useEffect(() => {
     let active = true;
     setReady(false);
+    setNotice(null);
     baseImg.current = null;
     fingerprint.current = null;
     setAutosave(false);
@@ -154,6 +165,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     setHistory(emptyProjectHistory());
     setSelected(new Set());
     step.current = 0;
+    counter.current = 0;
     draft.current = null;
     drawing.current = false;
     drag.current = null;
@@ -179,8 +191,15 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     };
     img.onerror = () => { if (active) setNotice(t("The image could not be loaded. Check the saved file.")); };
     img.src = convertFileSrc(path);
-    return () => { active = false; img.onload = null; img.onerror = null; };
-  }, [pathB64]);
+    return () => {
+      active = false;
+      img.onload = null;
+      img.onerror = null;
+      // Invalidate queued writes and completion callbacks even on unmount.
+      if (baseImg.current === img) baseImg.current = null;
+      if (fingerprint.current?.image === img) fingerprint.current = null;
+    };
+  }, [pathB64, session, projectSource]);
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -212,18 +231,17 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
           const source = await sourceFingerprint(image, pathB64);
           if (!active || image !== baseImg.current) return;
           const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-          await queueProjectIO(async () => {
-            if (!active || image !== baseImg.current) return;
-            await ipc.storeEditorProject(source, true, raw);
+          await queueProjectIO(() => active && image === baseImg.current, async () => {
+            await ipc.storeEditorProject(source, true, raw, session);
             if (active && image === baseImg.current) setRecoveryNotice(recoverySaved);
           });
         } catch {
-          if (active) setRecoveryNotice(recoveryFailed);
+          if (active && image === baseImg.current) setRecoveryNotice(recoveryFailed);
         }
       })();
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [ready, autosave, history, pathB64, recoverySaved, recoveryFailed]);
+  }, [ready, autosave, history, pathB64, session, projectSource, recoverySaved, recoveryFailed]);
 
   useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
 
@@ -266,7 +284,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
       return;
     }
     if (tool === "step") {
-      commit({ id: uid(), tool, color, size, points: [p], text: String(++step.current) });
+      commit({ id: uid(), tool, color, size, points: [p], text: String(allocateNumber("step")) });
       return;
     }
     drawing.current = true;
@@ -322,30 +340,30 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
   const doRedo = () => { if (!operationLock.current && !drawing.current && !drag.current && !pendingText) { setHistory(redoProject); setSelected(new Set()); } };
 
   const handleProject = async (action: "save" | "open" | "recover" | "previous" | "export" | "import") => {
-    if (!beginOperation("project")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("project")) return;
+    const isCurrent = () => image === baseImg.current;
     try {
-      const image = baseImg.current;
-      if (!image) throw new Error("Image unavailable");
       const portable = action === "export" || action === "import";
       const source = portable ? await fingerprintPortableSource(image) : await sourceFingerprint(image, pathB64);
       if (image !== baseImg.current) return;
       const key = projectHistoryKey(source, action === "recover");
       if (action === "export") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        const saved = await queueProjectIO(() => ipc.exportEditorProject(source, raw));
+        const saved = await queueProjectIO(isCurrent, () => ipc.exportEditorProject(source, raw, session));
         if (saved && image === baseImg.current) setNotice(projectSaved);
       } else if (action === "save") {
         const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
-        await queueProjectIO(() => ipc.storeEditorProject(source, false, raw));
+        await queueProjectIO(isCurrent, () => ipc.storeEditorProject(source, false, raw, session));
         if (image === baseImg.current) setNotice(projectSaved);
       } else {
-        const native = await queueProjectIO(() => action === "import" ? ipc.importEditorProject(source) : ipc.loadEditorProject(source, action === "recover", action === "previous"));
-        if (image !== baseImg.current || (action === "import" && native === null)) return;
+        const native = await queueProjectIO(isCurrent, () => action === "import" ? ipc.importEditorProject(source, session) : ipc.loadEditorProject(source, action === "recover", action === "previous", session));
+        if (!isCurrent() || native === undefined || (action === "import" && native === null)) return;
         const raw = native ?? (action === "previous" ? null : localStorage.getItem(key) ?? localStorage.getItem(action === "recover" ? recoveryStorageKey(source) : projectStorageKey(source)));
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
         for (const layer of [...loaded.past, loaded.present, ...loaded.future].flatMap(state => state.layers)) {
-          counter = Math.max(counter, Number(layer.id.slice(1)));
+          counter.current = Math.max(counter.current, Number(layer.id.slice(1)));
           if (layer.tool === "step") step.current = Math.max(step.current, Number(layer.text));
         }
         // Reopening never changes the original or silently discards current edits.
@@ -354,7 +372,7 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         setNotice(projectOpened);
       }
     } catch (error) {
-      setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
+      if (isCurrent()) setNotice(action === "recover" ? recoveryUnavailable : action === "open" || action === "previous" || action === "import" ? noProject : t("Could not save screenshot:"));
       console.error("Image project operation failed", error);
     } finally { endOperation(); }
   };
@@ -376,45 +394,78 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     finally { endOperation(); }
   };
   const onSave = async () => {
-    if (!beginOperation("save")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("save")) return;
     try {
       const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
-      await ipc.saveEditedImage(png, format, quality);
-      setNotice(t("Saved to gallery"));
+      if (image !== baseImg.current) return;
+      await ipc.saveEditedImage(png, format, quality, session);
+      if (image === baseImg.current) setNotice(t("Saved to gallery"));
     } catch (e) {
-      setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not save screenshot:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();
     }
   };
   const onSaveAs = async () => {
-    if (!beginOperation("export")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("export")) return;
     try {
       const png = exportBase64();
       const { format, quality } = await readCapturePreferences();
+      if (image !== baseImg.current) return;
       // The native backend owns the file picker; the webview never supplies a path.
-      const saved = await ipc.saveImageAs(png, format, quality);
-      if (saved) setNotice(t("Image exported successfully."));
+      const saved = await ipc.saveImageAs(png, format, quality, session);
+      if (saved && image === baseImg.current) setNotice(t("Image exported successfully."));
     } catch (e) {
-      setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not export screenshot:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();
     }
   };
   const onCopy = async () => {
-    if (!beginOperation("copy")) return;
+    const image = baseImg.current;
+    if (!image || !beginOperation("copy")) return;
     try {
-      await ipc.copyBase64ToClipboard(exportBase64());
-      setNotice(t("Image copied to clipboard."));
+      await ipc.copyBase64ToClipboard(exportBase64(), session);
+      if (image === baseImg.current) setNotice(t("Image copied to clipboard."));
     } catch (e) {
-      setNotice(`${t("Could not copy image:")} ${String(e)}`);
+      if (image === baseImg.current) setNotice(`${t("Could not copy image:")} ${String(e)}`);
       console.error(e);
     } finally {
       endOperation();
     }
+  };
+
+  // Explicit workspace exit saves a recovery snapshot before revoking native
+  // access. Existing explicit project slots and the original are untouched.
+  const closeWorkspace = async () => {
+    if (!onClose || operationLock.current || drawing.current || drag.current || pendingText) return;
+    operationLock.current = true;
+    setOperation("project");
+    const image = baseImg.current;
+    try {
+      // If the source is still decoding, no edit can exist. Do not cancel
+      // an explicit close merely because image.onload runs while queued.
+      const needsRecovery = history.past.length > 0 || history.future.length > 0 || annotations.length > 0;
+      if (needsRecovery && !image) throw new Error("Edited source unavailable");
+      await queueProjectIO(() => !needsRecovery || image === baseImg.current, async () => {
+        if (image && needsRecovery) {
+          const source = await sourceFingerprint(image, pathB64);
+          if (image !== baseImg.current) return;
+          const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
+          await ipc.storeEditorProject(source, true, raw, session);
+        }
+        await ipc.closeEditorSession(session);
+        onClose(session);
+      });
+    } catch {
+      setRecoveryNotice(recoveryFailed);
+      setNotice(recoveryFailed);
+    } finally { endOperation(); }
   };
 
   // tipkovnica
@@ -433,12 +484,14 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  return (
-    <WindowFrame title={`Snapvere — ${t("Editor")}`}>
-      <div className="flex min-h-0 flex-1 flex-col text-text">
+  const content = (
+      <div className="flex min-h-0 flex-1 flex-col text-text" aria-label={t("Image editor")}>
       {notice && <BrandNotice className="snapvere-editor-notice">{notice}</BrandNotice>}
       {/* kontekstni bar */}
       <div className="snapvere-editor-toolbar flex flex-wrap items-center gap-3 px-3 py-2" inert={pendingText !== null}>
+        {onClose && <button type="button" className="snapvere-home-nav-button" autoFocus
+          aria-label={t("Close")} title={t("Close")} disabled={operation !== null || pendingText !== null}
+          onClick={() => void closeWorkspace()}>{t("Close")}</button>}
         <div className="snapvere-editor-heading" aria-label={t("Image editor")}>
           <span className="snapvere-section-eyebrow">{t("Image editor").toLocaleUpperCase()}</span>
           <strong>{t("Refine your capture")}</strong>
@@ -678,9 +731,8 @@ export default function Editor({ pathB64 }: { pathB64: string }) {
         </aside>
       </div>
       </div>
-
-    </WindowFrame>
   );
+  return onClose ? content : <WindowFrame title={`Snapvere — ${t("Editor")}`}>{content}</WindowFrame>;
 }
 
 function IconBtn({

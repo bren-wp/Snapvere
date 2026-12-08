@@ -46,15 +46,7 @@ elevated = {
     "clipboard-manager:default",
 }
 assert not (set(shared["permissions"]) & elevated), "Privileged plugin grant found on all WebViews"
-assert home["permissions"] == [
-    {
-        "identifier": "opener:allow-open-url",
-        "allow": [
-            {"url": "https://checkout.stripe.com/**"},
-            {"url": "https://billing.stripe.com/**"},
-        ],
-    },
-], "Home permissions must remain restricted to hosted Stripe payment URLs"
+assert home["permissions"] == [], "Home must not grant hosted payment URLs"
 assert set(settings["permissions"]) == {
     "autostart:default", "opener:default", "dialog:allow-open",
     "store:allow-load", "store:allow-get-store", "store:allow-get",
@@ -85,6 +77,9 @@ protected_ipc = {
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_capture_recording_settings": ["home"],
     "take_settings_request": ["home"],
+    "open_gallery_editor": ["home"],
+    "current_editor_request": ["home"],
+    "close_editor_session": ["home"],
     "get_startup_preference": ["home"],
     "set_startup_preference": ["home"],
     "open_settings_resource": ["home"],
@@ -101,8 +96,8 @@ protected_ipc = {
     "get_overlay_recording_preferences": ["overlay"],
     "set_overlay_audio_preference": ["overlay"],
     "list_monitors": ["home", "settings", "overlay"],
-    "save_image_as": ["editor", "overlay"],
-    "copy_base64_to_clipboard": ["overlay", "editor"],
+    "save_image_as": ["home", "overlay"],
+    "copy_base64_to_clipboard": ["overlay", "home"],
     "pro_export_batch": ["home"],
     "update_hotkey": ["home", "settings"],
     "update_record_hotkey": ["home", "settings"],
@@ -134,13 +129,13 @@ protected_ipc = {
     "import_clipboard_image": ["home"],
     "import_local_image": ["home"],
     "drag_gallery_media": ["home"],
-    "save_edited_image": ["overlay", "editor"],
-    "store_editor_project": ["editor"],
-    "load_editor_project": ["editor"],
+    "save_edited_image": ["overlay", "home"],
+    "store_editor_project": ["home"],
+    "load_editor_project": ["home"],
     "store_video_review": ["home"],
     "load_video_review": ["home"],
-    "export_editor_project": ["editor"],
-    "import_editor_project": ["editor"],
+    "export_editor_project": ["home"],
+    "import_editor_project": ["home"],
     "load_smart_collections": ["home"],
     "save_smart_collection": ["home"],
     "remove_smart_collection": ["home"],
@@ -187,22 +182,13 @@ protected_ipc = {
     "begin_share_media": ["home"],
     "read_share_chunk": ["home"],
     "close_share_media": ["home"],
-    "cloud_session_vault_available": ["home"],
-    "forget_cloud_vault_record": ["home"],
     "protect_vault_passphrase": ["home"],
     "unprotect_vault_passphrase": ["home"],
     "copy_media_image": ["home"],
     "log_file_path": ["settings"],
     "open_capture_folder": ["home", "settings"],
     "open_data_folder": ["home", "settings"],
-    "begin_cloud_copy_session": ["home"],
-    "begin_cloud_copy_upload": ["home"],
-    "begin_cloud_copy_download": ["home"],
-    "stop_cloud_copy_session": ["home"],
-    "revoke_cloud_copy_authority": ["home"],
-    "write_cloud_download": ["home"],
-    "finish_cloud_download": ["home"],
-    "abort_cloud_download": ["home"],
+    "check_linux_full_update": ["home", "settings"],
     "begin_update_download": ["home", "settings"],
     "write_update_download": ["home", "settings"],
     "finish_update_download": ["home", "settings"],
@@ -226,8 +212,8 @@ for name, allowed in protected_ipc.items():
     if name == "save_image_as":
         assert first_statements.lstrip().startswith("image_export::validate_export_origin(window.label())?;")
         export_source = (native_root / "commands" / "image_export.rs").read_text(encoding="utf-8")
-        assert 'matches!(label, "editor" | "overlay")' in export_source
-        assert allowed == ["editor", "overlay"]
+        assert 'matches!(label, "home" | "overlay")' in export_source
+        assert allowed == ["home", "overlay"]
         continue
     guard = re.search(
         r'require_window_label\(\s*window\.label\(\),\s*&\[([^\]]+)\],?\s*\)\?;',
@@ -298,3 +284,43 @@ assert "DROPEFFECT_COPY" in drag_source and "DragAction::COPY" in drag_source
 
 assert 'ctx.webview_label() == "home"' in registry
 assert 'register_asynchronous_uri_scheme_protocol("snapvere-media"' in registry
+
+# Integrated editor uses Home only with a native source session. No additional
+# WebView permission or editor window is required.
+assert 'WebviewWindowBuilder::new(app, "editor"' not in commands
+assert 'editor_source::active()' in commands
+for name in ("save_edited_image", "copy_base64_to_clipboard", "save_image_as", "export_editor_project", "import_editor_project"):
+    body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
+    assert "editor_source::with_authorized(" in body or "editor_source::authorize(" in body, name
+
+# Persistent snapshots must use the stronger native media binding, not merely
+# an authorized session or renderer-supplied source key.
+for name, operation in (
+    ("store_editor_project", "store_bound_editor_project(&source, recovery, &payload, id, digest)"),
+    ("load_editor_project", "load_bound_editor_project(&source, recovery, previous, id, digest)"),
+):
+    body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
+    authorization = "editor_source::with_authorized_source(&app, &session, |dimensions, id, digest|"
+    assert authorization in body and operation in body, name
+    assert body.index(authorization) < body.index(operation), name
+    assert "editor_source::validate_project_dimensions(" in body, name
+
+# Both authorization APIs share the same validated, locked native boundary.
+source_authority = (native_root / "commands" / "editor_source.rs").read_text(encoding="utf-8")
+wrapper = source_authority.split("fn with_authorized<T>(", 1)[1].split("pub(super) fn with_authorized_source", 1)[0]
+assert "with_authorized_source(app, token, |dimensions, _, _| operation(dimensions))" in wrapper
+bound = source_authority.split("fn with_authorized_source<T>(", 1)[1].split("pub(super) fn authorize(", 1)[0]
+ordered_checks = (
+    "matching_session(&lock(&SESSION), token)?",
+    "registered_identity(app, &source.id, &source.path, source.size)?",
+    "if source.digest != digest || source.dimensions != dimensions",
+    "let slot = lock(&SESSION);",
+    "matching_session(&slot, token)?",
+    "operation(dimensions, &source.id, &source.digest)",
+    "drop(slot);",
+)
+assert all(check in bound for check in ordered_checks)
+assert [bound.index(check) for check in ordered_checks] == sorted(bound.index(check) for check in ordered_checks)
+
+assert 'if commands::editor_session_active()' in registry
+assert 'open_editor_workspace(&app, &shot)' in commands.split('fn open_gallery_editor(', 1)[1].split('#[tauri::command]', 1)[0]

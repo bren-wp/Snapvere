@@ -30,11 +30,47 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Fetch current published stable release metadata
+          ref: ${{ github.event.workflow_run.head_sha || github.event.release.tag_name || github.sha }}
+      - name: Resolve release identity without racing the latest channel
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/bren-wp/Snapvere/releases/latest > "$RUNNER_TEMP/snapvere-release.json"
+          EVENT_RELEASE_ID: ${{ github.event.release.id }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          metadata="$RUNNER_TEMP/snapvere-release.json"
+          repo=bren-wp/Snapvere
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$EVENT_RELEASE_ID" =~ ^[0-9]+$ ]]
+            gh api "repos/$repo/releases/$EVENT_RELEASE_ID" > "$metadata"
+            tag="$EVENT_RELEASE_TAG"
+            sha="$(git rev-parse HEAD)"
+            [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$sha" ]]
+            python tools/verify_web_release_identity.py "$metadata" "$tag" "$sha" --release-id "$EVENT_RELEASE_ID"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$(git rev-parse HEAD)" == "$EVENT_HEAD_SHA" ]]
+            tag="v$(python -c 'import json; print(json.load(open("apps/desktop/package.json"))["version"])')"
+            gh api "repos/$repo/releases/tags/$tag" > "$metadata"
+            # A successful release workflow can also be a deliberate no-op
+            # when this version is already published at a different revision.
+            if [[ "$(jq -r .target_commitish "$metadata")" != "$EVENT_HEAD_SHA" ]]; then
+              echo "No new release published by this revision; no deployment artifact generated."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$EVENT_HEAD_SHA" ]]
+            python tools/verify_web_release_identity.py "$metadata" "$tag" "$EVENT_HEAD_SHA"
+          else
+            # PR/push checks exercise current sources against the last stable
+            # asset inventory. Their outputs are not production deployments.
+            gh api "repos/$repo/releases/latest" > "$metadata"
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .tag_name "$metadata")" >> "$GITHUB_OUTPUT"
       - name: Retrieve published updater and authenticated catalog
+        if: steps.release.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,9 +79,18 @@ jobs:
           if python -c 'import json,sys; v=json.load(open(sys.argv[1]))["tag_name"]; sys.exit(0 if tuple(map(int,v[1:].split("."))) >= (1,0,10) else 1)' "$RUNNER_TEMP/snapvere-release.json"; then
             gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Update.exe' --pattern 'Snapvere-update-stable.json'
           fi
-      - name: Build sharing and update domain-root packages
+      - name: Retrieve verified full packages for the marketing and update domains
+        if: ${{ steps.release.outputs.build == 'true' && hashFiles('deploy/web-design/snapvere.com/index.html') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/snapvere-release.json")
+          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Setup.msi' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage'
+      - name: Build version-synchronized domain-root packages
+        if: steps.release.outputs.build == 'true'
         run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --assets-dir "$RUNNER_TEMP/snapvere-assets" --out web-packages
       - name: Require actual APCu backend for PHP signaling acceptance
+        if: steps.release.outputs.build == 'true'
         run: |
           if ! php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'; then
             sudo apt-get update
@@ -53,6 +98,7 @@ jobs:
           fi
           php -d apc.enable_cli=1 -r 'exit(function_exists("apcu_enabled") && apcu_enabled() ? 0 : 1);'
       - name: Verify PHP and archive inventory
+        if: steps.release.outputs.build == 'true'
         env:
           SNAPVERE_REQUIRE_APCU: '1'
         run: |
@@ -61,25 +107,28 @@ jobs:
           php -l deploy/snpv.re/resume.php
           php -l deploy/snpv.re/maintenance.php
           php -l deploy/snpv.re/direct-signal.php
-          for file in deploy/snpv.re/cloud/*.php; do php -l "$file"; done
-          python tools/test_cloud.py
-          python tools/test_email_recovery.py
-          php tools/test_cloud_billing.php
           node --test services/sharing/direct.test.mjs services/sharing/share-history.test.mjs
 
           python tools/test_update_site.py
           python tools/test_signed_installer_catalog.py
-          node --check deploy/snpv.re/cloud/register.js
-          node --check deploy/snpv.re/cloud/forgot.js
-          node --test tools/test_web_recovery_ui.mjs
-          node --check deploy/snpv.re/cloud/cloud.js
           node --check services/sharing/share.js
           unzip -t web-packages/snpv.re-English.zip
           unzip -t web-packages/update.snapvere.com-English.zip
+          if test -f web-packages/snapvere.com-English.zip; then
+            unzip -t web-packages/snapvere.com-English.zip
+          fi
           python tools/test_web_packages.py web-packages
+          if ! command -v apache2 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apache2
+          fi
+          python tools/test_update_apache_headers.py web-packages/update.snapvere.com-English.zip
       - uses: actions/upload-artifact@v4
+        if: steps.release.outputs.build == 'true'
         with:
           name: Snapvere-English-domain-root-packages
-          path: web-packages/*.zip
+          path: |
+            web-packages/*.zip
+            web-packages/deployment-manifest.json
           if-no-files-found: error
           retention-days: 30

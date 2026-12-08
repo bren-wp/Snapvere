@@ -11,6 +11,13 @@ permissions:
 concurrency:
   group: snapvere-desktop-release-main
   cancel-in-progress: false
+# Public verification material is embedded in the exact release binaries.
+# The private key is available only in the isolated signing step.
+env:
+  SNAPVERE_SIGN_UPDATE_CATALOG: ${{ vars.SNAPVERE_SIGN_UPDATE_CATALOG }}
+  SNAPVERE_UPDATE_PUBLIC_KEY_HEX: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
+  SNAPVERE_UPDATE_KEY_PIN: ${{ vars.SNAPVERE_UPDATE_KEY_PIN }}
+  VITE_SNAPVERE_UPDATE_PUBLIC_KEY: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
 jobs:
   release-preflight:
     name: Resolve version and existing release before expensive builds
@@ -69,8 +76,28 @@ jobs:
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
 
-  release-gate:
+  release-inputs:
     needs: release-preflight
+    if: needs.release-preflight.outputs.build == 'true'
+    name: Verify owner web sources and optional update catalog trust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require owner web sources
+        run: python tools/build_owner_web.py
+      - name: Validate optional update catalog signing configuration
+        if: vars.SNAPVERE_SIGN_UPDATE_CATALOG == 'true'
+        env:
+          SNAPVERE_UPDATE_SIGNING_KEY_PEM: ${{ secrets.SNAPVERE_UPDATE_SIGNING_KEY_PEM }}
+        run: python tools/signed_installer_catalog.py --check-config
+
+  release-gate:
+    needs: [release-preflight, release-inputs]
     if: needs.release-preflight.outputs.build == 'true'
     name: Require successful exact-revision quality, visual, update and web checks
     runs-on: ubuntu-24.04
@@ -123,7 +150,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev \
+            build-essential pkg-config libssl-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64
@@ -294,6 +321,8 @@ jobs:
         run: python tools/check_frontend_security.py
       - name: Verify installer license and public distribution
         run: python tools/check_public_distribution.py
+      - name: Reject retired account and hosted-storage code
+        run: python tools/check_no_accounts.py
       - name: Verify single-edition release and native security contracts
         run: python tools/check_edition_distribution.py
       - name: Verify all frontend IPC commands are registered by Rust
@@ -309,6 +338,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "UI translation coverage audit failed" }
           python tools/check_desktop_only.py
           if ($LASTEXITCODE -ne 0) { throw "Desktop-only distribution audit failed" }
+      - name: Require all three owner web source trees before stable publication
+        run: python tools/build_owner_web.py
       - name: Build Windows NSIS EXE and MSI
         working-directory: apps/desktop
         run: npm run tauri -- build --bundles nsis,msi
@@ -327,6 +358,20 @@ jobs:
           Copy-Item $nsis[0].FullName (Join-Path $dist 'Snapvere-Setup.exe')
           Copy-Item $msi[0].FullName (Join-Path $dist 'Snapvere-Setup.msi')
           & tools/build_windows_update.ps1 -Setup (Join-Path $dist 'Snapvere-Setup.exe') -Output (Join-Path $dist 'Snapvere-Update.exe') -Version "${{ steps.version.outputs.value }}"
+      - name: Optionally sign native Windows update catalog (not the executable)
+        if: vars.SNAPVERE_SIGN_UPDATE_CATALOG == 'true'
+        shell: pwsh
+        env:
+          SNAPVERE_UPDATE_SIGNING_KEY_PEM: ${{ secrets.SNAPVERE_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Get-Command openssl -ErrorAction SilentlyContinue)) {
+            $env:PATH = "$env:ProgramFiles\Git\usr\bin;$env:PATH"
+          }
+          python tools/signed_installer_catalog.py --check-config
+          if ($LASTEXITCODE -ne 0) { throw 'Trusted update signing configuration unavailable' }
+          python tools/signed_installer_catalog.py --artifact dist-installers/Snapvere-Update.exe --version "${{ steps.version.outputs.value }}" --out "$env:RUNNER_TEMP/snapvere-installer-catalog.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Native update catalog signing failed' }
       - name: Download already verified Linux preview packages from this commit
         uses: actions/download-artifact@v4
         with:
@@ -366,13 +411,23 @@ jobs:
           }
           python tools/generate_sbom.py --output "dist-installers/Snapvere-SBOM.cdx.json"
           if ($LASTEXITCODE -ne 0) { throw "Could not generate supply-chain SBOM" }
-          python tools/generate_update_manifest.py --version "${{ steps.version.outputs.value }}" --out "dist-installers/Snapvere-update-stable.json" --packages-dir "dist-installers"
+          if (!(Get-Command openssl -ErrorAction SilentlyContinue)) {
+            $env:PATH = "$env:ProgramFiles\Git\usr\bin;$env:PATH"
+          }
+          $catalogArgs = @()
+          $signCatalog = $env:SNAPVERE_SIGN_UPDATE_CATALOG -ceq 'true'
+          if ($signCatalog) {
+            $catalogArgs = @('--installer-catalog', "$env:RUNNER_TEMP/snapvere-installer-catalog.json")
+            if (!(Test-Path -LiteralPath $catalogArgs[1])) { throw 'Requested signed catalog missing' }
+          }
+          python tools/generate_update_manifest.py --version "${{ steps.version.outputs.value }}" --out "dist-installers/Snapvere-update-stable.json" --packages-dir "dist-installers" @catalogArgs
           if ($LASTEXITCODE -ne 0) { throw "Could not generate the informational release catalog" }
           $feed = Get-Content (Join-Path $dist 'Snapvere-update-stable.json') -Raw | ConvertFrom-Json
           if ($feed.product -ne 'snapvere-tauri-windows' -or
               $feed.version -ne "${{ steps.version.outputs.value }}" -or
               $feed.download_url -ne 'https://snapvere.com/download/tauri/' -or
-              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 6 -or $feed.PSObject.Properties.Name -contains 'installer_catalog') {
+              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 6 -or
+              ($feed.PSObject.Properties.Name -contains 'installer_catalog') -ne $signCatalog) {
             throw 'Invalid release version manifest; refusing publication'
           }
           $expected = $windowsNames + $linuxNames
@@ -429,13 +484,13 @@ jobs:
             - **Snapvere-Portable.exe** — run directly; no installer or administrator access required (Windows WebView2 runtime is required)
             - **Snapvere-Setup.exe** — NSIS installer
             - **Snapvere-Setup.msi** — MSI installer
-            - **Snapvere-Update.exe** — manual full-payload upgrade for an older current-user NSIS installation; close Snapvere first. Not a signed delta package.
+            - **Snapvere-Update.exe** — unsigned full-payload upgrade for compatible current-user NSIS installations. Not a delta package.
             - **Snapvere-Linux-amd64.deb** — Linux amd64 preview; install on compatible Debian/Ubuntu distributions
             - **Snapvere-Linux-x86_64.AppImage** — Linux x86_64 preview AppImage (requires compatible system libraries)
             - **Capture Studio** — all recording profiles, smart selection, batch export and advanced media tools are included without payment or activation.
             - **SHA256SUMS.txt** — integrity checksums for all packages and the dependency inventory
             - **Snapvere-SBOM.cdx.json** — reproducible CycloneDX 1.6 dependency inventory from npm and Cargo lockfiles
-            - **Snapvere-update-stable.json** — legacy-named, unsigned version-notice sample; informational only; not a signed automatic update.
+            - **Snapvere-update-stable.json** — release inventory, including an independently verified Windows catalog only if optional catalog signing was explicitly enabled.
 
             All Windows and Linux installers, the SBOM and the update manifest are covered by SHA256SUMS.txt.
 
@@ -447,19 +502,21 @@ jobs:
             - Display release availability at the bottom-right of the Windows
               application, with a close action remembered for that version only.
               A newer release can notify again; startup checks remain optional.
-            - Keep official HTTPS-only, time-bounded, version-only update checks
-              and a user-initiated download link; no silent installer execution.
+            - Check the official HTTPS update service and download a compatible
+              authenticated Windows installer inside the application after the
+              user selects Install update; retain native consent and idle checks.
             - Publish verified packages in the stable distribution channel; signing status is disclosed separately.
             - Preserve private offline capture, PrintScreen, local gallery,
               clipboard transfer and existing least-privilege permissions.
             - Enforce TypeScript, Rust tests/Clippy, RustSec and SHA-256 release
               verification, with manual real-device acceptance still required.
 
-            **Update security:** The built-in update check is informational only.
-            No installer is downloaded or executed automatically. New downloads
-            are opened on the official website for manual installation. These packages
-            are unsigned; SHA-256 checksums detect file changes but do not establish
-            publisher identity. Authenticated in-app package installation is not enabled.
+            **Update security:** All executable packages are unsigned. Optional
+            catalog signing is independent of executable signing and is not
+            required for publication. The existing native installer admission
+            requires authenticated metadata; a release inventory alone does not
+            authorize execution. NSIS, MSI, portable, DEB and AppImage must each
+            pass their own automatic installation, restart and rollback acceptance.
 
             **Stable distribution channel, unsigned packages.** Linux uses the same React/Tauri design, screenshot/editor/gallery and silent GIF backend. Experimental native MP4, PipeWire microphone/system audio and Wayland portal components have isolated CI coverage but remain gated pending native acceptance. No production support or physical compatibility is implied.
 
@@ -469,7 +526,7 @@ jobs:
 
             The public snapvere.com service currently distributes a separate .NET/WinUI edition.
             These packages are the Tauri/Rust repository edition, not interchangeable updates.
-            This release is unsigned; use SHA256SUMS.txt to check each file.
+            The binaries are not Authenticode-signed. Use SHA256SUMS.txt to check every release file. SHA-256 detects corruption but alone does not establish publisher identity.
 
       - name: Verify draft release integrity before making preview publicly available
         shell: pwsh

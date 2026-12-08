@@ -246,21 +246,6 @@ test("candidate core, action, editor, miscellaneous and general translations cov
   }
 });
 
-test("password change copy covers each active locale and the form remains a separate domain component", async () => {
-  const {cloudPasswordChangeCopy,cloudPasswordMismatch}=await import("../src/lib/cloudPasswordChangeCopy.ts");
-  for (const {code} of LANGUAGES) {
-    assert.equal(cloudPasswordChangeCopy[code].length,5);
-    assert.ok(cloudPasswordChangeCopy[code].every(value=>value.trim()));
-    assert.ok(cloudPasswordMismatch[code].trim());
-  }
-  const overview=readFileSync(new URL("../src/components/home/CloudAccountOverview.tsx",import.meta.url),"utf8");
-  const form=readFileSync(new URL("../src/components/home/CloudPasswordChange.tsx",import.meta.url),"utf8");
-  assert.match(overview,/<CloudPasswordChange /);
-  assert.doesNotMatch(overview,/changeCloudPassword\(/);
-  assert.match(form,/aria-invalid=/);
-  assert.match(form,/clear\(\);setOpen\(false\)/);
-  assert.match(form,/await changeCloudPassword\([\s\S]*?onSessionInvalidated\(\)/);
-});
 
 test("help candidates contain every key for all twelve additional languages", () => {
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-help-candidates.json",import.meta.url),"utf8"));
@@ -286,48 +271,8 @@ test("feedback candidates cover every message for all additional languages", () 
   }
 });
 
-test("account navigation, auth titles and base native tray candidate groups match their English source",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-auth-tray-candidates.json",import.meta.url),"utf8"));
-  const auth=readFileSync(new URL("../src/lib/cloudAuthCopy.ts",import.meta.url),"utf8");
-  const tray=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
-  const parse=(source,pattern)=>JSON.parse(source.match(pattern)[1].replace(/,\s*\]$/,"]"));
-  assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(draft.groups.center,parse(auth,/const centerCopy:[\s\S]*?\n en:(\[[^\n]*\]),/));
-  assert.deepEqual(draft.groups.auth,parse(auth,/const copy:[\s\S]*?\n en:(\[[^\n]*\]),/));
-  assert.deepEqual(draft.groups.reset,parse(auth,/const resetTitles:[\s\S]*?\n en:(\[[^\n]*\]),/));
-  assert.deepEqual(draft.groups.verify,["Verify email"]);
-  assert.deepEqual(draft.groups.tray,parse(tray,/"en" => (\[[\s\S]*?\]),/));
-  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
-  for(const [code,values] of Object.entries(draft.locales)){
-    assert.equal(normalizeLanguage(code),"en");
-    assert.equal(values.length,Object.values(draft.groups).flat().length);
-    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
-  }
-});
 
-test("MFA and recovery candidate copy matches the account security catalog",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-security-candidates.json",import.meta.url),"utf8"));
-  const source=readFileSync(new URL("../src/lib/cloudSecurityCopy.ts",import.meta.url),"utf8");
-  assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(draft.keys,JSON.parse(source.match(/\n en:(\[[^\n]*\]),/)[1]));
-  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
-  for(const [code,values] of Object.entries(draft.locales)){
-    assert.equal(normalizeLanguage(code),"en");
-    assert.equal(values.length,draft.keys.length);
-    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
-  }
-});
 
-test("MFA challenge labels accept recovery codes and security setup guards cancelled responses",()=>{
-  const account=readFileSync(new URL("../src/components/home/CloudAccountPanel.tsx",import.meta.url),"utf8");
-  const security=readFileSync(new URL("../src/components/home/CloudSecurityPanel.tsx",import.meta.url),"utf8");
-  assert.match(account,/cloudSecurityCopy\[language\]\[4\]/);
-  assert.match(account,/await cloudEmailMfa\([^;]+;\s*signal\.throwIfAborted\(\);/);
-  assert.match(security,/aria-labelledby=\{heading\} aria-busy=\{disabled\}/);
-  assert.match(security,/disabled=\{disabled\|\|!!setup\|\|!!codes\|\|!!fresh\}/);
-  assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="setup"\)/);
-  assert.match(security,/signal\.throwIfAborted\(\);\s*if\(result.kind!=="codes"\)/);
-});
 
 test("native confirmation candidate groups preserve exact English source and remain inactive",()=>{
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-native-dialog-candidates.json",import.meta.url),"utf8"));
@@ -342,8 +287,6 @@ test("native confirmation candidate groups preserve exact English source and rem
   const tuple=fn=>JSON.parse("["+body(fn).match(/_ => \(([^\n]*)\),/)[1]+"]");
   assert.deepEqual(draft.groups.quarantine,[single("quarantine_warning"),single("quarantine_restore_title"),single("quarantine_restore_action")]);
   assert.deepEqual(draft.groups.batch,tuple("batch_deletion_labels"));
-  assert.deepEqual(draft.groups.cloudSharing,tuple("cloud_sharing_labels"));
-  assert.deepEqual(draft.groups.cloudCopy,tuple("cloud_copy_labels"));
   for(const [group,fn] of Object.entries({deletion:"deletion_labels",sharing:"sharing_labels",vault:"vault_unlock_labels",update:"update_install_labels"})){
     const start=source.indexOf("fn "+fn+"(");
     const end=source.indexOf("\n}",start);
@@ -359,52 +302,15 @@ test("native confirmation candidate groups preserve exact English source and rem
   }
 });
 
-test("registration candidate copy covers all source fields and consent notices",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-registration-candidates.json",import.meta.url),"utf8"));
-  const source=readFileSync(new URL("../src/components/home/CloudRegistration.tsx",import.meta.url),"utf8");
-  assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(draft.keys,JSON.parse(source.match(/\n en:(\[[^\n]*\]),/)[1]));
-  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
-  for(const [code,values] of Object.entries(draft.locales)){
-    assert.equal(normalizeLanguage(code),"en");
-    assert.equal(values.length,draft.keys.length);
-    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
-  }
-});
 
-test("recovery copy is modular and MFA recovery uses the same proof label as login",()=>{
-  const source=readFileSync(new URL("../src/components/home/CloudPasswordRecovery.tsx",import.meta.url),"utf8");
-  const copy=readFileSync(new URL("../src/lib/cloudRecoveryCopy.ts",import.meta.url),"utf8");
-  assert.match(source,/cloudSecurityCopy\[language\]\[4\]/);
-  assert.match(source,/await cloudEmailResetMfa\([^;]+;\s*signal\.throwIfAborted\(\);/);
-  assert.match(copy,/export const recoveryCopy:/);
-  assert.match(copy,/export const resetCopy:/);
-});
 
-test("recovery candidate catalog covers both recovery flows",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-recovery-candidates.json",import.meta.url),"utf8"));
-  const source=readFileSync(new URL("../src/lib/cloudRecoveryCopy.ts",import.meta.url),"utf8");
-  const groups=[...source.matchAll(/\n en:(\[[^\n]*\]),/g)].map(m=>JSON.parse(m[1]));
-  assert.equal(draft.status,"draft-not-enabled");
-  assert.deepEqual(Object.values(draft.groups),groups);
-  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
-  for(const [code,values] of Object.entries(draft.locales)){
-    assert.equal(normalizeLanguage(code),"en");
-    assert.equal(values.length,groups.flat().length);
-    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
-  }
-});
 
-test("account, library, editor and navigation candidate catalogs match their source groups",()=>{
+test("editor and navigation candidate catalogs match their source groups",()=>{
   const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-workspace-candidates.json",import.meta.url),"utf8"));
   const source=path=>readFileSync(new URL("../src/lib/"+path,import.meta.url),"utf8");
   const parse=(path,pattern)=>JSON.parse(source(path).match(pattern)[1]);
   assert.equal(draft.status,"draft-not-enabled");
   assert.deepEqual(draft.groups,{
-    profile:parse("cloudOverviewCopy.ts",/const profileCopy:[^\n]*?\{en:(\[[^\]]+\])/),
-    account:parse("cloudOverviewCopy.ts",/\n en:(\[[^\n]*\]),/),
-    library:parse("cloudLibraryCopy.ts",/\n  en:(\[[^\n]*\]),/),
-    logout:parse("cloudLibraryCopy.ts",/\n en:(\[[^\n]*\]),/),
     layers:parse("editorLayerCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
     project:parse("editorProjectCopy.ts",/\n  en:\s*(\[[^\n]*\]),/),
     navigation:parse("homeNavigationCopy.ts",/\n  en:\s*(\[[^\n]*\]),/)
@@ -414,13 +320,11 @@ test("account, library, editor and navigation candidate catalogs match their sou
     assert.equal(normalizeLanguage(code),"en");
     assert.equal(values.length,Object.values(draft.groups).flat().length);
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
-    assert.equal(values[15].split(" / ").length,2);
   }
 });
 
-test("backup and update candidate catalogs cover source labels and messages",()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-backup-update-candidates.json",import.meta.url),"utf8"));
-  const backupSource=readFileSync(new URL("../src/components/home/CloudCopySession.tsx",import.meta.url),"utf8");
+test("update candidate catalogs cover source labels and messages",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-update-candidates.json",import.meta.url),"utf8"));
   const updateSource=readFileSync(new URL("../src/components/UpdateNotice.tsx",import.meta.url),"utf8");
   const normalize=source=>source.replace(/\r\n/g,"\n");
   const capture=(source,pattern)=>{
@@ -429,12 +333,9 @@ test("backup and update candidate catalogs cover source labels and messages",()=
     return match[1];
   };
   const parse=(source,pattern)=>JSON.parse(capture(source,pattern));
-  const groups=(backupSource,updateSource)=>{
-    const backup=normalize(backupSource),update=normalize(updateSource);
+  const groups=(updateSource)=>{
+    const update=normalize(updateSource);
     return {
-      backup:parse(backup,/\n  en:(\[[^\n]*\]),/),
-      selection:parse(backup,/\n en:(\[[^\n]*\]),\n/),
-      outside:parse(backup,/\n en:(\[[^\]]*\]),hr:/),
       notice:[...capture(update,/const en: TextSet = \{([\s\S]*?)\};/).matchAll(/:\s*"([^"]*)"/g)].map(x=>x[1]),
       unavailable:parse(update.slice(update.indexOf("const unavailableCopy")),/"en":\s*(\[[\s\S]*?\]),/),
       download:parse(update.slice(update.indexOf("const downloadCopy")),/"en":\s*(\[[\s\S]*?\]),/),
@@ -445,7 +346,7 @@ test("backup and update candidate catalogs cover source labels and messages",()=
   // Exercise both checkout conventions regardless of the runner's operating system.
   for(const [name,eol] of [["LF","\n"],["CRLF","\r\n"]]){
     const withEol=source=>normalize(source).replace(/\n/g,eol);
-    assert.deepEqual(groups(withEol(backupSource),withEol(updateSource)),draft.groups,name);
+    assert.deepEqual(groups(withEol(updateSource)),draft.groups,name);
   }
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
   for(const [code,values] of Object.entries(draft.locales)){
@@ -470,15 +371,13 @@ test("active language picker, native language allowlist and tray labels remain i
   assert.deepEqual(trayCodes,expected);
 });
 
-test("password and capture candidate catalogs cover exact live source copy without enabling unfinished locales",async()=>{
-  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-password-capture-candidates.json",import.meta.url),"utf8"));
-  const {cloudPasswordChangeCopy,cloudPasswordMismatch}=await import("../src/lib/cloudPasswordChangeCopy.ts");
+test("capture candidate catalogs cover exact live source copy without enabling unfinished locales",async()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-capture-candidates.json",import.meta.url),"utf8"));
   const {allDisplaysCopy}=await import("../src/lib/allDisplaysCopy.ts");
   const {recordingDiskCopy}=await import("../src/lib/recordingDiskCopy.ts");
   const {frameRateCopy}=await import("../src/lib/frameRateCopy.ts");
   assert.equal(draft.status,"draft-not-enabled");
   assert.deepEqual(draft.groups,{
-    password:[...cloudPasswordChangeCopy.en,cloudPasswordMismatch.en],
     capture:[allDisplaysCopy.en,recordingDiskCopy.en,frameRateCopy.en]
   });
   assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
@@ -491,8 +390,7 @@ test("password and capture candidate catalogs cover exact live source copy witho
       assert.ok(value.trim(),code+": "+keys[index]);
       assert.notEqual(value,keys[index],code+": untranslated "+keys[index]);
     }
-    assert.match(values[2],/15/);
-    assert.equal(values[8].split(" / ").length,3);
+    assert.equal(values[2].split(" / ").length,3);
   }
   for(const {code} of LANGUAGES){
     assert.equal(frameRateCopy[code].split(" / ").length,3,code+": FPS indicator groups");
@@ -580,5 +478,19 @@ test("reference recovery, indexing and recording candidate labels match live sou
     const values = Object.values(referenceToolsCopy(code));
     assert.equal(values.length, draft.keys.length);
     assert.ok(values.every(value => typeof value === "string" && value.trim()));
+  }
+});
+
+test("native tray candidate catalog preserves exact English source",()=>{
+  const draft=JSON.parse(readFileSync(new URL("../../../tools/localization-tray-candidates.json",import.meta.url),"utf8"));
+  const tray=readFileSync(new URL("../src-tauri/src/tray_locale.rs",import.meta.url),"utf8");
+  const expected=JSON.parse(tray.match(/"en" => (\[[\s\S]*?\]),/)[1].replace(/,\s*\]$/,"]"));
+  assert.equal(draft.status,"draft-not-enabled");
+  assert.deepEqual(draft.groups,{tray:expected});
+  assert.deepEqual(Object.keys(draft.locales),["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for(const [code,values] of Object.entries(draft.locales)){
+    assert.equal(normalizeLanguage(code),"en");
+    assert.equal(values.length,expected.length);
+    assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });

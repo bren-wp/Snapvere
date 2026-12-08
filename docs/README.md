@@ -20,7 +20,7 @@ The published release and development candidate are different. See [official Rel
 | [Update server](UPDATE-SERVER.md) | Installed-update channel and trust boundaries |
 | [Recovery catalog](RECOVERY-CATALOG.md) | Backup and recovery implementation evidence |
 | [Wayland QA](QA-WAYLAND-COMPOSITORS.md) | Compositor and portal acceptance |
-| [PHP sharing and Cloud deployment](../deploy/snpv.re/README.txt) | Shared-hosting operator instructions |
+| [PHP sharing deployment](../deploy/snpv.re/README.txt) | Shared-hosting operator instructions |
 | [Node sharing service](../snpv.re/README.md) | Alternative service and historical protocol evidence |
 | [Update deployment](../deploy/update.snapvere.com/README.txt) | PHP update service instructions |
 

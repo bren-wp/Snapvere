@@ -114,6 +114,13 @@ pub fn run() {
                 }
             };
             app.manage(AppState::new(db, recovery_lock));
+            #[cfg(windows)]
+            {
+                let update_root = data_dir.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    update_download::reconcile_handoffs(&update_root);
+                });
+            }
 
             // A resident process must have a working tray icon before startup is enabled.
             tray::build_tray(app.handle()).map_err(|error| {
@@ -164,6 +171,9 @@ pub fn run() {
             commands::get_capture_preferences,
             commands::get_capture_recording_settings,
             commands::take_settings_request,
+            commands::open_gallery_editor,
+            commands::current_editor_request,
+            commands::close_editor_session,
             commands::get_startup_preference,
             commands::set_startup_preference,
             commands::open_settings_resource,
@@ -263,22 +273,13 @@ pub fn run() {
             commands::begin_share_media,
             commands::read_share_chunk,
             commands::close_share_media,
-            commands::cloud_session_vault_available,
-            commands::forget_cloud_vault_record,
             commands::protect_vault_passphrase,
             commands::unprotect_vault_passphrase,
             commands::pro_export_batch,
             commands::log_file_path,
             commands::open_capture_folder,
             commands::open_data_folder,
-            commands::begin_cloud_copy_session,
-            commands::begin_cloud_copy_upload,
-            commands::begin_cloud_copy_download,
-            commands::stop_cloud_copy_session,
-            commands::revoke_cloud_copy_authority,
-            commands::write_cloud_download,
-            commands::finish_cloud_download,
-            commands::abort_cloud_download,
+            commands::check_linux_full_update,
             commands::begin_update_download,
             commands::write_update_download,
             commands::finish_update_download,
@@ -356,6 +357,14 @@ pub fn run() {
                 // mora preživjeti — bez ovoga se proces ugasi i hotkey prestane raditi.
                 if code.is_none() {
                     api.prevent_exit();
+                    return;
+                }
+                // An editor session must be closed explicitly so its recovery
+                // snapshot is committed before the process exits.
+                if commands::editor_session_active() {
+                    api.prevent_exit();
+                    log("Exit deferred: close the image editor to preserve the project");
+                    let _ = commands::show_home_native(app_handle.clone());
                     return;
                 }
                 // Finalization stays off the UI thread. Never discard an unfinished recording.

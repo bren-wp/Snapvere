@@ -1,0 +1,4 @@
+Options -Indexes
+<FilesMatch "(?i)\.(exe|msi|deb|appimage)$">
+  Require all denied
+</FilesMatch>

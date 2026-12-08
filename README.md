@@ -8,7 +8,7 @@
 
 **Your screen, your story, your workspace.**
 
-Capture screenshots, record your screen, annotate images and keep everything organized — without a mandatory account or subscription.
+Capture screenshots, record your screen, annotate images and keep everything organized — without registration, sign-in or a subscription.
 
 [**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Latest release](https://github.com/bren-wp/Snapvere/releases/latest)
 
@@ -54,16 +54,9 @@ Create tutorials, document a problem or demonstrate a process. Choose recording 
 <tr><td align="center"><b>Quick keyboard shortcuts</b></td><td align="center"><b>Your preferred save location</b></td></tr>
 </table>
 
-## Your account is optional
+## Local-first, no account
 
-<table>
-<tr><td width="50%"><img src="docs/screenshots/v1.0.9/auth-sign-in.png" alt="Separate sign-in dialog" /></td><td width="50%"><img src="docs/screenshots/v1.0.9/auth-registration.png" alt="Separate create-account dialog" /></td></tr>
-<tr><td align="center"><b>Sign in</b></td><td align="center"><b>Create an account</b></td></tr>
-</table>
-
-Keep your local workspace independent of your account. Sign in only when you choose to use account-based features. Hosted services depend on availability and account eligibility; local capture, editing and organization do not require a Cloud subscription.
-
-*Screenshots: English interface of Snapvere 1.0.9, rendered from the application frontend. [Screenshot provenance](docs/screenshots/v1.0.9/PROVENANCE.md).*
+Capture, edit and organize your files directly on your device. No account or subscription is required or offered in the desktop workspace.
 
 ## Download Snapvere
 

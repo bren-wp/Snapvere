@@ -124,3 +124,28 @@ export async function fingerprintProjectSource(image: HTMLImageElement, pathRefe
 export function fingerprintPortableSource(image: HTMLImageElement): Promise<string> {
   return fingerprintProjectSource(image, "snapvere-portable-project-v1");
 }
+
+/** Serialize native project operations, but never dispatch a queued operation
+ * after its source has been replaced or its editor has been closed. A failure
+ * must not poison the queue. Already dispatched IPC is allowed to finish. */
+export function createEditorProjectQueue() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return function enqueue<T>(isCurrent: () => boolean, task: () => Promise<T>): Promise<T | undefined> {
+    const result = tail.then(() => isCurrent() ? task() : undefined);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+}
+
+/** Persisted annotation IDs and numbered steps accept at most nine digits.
+ * Wrap without reusing any identity still reachable through undo or redo.
+ */
+export function nextEditorNumber(current: number, occupied: ReadonlySet<number>): number {
+  const max = 999_999_999;
+  let candidate = Number.isSafeInteger(current) && current >= 0 && current <= max ? current : 0;
+  for (let attempt = 0; attempt <= occupied.size && attempt < max; attempt++) {
+    candidate = candidate === max ? 1 : candidate + 1;
+    if (!occupied.has(candidate)) return candidate;
+  }
+  throw new Error("No available editor identity");
+}

@@ -76,6 +76,49 @@ class ReleaseInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare_published_update(release, root, fallback, root / "malformed")
 
+    def test_unsigned_full_release_assets_for_all_distributions(self):
+        from build_web_packages import FULL_FORMATS, stage_full_release_assets
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.14"
+            names = set(package_names_for_version(version)) | EXTRA
+            release = dict(fixture(version, names), id=321, target_commitish="a" * 40)
+            for entry in release["assets"]:
+                if entry["name"] in FULL_FORMATS:
+                    data = entry["name"].encode("ascii") * 100000
+                    (root / entry["name"]).write_bytes(data)
+                    entry.update(size=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+            out = root / "update"
+            stage_full_release_assets(release, root, out)
+            inventory = json.loads((out / "release-assets.json").read_text())
+            self.assertEqual(inventory["version"], version)
+            self.assertEqual(inventory["release_id"], 321)
+            self.assertEqual(inventory["source_sha"], "a" * 40)
+            self.assertEqual({p["distribution"] for p in inventory["packages"]}, set(FULL_FORMATS.values()))
+            for item in inventory["packages"]:
+                self.assertEqual(item["path"], f"/releases/v{version}/{item['name']}")
+                self.assertEqual(hashlib.sha256((out / item["path"].lstrip("/")).read_bytes()).hexdigest(), item["sha256"])
+            self.assertFalse((out / "stable.json").exists(), "Inventory must not authorize execution")
+            (root / "Snapvere-Portable.exe").write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                stage_full_release_assets(release, root, root / "bad")
+
+    def test_exact_published_web_release_identity(self):
+        from verify_web_release_identity import verify_identity
+        names = set(package_names_for_version("1.0.14")) | EXTRA
+        sha = "a" * 40
+        release = dict(fixture("1.0.14", names), id=123, target_commitish=sha)
+        self.assertEqual(verify_identity(release, "v1.0.14", sha, 123), 123)
+        for tag, revision, identity in (("v1.0.15", sha, 123),
+                                         ("v1.0.14", "b" * 40, 123),
+                                         ("v1.0.14", sha, 124),
+                                         ("v1.0.14", "main", 123)):
+            with self.assertRaises(ValueError):
+                verify_identity(release, tag, revision, identity)
+        for changes in ({"draft": True}, {"prerelease": True}, {"id": None}):
+            with self.assertRaises(ValueError):
+                verify_identity(dict(release, **changes), "v1.0.14", sha)
+
     def test_reject_duplicate_and_unverified_asset(self):
         release = fixture("1.0.2", set(PACKAGE_NAMES) | EXTRA)
         release["assets"].append(release["assets"][0])

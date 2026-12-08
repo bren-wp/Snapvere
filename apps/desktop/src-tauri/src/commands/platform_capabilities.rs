@@ -35,8 +35,9 @@ pub(super) fn capabilities_for(app: &AppHandle) -> PlatformCapabilities {
     capabilities
 }
 
-/// The installer includes a resource marker; standalone EXEs do not.
-/// Linux AppImages are explicitly excluded even though they contain resources.
+/// The installer resource marker alone cannot distinguish NSIS from MSI.
+/// Windows additionally checks the exact current-user NSIS registration
+/// against the running executable. Linux AppImages are explicitly excluded.
 /// This is distribution classification, not authentication of an updater.
 pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
     if !cfg!(any(windows, target_os = "linux")) {
@@ -65,6 +66,10 @@ pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = exe;
+    #[cfg(windows)]
+    if !current_user_nsis() {
+        return false;
+    }
     let Ok(resources) = app.path().resource_dir() else {
         return false;
     };
@@ -76,6 +81,26 @@ pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
         && !metadata.file_type().is_symlink()
         && metadata.len() == 22
         && fs::read(marker).is_ok_and(|bytes| bytes == b"snapvere-installed-v1\n")
+}
+
+#[cfg(windows)]
+fn current_user_nsis() -> bool {
+    unsafe extern "C" {
+        fn snapvere_is_current_user_nsis(version: *const u16) -> i32;
+    }
+    let version: Vec<u16> = env!("CARGO_PKG_VERSION")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // NUL-terminated native build version; the adapter only reads local
+    // installation metadata and the identity of this running executable.
+    unsafe { snapvere_is_current_user_nsis(version.as_ptr()) == 1 }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn cargo_test_binary_is_not_an_installed_nsis_application() {
+    assert!(!current_user_nsis());
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   ExternalLink,
+  Pencil,
   FolderOpen,
   Maximize,
   Minimize,
@@ -35,6 +36,7 @@ import VideoStage from "./viewer/VideoStage";
 type Props = {
   items: Screenshot[];
   id: string;
+  active?: boolean;
   onNavigate: (id: string) => void;
   onClose: () => void;
   /** true = obrisano (korisnik potvrdio). */
@@ -48,7 +50,7 @@ const fullscreenController = createViewerFullscreenController(on => getCurrentWi
 /** MP4 ide u <video>; GIF je animirana slika i ide u preglednik slika. */
 const playsAsVideo = (s: Screenshot) => s.format === "mp4";
 
-export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToast }: Props) {
+export default function Viewer({ items, id, active = true, onNavigate, onClose, onDelete, onToast }: Props) {
   const { t, language } = useLanguage();
   const index = items.findIndex((s) => s.id === id);
   const shot = index >= 0 ? items[index] : null;
@@ -62,6 +64,8 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   const disposed = useRef(false);
   const deletePending = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const editPending = useRef(false);
+  const [openingEditor, setOpeningEditor] = useState(false);
   const latestMedia = useRef({ id, items });
   latestMedia.current = { id, items };
   const [playing, setPlaying] = useState(false);
@@ -71,8 +75,8 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
 
   // Inline media navigation does not trap focus in the workspace.
   useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, [id]);
+    if (active) dialogRef.current?.focus({ preventScroll: true });
+  }, [id, active]);
 
   // The native deletion refresh can remove the current item before its promise
   // resolves. Let the active operation choose the next item or close once.
@@ -160,6 +164,21 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     }
   }, [shot, onToast, t]);
 
+  const editImage = async () => {
+    if (!active || !shot || shot.format !== "png" || fullscreen || fullscreenPending.current ||
+        deletePending.current || editPending.current) return;
+    editPending.current = true;
+    setOpeningEditor(true);
+    try {
+      await ipc.openGalleryEditor(shot.id);
+    } catch (error) {
+      onToast(String(error));
+    } finally {
+      editPending.current = false;
+      if (!disposed.current) setOpeningEditor(false);
+    }
+  };
+
   const run = useCallback(
     (fn: (id: string) => Promise<void>) => async () => {
       if (!shot) return;
@@ -173,6 +192,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
   );
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       // Focused sliders own their arrow/home/end keys; never navigate away
       // from a recording while the user is scrubbing its timeline.
@@ -187,6 +207,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
         shot?.format === "mp4",
       );
       if (!action) return;
+      if (editPending.current) { e.preventDefault(); return; }
       if (action === "previous" && !prev) return;
       if (action === "next" && !next) return;
       e.preventDefault();
@@ -206,7 +227,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prev, next, shot?.format, fullscreen, onClose, onNavigate, setWindowFullscreen, remove, copy, copyPath, wake]);
+  }, [active, prev, next, shot?.format, fullscreen, onClose, onNavigate, setWindowFullscreen, remove, copy, copyPath, wake]);
 
   if (!shot) return null;
   const video = playsAsVideo(shot);
@@ -266,6 +287,11 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
         )}
 
         <div className="lg lg-bar shrink-0">
+          {shot.format === "png" && !fullscreen && (
+            <button type="button" className="lg-btn" title={t("Image editor")} aria-label={t("Image editor")}
+              disabled={openingEditor || deleting || changingFullscreen} aria-busy={openingEditor}
+              onClick={() => void editImage()}><Pencil size={16} aria-hidden="true" /></button>
+          )}
           {!video && (
             <button className="lg-btn" title={`${t("Copy image")} (Ctrl+C)`} aria-label={t("Copy image")} onClick={copy}>
               <Copy size={16} />
@@ -311,6 +337,7 @@ export default function Viewer({ items, id, onNavigate, onClose, onDelete, onToa
           <VideoStage
             key={shot.id}
             shot={shot}
+            active={active}
             chromeHidden={chromeHidden}
             onPlayingChange={setPlaying}
             onToggleFullscreen={() => void setWindowFullscreen(!fullscreen)}

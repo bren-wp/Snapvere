@@ -3,13 +3,29 @@ Options -Indexes
 RewriteEngine On
 RewriteRule ^patches(?:/|$) - [F,L]
 <IfModule mod_headers.c>
-  <Files "stable.json">
+  <FilesMatch "^(stable|release-assets)\.json$">
     Header always set Access-Control-Allow-Origin "*"
     Header always set Cache-Control "no-store, max-age=0"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Strict-Transport-Security "max-age=31536000"
-  </Files>
+  </FilesMatch>
 </IfModule>
+# Public, immutable release bytes. Native admission checks their identity
+# against GitHub independently; this header grants no installation authority.
+<FilesMatch "^(Snapvere-(Setup\.(exe|msi)|Portable\.exe|Update\.exe|Linux-amd64\.deb|Linux-x86_64\.AppImage))$">
+  ForceType application/octet-stream
+  <IfModule mod_headers.c>
+    Header always set Access-Control-Allow-Origin "*"
+    Header always set Access-Control-Expose-Headers "Content-Encoding"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Strict-Transport-Security "max-age=31536000"
+    Header always set Cache-Control "no-transform"
+  </IfModule>
+  <IfModule mod_env.c>
+    SetEnv no-gzip 1
+    SetEnv no-brotli 1
+  </IfModule>
+</FilesMatch>
 AddType application/json .json
 <FilesMatch "^(catalog\.php|stable\.example\.json|README\.md|README\.txt)$">
   Require all denied

@@ -833,8 +833,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 .snapvere-brand-dialog::backdrop { background: rgba(8,10,24,.68); }
 .snapvere-brand-dialog--share { width: min(94vw, 480px); }
-.snapvere-dialog-identity { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
-.snapvere-dialog-identity span { font-size: 11px; font-weight: 750; letter-spacing: .14em; color: var(--brand-muted); }
 .snapvere-dialog-mark { width: 30px; height: 30px; flex: 0 0 30px; }
 .snapvere-dialog-input {
   width: 100%; min-width: 0; margin-top: 6px; padding: 11px 12px;
@@ -956,15 +954,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 
 
-/* Compact capture entry and account actions; no duplicated Settings shortcut. */
+/* Compact capture entry; no duplicated Settings shortcut. */
 .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar {
   min-height: 60px; padding-block: 9px; gap: 12px; flex-wrap: wrap;
 }
 .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar-end { min-width: 0; margin-inline-start: auto; }
-.snapvere-home-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.snapvere-home-plan { color: var(--brand-muted); font-weight: 650; font-size: 12px; padding: 6px 10px; border: 1px solid var(--brand-border); border-radius: 9px; overflow-wrap: anywhere; }
-.snapvere-account-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
-.snapvere-account-action:focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 2px; }
 .snapvere-home-content .snapvere-workspace-header { padding-block: 12px; }
 .snapvere-home-content .snapvere-workspace-heading { justify-content: flex-end; margin-bottom: 6px; }
 .snapvere-home-panel > details { margin: 0; padding: clamp(12px,2vw,22px); border-radius: var(--brand-card-radius); background: var(--brand-surface); }
@@ -975,8 +969,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 @media (max-width: 760px) {
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar { padding: 7px 10px; gap: 6px; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-tagline { display: none; }
-  .snapvere-home-account { gap: 5px; }
-  .snapvere-account-action, .snapvere-home-plan { padding-inline: 8px; }
 }
 
 
@@ -1007,33 +999,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-content .snapvere-gallery-actions > span { flex-basis: 100%; }
 }
 
-/* Account surfaces use the existing brand tokens and the WebView modal top layer. */
-.snapvere-account-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(36rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  overflow: auto;
-  border: 1px solid var(--brand-border);
-  border-radius: var(--brand-card-radius);
-  padding: clamp(1rem, 3vw, 1.75rem);
-  background: var(--brand-surface);
-  color: var(--brand-text);
-  box-shadow: 0 16px 70px rgb(0 0 0 / .32);
-  overscroll-behavior: contain;
-}
-.snapvere-account-dialog[open] { animation: pop .18s ease-out; }
-.snapvere-account-dialog::backdrop { background: rgb(0 0 0 / .55); }
-.snapvere-account-dialog-header { display:flex; align-items:center; gap: .75rem; margin-bottom: 1rem; }
-.snapvere-account-dialog-header h2 { flex: 1; min-width: 0; font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
-.snapvere-account-dialog-close { flex: none; min-width: 2rem; min-height: 2rem; font-size: 1.3rem; }
-.snapvere-account-dialog-body { display: flex; flex-direction: column; gap: .75rem; font-size: .875rem; }
-.snapvere-account-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
-.snapvere-account-tabs [aria-current="page"] { border-color: var(--brand-accent); }
-.snapvere-account-dialog :focus-visible { outline: 2px solid var(--brand-accent-hi); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) { .snapvere-account-dialog[open] { animation:none; } }
-
 /* Reference 11: combined Capture / Library empty state. All controls invoke
    existing native handlers; the illustration is decorative, not a fixture. */
 .snapvere-empty-gallery {
@@ -1062,7 +1027,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-layout[data-compact="false"] .snapvere-home-nav-button { min-height: 55px; border-radius: 15px; font-size: 17px; padding-inline: 20px; gap: 16px; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-brandbar { min-height: 84px; padding: 12px 32px 12px 40px; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-logo { width: 56px; height: 56px; }
-  .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-account-action { min-height: 48px; padding-inline: 20px; font-size: 16px; border-radius: 14px; }
   .snapvere-home-content .snapvere-workspace-header { padding: 34px 28px 14px 30px; }
   .snapvere-home-content .snapvere-workspace-actions { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; }
   .snapvere-home-content .snapvere-action-card { min-height: 116px; padding: 20px; gap: 20px; border-radius: var(--brand-card-radius); }
@@ -1109,7 +1073,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-logo { flex: 0 0 56px; width: 56px; height: 56px; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-wordmark { font-size: 22px; line-height: 1.15; }
   .snapvere-app-shell:has(.snapvere-home-layout) .snapvere-app-tagline { font-size: 16px; line-height: 1.35; }
-  .snapvere-home-account { gap: 14px; }
   .snapvere-home-layout[data-compact="false"] .snapvere-home-nav-button { font-size: 18px; gap: 18px; }
   .snapvere-home-layout[data-compact="false"] .snapvere-home-nav-button svg { width: 25px; height: 25px; }
   .snapvere-home-content .snapvere-workspace-header {
@@ -1288,33 +1251,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-recording-settings-card { padding:12px; }
 }
 
-/* Owner references 09–10: separate Library toolbar and account-entry geometry.
-   Reuse existing color tokens, real authentication and native import handlers. */
-.snapvere-dialog-identity { display:flex; align-items:center; gap:12px; }
-.snapvere-dialog-wordmark { display:none; }
-.snapvere-account-dialog[data-auth-entry="true"] { width:min(578px,calc(100vw - 24px)); padding:clamp(20px,3vw,48px); border-color:var(--brand-accent-hi); border-radius:20px; background:radial-gradient(ellipse at 50% 0%,rgb(118 72 235 / .13),transparent 52%),var(--brand-surface); }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header { flex-direction:column; gap:18px; margin-bottom:22px; text-align:center; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-identity { flex-direction:column; gap:8px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-identity .snapvere-app-logo { width:70px; height:70px; flex:none; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark { display:flex; flex-direction:column; gap:4px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark .snapvere-app-wordmark { font-size:26px; letter-spacing:.13em; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-dialog-wordmark .snapvere-app-tagline { font-size:16px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header h2 { font-size:clamp(22px,3vw,30px); }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-close { position:absolute; top:14px; right:14px; background:transparent; border-color:transparent; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; border:1px solid var(--brand-border); border-radius:16px; padding:3px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs button { border-radius:12px; min-height:42px; font-size:16px; overflow-wrap:anywhere; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs [aria-current="page"] { background:var(--brand-accent); color:white; }
-.snapvere-signin-form { display:grid; gap:16px; font-size:16px; }
-.snapvere-auth-input { display:flex; align-items:center; gap:12px; margin-top:6px; min-width:0; border:1px solid var(--brand-border); border-radius:12px; padding:0 12px; background:var(--brand-elevated); }
-.snapvere-auth-input:focus-within { border-color:var(--brand-accent-hi); }
-.snapvere-auth-input > svg { flex:none; color:var(--brand-muted); }
-.snapvere-auth-input input { min-width:0; flex:1; margin:0; border:0; background:transparent; min-height:46px; padding:8px 0; font-size:16px; }
-.snapvere-auth-password-toggle { display:grid; place-items:center; flex:none; width:32px; height:36px; border-radius:8px; }
-.snapvere-auth-submit { width:100%; min-height:52px; border-radius:14px; font-size:18px; font-weight:650; }
-.snapvere-auth-submit:disabled { opacity:.5; }
-.snapvere-auth-links { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 24px; }
-.snapvere-auth-links button { color:var(--brand-accent-hi); text-decoration:underline; text-underline-offset:4px; padding:6px; }
-.snapvere-auth-links button:disabled { opacity:.5; }
 .snapvere-home-gallery[data-library="true"] .snapvere-library-import { background:var(--brand-accent); color:white; border-color:var(--brand-accent-hi); }
 @media (min-width:1440px) and (min-height:850px) {
   .snapvere-home-content .snapvere-home-gallery[data-library="true"] .snapvere-gallery-controls { padding:18px 28px 20px 32px; gap:16px; }
@@ -1376,15 +1312,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-panel h3 { font-size:15px; }
   .snapvere-batch-workspace[data-compact-library="true"] .snapvere-batch-controls > details { width:100%; min-height:42px; }
 }
-/* Reference 10: brand identity, account tabs, title, then live form.
-   Keep the server-driven MFA flow and recovery links unchanged. */
-.snapvere-auth-entry-title { font-size:clamp(22px,3vw,30px); line-height:1.2; text-align:center; font-weight:700; overflow-wrap:anywhere; margin-block:8px 4px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-dialog-header { margin-bottom:26px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs { width:90%; margin-inline:auto; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-account-tabs button { margin:0; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-auth-links { gap:8px 24px; }
-.snapvere-account-dialog[data-auth-entry="true"] .snapvere-auth-links button + button { border-inline-start:1px solid var(--brand-border); border-radius:0; padding-inline-start:24px; }
-
 /* Reference 01 profile cards: real format/rate/input metadata, not sample data. */
 .snapvere-profile-card { display:grid; grid-template-columns:auto minmax(0,1fr); }
 .snapvere-profile-card-metadata { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; min-width:0; }
@@ -1475,28 +1402,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .snapvere-home-settings .snapvere-settings-sidebar { width:100%; flex-direction:row; flex-wrap:wrap; border-right:0; }
   .snapvere-home-settings .snapvere-settings-group-label { display:none; }
   .snapvere-home-settings .snapvere-settings-content { padding:12px 0; }
-}
-
-/* Signed-in Cloud Center uses the same content scroll owner as other Home workspaces. */
-.snapvere-account-dialog[data-inline="true"] {
-  position: static;
-  inset: auto;
-  width: auto;
-  max-width: 100%;
-  max-height: none;
-  min-width: 0;
-  margin: 16px;
-  overflow: visible;
-  box-shadow: none;
-  animation: none;
-  flex: 0 0 auto;
-}
-.snapvere-account-dialog[data-inline="true"]:not([open]) { display: none; }
-.snapvere-account-dialog[data-inline="true"] .snapvere-account-dialog-header h2 { font-size: clamp(20px, 2vw, 28px); }
-.snapvere-account-dialog[data-inline="true"] .snapvere-account-tabs { min-width: 0; }
-.snapvere-account-dialog[data-inline="true"] .snapvere-account-tabs button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-@media (max-width: 720px) {
-  .snapvere-account-dialog[data-inline="true"] { margin: 8px; padding: 12px; }
 }
 
 /* Media review is a regular Home workspace. Explicit fullscreen alone overlays the shell. */

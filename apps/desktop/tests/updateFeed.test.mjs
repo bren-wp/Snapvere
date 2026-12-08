@@ -234,3 +234,34 @@ test("signed full installer catalog has a distinct identity and compatible Windo
   assert.throws(()=>parseUpdateManifest({...catalog,product:PATCH_PRODUCT},"1.0.10",target));
   await assert.rejects(authenticateUpdateCatalog(catalog,undefined));
 });
+
+test("unsigned full NSIS candidate is bounded, version-specific and never redirects", async () => {
+  const {PATCH_PRODUCT,updateTarget,updateDownloadUrl}=await import('../src/lib/updateFeed.ts');
+  const target=updateTarget("windows",true);
+  const old=globalThis.fetch;
+  const entry={name:"Snapvere-Update.exe",distribution:"windows-nsis-upgrade",path:"/releases/v1.0.14/Snapvere-Update.exe",size:2000000,sha256:"a".repeat(64)};
+  const catalog={product:"snapvere-full-release-v1",channel:"stable",version:"1.0.14",release_id:123,source_sha:"b".repeat(40),
+    packages:[entry,...Array.from({length:5},(_,i)=>({distribution:"other-"+i}))]};
+  const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
+  try {
+    let calls=0;
+    globalThis.fetch=async (url,options)=>{
+      assert.equal(options.redirect,"error");
+      assert.equal(options.credentials,"omit");
+      calls++;
+      if(url===UPDATE_FEED_URL)return response({product:PATCH_PRODUCT,channel:"stable",version:"1.0.14",packages:[]});
+      assert.equal(url,"https://update.snapvere.com/release-assets.json");
+      return response(catalog);
+    };
+    const result=await checkForUpdates("1.0.13",undefined,target,true);
+    assert.equal(calls,2);
+    assert.equal(result.packages[0].fullRelease,true);
+    assert.equal(result.signedCatalog,undefined);
+    assert.equal(JSON.parse(result.fullCatalog).release_id,123);
+    assert.equal(updateDownloadUrl(result.version,entry.name,target,"1.0.13",true),"https://update.snapvere.com/releases/v1.0.14/Snapvere-Update.exe");
+    entry.path="/evil.exe";
+    await assert.rejects(checkForUpdates("1.0.13",undefined,target,true),/Invalid full installer/);
+    const portable=await checkForUpdates("1.0.13",undefined,target,false);
+    assert.deepEqual(portable.packages,[]);
+  } finally {globalThis.fetch=old;}
+});

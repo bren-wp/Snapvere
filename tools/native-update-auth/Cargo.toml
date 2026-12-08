@@ -12,4 +12,4 @@ ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zer
 curve25519-dalek = { version = "=5.1.0", default-features = false }
 sha2 = "=0.10.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"

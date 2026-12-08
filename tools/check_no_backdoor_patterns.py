@@ -23,7 +23,8 @@ SUSPICIOUS_NATIVE = re.compile(
 # Native C adapters must not bypass the first-party Rust process/network guard.
 SUSPICIOUS_C = re.compile(
     r"\b(?:system|popen|fork|exec[lv][pe]?|posix_spawnp?|socket|connect|"
-    r"curl_easy_perform|dlopen|dlsym|dlclose|g_spawn_[a-z_]+|gst_uri_get_location)\s*\("
+    r"curl_easy_perform|dlopen|dlsym|dlclose|g_spawn_[a-z_]+|gst_uri_get_location|"
+    r"WinHttp(?:Open|Connect|OpenRequest|SendRequest|ReceiveResponse|ReadData))\s*\("
 )
 SUSPICIOUS_WEBVIEW = re.compile(
     r"\b(?:fetch|WebSocket|EventSource|XMLHttpRequest)\s*\(|"
@@ -33,34 +34,6 @@ CODE = [*sorted(NATIVE.rglob("*.rs")), *sorted((NATIVE / "native").rglob("*.c"))
         *sorted((NATIVE / "native").rglob("*.h")),
         *sorted(DESKTOP.rglob("*.ts")),
         *sorted(DESKTOP.rglob("*.tsx"))]
-# Fixed optional dynamic-library exceptions include the local OS credential
-# provider. Its loader and symbol list are fixed, not renderer input. Keep
-# process/network primitives prohibited even in this adapter.
-KEYRING = NATIVE / "native/linux_cloud_keyring.c"
-KEYRING_SYMBOLS = [
-    ('schema_new', 'secret_schema_new'),
-    ('schema_unref', 'secret_schema_unref'),
-    ('store', 'secret_password_store_sync'),
-    ('lookup', 'secret_password_lookup_nonpageable_sync'),
-    ('clear', 'secret_password_clear_sync'),
-    ('password_free', 'secret_password_free'),
-    ('service_get', 'secret_service_get_sync'),
-]
-KEYRING_LOADER_LINES = {
-    'void *handle = dlopen("libsecret-1.so.0", RTLD_NOW | RTLD_LOCAL);',
-    'void *symbol = dlsym(handle, name); ' + chr(92),
-    'if (!ok && handle != NULL) dlclose(handle);',
-}
-keyring_source = KEYRING.read_text(encoding="utf-8")
-keyring_calls = [
-    line.strip() for line in keyring_source.splitlines()
-    if re.search(r"\b(?:dlopen|dlsym|dlclose)\s*\(", line)
-]
-assert len(keyring_calls) == len(KEYRING_LOADER_LINES)
-assert set(keyring_calls) == KEYRING_LOADER_LINES, "Unreviewed credential provider loader"
-assert re.findall(r'^\s*LOAD\((\w+), "([^"]+)"\);$', keyring_source, re.M) == KEYRING_SYMBOLS
-assert len(re.findall(r'\bLOAD\s*\(', keyring_source)) == len(KEYRING_SYMBOLS) + 1
-assert '#define LOAD(field, name) do {' in keyring_source
 OCR = NATIVE / "native/linux_ocr.c"
 OCR_LOADER_LINES = {
     'void *handle = dlopen("libtesseract.so.5", RTLD_NOW | RTLD_LOCAL);',
@@ -123,14 +96,19 @@ for path in CODE:
         # Raw external endpoints in native code are unusual for an offline
         # capture app; public site analytics is separately reviewed below.
         settings_resource_url = path == SETTINGS_COMMANDS and line.strip() in SETTINGS_URL_LINES
-        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not settings_resource_url:
+        linux_release_url = path == NATIVE / "native/linux_update_origin.c" and line.strip() in {
+            'url = "https://update.snapvere.com/release-assets.json";',
+            'url = "https://api.github.com/repos/bren-wp/Snapvere/releases/latest";',
+        }
+        if path.suffix in {".rs", ".c", ".h"} and re.search(r"https?://", line) and not (settings_resource_url or linux_release_url):
             raise AssertionError(
                 f"Native external endpoint requires review: {path}:{number}: {line.strip()}"
             )
         # Only the reviewed update and explicit share operations may use the network.
         official_feed = (
             path == DESKTOP / "lib/updateFeed.ts"
-            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {"}
+            and line.strip() in {"const response = await fetch(UPDATE_FEED_URL, {", "const response = await fetch(url, {",
+                                 "const responseFull = await fetch(FULL_RELEASE_URL, {"}
         )
         explicit_share = (
             path == DESKTOP / "lib/shareCapture.ts"
@@ -140,9 +118,17 @@ for path in CODE:
                 'const response=await fetch(SHARE_ENDPOINT + "/resume/abort", {',
             }
         )
-        local_keyring = path == KEYRING and line.strip() in KEYRING_LOADER_LINES
         local_ocr = path == OCR and line.strip() in OCR_LOADER_LINES
-        # Only the native, signature-admitted and hash-locked installer handoff.
+        fixed_update_origin = path == NATIVE / "native/windows_update_origin.c" and line.strip() in {
+            'session = WinHttpOpen(L"Snapvere-Update/1", WINHTTP_ACCESS_TYPE_NO_PROXY,',
+            'connection = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);',
+            'request = WinHttpOpenRequest(connection, L"GET", L"/repos/bren-wp/Snapvere/releases/latest",',
+            'if (!WinHttpSendRequest(request, L"Accept: application/vnd.github+json\\r\\nCache-Control: no-cache\\r\\n",',
+            '!WinHttpReceiveResponse(request, NULL) ||',
+            'if (!WinHttpReadData(request, buffer + used, capacity - used, &count)) goto done;',
+        }
+        linux_update_origin = path == NATIVE / "native/linux_update_origin.c" and line.strip() == "if (curl_easy_perform(handle) != CURLE_OK ||"
+        # Only the native, independently admitted and hash-locked installer handoff.
         verified_installer = (
             path == NATIVE / "src/update_download.rs"
             and line.strip() in {"let status = std::process::Command::new(&path)", "std::process::Command::new(&path)"}
@@ -160,7 +146,7 @@ for path in CODE:
             assert not SUSPICIOUS_NATIVE.search(production)
             assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
             assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
-        if pattern.search(line) and not (official_feed or explicit_share or local_keyring or local_ocr or verified_installer or recovery_probe):
+        if pattern.search(line) and not (official_feed or explicit_share or local_ocr or verified_installer or recovery_probe or fixed_update_origin or linux_update_origin):
             raise AssertionError(
                 f"Unreviewed network/process primitive: {path}:{number}: {line.strip()}"
             )
@@ -188,14 +174,30 @@ for path in (SHARING / name for name in ("index.html", "direct.html", "share.js"
 
 assert count >= 40, f"Native/frontend scan unexpectedly covered only {count} files"
 print(f"Source backdoor-pattern guard: {count} native/frontend source files checked")
+origin = (NATIVE / "native/windows_update_origin.c").read_text(encoding="utf-8")
+assert "WINHTTP_DISABLE_REDIRECTS" in origin and "WINHTTP_DISABLE_AUTHENTICATION" in origin
+assert "WINHTTP_FLAG_SECURE" in origin and "WINHTTP_OPTION_SECURITY_FLAGS" not in origin
+assert "WINHTTP_ACCESS_TYPE_NO_PROXY" in origin and "capacity != 131072" in origin
+assert "WinHttpSetTimeouts" in origin and "GetTickCount64" in origin
+linux_origin = (NATIVE / "native/linux_update_origin.c").read_text(encoding="utf-8")
+for option in ('CURLOPT_FOLLOWLOCATION, 0L', 'CURLOPT_SSL_VERIFYPEER, 1L',
+               'CURLOPT_SSL_VERIFYHOST, 2L', 'CURLOPT_PROXY, ""',
+               'CURLOPT_PROTOCOLS_STR, "https"', 'CURLOPT_TIMEOUT_MS, 15000L'):
+    assert option in linux_origin
+assert linux_origin.count("curl_easy_perform(") == 1
+assert set(re.findall(r'https://[^"]+', linux_origin)) == {
+    "https://update.snapvere.com/release-assets.json",
+    "https://api.github.com/repos/bren-wp/Snapvere/releases/latest",
+}
 feed = (DESKTOP / "lib/updateFeed.ts").read_text(encoding="utf-8")
+assert 'https://update.snapvere.com/release-assets.json' in feed
 assert 'https://update.snapvere.com/stable.json' in feed
 assert 'https://snapvere.com/download/' in feed
 assert 'credentials: "omit"' in feed and 'redirect: "error"' in feed
 share = (DESKTOP / "lib/shareCapture.ts").read_text(encoding="utf-8")
 assert 'https://snpv.re/api/v1/shares' in share
 assert 'credentials: "omit"' in share and 'redirect: "error"' in share
-print("No unreviewed process spawning or network calls; explicit sharing, update feed and fixed OS credential provider reviewed")
+print("No unreviewed process spawning or network calls; explicit sharing, update feed and fixed OCR adapter reviewed")
 print("No third-party analytics or sharing interaction telemetry is permitted")
 
 # The reviewed desktop sender imports the same direct-only protocol as the

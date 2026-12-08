@@ -3,6 +3,7 @@
 //! Never accept filesystem paths from the renderer or connect to cloud services.
 use super::*;
 use crate::pinned_directory::{open_bounded_source, PinnedDirectory};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufWriter, Cursor, Read};
@@ -78,14 +79,25 @@ fn copy_bounded(
     reader: &mut impl Read,
     writer: &mut impl std::io::Write,
     expected: u64,
-) -> io::Result<()> {
-    // Write no more than the validated initial size even if a source grows.
-    let copied = io::copy(&mut (&mut *reader).take(expected), writer)?;
-    let mut extra = [0_u8; 1];
-    if copied != expected || reader.read(&mut extra)? != 0 {
+) -> io::Result<String> {
+    // Hash exactly the bytes written, keeping large recording exports bounded.
+    let mut hasher = Sha256::new();
+    let mut remaining = expected;
+    let mut buffer = [0_u8; 64 * 1024];
+    while remaining > 0 {
+        let length = remaining.min(buffer.len() as u64) as usize;
+        let count = reader.read(&mut buffer[..length])?;
+        if count == 0 {
+            return Err(io::Error::other("Source changed during export"));
+        }
+        writer.write_all(&buffer[..count])?;
+        hasher.update(&buffer[..count]);
+        remaining -= count as u64;
+    }
+    if reader.read(&mut buffer[..1])? != 0 {
         return Err(io::Error::other("Source changed during export"));
     }
-    Ok(())
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 pub(super) fn export_results<T>(
@@ -291,13 +303,27 @@ fn accepted_extension(format: &str) -> Result<&'static str, String> {
     }
 }
 
-fn copy_exclusively(source: &Path, destination: &Path) -> Result<(), String> {
-    // Symlinks in the gallery must not turn a batch operation into a private
-    // file-exfiltration primitive. The destination path is generated, not input.
-    let (mut reader, expected) = open_bounded_source(source, MAX_FILE_BYTES)?;
+fn copy_verified_exclusively(
+    mut reader: File,
+    expected: u64,
+    destination: &Path,
+    verify: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    if expected == 0 || expected > MAX_FILE_BYTES {
+        return Err("Source exceeds batch export size limit".into());
+    }
+    let stamp = crate::media_source::SourceStamp::capture(&reader, expected).map_err(estr)?;
     publish_exclusively(destination, |writer| {
-        copy_bounded(&mut reader, writer, expected).map_err(estr)
+        let digest = copy_bounded(&mut reader, writer, expected).map_err(estr)?;
+        stamp.verify(&reader).map_err(estr)?;
+        verify(&digest)
     })
+}
+
+#[cfg(test)]
+fn copy_exclusively(source: &Path, destination: &Path) -> Result<(), String> {
+    let (reader, expected) = open_bounded_source(source, MAX_FILE_BYTES)?;
+    copy_verified_exclusively(reader, expected, destination, |_| Ok(()))
 }
 
 pub(super) async fn export(
@@ -349,7 +375,12 @@ pub(super) async fn export(
                 ext
             ));
             if preset == BatchPreset::Original {
-                copy_exclusively(&src, &file)
+                let (_, reader) = media_path(&app, &shot.id)?;
+                copy_verified_exclusively(reader, shot.size_bytes, &file, |digest| {
+                    lock(&state.db)
+                        .check_media_digest(&shot.id, digest)
+                        .map_err(estr)
+                })
             } else {
                 transform_with_scratch(
                     &src,
@@ -405,8 +436,33 @@ mod tests {
         assert!(copy_bounded(&mut Cursor::new(b"a"), &mut output, 3).is_err());
         assert_eq!(output, b"a");
         output.clear();
-        assert!(copy_bounded(&mut Cursor::new(b"abc"), &mut output, 3).is_ok());
+        let digest = copy_bounded(&mut Cursor::new(b"abc"), &mut output, 3).unwrap();
+        assert_eq!(digest, crate::media_journal::digest_bytes(b"abc"));
         assert_eq!(output, b"abc");
+    }
+
+    #[test]
+    fn original_export_rejects_same_size_changed_source_without_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        let target = dir.path().join("export.png");
+        let expected = crate::media_journal::digest_bytes(b"original");
+        fs::write(&source, b"modified").unwrap();
+        let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();
+        let verify = |digest: &str| {
+            if digest == expected {
+                Ok(())
+            } else {
+                Err("Registered original changed".into())
+            }
+        };
+        assert!(copy_verified_exclusively(reader, size, &target, verify).is_err());
+        assert!(!target.exists());
+        fs::write(&source, b"original").unwrap();
+        let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();
+        copy_verified_exclusively(reader, size, &target, verify).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(fs::read(&source).unwrap(), b"original");
     }
 
     #[test]

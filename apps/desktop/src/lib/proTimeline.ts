@@ -69,3 +69,35 @@ export function loadVideoReview(source: ReviewSource,duration:number,
       !validReviewRange(record.range,duration)) throw new Error("Invalid or changed video review source");
   return {start:record.range.start,end:record.range.end};
 }
+
+/** A retry invalidates results but must not release an in-flight native operation. */
+export class ReviewOperationGate {
+  private session: object | null = null;
+  private operation: { session: object } | null = null;
+
+  get busy(): boolean { return this.operation !== null; }
+  get canEdit(): boolean { return this.session !== null && !this.busy; }
+
+  openSession(): object {
+    const session = {};
+    this.session = session;
+    return session;
+  }
+  closeSession(session: object): void {
+    if (this.session === session) this.session = null;
+  }
+  begin(): { session: object } | null {
+    if (!this.session || this.busy) return null;
+    const operation = { session: this.session };
+    this.operation = operation;
+    return operation;
+  }
+  isCurrent(operation: { session: object }): boolean {
+    return this.operation === operation && this.session === operation.session;
+  }
+  finish(operation: { session: object }): boolean {
+    if (this.operation !== operation) return false;
+    this.operation = null;
+    return this.session !== null;
+  }
+}

@@ -9,24 +9,48 @@ fn main() {
         println!("cargo:rustc-link-lib=user32");
         println!("cargo:rustc-link-lib=gdi32");
         println!("cargo:rustc-link-lib=dwmapi");
+        println!("cargo:rerun-if-changed=native/windows_update_origin.c");
+        cc::Build::new()
+            .file("native/windows_update_origin.c")
+            .warnings_into_errors(true)
+            .compile("snapvere_windows_update_origin");
+        println!("cargo:rustc-link-lib=winhttp");
+        println!("cargo:rerun-if-changed=native/windows_update_identity.c");
+        cc::Build::new()
+            .file("native/windows_update_identity.c")
+            .warnings_into_errors(true)
+            .compile("snapvere_windows_update_identity");
+        println!("cargo:rustc-link-lib=advapi32");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rerun-if-changed=native/linux_cloud_keyring.c");
         println!("cargo:rerun-if-changed=native/linux_ocr.c");
         let gio = pkg_config::Config::new()
             .cargo_metadata(false)
             .probe("gio-2.0")
-            .expect("GIO development libraries required for Linux credential integration");
+            .expect("GIO development libraries required for Linux OCR integration");
         cc::Build::new()
-            .file("native/linux_cloud_keyring.c")
             .file("native/linux_ocr.c")
             .includes(&gio.include_paths)
             .warnings_into_errors(true)
-            .compile("snapvere_linux_cloud_keyring");
+            .compile("snapvere_linux_ocr");
         pkg_config::Config::new()
             .probe("gio-2.0")
             .expect("GIO link metadata");
         println!("cargo:rustc-link-lib=dl");
+        println!("cargo:rerun-if-changed=native/linux_update_origin.c");
+        let curl = pkg_config::Config::new()
+            .cargo_metadata(false)
+            .atleast_version("7.85")
+            .probe("libcurl")
+            .expect("libcurl development libraries required for Linux update verification");
+        cc::Build::new()
+            .file("native/linux_update_origin.c")
+            .includes(&curl.include_paths)
+            .warnings_into_errors(true)
+            .compile("snapvere_linux_update_origin");
+        pkg_config::Config::new()
+            .probe("libcurl")
+            .expect("libcurl link metadata");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE_MEDIA").is_some()

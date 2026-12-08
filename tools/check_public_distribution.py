@@ -62,8 +62,7 @@ for base, suffixes in ((ROOT / "services/sharing", {".html", ".js", ".css"}), (A
             assert domain not in content, (
                 f"GitHub references must not appear in the public UI: {file.relative_to(ROOT)}"
             )
-# Hardcoded HTTP(S) endpoints must be first-party. Only the exact hosted
-# payment origin validator in cloudBilling.ts may reference Stripe origins.
+# Hardcoded HTTP(S) endpoints must be first-party; no payment-provider exceptions.
 # 127.0.0.1/asset.localhost/ipc.localhost are development/native media origins,
 # not navigable public support/download links.
 allowed_app_hosts = {
@@ -76,13 +75,6 @@ for source_file in (APP / "src").rglob("*"):
     content = source_file.read_text(encoding="utf-8")
     for endpoint in re.findall(r"""https?://[^\s"\'`<>)]+""", content):
         host = urlparse(endpoint.rstrip("),;")).hostname
-        # These are validation origins, not arbitrary external navigation targets.
-        # The Home opener capability independently restricts both HTTPS hosts.
-        if (source_file == APP / "src/lib/cloudBilling.ts"
-                and endpoint in {"https://billing.stripe.com", "https://checkout.stripe.com"}
-                and 'const origin=portal?"https://billing.stripe.com":"https://checkout.stripe.com";' in content
-                and content.count(endpoint) == 1):
-            continue
         assert host in allowed_app_hosts, (
             f"Nonofficial external URL in shipped UI: {source_file.relative_to(ROOT)}: {endpoint}"
         )
@@ -97,7 +89,7 @@ for unused, capability in (("tauri_plugin_fs::init()", "fs:default"),
 # UI shortcut and image clipboard APIs are handled in native Rust commands.
 # Dialog and WebView creation grants are scoped by check_tauri_capabilities.py;
 # only Settings can open the capture-folder picker or manage autostart;
-# Home may open only hosted payment URLs via its separately scoped capability.
+# Home has no direct external opener privileges.
 for unexpected in (
     "global-shortcut:default", "autostart:default", "opener:default",
     "clipboard-manager:allow-write-text", "clipboard-manager:allow-write-image",
@@ -128,36 +120,15 @@ for source in app_src.rglob("*.tsx"):
         assert value.count('@tauri-apps/plugin-opener') == 1
         assert value.count("openUrl(") == 1, source
         assert 'embedded ? ipc.openSettingsResource(resource) : openUrl(url)' in value
-        assert value.count("website(") == 3, source
+        assert value.count("website(") == 2, source
         assert 'website("https://snapvere.com/", "website")' in value
         assert 'website("https://snapvere.com/license/", "license")' in value
-        assert 'if (url) void website(url, "download")' in value
+        assert '<UpdateNotice mode="settings" />' in value
+        assert 'website(url, "download")' not in value
         assert 'if (embedded) await ipc.openSettingsResource("log");' in value
         assert 'ipc.logFilePath()' in value and 'if (path) await openPath(path)' in value
         assert value.count("openPath(") == 1, source
         assert value.count("ipc.openSettingsResource(") == 2, source
-    elif source == app_src / "components/home/CloudBillingPanel.tsx":
-        assert value.count('@tauri-apps/plugin-opener') == 1
-        assert value.count("await openUrl(") == 1, source
-        # Device sessions must supply fresh password/MFA proof to the scoped
-        # billing endpoint. Primary sessions must re-read and validate account
-        # status. Both paths converge on the sole cancellation-checked opener.
-        assert """      let url:string;
-      let verified:BillingStatus|null=null;
-      if(deviceSession){
-        url=await deviceBillingLink(token,status.hasSubscription,takeProof(),signal);
-      }else{
-        verified=await readCloudBilling(token,accountId,signal);
-        if(!verified.billingAvailable)throw new Error("Billing unavailable");
-        url=await cloudBillingLink(token,verified.hasSubscription,signal);
-      }
-      signal.throwIfAborted();
-      await openUrl(url);
-      if(verified&&!signal.aborted)setStatus(verified);""" in value, "Hosted payment authorization or cancellation boundary changed"
-        assert value.count("openUrl(") == 1, "Only the authorized hosted payment launch may open URLs"
-        billing_source = (APP / "src/lib/cloudBilling.ts").read_text(encoding="utf-8")
-        assert 'if(action.startsWith("device_")&&(!proof||!validCloudPassword(proof.password)||proof.mfa!==""&&!validMfaCode(proof.mfa)))throw new Error("Invalid billing proof");' in billing_source
-        assert 'return hostedUrl(await request(portal?"device_billing_portal":"device_billing_checkout",token,signal,transport,proof),portal);' in billing_source
     else:
         assert '@tauri-apps/plugin-opener' not in value, source
 for source in app_src.rglob("*"):

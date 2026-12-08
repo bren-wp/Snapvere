@@ -9,7 +9,6 @@ import { recoverCapture, revokeCapture, shareActionCopy, shareCopy, shareRecover
 import type { Screenshot } from "../lib/types";
 import ShareVaultPanel from "./ShareVaultPanel";
 import TransferCheckpointPanel from "./TransferCheckpointPanel";
-import CloudUploadPanel from "./CloudUploadPanel";
 const directCopy:Record<string,readonly [string,string,string,string]>={
   "en": [
     "Direct sharing",
@@ -235,7 +234,6 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const [checkpointPassword,setCheckpointPassword]=useState("");
  const [checkpointBusy,setCheckpointBusy]=useState(false);
  const [vaultBusy,setVaultBusy]=useState(false);
- const [cloudBusy,setCloudBusy]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null);
  const controller=useRef<AbortController|null>(null);
  const [grant,setGrant]=useState("");
@@ -249,7 +247,7 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
  const [result,setResult]=useState<Awaited<ReturnType<typeof recoverCapture>>|null>(null);
  useEffect(()=>{dialog.current?.showModal();return()=>{controller.current?.abort();directAbort.current?.abort();};},[]);
  async function direct(){
-  if(directAbort.current||busy||checkpointBusy||vaultBusy||cloudBusy)return;
+  if(directAbort.current||busy||checkpointBusy||vaultBusy)return;
   const abort=new AbortController();directAbort.current=abort;setDirectBusy(true);setDirectLink("");setDirectEvent(null);setDirectCopied(false);
   let token:string|undefined;
   try{
@@ -301,22 +299,21 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   }catch{setNotice(actions.revokeFailed);}
   finally{clearTimeout(timeout);controller.current=null;setBusy(false);setConfirmRevoke(false);}
  }
- return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy&&!cloudBusy)onClose();}} aria-labelledby="snapvere-share-title" className="snapvere-brand-dialog snapvere-brand-dialog--share">
+ return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!checkpointBusy&&!vaultBusy&&!directBusy)onClose();}} aria-labelledby="snapvere-share-title" className="snapvere-brand-dialog snapvere-brand-dialog--share">
   <div className="snapvere-dialog-identity"><BrandMark className="snapvere-dialog-mark"/><span>SNAPVERE</span></div>
   <h2 id="snapvere-share-title" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Share2 size={19} aria-hidden="true"/>{t.title}</h2>
   {!recovered&&<p className="mb-3 truncate text-sm font-medium">{shot.name}</p>}
   {recovered&&<p className="mb-3 text-sm text-muted">{recovery.explanation}</p>}
   <p className="mb-3 text-sm text-muted">{keepOpen}</p>
   <label className="mb-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={stun} disabled={directBusy} onChange={e=>setStun(e.target.checked)}/>{discovery}</label>
-  <div className="mb-4 space-y-3"><button type="button" disabled={directBusy||busy||checkpointBusy||vaultBusy||cloudBusy||shot.sizeBytes<1||shot.sizeBytes>8*1024**3} className="snapvere-btn-primary rounded-full px-4 py-2 text-sm disabled:opacity-50" onClick={()=>void direct()}>{createLink}</button>
+  <div className="mb-4 space-y-3"><button type="button" disabled={directBusy||busy||checkpointBusy||vaultBusy||shot.sizeBytes<1||shot.sizeBytes>8*1024**3} className="snapvere-btn-primary rounded-full px-4 py-2 text-sm disabled:opacity-50" onClick={()=>void direct()}>{createLink}</button>
    {directLink&&<><label className="block text-sm">{t.link}<input readOnly value={directLink} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label><button type="button" className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>void navigator.clipboard.writeText(directLink).then(()=>setDirectCopied(true)).catch(()=>setError(true))}>{directCopied?t.copied:t.copy}</button></>}
    {(directBusy||directEvent)&&<BrandNotice severity={directEvent?.phase==="failed"?"error":"info"}>{directEvent?({waiting,connected,sending,complete:finished,failed})[directEvent.phase]:preparing}</BrandNotice>}
    {directEvent?.phase==="sending"&&<progress className="w-full" aria-label={sending} value={directEvent.sent} max={directEvent.total}/>}
    {directBusy&&<button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm" onClick={()=>directAbort.current?.abort()}>{actions.cancel}</button>}
   </div>
-  <CloudUploadPanel shot={shot} language={language} disabled={directBusy||busy||checkpointBusy||vaultBusy} onBusy={setCloudBusy}/>
   <h3 className="mb-2 text-sm font-medium">{legacyTitle}</h3>
-  <fieldset disabled={directBusy||cloudBusy} className="min-w-0">
+  <fieldset disabled={directBusy} className="min-w-0">
   {result ? <div className="space-y-3">
    <label className="block text-sm">{t.link}<input readOnly value={result.url} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-border bg-black/15 p-2"/></label>
    <button type="button" className="snapvere-btn-secondary rounded-full px-4 py-2 text-sm" onClick={()=>{void navigator.clipboard.writeText(result.url).then(()=>setCopied(true)).catch(()=>setError(true));}}>{copied?t.copied:t.copy}</button>
@@ -340,6 +337,6 @@ export default function ShareCaptureDialog({shot,language,onClose}:{shot:Screens
   {notice&&<BrandNotice className="mt-3">{notice}</BrandNotice>}
   {busy&&!result&&<button type="button" onClick={()=>controller.current?.abort()} className="snapvere-btn-secondary mt-3 rounded-full px-4 py-2 text-sm">{actions.cancel}</button>}
   {error&&<BrandNotice severity="error" className="mt-3">{recovery.failed}</BrandNotice>}
-  <button type="button" disabled={busy||checkpointBusy||vaultBusy||directBusy||cloudBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
+  <button type="button" disabled={busy||checkpointBusy||vaultBusy||directBusy} onClick={onClose} className="snapvere-btn-secondary mt-4 rounded-full px-4 py-2 text-sm disabled:opacity-50">{t.close}</button>
  </dialog>;
 }
