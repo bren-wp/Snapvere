@@ -20,11 +20,21 @@ for path in (src / "lib/ipc.ts", native / "src/commands.rs", native / "src/lib.r
 # Scan all shipped source, not only previously known account entrypoints.
 retired = re.compile(
     r"(?i)(?:snpv\.re/cloud(?:/|\b)|stripe\.com|"
-    r"cloud[_-]?(?:account|session|vault|copy|download|upload|sync|billing|library|auth|registration)|"
+    r"cloud[_-]?(?:account|session|vault|copy|download|upload|sync|billing|library|auth|registration|storage|backup|restore|provider|drive)|"
     r"snapvere-(?:account-dialog|signin-form|auth-input)|"
     r"SNAPVERE_(?:CLOUD|STRIPE)_[A-Z_]+)"
 )
-roots = (src, native / "src", native / "native", root / "deploy", root / "services/sharing")
+# Desktop account lifecycle identifiers are forbidden regardless of filename.
+# Do not match generic authentication: signed updates and independent sharing
+# use authentication without user accounts.
+desktop_retired = re.compile(
+    r"(?i)(?:\b(?:account|user)[_-]?(?:login|logout|sign[_-]?in|sign[_-]?up|register|registration|session|profile|password|credential|storage|sync)\b|"
+    r"\b(?:login|logout|sign[_-]?in|sign[_-]?up|register)[_-]?(?:account|user)\b|"
+    r"\b(?:Login|SignIn|SignUp|Register|Registration|Account)(?:Page|Form|Dialog|Screen|Window)\b|"
+    r"\b(?:CloudStorage|CloudSync|CloudBackup|CloudProvider|CloudDrive)\b)"
+)
+desktop_roots = (src, native / "src", native / "native")
+roots = (*desktop_roots, root / "deploy", root / "services/sharing")
 count = 0
 for directory in roots:
     for path in directory.rglob("*"):
@@ -36,6 +46,8 @@ for directory in roots:
             if path == native / "src/credential_vault.rs" and line.strip() == 'assert!(entropy("cloud-session").is_err());':
                 continue
             assert not retired.search(line), f"Retired account marker in {path.relative_to(root)}"
+            if directory in desktop_roots:
+                assert not desktop_retired.search(line), f"Retired desktop lifecycle marker in {path.relative_to(root)}"
 assert count >= 100, f"Account retirement scan unexpectedly small: {count}"
 print(f"Account retirement source scan: {count} files")
 assert "RewriteRule ^cloud(?:/|$) - [G,L,NC]" in (root / "deploy/snpv.re/.htaccess").read_text()
