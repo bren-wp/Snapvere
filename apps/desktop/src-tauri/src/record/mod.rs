@@ -350,6 +350,8 @@ pub(crate) struct SessionConfiguration {
     options: RecordOptions,
     destination: PathBuf,
     audio_gains: [u32; 2],
+    #[cfg(windows)]
+    endpoints: Vec<(audio::Kind, Vec<u16>)>,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
     endpoints: Option<linux_audio::Selection>,
 }
@@ -365,6 +367,8 @@ impl SessionConfiguration {
             options,
             destination,
             audio_gains,
+            #[cfg(windows)]
+            endpoints: audio::snapshot_endpoints(&options)?,
             #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
             endpoints: linux_audio::snapshot_selection(&options)?,
         })
@@ -385,7 +389,7 @@ pub(crate) fn start(
         options: opts,
         destination,
         audio_gains,
-        #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+        #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
         endpoints,
     } = configuration;
     if is_active(app) {
@@ -468,7 +472,7 @@ pub(crate) fn start(
                     target,
                     opts,
                     audio_gains,
-                    #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+                    #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
                     endpoints,
                     fps,
                     cursor_zoom,

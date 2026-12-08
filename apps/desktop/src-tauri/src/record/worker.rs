@@ -39,6 +39,7 @@ pub(super) fn run(
     target: RecordTarget,
     opts: RecordOptions,
     audio_gains: [u32; 2],
+    #[cfg(windows)] endpoints: Vec<(audio::Kind, Vec<u16>)>,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] endpoints: Option<
         linux_audio::Selection,
     >,
@@ -106,7 +107,7 @@ pub(super) fn run(
         if kinds.is_empty() {
             None
         } else {
-            let m = audio::Mixer::start(&kinds).with_gains(audio_gains);
+            let m = audio::Mixer::start(endpoints).with_gains(audio_gains);
             // Never start a video-only/single-source recording when the user
             // explicitly selected more audio inputs than WASAPI could open.
             ensure_audio_sources(&kinds, &m.kinds)?;

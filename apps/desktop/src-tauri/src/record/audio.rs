@@ -64,17 +64,64 @@ pub struct Mixer {
     gains: [f32; 2],
 }
 
+// Resolve default endpoint identities on the setup thread. COM interfaces
+// remain thread-local; only owned UTF-16 endpoint IDs cross to capture threads.
+pub(super) fn snapshot_endpoints(
+    options: &super::RecordOptions,
+) -> Result<Vec<(Kind, Vec<u16>)>, String> {
+    if !options.mic && !options.system_audio {
+        return Ok(Vec::new());
+    }
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map_err(|error| format!("Audio endpoint initialization: {error}"))?;
+    }
+    let result = (|| -> Result<Vec<(Kind, Vec<u16>)>, String> {
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                .map_err(|error| format!("MMDeviceEnumerator: {error}"))?;
+        let mut endpoints = Vec::new();
+        for (requested, kind, flow) in [
+            (options.mic, Kind::Microphone, eCapture),
+            (options.system_audio, Kind::SystemLoopback, eRender),
+        ] {
+            if !requested {
+                continue;
+            }
+            let device = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }
+                .map_err(|error| format!("Requested audio endpoint unavailable: {error}"))?;
+            let id = unsafe { device.GetId() }
+                .map_err(|error| format!("Audio endpoint identity: {error}"))?;
+            if id.is_null() {
+                return Err("Missing audio endpoint identity".into());
+            }
+            // SAFETY: GetId returns an allocated, NUL-terminated UTF-16 string.
+            let mut identity = unsafe { id.as_wide() }.to_vec();
+            unsafe { CoTaskMemFree(Some(id.0.cast())) };
+            if identity.is_empty() {
+                return Err("Missing audio endpoint identity".into());
+            }
+            identity.push(0);
+            endpoints.push((kind, identity));
+        }
+        Ok(endpoints)
+    })();
+    unsafe { CoUninitialize() };
+    result
+}
+
 impl Mixer {
     /// Open sources and track failures that happen after WASAPI initialization.
     /// The caller rejects unavailable audio that was explicitly requested.
-    pub fn start(kinds: &[Kind]) -> Self {
+    pub(super) fn start(endpoints: Vec<(Kind, Vec<u16>)>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let failure = Arc::new(Mutex::new(None));
         let mut queues = Vec::new();
         let mut threads = Vec::new();
         let mut opened = Vec::new();
 
-        for &kind in kinds {
+        for (kind, endpoint) in endpoints {
             let queue = Arc::new(Queue {
                 samples: Mutex::new(VecDeque::new()),
             });
@@ -84,7 +131,7 @@ impl Mixer {
             let health = Arc::clone(&failure);
             let handle = match std::thread::Builder::new()
                 .name(format!("snapvere-audio-{kind:?}"))
-                .spawn(move || capture_thread(kind, q, st, ready_tx, health))
+                .spawn(move || capture_thread(kind, &endpoint, q, st, ready_tx, health))
             {
                 Ok(h) => h,
                 Err(e) => {
@@ -202,6 +249,7 @@ impl Drop for Mixer {
 
 fn capture_thread(
     kind: Kind,
+    endpoint: &[u16],
     queue: Arc<Queue>,
     stop: Arc<AtomicBool>,
     ready: std::sync::mpsc::Sender<Result<(), String>>,
@@ -210,7 +258,7 @@ fn capture_thread(
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let (client, capture, fmt) = match open(kind) {
+    let (client, capture, fmt) = match open(kind, endpoint) {
         Ok(v) => v,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -290,18 +338,19 @@ fn capture_thread(
     }
 }
 
-fn open(kind: Kind) -> Result<(IAudioClient, IAudioCaptureClient, SourceFormat), String> {
+fn open(
+    kind: Kind,
+    endpoint: &[u16],
+) -> Result<(IAudioClient, IAudioCaptureClient, SourceFormat), String> {
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                 .map_err(|e| format!("MMDeviceEnumerator: {e}"))?;
-        let flow = match kind {
-            Kind::Microphone => eCapture,
-            Kind::SystemLoopback => eRender,
-        };
+        // No default-device fallback: the user-authorized setup identity is
+        // the only endpoint this capture thread may open.
         let device = enumerator
-            .GetDefaultAudioEndpoint(flow, eConsole)
-            .map_err(|e| format!("nema zadanog uređaja: {e}"))?;
+            .GetDevice(windows::core::PCWSTR(endpoint.as_ptr()))
+            .map_err(|e| format!("Selected audio endpoint unavailable: {e}"))?;
         let client: IAudioClient = device
             .Activate(CLSCTX_ALL, None)
             .map_err(|e| format!("IAudioClient: {e}"))?;
@@ -704,4 +753,15 @@ mod tests {
         assert_eq!(out[2], (0.5 * i16::MAX as f32) as i16);
         assert_eq!(out[3], (0.5 * i16::MAX as f32) as i16);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn silent_recording_does_not_initialize_audio_endpoints() {
+    let opts = super::RecordOptions {
+        mic: false,
+        system_audio: false,
+        ..super::RecordOptions::default()
+    };
+    assert!(snapshot_endpoints(&opts).unwrap().is_empty());
 }
