@@ -34,7 +34,7 @@ use fullscreen_selection::valid_fullscreen_selection;
 pub use gallery_cursor::GalleryCursor;
 use platform_capabilities::installed_update_eligible;
 pub use platform_capabilities::PlatformCapabilities;
-use record_preferences::record_options;
+use record_preferences::session_configuration;
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
 use gallery_helpers::{allow_media_dirs, decode_copy_image_file, media_path};
@@ -542,8 +542,10 @@ fn validate_recording_destination(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn recording_destination(app: &AppHandle) -> Result<PathBuf, String> {
-    let snapshot = recording_preference_snapshot(app)?;
+fn recording_destination(
+    app: &AppHandle,
+    snapshot: &serde_json::Map<String, serde_json::Value>,
+) -> Result<PathBuf, String> {
     match snapshot.get("recordDestination") {
         None | Some(serde_json::Value::Null) => gallery_dir(app),
         Some(serde_json::Value::String(path)) => {
@@ -2718,15 +2720,12 @@ pub async fn start_recording(
         }
         let state = app.state::<AppState>();
         let _claim = crate::state::RecordingSetupClaim::acquire(&state.frozen, token)?;
-        let opts = match options {
-            Some(options) => options,
-            None => record_options(&app)?,
-        };
+        let configuration = session_configuration(&app, options)?;
         let result = start_recording_inner(
             &app,
             region,
             monitor_id,
-            opts,
+            configuration,
             logical_selection,
             cursor_zoom.unwrap_or(false),
         );
@@ -2743,7 +2742,7 @@ fn start_recording_inner(
     app: &AppHandle,
     region: Option<Region>,
     monitor_id: Option<u32>,
-    opts: RecordOptions,
+    configuration: record::SessionConfiguration,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
     cursor_zoom: bool,
 ) -> Result<RecordStatus, String> {
@@ -2804,7 +2803,7 @@ fn start_recording_inner(
     let status = record::start(
         app,
         target,
-        opts,
+        configuration,
         cursor_zoom,
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         portal,
@@ -2884,7 +2883,7 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                 let _ = record::stop(&app);
                 return;
             }
-            let opts = match record_options(&app) {
+            let configuration = match session_configuration(&app, None) {
                 Ok(options) => options,
                 Err(error) => {
                     let _ = show_home_native(app.clone());
@@ -2893,7 +2892,7 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                     return;
                 }
             };
-            if let Err(e) = start_recording_inner(&app, None, None, opts, None, false) {
+            if let Err(e) = start_recording_inner(&app, None, None, configuration, None, false) {
                 let _ = show_home_native(app.clone());
                 let _ = app.emit("snapvere:recording-error", &e);
                 log(&format!("dispatch_record_fullscreen: {e}"));

@@ -38,6 +38,7 @@ pub(super) fn run(
     final_path: &Path,
     target: RecordTarget,
     opts: RecordOptions,
+    audio_gains: [u32; 2],
     fps: u32,
     cursor_zoom: bool,
     crop: (u32, u32, u32, u32),
@@ -46,6 +47,8 @@ pub(super) fn run(
         wayland::OutputGeometry,
     >,
 ) -> Result<Recorded, String> {
+    #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
+    let _ = audio_gains;
     let (ox, oy, ow, oh) = crop;
     let t0 = Instant::now();
     let staged = crate::media_journal::recording_write_path(final_path, &ctl.session_id)?;
@@ -100,8 +103,7 @@ pub(super) fn run(
         if kinds.is_empty() {
             None
         } else {
-            let m = audio::Mixer::start(&kinds);
-            let m = m.with_saved_gains(app)?;
+            let m = audio::Mixer::start(&kinds).with_gains(audio_gains);
             // Never start a video-only/single-source recording when the user
             // explicitly selected more audio inputs than WASAPI could open.
             ensure_audio_sources(&kinds, &m.kinds)?;
@@ -123,7 +125,7 @@ pub(super) fn run(
     #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
     let mixer: Option<()> = None;
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
-    let mut mixer = linux_audio::Mixer::selected(&opts, app)?;
+    let mut mixer = linux_audio::Mixer::selected(&opts, audio_gains)?;
 
     let mut encoder = open_encoder(
         path,

@@ -68,10 +68,28 @@ fn persisted_format_and_audio_follow_the_native_platform() {
 
 /// Read one committed snapshot. Corrupt persistence must not start a recording
 /// with silently substituted audio or format preferences.
-pub(super) fn record_options(app: &AppHandle) -> Result<RecordOptions, String> {
+pub(super) fn session_configuration(
+    app: &AppHandle,
+    options: Option<RecordOptions>,
+) -> Result<record::SessionConfiguration, String> {
     let _preferences_guard = super::lock(&super::RECORD_PREFERENCES_LOCK);
-    let mut o = RecordOptions::default();
     let store = super::recording_preference_snapshot(app)?;
+    Ok(record::SessionConfiguration {
+        options: options.unwrap_or_else(|| options_from_snapshot(&store)),
+        destination: super::recording_destination(app, &store)?,
+        audio_gains: audio_gains_from_snapshot(&store),
+    })
+}
+
+fn audio_gains_from_snapshot(store: &serde_json::Map<String, serde_json::Value>) -> [u32; 2] {
+    ["proMicGain", "proSystemGain"].map(|key| match store.get(key).and_then(|v| v.as_u64()) {
+        Some(value @ 0..=200) => value as u32,
+        _ => 100,
+    })
+}
+
+fn options_from_snapshot(store: &serde_json::Map<String, serde_json::Value>) -> RecordOptions {
+    let mut o = RecordOptions::default();
     if let Some(v) = store.get("recordFps").and_then(|v| v.as_u64()) {
         o.fps = normalize_record_fps(v);
     }
@@ -93,7 +111,28 @@ pub(super) fn record_options(app: &AppHandle) -> Result<RecordOptions, String> {
     let stored_format = store.get("recordFormat");
     o.format = normalize_record_format(stored_format.and_then(|v| v.as_str()));
     normalize_record_audio_preferences(&mut o);
-    Ok(o)
+    o
+}
+
+#[cfg(test)]
+#[test]
+fn session_snapshot_keeps_options_and_gains_from_the_same_revision() {
+    let mut saved = serde_json::json!({
+        "recordFormat": "gif",
+        "recordFps": 24,
+        "recordQuality": 80,
+        "proMicGain": 0,
+        "proSystemGain": 200
+    });
+    let old = saved.as_object().unwrap().clone();
+    saved["recordFps"] = serde_json::json!(50);
+    saved["proMicGain"] = serde_json::json!(100);
+    saved["proSystemGain"] = serde_json::json!(201);
+    assert_eq!(options_from_snapshot(&old).fps, 24);
+    assert_eq!(audio_gains_from_snapshot(&old), [0, 200]);
+    let new = saved.as_object().unwrap();
+    assert_eq!(options_from_snapshot(new).fps, 50);
+    assert_eq!(audio_gains_from_snapshot(new), [100, 100]);
 }
 
 // Persisted audio preferences are MP4-specific. A temporary GIF selection

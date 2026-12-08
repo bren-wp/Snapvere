@@ -162,7 +162,7 @@ pub(super) struct Mixer {
 impl Mixer {
     pub(super) fn selected(
         opts: &RecordOptions,
-        _app: &tauri::AppHandle,
+        gains: [u32; 2],
     ) -> Result<Option<Self>, String> {
         if !opts.mic && !opts.system_audio {
             return Ok(None);
@@ -178,15 +178,6 @@ impl Mixer {
         if (opts.mic && mic == 0) || (opts.system_audio && monitor == 0) {
             return Err("Select every requested audio device before recording".into());
         }
-        let gains = {
-            use tauri_plugin_store::StoreExt;
-            let store = _app.store("settings.json").map_err(|e| e.to_string())?;
-            let read = |key: &str| match store.get(key).and_then(|v| v.as_u64()) {
-                Some(value @ 0..=200) => value as u32,
-                _ => 100,
-            };
-            [read("proMicGain"), read("proSystemGain")]
-        };
         Ok(Some(Self {
             mic,
             monitor,

@@ -346,16 +346,27 @@ fn ensure_audio_sources(requested: &[audio::Kind], opened: &[audio::Kind]) -> Re
 
 /// Pokreni snimanje. Vraća početni status (dimenzije, format) ili grešku ako
 /// se izvor/enkoder nije dao otvoriti — greška stiže PRIJE nego HUD ode gore.
-pub fn start(
+pub(crate) struct SessionConfiguration {
+    pub(crate) options: RecordOptions,
+    pub(crate) destination: PathBuf,
+    pub(crate) audio_gains: [u32; 2],
+}
+
+pub(crate) fn start(
     app: &AppHandle,
     target: RecordTarget,
-    opts: RecordOptions,
+    configuration: SessionConfiguration,
     cursor_zoom: bool,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
         wayland::OutputGeometry,
     >,
 ) -> Result<RecordStatus, String> {
     let _starting = RecorderStartGuard::acquire()?;
+    let SessionConfiguration {
+        options: opts,
+        destination,
+        audio_gains,
+    } = configuration;
     if is_active(app) {
         return Err("Snimanje je već u tijeku".into());
     }
@@ -408,7 +419,7 @@ pub fn start(
         output_owned: AtomicBool::new(false),
     });
 
-    let out_path = output_path(app, opts.format)?;
+    let out_path = output_path(app, &destination, opts.format)?;
     {
         let state = app.state::<AppState>();
         crate::state::lock(&state.db)
@@ -435,6 +446,7 @@ pub fn start(
                     &thread_path,
                     target,
                     opts,
+                    audio_gains,
                     fps,
                     cursor_zoom,
                     (ox, oy, ow, oh),
@@ -1013,13 +1025,12 @@ fn finish_session(
 // ─────────────────────────────── pomoćno ───────────────────────────────
 
 /// Odredišna datoteka s trajno rezerviranim rednim brojem.
-fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
-    let dir = crate::commands::recording_destination(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
+fn output_path(app: &AppHandle, dir: &Path, format: RecordFormat) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
     let state = app.state::<AppState>();
     let (_, path) = crate::media_journal::reserve_media_path(
         &crate::state::lock(&state.db),
-        &dir,
+        dir,
         format.ext(),
     )?;
     Ok(path)
