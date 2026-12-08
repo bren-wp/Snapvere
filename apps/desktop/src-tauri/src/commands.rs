@@ -3789,13 +3789,15 @@ pub async fn load_video_review(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    previous: Option<bool>,
 ) -> Result<Option<crate::db::video_reviews::VideoReview>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
         let digest = video_review_source(&app, &id)?;
         let state = app.state::<AppState>();
-        let result = lock(&state.db).load_video_review(&id, &digest);
+        let result = lock(&state.db)
+            .load_video_review_revision(&id, &digest, previous.unwrap_or(false));
         result.map_err(estr)
     })
     .await

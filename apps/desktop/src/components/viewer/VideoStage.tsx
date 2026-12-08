@@ -197,6 +197,25 @@ export default function VideoStage({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, toggle, seekTo]);
 
+  const openReviewRevision = async (previous: boolean) => {
+    const operation = reviewGate.begin();
+    if (!operation) return;
+    setReviewBusy(true); setReviewNotice(null);
+    try {
+      const native = await ipc.loadVideoReview(shot.id, previous);
+      if (!reviewGate.isCurrent(operation)) return;
+      if (native && Math.abs(native.duration - duration) > 0.001) throw new Error("Video duration changed");
+      // Legacy data is not a previous committed revision and must never be
+      // presented as recovery. It remains available through ordinary Open.
+      const loaded = native ? { start: native.start, end: native.end }
+        : previous ? null : loadVideoReview(shot, duration);
+      if (!loaded) { setReviewNotice("empty"); return; }
+      if (!validReviewRange(loaded, duration)) throw new Error("Invalid saved video range");
+      setLoop(false); setReview(loaded); setReviewNotice("opened"); seekTo(loaded.start);
+    } catch { if (reviewGate.isCurrent(operation)) setReviewNotice("error"); }
+    finally { if (reviewGate.finish(operation)) setReviewBusy(false); }
+  };
+
   if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} onRetry={() => setAttempt(value => value + 1)} />;
   if (!streamToken || !sourceUrl) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;
 
@@ -296,25 +315,11 @@ export default function VideoStage({
                   }
                 }}>{savedCopy.save}</button>
               <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
-                disabled={reviewBusy || !Number.isFinite(duration) || duration<MIN_REVIEW_SECONDS} onClick={async () => {
-                  const operation = reviewGate.begin();
-                  if (!operation) return;
-                  setReviewBusy(true); setReviewNotice(null);
-                  try {
-                    const native=await ipc.loadVideoReview(shot.id);
-                    if (!reviewGate.isCurrent(operation)) return;
-                    // Legacy data remains untouched. Only an explicit later save
-                    // publishes it to SQLite, bound to the current source hash.
-                    if (native && Math.abs(native.duration-duration)>0.001) throw new Error("Video duration changed");
-                    const loaded=native ? {start:native.start,end:native.end} : loadVideoReview(shot,duration);
-                    if (!loaded) { setReviewNotice("empty"); return; }
-                    if (!validReviewRange(loaded,duration)) throw new Error("Invalid saved video range");
-                    setLoop(false); setReview(loaded); setReviewNotice("opened"); seekTo(loaded.start);
-                  } catch { if (reviewGate.isCurrent(operation)) setReviewNotice("error"); }
-                  finally {
-                    if (reviewGate.finish(operation)) setReviewBusy(false);
-                  }
-                }}>{savedCopy.open}</button>
+                disabled={reviewBusy || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS}
+                onClick={() => void openReviewRevision(false)}>{savedCopy.open}</button>
+              <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
+                disabled={reviewBusy || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS}
+                onClick={() => void openReviewRevision(true)}>{savedCopy.previous}</button>
               {reviewNotice && <span role={reviewNotice==="error"?"alert":"status"}>{savedCopy[reviewNotice]}</span>}
             </div>}
             <p className="mt-1 text-white/65">{reviewCopy[5]}</p>

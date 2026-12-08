@@ -255,7 +255,7 @@ export const ipc = {
     invoke<boolean>("trim_gallery_gif", { id, startCs, endCs, operationId }),
   storeVideoReview: (id: string, review: { duration: number; start: number; end: number }) =>
     invoke<void>("store_video_review", { id, review }),
-  loadVideoReview: (id: string) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id }),
+  loadVideoReview: (id: string, previous = false) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id, previous }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),

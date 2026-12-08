@@ -31,7 +31,21 @@ const savedLabels: Record<Language, readonly [string,string,string,string,string
   sk:["Uložiť rozsah","Otvoriť uložený rozsah","Rozsah uložený","Uložený rozsah otvorený","Žiadny uložený rozsah","Nedá sa otvoriť uložený rozsah"],
   sl:["Shrani obseg","Odpri shranjeni obseg","Obseg shranjen","Shranjeni obseg odprt","Ni shranjenega obsega","Dostop do shranjenega obsega ni mogoč"],
 };
+const previousLabels: Record<Language, string> = {
+  en: "Open previous range",
+  hr: "Otvori prethodni raspon",
+  de: "Vorherigen Bereich öffnen",
+  es: "Abrir intervalo anterior",
+  fr: "Ouvrir la plage précédente",
+  it: "Apri intervallo precedente",
+  pt: "Abrir intervalo anterior",
+  nl: "Vorig bereik openen",
+  pl: "Otwórz poprzedni zakres",
+  cs: "Otevřít předchozí rozsah",
+  sk: "Otvoriť predchádzajúci rozsah",
+  sl: "Odpri prejšnji obseg",
+};
 export function savedReviewCopy(language:Language) {
   const [save,open,saved,opened,empty,error]=savedLabels[language];
-  return {save,open,saved,opened,empty,error};
+  return {save,open,saved,opened,empty,error,previous:previousLabels[language] ?? previousLabels.en};
 }
