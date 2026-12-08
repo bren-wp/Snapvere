@@ -69,3 +69,19 @@ The PNG viewer now offers an Image Editor action using a registered media ID. Th
 ## Single-window lifecycle acceptance follow-up
 
 Reference 05's separate window and background Home composition are retained only in the immutable original. The current Settings workspace uses one shared Home brandbar and the original dark visual language; exact whole-image RGB equality is not claimed. Reference 10 remains not applicable (owner decision). Recheck the native Home work area on focus and DPI changes, without resizing minimized, maximized or fullscreen windows. An integrated editor must not inherit the hidden Viewer's fullscreen ownership. Native mixed-DPI, monitor disconnect, sleep/resume, focus and compact-window interaction tests remain required; source changes and browser preview artifacts do not certify them.
+
+## Current-product visual evidence
+
+Use the existing Windows native capture helper for states reference-01 through reference-09 and reference-11. For example, on a real Windows 10/11 desktop running the intended build:
+
+```powershell
+.\tools\windows-native-capture.ps1 -State reference-05 -Theme dark -Commit <full-commit-sha> -Locale en -Fixture 'Recording settings, empty gallery, deterministic settings'
+```
+
+Collect the PNG and matching metadata sidecar for each applicable state at one DPI and commit. Run:
+
+```sh
+python tools/compare_ui_references.py --current-product --commit <full-commit-sha> --actual-dir /path/to/captures --report-dir /path/to/new-audit
+```
+
+This diagnostic requires image hash, declared commit, English/dark state, fixture, native-source declaration and supported DPI metadata. It produces separate reference, actual, difference and overlay images for equal-sized captures. Reference 05 receives diagnostic metrics but requires independent review of integrated Settings, not whole-raster equality. Reference 10 remains archived and is not captured. The nine other references still require zero RGB differences. A successful diagnostic does not authenticate hardware provenance, certify mixed-DPI coverage, certify functional acceptance or approve a release. Use a fresh output directory for each audit. The original eleven-raster archival mode remains unchanged.

@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
 """Offline deterministic tests for the Snapvere UI comparison gate."""
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 import unittest
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare_ui_references import compare, audit, REQUIRED, compare_official_entries
+from compare_ui_references import (
+    compare, audit, REQUIRED, compare_official_entries, compare_current_product,
+)
 
 
 class ReferenceCompareTests(unittest.TestCase):
@@ -100,6 +104,55 @@ class ReferenceCompareTests(unittest.TestCase):
             self.assertFalse(result["native_functional_acceptance_verified"])
             with self.assertRaises(ValueError):
                 compare_official_entries(entries, branding, originals, report, 16)
+
+    def test_current_product_requires_consistent_evidence_and_preserves_exceptions(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            branding, actual = root / "branding", root / "actual"
+            originals = branding / "references" / "originals"
+            originals.mkdir(parents=True)
+            actual.mkdir()
+            entries = []
+            commit = "a" * 40
+            for n in range(1, 12):
+                rid = f"{n:02}"
+                name = f"reference-{rid}.png"
+                baseline = originals / name
+                Image.new("RGB", (2, 2), (10, 20, 30)).save(baseline)
+                entries.append({"id": rid, "screen": rid, "path": f"references/originals/{name}",
+                                "sha256": hashlib.sha256(baseline.read_bytes()).hexdigest()})
+                if rid == "10":
+                    continue
+                path = actual / name
+                info = PngImagePlugin.PngInfo()
+                info.add_text("fixture", "synthetic regression, not native evidence")
+                Image.new("RGB", (2, 2), (10, 20, 31 if rid == "05" else 30)).save(path, pnginfo=info)
+                meta = {
+                    "artifact": name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "source": "native_Windows_screen_region_of_Snapvere_HWND",
+                    "is_browser_preview": False, "capture_commit_operator_confirmed": commit,
+                    "theme_operator_confirmed": "dark", "screen_state_operator_confirmed": path.stem,
+                    "locale_operator_confirmed": "en", "captured_pixel_dimensions": [2, 2],
+                    "display_dpi": 120, "display_scale_percent": 125,
+                    "fixture_operator_confirmed": "synthetic fixture only",
+                }
+                path.with_suffix(".metadata.json").write_text(json.dumps(meta))
+            report = root / "report"
+            result = compare_current_product(entries, branding, actual, report, 16, commit)
+            self.assertTrue(result["comparable_rgb_exact"])
+            self.assertTrue(result["capture_metadata_complete"])
+            self.assertFalse(result["production_visual_accepted"])
+            self.assertEqual(result["comparisons"][4]["status"], "integrated_settings_visual_review_required")
+            self.assertEqual(result["comparisons"][9]["status"], "not_applicable_owner_decision")
+            self.assertTrue((report / "reference-01" / "overlay.png").is_file())
+            with self.assertRaises(ValueError):
+                compare_current_product(entries, branding, actual, report, 16, commit)
+            (actual / "reference-01.metadata.json").unlink()
+            (actual / "reference-02.png").write_bytes((originals / "reference-02.png").read_bytes())
+            result = compare_current_product(entries, branding, actual, root / "report2", 16, commit)
+            self.assertFalse(result["capture_metadata_complete"])
+            self.assertFalse(result["comparable_rgb_exact"])
+            self.assertEqual(result["comparisons"][1]["status"], "invalid_capture_evidence")
 
 
 if __name__ == "__main__":
