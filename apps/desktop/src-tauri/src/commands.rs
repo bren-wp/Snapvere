@@ -445,7 +445,8 @@ pub fn get_recording_profiles(
     Ok(serde_json::json!({
         "current": current,
         "slots": slots,
-        "startupSlot": startup_slot
+        "startupSlot": startup_slot,
+        "destinations": db.recording_profile_destinations().map_err(estr)?
     }))
 }
 
@@ -513,8 +514,120 @@ pub(crate) fn apply_startup_recording_profile(db: &crate::db::Db) -> Result<(), 
     let profile = catalog
         .get(index)
         .ok_or("Startup recording profile missing")?;
-    let updates = startup_profile_updates(profile)?;
+    apply_saved_profile(db, index, profile)
+}
+
+fn apply_saved_profile(
+    db: &crate::db::Db,
+    index: usize,
+    profile: &serde_json::Value,
+) -> Result<(), String> {
+    let mut updates = startup_profile_updates(profile)?;
+    let destinations = db.recording_profile_destinations().map_err(estr)?;
+    let destination = destinations
+        .get(index)
+        .ok_or("Invalid recording profile slot")?;
+    if let Some(path) = destination {
+        validate_recording_destination(path)?;
+    }
+    updates.push(("recordDestination", serde_json::json!(destination)));
     db.update_recording_preferences(&updates).map_err(estr)
+}
+
+fn validate_recording_destination(path: &str) -> Result<(), String> {
+    let folder = Path::new(path);
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Recording destination is unavailable".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn recording_destination(app: &AppHandle) -> Result<PathBuf, String> {
+    let snapshot = recording_preference_snapshot(app)?;
+    match snapshot.get("recordDestination") {
+        None | Some(serde_json::Value::Null) => gallery_dir(app),
+        Some(serde_json::Value::String(path)) => {
+            validate_recording_destination(path)?;
+            Ok(PathBuf::from(path))
+        }
+        _ => Err("Invalid recording destination".into()),
+    }
+}
+
+#[tauri::command]
+pub fn apply_saved_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let db = lock(&state.db);
+    let catalog = db.recording_profile_catalog(legacy).map_err(estr)?;
+    let profile = catalog
+        .get(index)
+        .filter(|_| index < 6)
+        .ok_or("Invalid recording profile slot")?;
+    apply_saved_profile(&db, index, profile)
+}
+
+#[tauri::command]
+pub async fn set_recording_profile_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    choose: bool,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let store = app.store("settings.json").map_err(estr)?;
+        let legacy = store
+            .get(RECORD_PROFILE_CATALOG)
+            .unwrap_or(serde_json::Value::Null);
+        let state = app.state::<AppState>();
+        let expected = {
+            let _guard = lock(&RECORD_PREFERENCES_LOCK);
+            let catalog = lock(&state.db)
+                .recording_profile_catalog(legacy.clone())
+                .map_err(estr)?;
+            catalog
+                .get(index)
+                .filter(|entry| index < 6 && recognized_record_profile(entry))
+                .cloned()
+                .ok_or("Invalid recording profile slot")?
+        };
+        let destination = if choose {
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let selected = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Snapvere")
+                .blocking_pick_folder();
+            let Some(selected) = selected else {
+                return Ok(false);
+            };
+            let folder = selected.into_path().map_err(estr)?;
+            let path = folder.to_str().ok_or("Unsupported recording folder path")?;
+            validate_recording_destination(path)?;
+            Some(path.to_owned())
+        } else {
+            None
+        };
+        let _guard = lock(&RECORD_PREFERENCES_LOCK);
+        lock(&state.db)
+            .set_recording_profile_destination(legacy, index, &expected, destination.as_deref())
+            .map_err(estr)?;
+        Ok(true)
+    })
+    .await
+    .map_err(estr)?
 }
 
 #[tauri::command]
@@ -659,7 +772,7 @@ pub fn duplicate_recording_profile_slot(
         .unwrap_or(serde_json::Value::Null);
     let state = app.state::<AppState>();
     let entries = lock(&state.db)
-        .update_recording_profile_catalog(legacy, |catalog| {
+        .duplicate_recording_profile_catalog(legacy, index, |catalog| {
             duplicate_record_profile_slot(catalog, index)
         })
         .map_err(estr)?;
@@ -757,7 +870,10 @@ pub fn apply_recording_profile(
         return Err("Invalid recording profile".into());
     }
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let updates = RECORD_PROFILE_KEYS.map(|key| (key, profile[key].clone()));
+    let mut updates = RECORD_PROFILE_KEYS
+        .map(|key| (key, profile[key].clone()))
+        .to_vec();
+    updates.push(("recordDestination", serde_json::Value::Null));
     persist_recording_updates(&app, &updates)
 }
 

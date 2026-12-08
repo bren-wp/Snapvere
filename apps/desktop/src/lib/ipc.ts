@@ -81,7 +81,7 @@ export const ipc = {
   setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
     invoke<void>("set_capture_recording_setting", { key, value }),
   chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),
-  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown; startupSlot: number | null }>("get_recording_profiles"),
+  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown; startupSlot: number | null; destinations: (string | null)[] }>("get_recording_profiles"),
   setStartupRecordingProfile: (index: number | null) =>
     invoke<void>("set_startup_recording_profile", { index }),
   saveRecordingProfileSlot: (index: number, profile: Profile | null) =>
@@ -91,6 +91,9 @@ export const ipc = {
   duplicateRecordingProfileSlot: (index: number) =>
     invoke<unknown>("duplicate_recording_profile_slot", { index }),
   applyRecordingProfile: (profile: Profile) => invoke<void>("apply_recording_profile", { profile }),
+  applySavedRecordingProfile: (index: number) => invoke<void>("apply_saved_recording_profile", { index }),
+  setRecordingProfileDestination: (index: number, choose: boolean) =>
+    invoke<boolean>("set_recording_profile_destination", { index, choose }),
   getCaptureDestination: () => invoke<string>("get_capture_destination"),
   getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),
   setScreenshotCursor: (enabled: boolean) => invoke<void>("set_screenshot_cursor", { enabled }),

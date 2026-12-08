@@ -190,6 +190,8 @@ pub fn run() {
             commands::rename_recording_profile_slot,
             commands::duplicate_recording_profile_slot,
             commands::apply_recording_profile,
+            commands::apply_saved_recording_profile,
+            commands::set_recording_profile_destination,
             commands::get_capture_destination,
             commands::get_screenshot_cursor,
             commands::set_screenshot_cursor,

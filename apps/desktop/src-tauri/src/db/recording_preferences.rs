@@ -3,7 +3,7 @@
 use super::*;
 use serde_json::{Map, Value};
 
-pub(crate) const KEYS: [&str; 9] = [
+pub(crate) const KEYS: [&str; 10] = [
     "recordFormat",
     "recordFps",
     "recordQuality",
@@ -13,6 +13,7 @@ pub(crate) const KEYS: [&str; 9] = [
     "recordMaxSeconds",
     "proMicGain",
     "proSystemGain",
+    "recordDestination",
 ];
 const MAX_BYTES: usize = 1024 * 1024;
 
@@ -76,7 +77,7 @@ impl Db {
         if self.recording_preferences()?.is_none() {
             let values: Map<String, Value> = legacy
                 .into_iter()
-                .filter(|(key, _)| KEYS.contains(&key.as_str()))
+                .filter(|(key, _)| key != "recordDestination" && KEYS.contains(&key.as_str()))
                 .collect();
             let payload = serde_json::to_string(&values)?;
             anyhow::ensure!(

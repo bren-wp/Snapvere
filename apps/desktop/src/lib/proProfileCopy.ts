@@ -337,9 +337,24 @@ const startupLabels: Record<Language, readonly [string, string]> = {
   sk: ["Použiť pri spustení", "Odstrániť profil pri spustení"],
   sl: ["Uporabi ob zagonu", "Odstrani zagonski profil"],
 };
-export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string; useStartup: string; clearStartup: string } => {
+const destinationLabels: Record<Language, readonly [string, string]> = {
+  en: ["Choose recording folder", "Use default folder"],
+  hr: ["Odaberi mapu snimanja", "Koristi zadanu mapu"],
+  de: ["Aufnahmeordner wählen", "Standardordner verwenden"],
+  es: ["Elegir carpeta de grabación", "Usar carpeta predeterminada"],
+  fr: ["Choisir le dossier d’enregistrement", "Utiliser le dossier par défaut"],
+  it: ["Scegli cartella di registrazione", "Usa cartella predefinita"],
+  pt: ["Escolher pasta de gravação", "Usar pasta predefinida"],
+  nl: ["Opnamemap kiezen", "Standaardmap gebruiken"],
+  pl: ["Wybierz folder nagrywania", "Użyj folderu domyślnego"],
+  cs: ["Vybrat složku nahrávek", "Použít výchozí složku"],
+  sk: ["Vybrať priečinok nahrávok", "Použiť predvolený priečinok"],
+  sl: ["Izberi mapo posnetkov", "Uporabi privzeto mapo"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string; useStartup: string; clearStartup: string; chooseDestination: string; defaultDestination: string } => {
   const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
   const [duplicate, unsupported] = duplicateLabels[language] ?? duplicateLabels.en;
   const [useStartup, clearStartup] = startupLabels[language] ?? startupLabels.en;
-  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported, useStartup, clearStartup };
+  const [chooseDestination, defaultDestination] = destinationLabels[language] ?? destinationLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported, useStartup, clearStartup, chooseDestination, defaultDestination };
 };

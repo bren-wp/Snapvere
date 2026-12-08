@@ -1014,7 +1014,7 @@ fn finish_session(
 
 /// Odredišna datoteka s trajno rezerviranim rednim brojem.
 fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
-    let dir = crate::commands::gallery_dir(app)?;
+    let dir = crate::commands::recording_destination(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
     let state = app.state::<AppState>();
     let (_, path) = crate::media_journal::reserve_media_path(
