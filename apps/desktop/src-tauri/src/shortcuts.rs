@@ -135,6 +135,32 @@ fn validate_pair(capture: Option<&str>, record: Option<&str>) -> Result<(), Stri
     Ok(())
 }
 
+type Bindings = (Option<String>, Option<String>);
+
+/// Only a confirmed registry operation may publish an active pair.
+fn publish_active(pair: Bindings) {
+    if let Ok(mut active) = ACTIVE.lock() {
+        *active = pair;
+    }
+}
+
+/// Clear a partial registration before restoring the last known pair.
+/// Never claim restoration if cleanup or native registration fails.
+fn restore_pair(
+    previous: &Bindings,
+    mut clear: impl FnMut() -> Result<(), String>,
+    mut register: impl FnMut(Option<&str>, Option<&str>) -> Result<(), String>,
+) -> Result<(), String> {
+    clear().map_err(|error| format!("Could not clear partial shortcuts: {error}"))?;
+    if let Err(error) = register(previous.0.as_deref(), previous.1.as_deref()) {
+        return match clear() {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!("{error}. Cleanup failed: {cleanup}")),
+        };
+    }
+    Ok(())
+}
+
 /// Run with REBIND locked. A failed registration restores the previously
 /// working bindings instead of leaving the user without any global hotkeys.
 fn apply_unlocked(
@@ -147,26 +173,27 @@ fn apply_unlocked(
     validate_pair(capture.as_deref(), record.as_deref())?;
     let previous = current();
     let gs = app.global_shortcut();
-    gs.unregister_all()
-        .map_err(|e| format!("Could not clear old shortcuts: {e}"))?;
+    let clear = || gs.unregister_all().map_err(|error| error.to_string());
+    if let Err(error) = clear() {
+        publish_active((None, None));
+        return Err(format!("Could not clear old shortcuts: {error}"));
+    }
 
     match register_pair(app, capture.as_deref(), record.as_deref()) {
         Ok(()) => {
-            if let Ok(mut active) = ACTIVE.lock() {
-                *active = (capture, record);
-            }
+            publish_active((capture, record));
             Ok(())
         }
         Err(error) => {
-            // A partial new registration must not survive a failed rebind.
-            let _ = gs.unregister_all();
-            match register_pair(app, previous.0.as_deref(), previous.1.as_deref()) {
-                Ok(()) => Err(format!("{error}. Previous shortcuts restored.")),
+            match restore_pair(&previous, clear, |capture, record| {
+                register_pair(app, capture, record)
+            }) {
+                Ok(()) => {
+                    publish_active(previous);
+                    Err(format!("{error}. Previous shortcuts restored."))
+                }
                 Err(rollback) => {
-                    let _ = gs.unregister_all();
-                    if let Ok(mut active) = ACTIVE.lock() {
-                        *active = (None, None);
-                    }
+                    publish_active((None, None));
                     Err(format!(
                         "{error}. Previous shortcuts could not be restored: {rollback}"
                     ))
@@ -217,8 +244,24 @@ fn persist_home_binding(
         Ok(())
     })();
     if let Err(error) = result {
-        apply_unlocked(app, previous.0, previous.1)?;
-        return Err(error);
+        // Do not reapply the unsaved new pair if restoring the old pair fails.
+        let gs = app.global_shortcut();
+        match restore_pair(
+            &previous,
+            || gs.unregister_all().map_err(|err| err.to_string()),
+            |capture, record| register_pair(app, capture, record),
+        ) {
+            Ok(()) => {
+                publish_active(previous);
+                return Err(error);
+            }
+            Err(rollback) => {
+                publish_active((None, None));
+                return Err(format!(
+                    "{error}. Previous shortcuts could not be restored: {rollback}"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -269,7 +312,62 @@ pub fn update_record_hotkey(
 
 #[cfg(test)]
 mod shortcut_validation_tests {
-    use super::{validate_pair, DEFAULT_HOTKEYS};
+    use super::{restore_pair, validate_pair, DEFAULT_HOTKEYS};
+
+    #[test]
+    fn rollback_restores_exact_previous_pair_after_cleanup() {
+        let previous = (Some("PrintScreen".into()), Some("Ctrl+Shift+R".into()));
+        let calls = std::cell::RefCell::new(Vec::new());
+        restore_pair(
+            &previous,
+            || {
+                calls.borrow_mut().push("clear");
+                Ok(())
+            },
+            |capture, record| {
+                assert_eq!(capture, Some("PrintScreen"));
+                assert_eq!(record, Some("Ctrl+Shift+R"));
+                calls.borrow_mut().push("register");
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(*calls.borrow(), ["clear", "register"]);
+    }
+
+    #[test]
+    fn rollback_never_claims_success_after_failed_cleanup() {
+        let previous = (Some("PrintScreen".into()), None);
+        let error = restore_pair(
+            &previous,
+            || Err("registry busy".into()),
+            |_, _| panic!("registration must not run after failed cleanup"),
+        )
+        .unwrap_err();
+        assert!(error.contains("registry busy"));
+    }
+
+    #[test]
+    fn failed_restore_reports_failed_final_cleanup() {
+        let previous = (Some("PrintScreen".into()), None);
+        let mut clears = 0;
+        let error = restore_pair(
+            &previous,
+            || {
+                clears += 1;
+                if clears == 1 {
+                    Ok(())
+                } else {
+                    Err("cleanup failed".into())
+                }
+            },
+            |_, _| Err("binding reserved".into()),
+        )
+        .unwrap_err();
+        assert_eq!(clears, 2);
+        assert!(error.contains("binding reserved"));
+        assert!(error.contains("cleanup failed"));
+    }
 
     #[test]
     fn print_screen_is_first_choice_for_screenshot_shortcut() {
