@@ -136,3 +136,16 @@ export function createEditorProjectQueue() {
     return result;
   };
 }
+
+/** Persisted annotation IDs and numbered steps accept at most nine digits.
+ * Wrap without reusing any identity still reachable through undo or redo.
+ */
+export function nextEditorNumber(current: number, occupied: ReadonlySet<number>): number {
+  const max = 999_999_999;
+  let candidate = Number.isSafeInteger(current) && current >= 0 && current <= max ? current : 0;
+  for (let attempt = 0; attempt <= occupied.size && attempt < max; attempt++) {
+    candidate = candidate === max ? 1 : candidate + 1;
+    if (!occupied.has(candidate)) return candidate;
+  }
+  throw new Error("No available editor identity");
+}

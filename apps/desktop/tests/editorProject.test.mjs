@@ -266,3 +266,23 @@ test("editor project queue skips invalidated sources and survives failed native 
   source = null;
   assert.equal(await enqueue(() => source !== null, async () => { throw Error("Closed editor"); }), undefined);
 });
+
+test("reopened maximum annotation identities and step labels wrap without collisions", async () => {
+  const {nextEditorNumber} = await import("../src/lib/editorProject.ts");
+  const {emptyProjectHistory,commitProject,writeProjectHistory,readProjectHistory} = await import("../src/lib/editorHistory.ts");
+  const max = 999_999_999;
+  const initial = emptyProjectHistory();
+  const highest = {...layers[2], id: "a999999999", text: String(max)};
+  const saved = commitProject(initial, {...initial.present, layers: [layers[0], layers[1], highest]});
+  const restored = readProjectHistory(writeProjectHistory(saved, source, 10, 10), source, 10, 10);
+  const occupied = new Set(restored.present.layers.map(layer => Number(layer.id.slice(1))));
+  const id = nextEditorNumber(max, occupied);
+  assert.equal(id, 3);
+  const step = nextEditorNumber(max, new Set([1, 2, max]));
+  assert.equal(step, 3);
+  const next = commitProject(restored, {...restored.present, layers: [...restored.present.layers, {...highest, id: `a${id}`, text: String(step)}]});
+  assert.deepEqual(readProjectHistory(writeProjectHistory(next, source, 10, 10), source, 10, 10), next);
+  assert.equal(nextEditorNumber(0, new Set()), 1);
+  assert.equal(nextEditorNumber(3, new Set([4, 5])), 6);
+  assert.equal(nextEditorNumber(max, new Set()), 1);
+});

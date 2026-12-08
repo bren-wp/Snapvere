@@ -30,7 +30,7 @@ import { ALIGNMENT_COPY } from "../lib/editorAlignmentCopy";
 import { BLUR_COPY } from "../lib/editorBlurCopy";
 import { alignLayers, canAlignLayers, finishLayerPointer, hitLayer, moveLayers, opaqueMaskBounds, renderEditorLayers, reorderLayer, type EditorLayer, type LayerAlignment } from "../lib/editorLayers";
 import { commitProject, emptyProjectHistory, projectHistoryKey, readProjectHistory, redoProject, restoreProject, undoProject, writeProjectHistory } from "../lib/editorHistory";
-import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor, createEditorProjectQueue } from "../lib/editorProject";
+import { fingerprintPortableSource, fingerprintProjectSource, projectStorageKey, recoveryStorageKey, readEditorPreferences, EDITOR_PREFERENCES_KEY, sampleEditorColor, createEditorProjectQueue, nextEditorNumber } from "../lib/editorProject";
 import { RECOVERY_COPY, PREVIOUS_PROJECT_COPY } from "../lib/editorRecoveryCopy";
 import { defaultTransform, outputGeometry, transformedPng, validImageDimensions, SOCIAL_IMAGE_PRESETS, socialImageTransform, isImageEffect, type TransformDraft } from "../lib/editorTransform";
 import { transformCopy, socialImageCopy, imageEffectCopy } from "../lib/editorTransformCopy";
@@ -62,8 +62,6 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff"
 // persistence from a previous editor instance.
 const queueProjectIO = createEditorProjectQueue();
 
-let counter = 0;
-const uid = () => `a${++counter}`;
 
 export default function Editor({ pathB64, session = "", onClose }: { pathB64: string; session?: string; onClose?: (session:string) => void }) {
   const { t, language } = useLanguage();
@@ -131,6 +129,20 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
   const effectText = imageEffectCopy(language);
   const output = ready && baseImg.current ? outputGeometry(transform, baseImg.current.naturalWidth, baseImg.current.naturalHeight) : null;
   const step = useRef(0);
+  const counter = useRef(0);
+  const allocateNumber = (kind: "id" | "step") => {
+    const occupied = new Set<number>();
+    for (const state of [...history.past, history.present, ...history.future]) {
+      for (const layer of state.layers) {
+        if (kind === "id") occupied.add(Number(layer.id.slice(1)));
+        else if (layer.tool === "step") occupied.add(Number(layer.text));
+      }
+    }
+    const cursor = kind === "id" ? counter : step;
+    cursor.current = nextEditorNumber(cursor.current, occupied);
+    return cursor.current;
+  };
+  const uid = () => `a${allocateNumber("id")}`;
 
   const updateLayers = (change: (layers: EditorLayer[]) => EditorLayer[]) => {
     if (!operationLock.current) setHistory(previous => commitProject(previous, {...previous.present, layers:change(previous.present.layers)}));
@@ -150,6 +162,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
     setHistory(emptyProjectHistory());
     setSelected(new Set());
     step.current = 0;
+    counter.current = 0;
     draft.current = null;
     drawing.current = false;
     drag.current = null;
@@ -268,7 +281,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
       return;
     }
     if (tool === "step") {
-      commit({ id: uid(), tool, color, size, points: [p], text: String(++step.current) });
+      commit({ id: uid(), tool, color, size, points: [p], text: String(allocateNumber("step")) });
       return;
     }
     drawing.current = true;
@@ -347,7 +360,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
         if (raw === null) { setNotice(action === "recover" ? recoveryUnavailable : noProject); return; }
         const loaded = readProjectHistory(raw, source, image.naturalWidth, image.naturalHeight);
         for (const layer of [...loaded.past, loaded.present, ...loaded.future].flatMap(state => state.layers)) {
-          counter = Math.max(counter, Number(layer.id.slice(1)));
+          counter.current = Math.max(counter.current, Number(layer.id.slice(1)));
           if (layer.tool === "step") step.current = Math.max(step.current, Number(layer.text));
         }
         // Reopening never changes the original or silently discards current edits.
