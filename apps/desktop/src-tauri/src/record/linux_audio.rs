@@ -160,10 +160,7 @@ pub(super) struct Mixer {
 }
 
 impl Mixer {
-    pub(super) fn selected(
-        opts: &RecordOptions,
-        gains: [u32; 2],
-    ) -> Result<Option<Self>, String> {
+    pub(super) fn selected(opts: &RecordOptions, gains: [u32; 2]) -> Result<Option<Self>, String> {
         if !opts.mic && !opts.system_audio {
             return Ok(None);
         }
