@@ -119,6 +119,7 @@ export default function Home() {
   }, []);
   const [settingsTab, setSettingsTab] = useState<EmbeddedSettingsTab>("capture");
   const [settingsRevision, setSettingsRevision] = useState(0);
+  const [pendingSettingsRequest, setPendingSettingsRequest] = useState(false);
   const [compactNavigation, setCompactNavigation] = useState(false);
   const workspaceContent = useRef<HTMLDivElement>(null);
   const pendingSearchFocus = useRef(false);
@@ -864,22 +865,34 @@ export default function Home() {
     setWorkspace("settings");
   }, []);
 
+  // Keep the listener alive across editor transitions. A consumed native
+  // request must survive a late editor-open event and a failed editor close.
+  const consumeSettingsRequest = useCallback(() => {
+    void ipc.takeSettingsRequest().then(requested => {
+      if (requested) setPendingSettingsRequest(true);
+    }).catch(error => console.error("Settings navigation failed", error));
+  }, []);
+
   useEffect(() => {
     let active = true;
     let stop: (() => void) | undefined;
-    const consume = () => {
-      if (editorRequest) return;
-      void ipc.takeSettingsRequest().then(requested => {
-        if (active && requested) openSettings();
-      }).catch(error => console.error("Settings navigation failed", error));
-    };
-    void listen("snapvere:open-settings", consume).then(unlisten => {
+    void listen("snapvere:open-settings", consumeSettingsRequest).then(unlisten => {
       if (!active) { unlisten(); return; }
       stop = unlisten;
-      consume();
+      consumeSettingsRequest();
     }).catch(error => console.error("Settings navigation listener failed", error));
     return () => { active = false; stop?.(); };
-  }, [openSettings, editorRequest]);
+  }, [consumeSettingsRequest]);
+
+  useEffect(() => {
+    if (!editorRequest) consumeSettingsRequest();
+  }, [editorRequest, consumeSettingsRequest]);
+
+  useEffect(() => {
+    if (editorRequest || !pendingSettingsRequest) return;
+    setPendingSettingsRequest(false);
+    openSettings();
+  }, [editorRequest, pendingSettingsRequest, openSettings]);
 
   const navigation: { id: Workspace; label: string; icon: typeof Crop }[] = [
     { id: "studio", label: t("Capture"), icon: Crop },

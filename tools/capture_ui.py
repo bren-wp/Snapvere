@@ -147,7 +147,14 @@ TAURI_PREVIEW = r"""
         window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
         return null;
       }
-      if (command === "take_settings_request") return false;
+      if (command === "take_settings_request") {
+        const editorActive = !window.__SNAPVERE_TEST_EDITOR_CLOSED &&
+          (window.__SNAPVERE_TEST_GALLERY_EDITOR || new URL(window.location.href).searchParams.has("previewEmbeddedEditor"));
+        if (editorActive) return false;
+        const requested = !!window.__SNAPVERE_TEST_SETTINGS_REQUEST;
+        window.__SNAPVERE_TEST_SETTINGS_REQUEST = false;
+        return requested;
+      }
       if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
       if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
       if (command === "open_settings_resource") return null;
@@ -1358,14 +1365,22 @@ with sync_playwright() as p:
     embedded_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
     assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
     assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("""() => {
+        window.__SNAPVERE_TEST_SETTINGS_REQUEST = true;
+        window.__TAURI_INTERNALS__.previewEmitNative("snapvere:open-settings", null);
+    }""")
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === true")
     embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = true")
     embedded_editor.get_by_role("button", name="Close", exact=True).click()
     embedded_editor.locator(".snapvere-editor-notice").wait_for(state="visible", timeout=10000)
     assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === true")
     embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = false")
     embedded_editor.get_by_role("button", name="Close", exact=True).click()
     embedded_editor.locator(".snapvere-home-nav").wait_for(state="visible", timeout=10000)
     assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_CLOSED === true")
+    embedded_editor.locator(".snapvere-home-settings").wait_for(state="visible", timeout=10000)
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === false")
     assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
     embedded_editor.close()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")

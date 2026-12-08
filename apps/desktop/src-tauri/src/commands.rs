@@ -4282,6 +4282,11 @@ pub fn open_settings(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn take_settings_request(window: tauri::WebviewWindow) -> Result<bool, String> {
     require_window_label(window.label(), &["home"])?;
+    // Preserve native requests until the editor has successfully committed
+    // its recovery state and released its source session.
+    if editor_session_active() {
+        return Ok(false);
+    }
     Ok(SETTINGS_REQUESTED.swap(false, Ordering::AcqRel))
 }
 
