@@ -379,8 +379,19 @@ export default function Home() {
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      const reload = event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r");
+      // A focused shortcut recorder owns its keystrokes, including Ctrl+F.
+      // Prevent WebView reload without preventing the input's own handler.
+      if (event.target instanceof Element && event.target.closest("[data-hotkey-capture]")) {
+        if (reload) event.preventDefault();
+        return;
+      }
       if (editorRequest) {
-        if (event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r")) event.preventDefault();
+        if (reload) event.preventDefault();
+        return;
+      }
+      if (reload && event.key !== "F5") {
+        event.preventDefault();
         return;
       }
       const action = galleryKeyboardShortcut(

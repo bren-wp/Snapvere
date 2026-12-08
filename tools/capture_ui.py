@@ -412,9 +412,13 @@ TAURI_PREVIEW = r"""
       }
       if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
       if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
-        ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : ["PrintScreen", "Ctrl+Shift+R"];
+        ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : [window.__SNAPVERE_TEST_CAPTURE_HOTKEY || "PrintScreen", "Ctrl+Shift+R"];
       if (command === "update_hotkey" && window.location.search.includes("previewPrintScreenTaken")) {
         throw new Error("PrintScreen reserved by Windows Snipping Tool");
+      }
+      if (command === "update_hotkey") {
+        window.__SNAPVERE_TEST_CAPTURE_HOTKEY = args.accelerator;
+        return null;
       }
       if (command === "plugin:autostart|is_enabled") return false;
       if (command.startsWith("plugin:event|")) return 1;
@@ -880,7 +884,19 @@ with sync_playwright() as p:
     startup.click()
     embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_STARTUP === true")
     embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).click()
-    embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True).wait_for()
+    shortcut = embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True)
+    shortcut.wait_for()
+    shortcut.focus()
+    shortcut.press("Control+f")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_CAPTURE_HOTKEY === 'Ctrl+F'")
+    assert embedded_panel.is_visible()
+    assert embedded_nav.get_by_role("button", name="Settings", exact=True).get_attribute("aria-current") == "page"
+    assert shortcut.input_value() == "Ctrl+F"
+    # Outside the shortcut input, prevent Ctrl+R from reloading the shared WebView.
+    embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).focus()
+    embedded_settings.keyboard.press("Control+r")
+    assert embedded_panel.is_visible()
+    assert embedded_settings.evaluate("() => window.__SNAPVERE_TEST_CAPTURE_HOTKEY === 'Ctrl+F'")
     embedded_panel.get_by_role("button", name="Privacy settings", exact=True).click()
     embedded_panel.get_by_role("button", name="Open data folder", exact=True).wait_for()
     embedded_panel.get_by_role("button", name="About settings", exact=True).click()
