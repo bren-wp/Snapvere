@@ -411,8 +411,11 @@ TAURI_PREVIEW = r"""
           sizeBytes: 12345, source: "region", createdAt: 1747300800000, isUploaded: false, tags: []};
       }
       if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
-      if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
-        ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : [window.__SNAPVERE_TEST_CAPTURE_HOTKEY || "PrintScreen", "Ctrl+Shift+R"];
+      if (command === "active_hotkeys") {
+        if (window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED) return [null, null];
+        return window.location.search.includes("previewPrintScreenTaken")
+          ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : [window.__SNAPVERE_TEST_CAPTURE_HOTKEY || "PrintScreen", "Ctrl+Shift+R"];
+      }
       if (command === "update_hotkey" && window.location.search.includes("previewPrintScreenTaken")) {
         throw new Error("PrintScreen reserved by Windows Snipping Tool");
       }
@@ -897,6 +900,14 @@ with sync_playwright() as p:
     embedded_settings.keyboard.press("Control+r")
     assert embedded_panel.is_visible()
     assert embedded_settings.evaluate("() => window.__SNAPVERE_TEST_CAPTURE_HOTKEY === 'Ctrl+F'")
+    embedded_settings.evaluate("() => window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED = true")
+    shortcut.focus()
+    shortcut.press("Control+Shift+9")
+    embedded_panel.get_by_text("Shortcut was not changed:", exact=False).wait_for()
+    assert shortcut.input_value() == "—"
+    assert embedded_panel.get_by_role("textbox", name="Recording shortcut", exact=True).input_value() == "—"
+    assert embedded_panel.get_by_text("Screenshot shortcut updated.", exact=True).count() == 0
+    embedded_settings.evaluate("() => window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED = false")
     embedded_panel.get_by_role("button", name="Privacy settings", exact=True).click()
     embedded_panel.get_by_role("button", name="Open data folder", exact=True).wait_for()
     embedded_panel.get_by_role("button", name="About settings", exact=True).click()
