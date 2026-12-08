@@ -930,7 +930,7 @@ with sync_playwright() as p:
     first_slot.get_by_role("button", name="Choose recording folder", exact=True).click()
     assert first_slot.get_by_text("/preview/Recordings/Tutorial", exact=True).is_visible()
     profile_page.evaluate("() => {window.__SNAPVERE_TEST_PROFILE_PICK_CANCELLED = false}")
-    first_slot.get_by_role("button", name="Use on startup 1", exact=True).click()
+    first_slot.get_by_role("button", name="Use at startup 1", exact=True).click()
     profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_STARTUP === 0")
     profile_region.get_by_role("button", name="Duplicate 1", exact=True).click()
     profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_SLOTS?.[1]?.name === 'Tutorial project'")
