@@ -4205,7 +4205,10 @@ fn fit_window_axis(
 }
 
 pub(crate) fn fit_home_to_monitor(win: &tauri::WebviewWindow) -> Result<(), String> {
-    if win.is_fullscreen().unwrap_or(false) || win.is_maximized().unwrap_or(false) {
+    if win.is_fullscreen().map_err(estr)?
+        || win.is_maximized().map_err(estr)?
+        || win.is_minimized().map_err(estr)?
+    {
         return Ok(());
     }
     let Some(monitor) = win

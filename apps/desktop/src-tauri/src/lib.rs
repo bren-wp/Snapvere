@@ -322,15 +322,21 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "home"
-                && matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+                && matches!(
+                    event,
+                    tauri::WindowEvent::ScaleFactorChanged { .. }
+                        | tauri::WindowEvent::Focused(true)
+                )
             {
                 let app = window.app_handle().clone();
-                // Defer until the platform has applied its suggested DPI size.
+                // Recheck the work area on focus: monitor disconnect or resume
+                // can leave the window outside the desktop without a DPI change.
+                // Defer until the platform has applied its suggested size.
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     if let Some(home) = handle.get_webview_window("home") {
                         if let Err(error) = commands::fit_home_to_monitor(&home) {
-                            log(&format!("Home DPI adjustment: {error}"));
+                            log(&format!("Home monitor adjustment: {error}"));
                         }
                     }
                 });
