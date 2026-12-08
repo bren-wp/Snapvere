@@ -2179,10 +2179,11 @@ pub async fn store_editor_project(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        editor_source::with_authorized(&app, &session, |dimensions| {
+        editor_source::with_authorized_source(&app, &session, |dimensions, id, digest| {
             editor_source::validate_project_dimensions(&payload, dimensions)?;
             let state = app.state::<AppState>();
-            let result = lock(&state.db).store_editor_project(&source, recovery, &payload);
+            let result =
+                lock(&state.db).store_bound_editor_project(&source, recovery, &payload, id, digest);
             result.map_err(estr)
         })
     })
@@ -2201,9 +2202,10 @@ pub async fn load_editor_project(
 ) -> Result<Option<String>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
-        editor_source::with_authorized(&app, &session, |dimensions| {
+        editor_source::with_authorized_source(&app, &session, |dimensions, id, digest| {
             let state = app.state::<AppState>();
-            let result = lock(&state.db).load_editor_project(&source, recovery, previous);
+            let result =
+                lock(&state.db).load_bound_editor_project(&source, recovery, previous, id, digest);
             let payload = result.map_err(estr)?;
             if let Some(ref payload) = payload {
                 editor_source::validate_project_dimensions(payload, dimensions)?;

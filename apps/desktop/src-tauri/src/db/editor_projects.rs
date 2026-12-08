@@ -13,6 +13,11 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
             payload TEXT NOT NULL CHECK (length(CAST(payload AS BLOB)) BETWEEN 1 AND 2097152),
             digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
             PRIMARY KEY (source, recovery, previous)
+        );
+        CREATE TABLE IF NOT EXISTS editor_project_bindings (
+            source TEXT PRIMARY KEY NOT NULL CHECK (length(source) = 64 AND source NOT GLOB '*[^0-9a-f]*'),
+            media_id TEXT NOT NULL CHECK (length(media_id) BETWEEN 1 AND 128),
+            source_digest TEXT NOT NULL CHECK (length(source_digest) = 64 AND source_digest NOT GLOB '*[^0-9a-f]*')
         )",
     )?;
     Ok(())
@@ -288,7 +293,48 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
 }
 
 impl Db {
-    pub(crate) fn load_editor_project(
+    fn check_editor_binding(
+        &self,
+        source: &str,
+        media_id: &str,
+        source_digest: &str,
+    ) -> anyhow::Result<()> {
+        validate_source(source)?;
+        validate_source(source_digest)?;
+        anyhow::ensure!(
+            !media_id.is_empty() && media_id.len() <= 128,
+            "Invalid editor media identity"
+        );
+        let binding: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT media_id, source_digest FROM editor_project_bindings WHERE source=?1",
+                params![source],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, digest)) = binding {
+            anyhow::ensure!(
+                id == media_id && digest == source_digest,
+                "Project belongs to a different registered original"
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn load_bound_editor_project(
+        &self,
+        source: &str,
+        recovery: bool,
+        previous: bool,
+        media_id: &str,
+        source_digest: &str,
+    ) -> anyhow::Result<Option<String>> {
+        self.check_editor_binding(source, media_id, source_digest)?;
+        self.load_editor_project(source, recovery, previous)
+    }
+
+    fn load_editor_project(
         &self,
         source: &str,
         recovery: bool,
@@ -315,14 +361,46 @@ impl Db {
         Ok(Some(payload))
     }
 
-    pub(crate) fn store_editor_project(
+    #[cfg(test)]
+    fn store_editor_project(
         &self,
         source: &str,
         recovery: bool,
         payload: &str,
     ) -> anyhow::Result<()> {
+        self.store_editor_project_inner(source, recovery, payload, None)
+    }
+
+    pub(crate) fn store_bound_editor_project(
+        &self,
+        source: &str,
+        recovery: bool,
+        payload: &str,
+        media_id: &str,
+        source_digest: &str,
+    ) -> anyhow::Result<()> {
+        self.store_editor_project_inner(source, recovery, payload, Some((media_id, source_digest)))
+    }
+
+    fn store_editor_project_inner(
+        &self,
+        source: &str,
+        recovery: bool,
+        payload: &str,
+        binding: Option<(&str, &str)>,
+    ) -> anyhow::Result<()> {
         validate_payload(source, payload)?;
         let tx = self.conn.unchecked_transaction()?;
+        if let Some((media_id, source_digest)) = binding {
+            self.check_editor_binding(source, media_id, source_digest)?;
+            // Bind legacy keys on explicit save, preserving every existing slot.
+            // A failed snapshot publication rolls the binding back as well.
+            tx.execute(
+                "INSERT INTO editor_project_bindings(source,media_id,source_digest)
+                 VALUES (?1,?2,?3) ON CONFLICT(source) DO NOTHING",
+                params![source, media_id, source_digest],
+            )?;
+        }
         let current = self.load_editor_project(source, recovery, false)?;
         if current.as_deref() == Some(payload) {
             tx.commit()?;
@@ -491,6 +569,70 @@ mod tests {
         assert_eq!(db.load_editor_project(&source, false, true)?, Some(first));
         assert_eq!(db.load_editor_project(&source, true, false)?, Some(draft));
         assert_eq!(db.load_editor_project(&"b".repeat(64), false, false)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn bound_project_rejects_other_registered_originals_after_reopen() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let source = "a".repeat(64);
+        let digest = "b".repeat(64);
+        let saved = payload(&source, 90);
+        let recovery = payload(&source, 180);
+        {
+            let db = Db::open(&path)?;
+            db.store_editor_project(&source, false, &saved)?;
+            assert_eq!(
+                db.load_bound_editor_project(&source, false, false, "original", &digest)?,
+                Some(saved.clone())
+            );
+            db.store_bound_editor_project(&source, true, &recovery, "original", &digest)?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.load_bound_editor_project(&source, false, false, "original", &digest)?,
+            Some(saved.clone())
+        );
+        assert_eq!(
+            db.load_bound_editor_project(&source, true, false, "original", &digest)?,
+            Some(recovery.clone())
+        );
+        for (id, changed) in [("other", digest.clone()), ("original", "c".repeat(64))] {
+            assert!(db
+                .load_bound_editor_project(&source, false, false, id, &changed)
+                .is_err());
+            assert!(db
+                .store_bound_editor_project(&source, true, &saved, id, &changed)
+                .is_err());
+        }
+        assert_eq!(
+            db.load_bound_editor_project(&source, true, false, "original", &digest)?,
+            Some(recovery)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn failed_first_bound_write_rolls_back_identity() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let source = "a".repeat(64);
+        let digest = "b".repeat(64);
+        let saved = payload(&source, 90);
+        db.conn.execute_batch(
+            "CREATE TRIGGER reject_bound_project BEFORE INSERT ON editor_project_slots
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        )?;
+        assert!(db
+            .store_bound_editor_project(&source, false, &saved, "original", &digest)
+            .is_err());
+        db.conn
+            .execute_batch("DROP TRIGGER reject_bound_project;")?;
+        db.store_bound_editor_project(&source, false, &saved, "other", &digest)?;
+        assert_eq!(
+            db.load_bound_editor_project(&source, false, false, "other", &digest)?,
+            Some(saved)
+        );
         Ok(())
     }
 

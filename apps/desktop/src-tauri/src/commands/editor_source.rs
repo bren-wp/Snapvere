@@ -139,6 +139,14 @@ pub(super) fn with_authorized<T>(
     token: &str,
     operation: impl FnOnce((u32, u32)) -> Result<T, String>,
 ) -> Result<T, String> {
+    with_authorized_source(app, token, |dimensions, _, _| operation(dimensions))
+}
+
+pub(super) fn with_authorized_source<T>(
+    app: &AppHandle,
+    token: &str,
+    operation: impl FnOnce((u32, u32), &str, &str) -> Result<T, String>,
+) -> Result<T, String> {
     let source = matching_session(&lock(&SESSION), token)?;
     let (digest, dimensions) = registered_identity(app, &source.id, &source.path, source.size)?;
     if source.digest != digest || source.dimensions != dimensions {
@@ -148,7 +156,7 @@ pub(super) fn with_authorized<T>(
     // Never call a native picker while holding this lock.
     let slot = lock(&SESSION);
     matching_session(&slot, token)?;
-    let result = operation(dimensions);
+    let result = operation(dimensions, &source.id, &source.digest);
     drop(slot);
     result
 }
