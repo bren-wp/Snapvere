@@ -116,10 +116,14 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
   // A capture can open the integrated editor while a viewer is still mounted.
   // Never leave its hidden workspace owning native fullscreen.
   useEffect(() => {
-    if (!active && fullscreen && !changingFullscreen) {
-      void setWindowFullscreen(false);
-    }
-  }, [active, fullscreen, changingFullscreen, setWindowFullscreen]);
+    if (active) return;
+    const session = fullscreenSession.current;
+    if (!session) return;
+    // Serialize the release even if native fullscreen entry is still pending.
+    void session.set(false).then(applied => {
+      if (applied && fullscreenSession.current === session) setFullscreen(false);
+    }).catch(error => console.error(error));
+  }, [active]);
 
   // Kontrole se sklanjaju dok video svira i miš miruje.
   const wake = useCallback(() => {
