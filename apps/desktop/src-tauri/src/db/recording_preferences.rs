@@ -87,7 +87,10 @@ impl Db {
         Ok(())
     }
 
-    pub(crate) fn update_recording_preferences(&self, updates: &[(&str, Value)]) -> anyhow::Result<()> {
+    pub(crate) fn update_recording_preferences(
+        &self,
+        updates: &[(&str, Value)],
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(
             updates.iter().all(|(key, _)| KEYS.contains(key)),
             "Invalid recording preference key"

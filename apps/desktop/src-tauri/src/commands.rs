@@ -432,9 +432,9 @@ pub fn get_recording_profiles(
         .get(RECORD_PROFILE_CATALOG)
         .unwrap_or(serde_json::Value::Null);
     let state = app.state::<AppState>();
-    let catalog = lock(&state.db)
-        .recording_profile_catalog(legacy)
-        .map_err(estr)?;
+    let db = lock(&state.db);
+    let catalog = db.recording_profile_catalog(legacy).map_err(estr)?;
+    let startup_slot = db.startup_recording_profile_slot().map_err(estr)?;
     let slots = match catalog {
         serde_json::Value::Null => serde_json::json!([]),
         serde_json::Value::Array(items) => {
@@ -442,7 +442,11 @@ pub fn get_recording_profiles(
         }
         _ => serde_json::json!({"unsupported": true}),
     };
-    Ok(serde_json::json!({ "current": current, "slots": slots }))
+    Ok(serde_json::json!({
+        "current": current,
+        "slots": slots,
+        "startupSlot": startup_slot
+    }))
 }
 
 fn recognized_record_profile(value: &serde_json::Value) -> bool {
@@ -462,6 +466,108 @@ fn recognized_record_profile(value: &serde_json::Value) -> bool {
         None => true,
         Some(name) => name.as_str().is_some_and(valid_record_profile_name),
     }
+}
+
+// Normalize a saved cross-platform profile without changing its catalog entry.
+fn startup_profile_updates(
+    profile: &serde_json::Value,
+) -> Result<Vec<(&'static str, serde_json::Value)>, String> {
+    if !recognized_record_profile(profile) {
+        return Err("Unrecognized stored recording profile".into());
+    }
+    let mut settings = serde_json::Value::Object(
+        RECORD_PROFILE_KEYS
+            .iter()
+            .map(|key| ((*key).to_owned(), profile[*key].clone()))
+            .collect(),
+    );
+    if !cfg!(windows) {
+        settings["recordFormat"] = serde_json::json!("gif");
+        settings["recordCursor"] = serde_json::json!(false);
+    }
+    if settings["recordFormat"] == "gif" {
+        if settings["recordFps"].as_u64().is_some_and(|fps| fps > 50) {
+            settings["recordFps"] = serde_json::json!(50);
+        }
+        settings["recordMic"] = serde_json::json!(false);
+        settings["recordSystemAudio"] = serde_json::json!(false);
+    }
+    if !valid_record_profile(&settings, true) {
+        return Err("Invalid startup recording profile".into());
+    }
+    Ok(RECORD_PROFILE_KEYS
+        .into_iter()
+        .map(|key| (key, settings[key].clone()))
+        .collect())
+}
+
+// Startup selection is explicit. Ordinary settings remain editable until the
+// next application launch; this never starts a recording or changes the catalog.
+pub(crate) fn apply_startup_recording_profile(db: &crate::db::Db) -> Result<(), String> {
+    let Some(index) = db.startup_recording_profile_slot().map_err(estr)? else {
+        return Ok(());
+    };
+    let catalog = db
+        .recording_profile_catalog(serde_json::Value::Null)
+        .map_err(estr)?;
+    let profile = catalog
+        .get(index)
+        .ok_or("Startup recording profile missing")?;
+    let updates = startup_profile_updates(profile)?;
+    db.update_recording_preferences(&updates).map_err(estr)
+}
+
+#[tauri::command]
+pub fn set_startup_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: Option<usize>,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let db = lock(&state.db);
+    if let Some(index) = index {
+        let catalog = db.recording_profile_catalog(legacy.clone()).map_err(estr)?;
+        let profile = catalog
+            .get(index)
+            .filter(|_| index < 6)
+            .ok_or("Startup recording profile missing")?;
+        startup_profile_updates(profile)?;
+    }
+    db.set_startup_recording_profile(legacy, index).map_err(estr)
+}
+
+#[cfg(test)]
+#[test]
+fn startup_profile_is_platform_safe_and_preserves_catalog() {
+    let profile = serde_json::json!({
+        "recordFormat": "mp4",
+        "recordFps": 120,
+        "recordQuality": 90,
+        "recordCursor": true,
+        "recordMic": true,
+        "recordSystemAudio": true,
+        "recordMaxSeconds": 1800,
+        "name": "Tutorial"
+    });
+    let updated = serde_json::Value::Object(
+        startup_profile_updates(&profile)
+            .unwrap()
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    );
+    assert!(valid_record_profile(&updated, true));
+    assert_eq!(updated["recordMic"], cfg!(windows));
+    assert_eq!(updated["recordFps"], if cfg!(windows) { 120 } else { 50 });
+    assert_eq!(profile["recordMic"], true);
+    assert_eq!(profile["name"], "Tutorial");
+    assert!(startup_profile_updates(&serde_json::json!({"future":true})).is_err());
 }
 
 fn valid_record_profile_name(name: &str) -> bool {

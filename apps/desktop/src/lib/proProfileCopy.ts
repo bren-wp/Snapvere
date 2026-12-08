@@ -323,8 +323,23 @@ const duplicateLabels: Record<Language, readonly [string, string]> = {
   sk: ["Duplikovať", "Nepodporovaný uložený profil"],
   sl: ["Podvoji", "Nepodprt shranjeni profil"],
 };
-export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string } => {
+const startupLabels: Record<Language, readonly [string, string]> = {
+  en: ["Use at startup", "Clear startup profile"],
+  hr: ["Koristi pri pokretanju", "Ukloni početni profil"],
+  de: ["Beim Start verwenden", "Startprofil entfernen"],
+  es: ["Usar al iniciar", "Quitar perfil de inicio"],
+  fr: ["Utiliser au démarrage", "Retirer le profil de démarrage"],
+  it: ["Usa all’avvio", "Rimuovi profilo di avvio"],
+  pt: ["Usar ao iniciar", "Remover perfil de arranque"],
+  nl: ["Gebruiken bij opstarten", "Opstartprofiel verwijderen"],
+  pl: ["Używaj przy uruchomieniu", "Usuń profil startowy"],
+  cs: ["Použít při spuštění", "Odebrat výchozí profil"],
+  sk: ["Použiť pri spustení", "Odstrániť profil pri spustení"],
+  sl: ["Uporabi ob zagonu", "Odstrani zagonski profil"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string; useStartup: string; clearStartup: string } => {
   const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
   const [duplicate, unsupported] = duplicateLabels[language] ?? duplicateLabels.en;
-  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported };
+  const [useStartup, clearStartup] = startupLabels[language] ?? startupLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported, useStartup, clearStartup };
 };

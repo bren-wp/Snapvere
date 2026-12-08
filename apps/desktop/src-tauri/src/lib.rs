@@ -114,6 +114,10 @@ pub fn run() {
                 }
             };
             commands::initialize_recording_preferences(app.handle(), &db)?;
+            if let Err(error) = commands::apply_startup_recording_profile(&db) {
+                // Invalid or future profiles must never overwrite active preferences.
+                log(&format!("Startup recording profile not applied: {error}"));
+            }
             app.manage(AppState::new(db, recovery_lock));
             #[cfg(windows)]
             {
@@ -181,6 +185,7 @@ pub fn run() {
             commands::set_capture_recording_setting,
             commands::choose_capture_destination,
             commands::get_recording_profiles,
+            commands::set_startup_recording_profile,
             commands::save_recording_profile_slot,
             commands::rename_recording_profile_slot,
             commands::duplicate_recording_profile_slot,

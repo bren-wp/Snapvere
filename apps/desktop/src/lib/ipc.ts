@@ -81,7 +81,9 @@ export const ipc = {
   setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
     invoke<void>("set_capture_recording_setting", { key, value }),
   chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),
-  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown }>("get_recording_profiles"),
+  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown; startupSlot: number | null }>("get_recording_profiles"),
+  setStartupRecordingProfile: (index: number | null) =>
+    invoke<void>("set_startup_recording_profile", { index }),
   saveRecordingProfileSlot: (index: number, profile: Profile | null) =>
     invoke<unknown>("save_recording_profile_slot", { index, profile }),
   renameRecordingProfileSlot: (index: number, name: string) =>

@@ -26,6 +26,7 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
   };
   const lock=useRef(false);
   const [slotsReady, setSlotsReady] = useState(false);
+  const [startupSlot, setStartupSlot] = useState<number | null>(null);
   const [slots, setSlots] = useState<(Profile | null)[]>(() => profileSlots(null));
   const [slotStates, setSlotStates] = useState(() => profileSlotStates([]));
   const [names, setNames] = useState<string[]>(() => profileSlotNames(null));
@@ -43,7 +44,13 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
     let active = true;
     setSlotsReady(false);
     if (ready) void embeddedSettingsWriter.run(() => ipc.getRecordingProfiles())
-      .then(value => { if (active) { loadSlots(value.slots); setSlotsReady(true); } })
+      .then(value => {
+        if (active) {
+          loadSlots(value.slots);
+          setStartupSlot(value.startupSlot ?? null);
+          setSlotsReady(true);
+        }
+      })
       .catch(() => { if (active) setStatus(copy.failed); });
     return () => { active = false; };
   }, [ready, copy.failed]);
@@ -59,6 +66,7 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
   const persist = async (index: number, profile: Profile | null) => {
     if (!available) throw new Error("Profiles are not available");
     loadSlots(await ipc.saveRecordingProfileSlot(index, profile));
+    if (profile === null && startupSlot === index) setStartupSlot(null);
   };
   const apply = async (profile: Profile) => {
     await ipc.applyRecordingProfile(profile);
@@ -182,6 +190,17 @@ export default function ProRecordingProfiles({ ready, linux, language, onApplied
                   return copy.saved;
                 })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.duplicate}</button>
+              <button type="button" disabled={!available || busy || (slotStates[i] !== "ready" && startupSlot !== i)}
+                aria-pressed={startupSlot === i} aria-label={`${startupSlot === i ? copy.clearStartup : copy.useStartup} ${i+1}`}
+                onClick={() => void perform(async () => {
+                  const next = startupSlot === i ? null : i;
+                  await ipc.setStartupRecordingProfile(next);
+                  setStartupSlot(next);
+                  return copy.saved;
+                })}
+                className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">
+                {startupSlot === i ? copy.clearStartup : copy.useStartup}
+              </button>
               <button type="button" disabled={!item||!available||busy||!slotsReady||slotStates[i]!=="ready"}
                 onClick={() => void perform(async () => { await persist(i,null);return copy.cleared; })}
                 className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:border-accent disabled:opacity-50">{copy.clear}</button>
