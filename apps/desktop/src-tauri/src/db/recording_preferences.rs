@@ -30,6 +30,20 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn write_snapshot(conn: &Connection, values: &Map<String, Value>) -> anyhow::Result<()> {
+    let payload = serde_json::to_string(values)?;
+    anyhow::ensure!(payload.len() <= MAX_BYTES, "Recording preferences too large");
+    let digest = crate::media_journal::digest_bytes(payload.as_bytes());
+    anyhow::ensure!(
+        conn.execute(
+            "UPDATE active_recording_preferences SET payload=?1,digest=?2 WHERE id=1",
+            params![payload, digest],
+        )? == 1,
+        "Recording preferences row missing"
+    );
+    Ok(())
+}
+
 impl Db {
     pub(crate) fn recording_preferences(&self) -> anyhow::Result<Option<Map<String, Value>>> {
         let row: Option<(String, String)> = self
@@ -73,10 +87,7 @@ impl Db {
         Ok(())
     }
 
-    pub(crate) fn update_recording_preferences(
-        &self,
-        updates: &[(&str, Value)],
-    ) -> anyhow::Result<()> {
+    pub(crate) fn update_recording_preferences(&self, updates: &[(&str, Value)]) -> anyhow::Result<()> {
         anyhow::ensure!(
             updates.iter().all(|(key, _)| KEYS.contains(key)),
             "Invalid recording preference key"
@@ -88,13 +99,7 @@ impl Db {
         for (key, value) in updates {
             values.insert((*key).to_owned(), value.clone());
         }
-        let payload = serde_json::to_string(&values)?;
-        anyhow::ensure!(payload.len() <= MAX_BYTES, "Recording preferences too large");
-        let digest = crate::media_journal::digest_bytes(payload.as_bytes());
-        tx.execute(
-            "UPDATE active_recording_preferences SET payload=?1,digest=?2 WHERE id=1",
-            params![payload, digest],
-        )?;
+        write_snapshot(&tx, &values)?;
         tx.commit()?;
         Ok(())
     }
@@ -146,6 +151,59 @@ mod tests {
         )?;
         assert!(db.recording_preferences().is_err());
         assert!(db.initialize_recording_preferences(Map::new()).is_err());
+        Ok(())
+    }
+
+    // Run in a separate test process so termination bypasses Rust destructors,
+    // including SQLite transaction rollback and the connection's Drop.
+    #[test]
+    fn abrupt_exit_fixture() -> anyhow::Result<()> {
+        let Some(path) = std::env::var_os("SNAPVERE_TEST_PREFERENCES_DB") else {
+            return Ok(());
+        };
+        let db = Db::open(std::path::Path::new(&path))?;
+        let mut next = db.recording_preferences()?.unwrap();
+        next.insert("recordFormat".into(), json!("gif"));
+        next.insert("recordFps".into(), json!(50));
+        next.insert("recordMic".into(), json!(false));
+        let tx = db.conn.unchecked_transaction()?;
+        write_snapshot(&tx, &next)?;
+        if std::env::var_os("SNAPVERE_TEST_PREFERENCES_COMMIT").is_some() {
+            tx.commit()?;
+        }
+        // Exit without unwinding or closing the connection.
+        std::process::exit(73);
+    }
+
+    #[test]
+    fn recording_preferences_survive_abrupt_process_exit() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("preferences.sqlite");
+        let original = json!({"recordFormat":"mp4","recordFps":120,"recordMic":true});
+        let expected = json!({"recordFormat":"gif","recordFps":50,"recordMic":false});
+        {
+            let db = Db::open(&path)?;
+            db.initialize_recording_preferences(original.as_object().unwrap().clone())?;
+        }
+        for commit in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe()?);
+            child
+                .args([
+                    "--exact",
+                    "db::recording_preferences::tests::abrupt_exit_fixture",
+                    "--nocapture",
+                ])
+                .env("SNAPVERE_TEST_PREFERENCES_DB", &path)
+                .env_remove("SNAPVERE_TEST_PREFERENCES_COMMIT");
+            if commit {
+                child.env("SNAPVERE_TEST_PREFERENCES_COMMIT", "1");
+            }
+            assert_eq!(child.status()?.code(), Some(73));
+            let db = Db::open(&path)?;
+            let snapshot = db.recording_preferences()?.unwrap();
+            let wanted = if commit { &expected } else { &original };
+            assert_eq!(&snapshot, wanted.as_object().unwrap());
+        }
         Ok(())
     }
 
