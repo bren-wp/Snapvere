@@ -18,7 +18,9 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
             source TEXT PRIMARY KEY NOT NULL CHECK (length(source) = 64 AND source NOT GLOB '*[^0-9a-f]*'),
             media_id TEXT NOT NULL CHECK (length(media_id) BETWEEN 1 AND 128),
             source_digest TEXT NOT NULL CHECK (length(source_digest) = 64 AND source_digest NOT GLOB '*[^0-9a-f]*')
-        )",
+        );
+        CREATE INDEX IF NOT EXISTS idx_editor_project_original
+            ON editor_project_bindings(media_id, source_digest)",
     )?;
     Ok(())
 }
@@ -293,6 +295,30 @@ pub(crate) fn validate_payload(source: &str, payload: &str) -> anyhow::Result<()
 }
 
 impl Db {
+    /// Reopen a uniquely bound project after a registered original is moved.
+    /// Ambiguous legacy keys are deliberately left to the existing path lookup.
+    pub(crate) fn unique_bound_editor_source(
+        &self,
+        media_id: &str,
+        source_digest: &str,
+    ) -> anyhow::Result<Option<String>> {
+        validate_source(source_digest)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT source FROM editor_project_bindings
+             WHERE media_id=?1 AND source_digest=?2 ORDER BY source LIMIT 2",
+        )?;
+        let mut rows = stmt.query(params![media_id, source_digest])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let source: String = row.get(0)?;
+        if rows.next()?.is_some() {
+            return Ok(None);
+        }
+        validate_source(&source)?;
+        Ok(Some(source))
+    }
+
     fn check_editor_binding(
         &self,
         source: &str,
@@ -610,6 +636,32 @@ mod tests {
             db.load_bound_editor_project(&source, true, false, "original", &digest)?,
             Some(recovery)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unique_bound_source_survives_reopen_without_guessing_ambiguous_keys() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let source = "a".repeat(64);
+        let digest = "b".repeat(64);
+        let other = "c".repeat(64);
+        {
+            let db = Db::open(&path)?;
+            assert_eq!(db.unique_bound_editor_source("original", &digest)?, None);
+            db.store_bound_editor_project(&source, true, &payload(&source, 90), "original", &digest)?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.unique_bound_editor_source("original", &digest)?,
+            Some(source.clone())
+        );
+        assert_eq!(db.unique_bound_editor_source("other", &digest)?, None);
+        assert_eq!(db.unique_bound_editor_source("original", &other)?, None);
+        db.store_bound_editor_project(&other, false, &payload(&other, 180), "original", &digest)?;
+        assert_eq!(db.unique_bound_editor_source("original", &digest)?, None);
+        assert!(db.load_bound_editor_project(&source, true, false, "original", &digest)?.is_some());
+        assert!(db.load_bound_editor_project(&other, false, false, "original", &digest)?.is_some());
         Ok(())
     }
 

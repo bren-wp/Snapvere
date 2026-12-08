@@ -25,7 +25,7 @@ import type {
   Screenshot,
 } from "./types";
 
-export type EditorRequest = { pathB64: string; session: string };
+export type EditorRequest = { pathB64: string; session: string; projectSource?: string | null };
 export type OcrResult = { text: string; meanConfidence: number | null };
 
 export type WindowSnapshot = {

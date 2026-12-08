@@ -63,7 +63,7 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#09bfd9", "#a855f7", "#ffffff"
 const queueProjectIO = createEditorProjectQueue();
 
 
-export default function Editor({ pathB64, session = "", onClose }: { pathB64: string; session?: string; onClose?: (session:string) => void }) {
+export default function Editor({ pathB64, session = "", projectSource, onClose }: { pathB64: string; session?: string; projectSource?: string | null; onClose?: (session:string) => void }) {
   const { t, language } = useLanguage();
   const [layersLabel, redactLabel, visibleLabel, opacityLabel, upLabel, downLabel] = LAYER_COPY[language];
   const [saveProjectLabel, openProjectLabel, projectSaved, projectOpened, noProject, pixelationLabel] = PROJECT_COPY[language];
@@ -98,6 +98,9 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
   const [autosaveLabel, recoverLabel, recoveryUnavailable, recoverySaved, recoveryFailed] = RECOVERY_COPY[language];
   const fingerprint = useRef<{ image: HTMLImageElement; path: string; value: Promise<string> } | null>(null);
   const sourceFingerprint = (image: HTMLImageElement, path: string) => {
+    // The native session may recover an existing bound key after a move.
+    // Portable sidecars still use their independent decoded-pixel fingerprint.
+    if (projectSource && /^[a-f0-9]{64}$/.test(projectSource)) return Promise.resolve(projectSource);
     if (fingerprint.current?.image === image && fingerprint.current.path === path) return fingerprint.current.value;
     const value = fingerprintProjectSource(image, path);
     fingerprint.current = { image, path, value };
@@ -196,7 +199,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
       if (baseImg.current === img) baseImg.current = null;
       if (fingerprint.current?.image === img) fingerprint.current = null;
     };
-  }, [pathB64, session]);
+  }, [pathB64, session, projectSource]);
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -238,7 +241,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
       })();
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [ready, autosave, history, pathB64, session, recoverySaved, recoveryFailed]);
+  }, [ready, autosave, history, pathB64, session, projectSource, recoverySaved, recoveryFailed]);
 
   useEffect(() => { setOutputPreview(null); }, [annotations, transform, pathB64]);
 

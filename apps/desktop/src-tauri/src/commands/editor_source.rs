@@ -13,6 +13,7 @@ struct EditorSource {
     size: u64,
     digest: String,
     dimensions: (u32, u32),
+    project_source: Option<String>,
 }
 
 static SESSION: std::sync::Mutex<Option<EditorSource>> = std::sync::Mutex::new(None);
@@ -22,6 +23,7 @@ static SESSION: std::sync::Mutex<Option<EditorSource>> = std::sync::Mutex::new(N
 pub struct EditorRequest {
     path_b64: String,
     session: String,
+    project_source: Option<String>,
 }
 
 pub(super) fn active() -> bool {
@@ -36,6 +38,7 @@ pub(super) fn request() -> Option<EditorRequest> {
         path_b64: base64::engine::general_purpose::STANDARD
             .encode(source.path.to_string_lossy().as_bytes()),
         session: source.token.clone(),
+        project_source: source.project_source.clone(),
     })
 }
 
@@ -111,6 +114,10 @@ pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String
     }
     let path = PathBuf::from(&shot.file_path);
     let (digest, dimensions) = registered_identity(app, &shot.id, &path, shot.size_bytes)?;
+    let state = app.state::<AppState>();
+    let project_source = lock(&state.db)
+        .unique_bound_editor_source(&shot.id, &digest)
+        .map_err(estr)?;
     let token = Uuid::new_v4().simple().to_string();
     let mut slot = lock(&SESSION);
     if slot.is_some() {
@@ -123,6 +130,7 @@ pub(super) fn begin(app: &AppHandle, shot: &Screenshot) -> Result<String, String
         size: shot.size_bytes,
         digest,
         dimensions,
+        project_source,
     });
     Ok(token)
 }
@@ -196,6 +204,7 @@ mod tests {
             size: 42,
             digest: "a".repeat(64),
             dimensions: (100, 50),
+            project_source: None,
         };
         let slot = Some(source);
         assert!(matching_session(&None, "current-token").is_err());

@@ -895,7 +895,7 @@ export default function Home() {
   return (
     <WindowFrame title={editorRequest ? "Snapvere — Editor" : APP_NAME}>
       {editorRequest && <Suspense fallback={<div role="status" className="p-5">{t("Loading…")}</div>}>
-        <EmbeddedEditor key={editorRequest.session} pathB64={editorRequest.pathB64} session={editorRequest.session} onClose={closeEditor} />
+        <EmbeddedEditor key={editorRequest.session} pathB64={editorRequest.pathB64} session={editorRequest.session} projectSource={editorRequest.projectSource} onClose={closeEditor} />
       </Suspense>}
       <div style={{ display: editorRequest ? "none" : "contents" }} inert={editorRequest !== null}>
       {/* Keep native capture commands unchanged; only their visual priority changes. */}
