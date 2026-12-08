@@ -9,6 +9,7 @@ use tempfile::NamedTempFile;
 
 const INTENT: &str = "handoff.json";
 const OBSERVED: &str = "version-observed.json";
+const INSTALLER_RESULT: &str = "installer-result.json";
 const MAX_RECORD: u64 = 4096;
 const MAX_SCAN: usize = 4096;
 
@@ -125,6 +126,40 @@ struct Observation {
     running_version: String,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallerResult {
+    schema: u8,
+    target: String,
+    exit_code: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Receipt {
+    Missing,
+    Success,
+    Failed(u32),
+}
+
+fn receipt(directory: &PinnedDirectory, intent: &Intent) -> Result<Receipt, String> {
+    match directory.path.join(INSTALLER_RESULT).symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Receipt::Missing);
+        }
+        Err(error) => return Err(error.to_string()),
+        Ok(_) => {}
+    }
+    let result: InstallerResult = read_record(directory, INSTALLER_RESULT)?;
+    if result.schema != 1 || result.target != intent.to || result.exit_code == 259 {
+        return Err("Invalid installer result record".into());
+    }
+    Ok(if result.exit_code == 0 {
+        Receipt::Success
+    } else {
+        Receipt::Failed(result.exit_code)
+    })
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum State {
     Pending,
@@ -167,7 +202,7 @@ fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> 
 }
 
 /// Bounded, local-only startup reconciliation. This is version evidence,
-/// not an installer exit receipt, health check, rollback or permission to replay.
+/// and separately reported installer results, not a health check, rollback or permission to replay.
 pub(super) fn reconcile(root: &Path, running: &str) {
     let Ok(root) = PinnedDirectory::open(root) else {
         return;
@@ -176,6 +211,8 @@ pub(super) fn reconcile(root: &Path, running: &str) {
         return;
     };
     let (mut pending, mut observed, mut invalid) = (0, 0, 0);
+    let (mut missing_result, mut success_result, mut failed_result, mut invalid_result) =
+        (0, 0, 0, 0);
     for entry in entries.take(MAX_SCAN).flatten() {
         let name = entry.file_name();
         if !name
@@ -199,6 +236,15 @@ pub(super) fn reconcile(root: &Path, running: &str) {
         {
             continue;
         }
+        match read_record::<Intent>(&directory, INTENT).and_then(|intent| {
+            intent.validate()?;
+            receipt(&directory, &intent)
+        }) {
+            Ok(Receipt::Missing) => missing_result += 1,
+            Ok(Receipt::Success) => success_result += 1,
+            Ok(Receipt::Failed(_)) => failed_result += 1,
+            Err(_) => invalid_result += 1,
+        }
         match observe(&directory, running) {
             Ok(State::Pending) => pending += 1,
             Ok(State::Target | State::Newer) => observed += 1,
@@ -207,7 +253,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     }
     if pending + observed + invalid > 0 {
         crate::logging::log(&format!(
-            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; no replay or deletion"
+            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid; no health acknowledgement, replay or deletion"
         ));
     }
 }
@@ -236,6 +282,42 @@ mod tests {
             first
         );
         assert_eq!(observe(&reopened, "1.0.13")?, State::Pending);
+        Ok(())
+    }
+
+    #[test]
+    fn installer_result_is_distinct_from_version_and_survives_reopen() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
+        let intent: Intent = read_record(&directory, INTENT)?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Missing);
+        // Observing a new executable version is not an installer result.
+        assert_eq!(observe(&directory, "1.0.14")?, State::Target);
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Missing);
+        let mut result = InstallerResult {
+            schema: 1,
+            target: "1.0.14".into(),
+            exit_code: 15,
+        };
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        drop(directory);
+        let directory = PinnedDirectory::open(root.path())?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Failed(15));
+        result.exit_code = 0;
+        assert!(write_once(&directory, INSTALLER_RESULT, &result).is_err());
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Failed(15));
+        std::fs::remove_file(directory.path.join(INSTALLER_RESULT))
+            .map_err(|error| error.to_string())?;
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Success);
+        assert_eq!(observe(&directory, "1.0.13")?, State::Pending);
+        std::fs::remove_file(directory.path.join(INSTALLER_RESULT))
+            .map_err(|error| error.to_string())?;
+        result.target = "1.0.15".into();
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert!(receipt(&directory, &intent).is_err());
         Ok(())
     }
 
