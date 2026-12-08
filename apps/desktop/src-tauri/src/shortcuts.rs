@@ -353,7 +353,12 @@ mod shortcut_validation_tests {
         drop(pending);
         assert!(!confirmed_binding(&registry, &active, true, "PrintScreen"));
         assert!(confirmed_binding(&registry, &active, true, "Ctrl+F9"));
-        assert!(!confirmed_binding(&registry, &active, false, "Ctrl+Shift+R"));
+        assert!(!confirmed_binding(
+            &registry,
+            &active,
+            false,
+            "Ctrl+Shift+R"
+        ));
         *active.lock().unwrap() = (None, None);
         assert!(!confirmed_binding(&registry, &active, true, "Ctrl+F9"));
     }
