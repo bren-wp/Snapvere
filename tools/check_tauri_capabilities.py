@@ -77,6 +77,7 @@ protected_ipc = {
     "get_capture_preferences": ["home", "overlay", "editor"],
     "get_capture_recording_settings": ["home"],
     "take_settings_request": ["home"],
+    "open_gallery_editor": ["home"],
     "current_editor_request": ["home"],
     "close_editor_session": ["home"],
     "get_startup_preference": ["home"],
@@ -291,3 +292,6 @@ assert 'editor_source::active()' in commands
 for name in ("save_edited_image", "copy_base64_to_clipboard", "save_image_as", "store_editor_project", "load_editor_project", "export_editor_project", "import_editor_project"):
     body = commands.split("fn " + name + "(", 1)[1].split("#[tauri::command]", 1)[0]
     assert "editor_source::with_authorized(" in body or "editor_source::authorize(" in body, name
+
+assert 'if commands::editor_session_active()' in registry
+assert 'open_editor_workspace(&app, &shot)' in commands.split('fn open_gallery_editor(', 1)[1].split('#[tauri::command]', 1)[0]

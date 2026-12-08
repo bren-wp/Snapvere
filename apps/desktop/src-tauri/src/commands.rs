@@ -1576,6 +1576,35 @@ fn open_editor_workspace(app: &AppHandle, shot: &Screenshot) -> Result<(), Strin
 
 pub use editor_source::EditorRequest;
 
+pub(crate) fn editor_session_active() -> bool {
+    editor_source::active()
+}
+
+/// Reopen an existing registered PNG in the shared Home editor. This is
+/// necessary for recovering projects after a normal exit or app restart.
+#[tauri::command]
+pub async fn open_gallery_editor(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _launch_guard = lock(&EDITOR_LAUNCH_LOCK);
+        if editor_source::active() {
+            return Err("Close the current image editor before editing another capture".into());
+        }
+        let state = app.state::<AppState>();
+        let shot = lock(&state.db)
+            .get(&id)
+            .map_err(estr)?
+            .ok_or("Media unavailable")?;
+        open_editor_workspace(&app, &shot)
+    })
+    .await
+    .map_err(estr)?
+}
+
 #[tauri::command]
 pub fn current_editor_request(
     window: tauri::WebviewWindow,

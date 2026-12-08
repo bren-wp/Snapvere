@@ -25,7 +25,9 @@ pub struct EditorRequest {
 }
 
 pub(super) fn active() -> bool {
-    lock(&SESSION).is_some()
+    // A busy authorization is an active editor, not permission to exit.
+    // Avoid blocking the UI thread on an in-flight native publication.
+    SESSION.try_lock().map_or(true, |slot| slot.is_some())
 }
 
 pub(super) fn request() -> Option<EditorRequest> {

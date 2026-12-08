@@ -127,12 +127,22 @@ TAURI_PREVIEW = r"""
         return new URL(window.location.href).searchParams.has("previewUpdate") ? "99.0.0" : null;
       }
       if (command === "get_app_language") return "en";
+      if (command === "open_gallery_editor") {
+        if (args.id !== "parity-image") throw new Error("Unregistered editor source fixture");
+        window.__SNAPVERE_TEST_EDITOR_CLOSED = false;
+        window.__SNAPVERE_TEST_GALLERY_EDITOR = true;
+        for (const [id, event] of eventCallbacks) {
+          if (event.event === "snapvere:open-editor") callbacks.get(id)?.({event:"snapvere:open-editor",payload:null,id});
+        }
+        return null;
+      }
       if (command === "current_editor_request") {
-        if (window.__SNAPVERE_TEST_EDITOR_CLOSED || !new URL(window.location.href).searchParams.has("previewEmbeddedEditor")) return null;
+        if (window.__SNAPVERE_TEST_EDITOR_CLOSED || !(window.__SNAPVERE_TEST_GALLERY_EDITOR || new URL(window.location.href).searchParams.has("previewEmbeddedEditor"))) return null;
         return {pathB64:btoa("Snapvere-frontend-preview.png"), session:"embedded-editor-fixture"};
       }
       if (command === "close_editor_session") {
         if (args.session !== "embedded-editor-fixture") throw new Error("Wrong editor session");
+        if (window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE) throw new Error("Fixture close failed");
         window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
         return null;
       }
@@ -1302,6 +1312,11 @@ with sync_playwright() as p:
     embedded_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
     assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
     assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = true")
+    embedded_editor.get_by_role("button", name="Close", exact=True).click()
+    embedded_editor.locator(".snapvere-editor-notice").wait_for(state="visible", timeout=10000)
+    assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = false")
     embedded_editor.get_by_role("button", name="Close", exact=True).click()
     embedded_editor.locator(".snapvere-home-nav").wait_for(state="visible", timeout=10000)
     assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_CLOSED === true")

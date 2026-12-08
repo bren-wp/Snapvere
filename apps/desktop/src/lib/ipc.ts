@@ -71,6 +71,7 @@ export const ipc = {
   readCapturePreferences: () => invoke<CapturePreferences>("get_capture_preferences"),
   getCaptureRecordingSettings: () => invoke<unknown>("get_capture_recording_settings"),
   takeSettingsRequest: () => invoke<boolean>("take_settings_request"),
+  openGalleryEditor: (id: string) => invoke<void>("open_gallery_editor", {id}),
   currentEditorRequest: () => invoke<EditorRequest|null>("current_editor_request"),
   closeEditorSession: (session:string) => invoke<void>("close_editor_session", {session}),
   getStartupPreference: () => invoke<boolean>("get_startup_preference"),

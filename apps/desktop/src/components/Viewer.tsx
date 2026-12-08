@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   ExternalLink,
+  Pencil,
   FolderOpen,
   Maximize,
   Minimize,
@@ -63,6 +64,8 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
   const disposed = useRef(false);
   const deletePending = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const editPending = useRef(false);
+  const [openingEditor, setOpeningEditor] = useState(false);
   const latestMedia = useRef({ id, items });
   latestMedia.current = { id, items };
   const [playing, setPlaying] = useState(false);
@@ -161,6 +164,21 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
     }
   }, [shot, onToast, t]);
 
+  const editImage = async () => {
+    if (!active || !shot || shot.format !== "png" || fullscreen || fullscreenPending.current ||
+        deletePending.current || editPending.current) return;
+    editPending.current = true;
+    setOpeningEditor(true);
+    try {
+      await ipc.openGalleryEditor(shot.id);
+    } catch (error) {
+      onToast(String(error));
+    } finally {
+      editPending.current = false;
+      if (!disposed.current) setOpeningEditor(false);
+    }
+  };
+
   const run = useCallback(
     (fn: (id: string) => Promise<void>) => async () => {
       if (!shot) return;
@@ -189,6 +207,7 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
         shot?.format === "mp4",
       );
       if (!action) return;
+      if (editPending.current) { e.preventDefault(); return; }
       if (action === "previous" && !prev) return;
       if (action === "next" && !next) return;
       e.preventDefault();
@@ -268,6 +287,11 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
         )}
 
         <div className="lg lg-bar shrink-0">
+          {shot.format === "png" && !fullscreen && (
+            <button type="button" className="lg-btn" title={t("Image editor")} aria-label={t("Image editor")}
+              disabled={openingEditor || deleting || changingFullscreen} aria-busy={openingEditor}
+              onClick={() => void editImage()}><Pencil size={16} aria-hidden="true" /></button>
+          )}
           {!video && (
             <button className="lg-btn" title={`${t("Copy image")} (Ctrl+C)`} aria-label={t("Copy image")} onClick={copy}>
               <Copy size={16} />

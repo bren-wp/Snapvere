@@ -432,8 +432,12 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
     setOperation("project");
     const image = baseImg.current;
     try {
-      await queueProjectIO(() => image === baseImg.current, async () => {
-        if (image && (history.past.length || history.future.length || annotations.length)) {
+      // If the source is still decoding, no edit can exist. Do not cancel
+      // an explicit close merely because image.onload runs while queued.
+      const needsRecovery = history.past.length > 0 || history.future.length > 0 || annotations.length > 0;
+      if (needsRecovery && !image) throw new Error("Edited source unavailable");
+      await queueProjectIO(() => !needsRecovery || image === baseImg.current, async () => {
+        if (image && needsRecovery) {
           const source = await sourceFingerprint(image, pathB64);
           if (image !== baseImg.current) return;
           const raw = writeProjectHistory(history, source, image.naturalWidth, image.naturalHeight);
@@ -444,6 +448,7 @@ export default function Editor({ pathB64, session = "", onClose }: { pathB64: st
       });
     } catch {
       setRecoveryNotice(recoveryFailed);
+      setNotice(recoveryFailed);
     } finally { endOperation(); }
   };
 

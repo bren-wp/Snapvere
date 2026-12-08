@@ -171,6 +171,7 @@ pub fn run() {
             commands::get_capture_preferences,
             commands::get_capture_recording_settings,
             commands::take_settings_request,
+            commands::open_gallery_editor,
             commands::current_editor_request,
             commands::close_editor_session,
             commands::get_startup_preference,
@@ -356,6 +357,14 @@ pub fn run() {
                 // mora preživjeti — bez ovoga se proces ugasi i hotkey prestane raditi.
                 if code.is_none() {
                     api.prevent_exit();
+                    return;
+                }
+                // An editor session must be closed explicitly so its recovery
+                // snapshot is committed before the process exits.
+                if commands::editor_session_active() {
+                    api.prevent_exit();
+                    log("Exit deferred: close the image editor to preserve the project");
+                    let _ = commands::show_home_native(app_handle.clone());
                     return;
                 }
                 // Finalization stays off the UI thread. Never discard an unfinished recording.
