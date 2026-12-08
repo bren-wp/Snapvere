@@ -316,7 +316,9 @@ fn session_selection_binds_requested_serials_and_registry_cookie() {
         monitor: 34,
         cookie: 56,
     };
-    let selected = selection_for_options(&opts, Some(original)).unwrap().unwrap();
+    let selected = selection_for_options(&opts, Some(original))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (selected.mic, selected.monitor, selected.cookie),
         (12, 0, 56)
