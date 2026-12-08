@@ -127,9 +127,9 @@ struct Observation {
 
 #[derive(Debug, PartialEq, Eq)]
 enum State {
-    NotYetObserved,
-    TargetObserved,
-    NewerObserved,
+    Pending,
+    Target,
+    Newer,
 }
 
 fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> {
@@ -138,7 +138,7 @@ fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> 
     let current = version(running).ok_or("Invalid running version")?;
     let target = version(&intent.to).ok_or("Invalid journal target")?;
     if current < target {
-        return Ok(State::NotYetObserved);
+        return Ok(State::Pending);
     }
     let observation = Observation {
         schema: 1,
@@ -160,9 +160,9 @@ fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> 
         Err(error) => return Err(error.to_string()),
     }
     Ok(if current == target {
-        State::TargetObserved
+        State::Target
     } else {
-        State::NewerObserved
+        State::Newer
     })
 }
 
@@ -200,8 +200,8 @@ pub(super) fn reconcile(root: &Path, running: &str) {
             continue;
         }
         match observe(&directory, running) {
-            Ok(State::NotYetObserved) => pending += 1,
-            Ok(State::TargetObserved | State::NewerObserved) => observed += 1,
+            Ok(State::Pending) => pending += 1,
+            Ok(State::Target | State::Newer) => observed += 1,
             Err(_) => invalid += 1,
         }
     }
@@ -226,16 +226,16 @@ mod tests {
         assert!(record(&directory, &token, "1.0.13", "1.0.15", 42, &digest).is_err());
         drop(directory);
         let reopened = PinnedDirectory::open(root.path())?;
-        assert_eq!(observe(&reopened, "1.0.13")?, State::NotYetObserved);
+        assert_eq!(observe(&reopened, "1.0.13")?, State::Pending);
         assert!(!reopened.path.join(OBSERVED).exists());
-        assert_eq!(observe(&reopened, "1.0.14")?, State::TargetObserved);
+        assert_eq!(observe(&reopened, "1.0.14")?, State::Target);
         let first = std::fs::read(reopened.path.join(OBSERVED)).map_err(|e| e.to_string())?;
-        assert_eq!(observe(&reopened, "1.0.15")?, State::NewerObserved);
+        assert_eq!(observe(&reopened, "1.0.15")?, State::Newer);
         assert_eq!(
             std::fs::read(reopened.path.join(OBSERVED)).map_err(|e| e.to_string())?,
             first
         );
-        assert_eq!(observe(&reopened, "1.0.13")?, State::NotYetObserved);
+        assert_eq!(observe(&reopened, "1.0.13")?, State::Pending);
         Ok(())
     }
 
