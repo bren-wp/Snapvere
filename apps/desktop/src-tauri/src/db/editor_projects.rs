@@ -649,7 +649,13 @@ mod tests {
         {
             let db = Db::open(&path)?;
             assert_eq!(db.unique_bound_editor_source("original", &digest)?, None);
-            db.store_bound_editor_project(&source, true, &payload(&source, 90), "original", &digest)?;
+            db.store_bound_editor_project(
+                &source,
+                true,
+                &payload(&source, 90),
+                "original",
+                &digest,
+            )?;
         }
         let db = Db::open(&path)?;
         assert_eq!(
@@ -660,8 +666,12 @@ mod tests {
         assert_eq!(db.unique_bound_editor_source("original", &other)?, None);
         db.store_bound_editor_project(&other, false, &payload(&other, 180), "original", &digest)?;
         assert_eq!(db.unique_bound_editor_source("original", &digest)?, None);
-        assert!(db.load_bound_editor_project(&source, true, false, "original", &digest)?.is_some());
-        assert!(db.load_bound_editor_project(&other, false, false, "original", &digest)?.is_some());
+        assert!(db
+            .load_bound_editor_project(&source, true, false, "original", &digest)?
+            .is_some());
+        assert!(db
+            .load_bound_editor_project(&other, false, false, "original", &digest)?
+            .is_some());
         Ok(())
     }
 
