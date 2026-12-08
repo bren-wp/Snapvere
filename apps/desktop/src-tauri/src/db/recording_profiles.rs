@@ -145,8 +145,8 @@ mod tests {
         {
             let db = Db::open(&path)?;
             assert!(db
-            .set_startup_recording_profile(legacy.clone(), Some(1))
-            .is_err());
+                .set_startup_recording_profile(legacy.clone(), Some(1))
+                .is_err());
             db.set_startup_recording_profile(legacy.clone(), Some(0))?;
             assert_eq!(db.startup_recording_profile_slot()?, Some(0));
         }
@@ -173,7 +173,8 @@ mod tests {
             db.recording_profile_catalog(Value::Null)?[0]["name"],
             "renamed"
         );
-        db.conn.execute_batch("DROP TRIGGER reject_startup_clear;")?;
+        db.conn
+            .execute_batch("DROP TRIGGER reject_startup_clear;")?;
         let next = db.update_recording_profile_catalog(Value::Null, remove)?;
         assert_eq!(db.startup_recording_profile_slot()?, None);
         assert!(next[0].is_null());

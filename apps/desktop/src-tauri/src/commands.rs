@@ -539,7 +539,8 @@ pub fn set_startup_recording_profile(
             .ok_or("Startup recording profile missing")?;
         startup_profile_updates(profile)?;
     }
-    db.set_startup_recording_profile(legacy, index).map_err(estr)
+    db.set_startup_recording_profile(legacy, index)
+        .map_err(estr)
 }
 
 #[cfg(test)]
