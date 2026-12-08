@@ -130,18 +130,19 @@ TAURI_PREVIEW = r"""
       if (command === "open_gallery_editor") {
         if (args.id !== "parity-image") throw new Error("Unregistered editor source fixture");
         window.__SNAPVERE_TEST_EDITOR_CLOSED = false;
-        window.__SNAPVERE_TEST_GALLERY_EDITOR = true;
-        for (const [id, event] of eventCallbacks) {
-          if (event.event === "snapvere:open-editor") callbacks.get(id)?.({event:"snapvere:open-editor",payload:null,id});
-        }
+        window.__SNAPVERE_TEST_GALLERY_EDITOR = (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0) + 1;
+        const callback = callbacks.get(eventCallbacks.get("snapvere:open-editor"));
+        if (!callback) throw new Error("Missing editor navigation listener");
+        callback({event:"snapvere:open-editor",payload:null,id:1});
         return null;
       }
       if (command === "current_editor_request") {
         if (window.__SNAPVERE_TEST_EDITOR_CLOSED || !(window.__SNAPVERE_TEST_GALLERY_EDITOR || new URL(window.location.href).searchParams.has("previewEmbeddedEditor"))) return null;
-        return {pathB64:btoa("Snapvere-frontend-preview.png"), session:"embedded-editor-fixture"};
+        return {pathB64:btoa("Snapvere-frontend-preview.png"),
+          session:"embedded-editor-fixture-" + (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0)};
       }
       if (command === "close_editor_session") {
-        if (args.session !== "embedded-editor-fixture") throw new Error("Wrong editor session");
+        if (args.session !== "embedded-editor-fixture-" + (window.__SNAPVERE_TEST_GALLERY_EDITOR || 0)) throw new Error("Wrong editor session");
         if (window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE) throw new Error("Fixture close failed");
         window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
         return null;
@@ -1480,6 +1481,27 @@ with sync_playwright() as p:
                 assert gallery.locator(".snapvere-home-nav").is_visible()
                 assert not image_card.is_visible()
                 assert media_workspace.get_by_role("button", name="Copy image", exact=True).is_visible()
+                media_workspace.get_by_role("button", name="Image editor", exact=True).click()
+                gallery.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+                assert not media_workspace.is_visible()
+                assert gallery.locator(".snapvere-app-brandbar").count() == 1
+                canvas = gallery.locator("canvas")
+                bounds = canvas.bounding_box()
+                assert bounds is not None
+                gallery.get_by_role("group", name="Annotation tools").get_by_role("button", name="Arrow", exact=True).click()
+                gallery.mouse.move(bounds["x"] + bounds["width"] * .2, bounds["y"] + bounds["height"] * .2)
+                gallery.mouse.down()
+                gallery.mouse.move(bounds["x"] + bounds["width"] * .4, bounds["y"] + bounds["height"] * .4, steps=4)
+                gallery.mouse.up()
+                gallery.get_by_role("button", name="Close", exact=True).click()
+                media_workspace.wait_for(state="visible", timeout=10000)
+                assert gallery.evaluate("() => Object.keys(localStorage).some(k => k.startsWith('snapvere-preview-native-project.') && k.endsWith('.true') && JSON.parse(localStorage.getItem(k)).present.layers.length > 0)")
+                media_workspace.get_by_role("button", name="Image editor", exact=True).click()
+                gallery.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
+                gallery.get_by_role("button", name="Recover project", exact=True).click()
+                gallery.get_by_text("Project opened", exact=True).wait_for(timeout=10000)
+                gallery.get_by_role("button", name="Close", exact=True).click()
+                media_workspace.wait_for(state="visible", timeout=10000)
                 gallery.keyboard.press("Escape")
                 media_workspace.wait_for(state="hidden")
                 open_capture.wait_for()
