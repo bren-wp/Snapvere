@@ -79,8 +79,7 @@ impl Db {
         }
         if let Some(path) = destination {
             anyhow::ensure!(
-                std::path::Path::new(path).is_absolute()
-                    && std::path::Path::new(path).is_dir(),
+                std::path::Path::new(path).is_absolute() && std::path::Path::new(path).is_dir(),
                 "Recording destination is unavailable"
             );
             tx.execute(
