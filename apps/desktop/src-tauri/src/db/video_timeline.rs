@@ -89,9 +89,7 @@ struct History {
 impl History {
     fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.revision > 0
-                && self.undo.len() <= MAX_HISTORY
-                && self.redo.len() <= MAX_HISTORY,
+            self.revision > 0 && self.undo.len() <= MAX_HISTORY && self.redo.len() <= MAX_HISTORY,
             "Invalid video history"
         );
         for timeline in std::iter::once(&self.current)

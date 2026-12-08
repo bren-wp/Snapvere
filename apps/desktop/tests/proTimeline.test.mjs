@@ -102,3 +102,25 @@ test("native review operations require the active playback token", async () => {
   assert.ok(ipc.includes('("store_video_review", { id, streamToken, review })'));
   assert.ok(ipc.includes('("load_video_review", { id, streamToken, previous })'));
 });
+
+
+test("timeline append preserves prior clips and rejects changed sources", async () => {
+  const { appendTimelineRange, timelineClipRange } = await import("../src/lib/proTimeline.ts");
+  const first = appendTimelineRange(null, { start: 2, end: 4 }, 10);
+  const second = appendTimelineRange(first, { start: 6, end: 8 }, 10);
+  assert.equal(first.clips.length, 1);
+  assert.deepEqual(second.clips, [first.clips[0], { startMs: 6000, endMs: 8000, speedPermille: 1000, muted: false }]);
+  assert.deepEqual(timelineClipRange(second, 1, 10), { start: 6, end: 8 });
+  assert.throws(() => appendTimelineRange(first, { start: 2, end: 4 }, 11));
+  assert.throws(() => timelineClipRange(second, 0, 11));
+  assert.throws(() => appendTimelineRange(first, { start: 4, end: 2 }, 10));
+  assert.throws(() => appendTimelineRange({ ...first, clips: Array(128).fill(first.clips[0]) }, { start: 2, end: 4 }, 10));
+});
+test("timeline controls have localized labels and use the active native source token", async () => {
+  const { videoTimelineCopy } = await import("../src/lib/proTimelineCopy.ts");
+  const { readFileSync } = await import("node:fs");
+  for (const { code } of LANGUAGES) assert.ok(Object.values(videoTimelineCopy(code)).every(v => v.trim()));
+  const stage = readFileSync(new URL("../src/components/viewer/VideoStage.tsx", import.meta.url), "utf8");
+  assert.ok(stage.includes("ipc.editVideoTimeline(shot.id, streamToken, request)"));
+  for (const action of ["load", "append", "undo", "redo"]) assert.ok(stage.includes('editTimeline("' + action + '")'));
+});

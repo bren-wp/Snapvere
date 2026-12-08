@@ -49,3 +49,22 @@ export function savedReviewCopy(language:Language) {
   const [save,open,saved,opened,empty,error]=savedLabels[language];
   return {save,open,saved,opened,empty,error,previous:previousLabels[language] ?? previousLabels.en};
 }
+
+const timelineLabels: Record<Language, readonly [string,string,string,string,string,string,string]> = {
+  en: ["Video timeline", "Open project", "Add segment", "Undo", "Redo", "No saved project", "Could not access timeline"],
+  hr: ["Vremenska crta videa", "Otvori projekt", "Dodaj segment", "Poništi", "Ponovi", "Nema spremljenog projekta", "Nije moguće pristupiti vremenskoj crti"],
+  de: ["Video-Zeitleiste", "Projekt öffnen", "Segment hinzufügen", "Rückgängig", "Wiederholen", "Kein gespeichertes Projekt", "Zeitleiste nicht zugänglich"],
+  es: ["Línea de tiempo", "Abrir proyecto", "Añadir segmento", "Deshacer", "Rehacer", "No hay proyecto guardado", "No se pudo acceder a la línea de tiempo"],
+  fr: ["Montage vidéo", "Ouvrir le projet", "Ajouter un segment", "Annuler", "Rétablir", "Aucun projet enregistré", "Montage inaccessible"],
+  it: ["Timeline video", "Apri progetto", "Aggiungi segmento", "Annulla", "Ripeti", "Nessun progetto salvato", "Timeline non accessibile"],
+  pt: ["Linha temporal", "Abrir projeto", "Adicionar segmento", "Desfazer", "Refazer", "Sem projeto guardado", "Linha temporal inacessível"],
+  nl: ["Videotijdlijn", "Project openen", "Segment toevoegen", "Ongedaan maken", "Opnieuw", "Geen opgeslagen project", "Tijdlijn niet toegankelijk"],
+  pl: ["Oś czasu wideo", "Otwórz projekt", "Dodaj fragment", "Cofnij", "Ponów", "Brak zapisanego projektu", "Nie można uzyskać dostępu do osi czasu"],
+  cs: ["Časová osa videa", "Otevřít projekt", "Přidat úsek", "Zpět", "Znovu", "Žádný uložený projekt", "Nelze otevřít časovou osu"],
+  sk: ["Časová os videa", "Otvoriť projekt", "Pridať úsek", "Späť", "Znova", "Žiadny uložený projekt", "Nedá sa otvoriť časová os"],
+  sl: ["Časovnica videa", "Odpri projekt", "Dodaj odsek", "Razveljavi", "Ponovi", "Ni shranjenega projekta", "Časovnica ni dostopna"],
+};
+export function videoTimelineCopy(language: Language) {
+  const [title,open,append,undo,redo,empty,error] = timelineLabels[language];
+  return {title,open,append,undo,redo,empty,error};
+}

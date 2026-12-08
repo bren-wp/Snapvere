@@ -7,9 +7,9 @@ import type { Screenshot } from "../../lib/types";
 import { PLAYBACK_SPEEDS, readVolume, toggleMute } from "../../lib/playerPreferences";
 import StageError from "./StageError";
 import { STUDIO_ENABLED } from "../../lib/edition";
-import { ipc } from "../../lib/ipc";
-import { MIN_REVIEW_SECONDS, ReviewOperationGate, reviewLoopTarget, setReviewBoundary, validReviewRange, loadVideoReview, type ReviewRange } from "../../lib/proTimeline";
-import { proTimelineCopy, savedReviewCopy } from "../../lib/proTimelineCopy";
+import { ipc, type VideoTimelineAction, type VideoTimelineSnapshot } from "../../lib/ipc";
+import { MIN_REVIEW_SECONDS, ReviewOperationGate, reviewLoopTarget, setReviewBoundary, validReviewRange, loadVideoReview, appendTimelineRange, timelineClipRange, type ReviewRange } from "../../lib/proTimeline";
+import { proTimelineCopy, savedReviewCopy, videoTimelineCopy } from "../../lib/proTimelineCopy";
 
 // ───────────────────────────────── video ─────────────────────────────────
 
@@ -44,6 +44,9 @@ export default function VideoStage({
   const [loop, setLoop] = useState(false);
   const reviewCopy = proTimelineCopy(language);
   const savedCopy = savedReviewCopy(language);
+  const timelineCopy = videoTimelineCopy(language);
+  const [timeline, setTimeline] = useState<VideoTimelineSnapshot | null | undefined>(undefined);
+  const [timelineError, setTimelineError] = useState(false);
   const reviewGate = useRef(new ReviewOperationGate()).current;
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState<"saved"|"opened"|"empty"|"error"|null>(null);
@@ -62,6 +65,8 @@ export default function VideoStage({
     setEnded(false);
     setReview(null);
     setReviewNotice(null);
+    setTimeline(undefined);
+    setTimelineError(false);
     const session = reviewGate.openSession();
     // Retry invalidates UI results, but an in-flight native write must finish
     // before another review operation can start.
@@ -217,13 +222,46 @@ export default function VideoStage({
     finally { if (reviewGate.finish(operation)) setReviewBusy(false); }
   };
 
+  const editTimeline = async (action: "load" | "append" | "undo" | "redo") => {
+    if (!active || !streamToken || shot.format !== "mp4" || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS) return;
+    if (action !== "load" && timeline === undefined) return;
+    const operation = reviewGate.begin();
+    if (!operation) return;
+    setReviewBusy(true); setTimelineError(false);
+    try {
+      let request: VideoTimelineAction;
+      if (action === "load") {
+        request = { action: "load" };
+      } else if (action === "append") {
+        request = {
+          action: "save", expectedRevision: timeline?.revision ?? 0,
+          timeline: appendTimelineRange(timeline?.timeline ?? null, review, duration),
+        };
+      } else {
+        if (!timeline || (action === "undo" ? !timeline.canUndo : !timeline.canRedo)) return;
+        request = { action, expectedRevision: timeline.revision };
+      }
+      const result = await ipc.editVideoTimeline(shot.id, streamToken, request);
+      if (!reviewGate.isCurrent(operation)) return;
+      if (result && result.timeline.durationMs !== Math.round(duration * 1000)) throw new Error("Video duration changed");
+      if (action !== "load" && !result) throw new Error("Timeline update missing");
+      setTimeline(result);
+    } catch {
+      if (reviewGate.isCurrent(operation)) {
+        // Require an explicit reload after a conflict or uncertain write.
+        setTimeline(undefined);
+        setTimelineError(true);
+      }
+    } finally { if (reviewGate.finish(operation)) setReviewBusy(false); }
+  };
+
   if (failed !== null) return <StageError video detail={failed} onOpenExternal={onOpenExternal} onRetry={() => setAttempt(value => value + 1)} />;
   if (!streamToken || !sourceUrl) return <div role="status" className="absolute inset-0 grid place-items-center text-muted">{t("Loading…")}</div>;
 
   const silent = muted || volume === 0;
 
   return (
-    <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${STUDIO_ENABLED ? "pb-40" : "pb-24"}`}>
+    <div className={`absolute inset-0 flex items-center justify-center px-12 pt-16 ${STUDIO_ENABLED ? (shot.format === "mp4" ? "pb-56" : "pb-40") : "pb-24"}`}>
       <video
         ref={ref}
         key={sourceUrl}
@@ -322,6 +360,38 @@ export default function VideoStage({
                 disabled={reviewBusy || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS}
                 onClick={() => void openReviewRevision(true)}>{savedCopy.previous}</button>
               {reviewNotice && <span role={reviewNotice==="error"?"alert":"status"}>{savedCopy[reviewNotice]}</span>}
+            </div>}
+            {shot.format === "mp4" && <div className="mt-2 border-t border-white/15 pt-2" aria-label={timelineCopy.title}>
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{timelineCopy.title}</strong>
+                <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
+                  disabled={reviewBusy || !active || !Number.isFinite(duration) || duration < MIN_REVIEW_SECONDS}
+                  onClick={() => void editTimeline("load")}>{timelineCopy.open}</button>
+                <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
+                  disabled={reviewBusy || !active || timeline === undefined || !reviewReady || (timeline?.timeline.clips.length ?? 0) >= 128}
+                  onClick={() => void editTimeline("append")}>{timelineCopy.append}</button>
+                <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
+                  disabled={reviewBusy || !active || !timeline?.canUndo}
+                  onClick={() => void editTimeline("undo")}>{timelineCopy.undo}</button>
+                <button type="button" className="rounded-lg border border-white/20 px-2 py-1 disabled:opacity-40"
+                  disabled={reviewBusy || !active || !timeline?.canRedo}
+                  onClick={() => void editTimeline("redo")}>{timelineCopy.redo}</button>
+                {timelineError && <span role="alert">{timelineCopy.error}</span>}
+                {timeline === null && <span role="status">{timelineCopy.empty}</span>}
+              </div>
+              {timeline && <div className="mt-1 flex gap-1 overflow-x-auto" role="group" aria-label={timelineCopy.title}>
+                {timeline.timeline.clips.map((clip, index) => (
+                  <button type="button" key={index} className="shrink-0 rounded border border-white/20 px-2 py-1 font-mono disabled:opacity-40"
+                    disabled={reviewBusy || !active}
+                    onClick={() => {
+                      if (!reviewGate.canEdit) return;
+                      try {
+                        const range = timelineClipRange(timeline.timeline, index, duration);
+                        setLoop(false); setReview(range); setReviewNotice(null); seekTo(range.start);
+                      } catch { setTimelineError(true); }
+                    }}>{index + 1}. {fmtReviewTime(clip.startMs / 1000)}–{fmtReviewTime(clip.endMs / 1000)}</button>
+                ))}
+              </div>}
             </div>}
             <p className="mt-1 text-white/65">{reviewCopy[5]}</p>
           </section>

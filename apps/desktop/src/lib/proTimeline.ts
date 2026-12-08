@@ -101,3 +101,28 @@ export class ReviewOperationGate {
     return this.session !== null;
   }
 }
+
+/** Build a new clip without altering a previously committed multi-clip project. */
+export function appendTimelineRange(
+  timeline: import("./ipc").VideoTimeline | null, range: ReviewRange | null, duration: number,
+): import("./ipc").VideoTimeline {
+  if (!validReviewRange(range, duration)) throw new Error("Invalid video range");
+  const durationMs = Math.round(duration * 1000);
+  const startMs = Math.round(range.start * 1000);
+  const endMs = Math.min(durationMs, Math.round(range.end * 1000));
+  if (durationMs > 7 * 24 * 60 * 60 * 1000 || endMs - startMs < 100 ||
+      (timeline && (timeline.durationMs !== durationMs || timeline.clips.length >= 128))) {
+    throw new Error("Invalid video timeline bounds");
+  }
+  return { durationMs, clips: [...(timeline?.clips ?? []), { startMs, endMs, speedPermille: 1000, muted: false }] };
+}
+
+/** A segment preview seeks the original media, not a rendered output. */
+export function timelineClipRange(timeline: import("./ipc").VideoTimeline, index: number, duration: number): ReviewRange {
+  if (timeline.durationMs !== Math.round(duration * 1000)) throw new Error("Video duration changed");
+  const clip = timeline.clips[index];
+  if (!clip) throw new Error("Invalid clip");
+  const range = { start: clip.startMs / 1000, end: Math.min(duration, clip.endMs / 1000) };
+  if (!validReviewRange(range, duration)) throw new Error("Invalid clip range");
+  return range;
+}
