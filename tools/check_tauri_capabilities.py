@@ -90,6 +90,7 @@ protected_ipc = {
     "rename_recording_profile_slot": ["home", "settings"],
     "duplicate_recording_profile_slot": ["home", "settings"],
     "apply_recording_profile": ["home", "settings"],
+    "set_startup_recording_profile": ["home", "settings"],
     "get_capture_destination": ["home"],
     "get_screenshot_cursor": ["home"],
     "set_screenshot_cursor": ["home"],
