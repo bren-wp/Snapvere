@@ -69,11 +69,9 @@ impl Db {
         };
         let row: Option<(String, String, String)> = self
             .conn
-            .query_row(
-                query,
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            .query_row(query, params![id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?;
         let Some((source, payload, digest)) = row else {
             return Ok(None);

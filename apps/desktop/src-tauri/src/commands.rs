@@ -3796,8 +3796,8 @@ pub async fn load_video_review(
         let _guard = image_export::SaveAsGuard::acquire()?;
         let digest = video_review_source(&app, &id)?;
         let state = app.state::<AppState>();
-        let result = lock(&state.db)
-            .load_video_review_revision(&id, &digest, previous.unwrap_or(false));
+        let result =
+            lock(&state.db).load_video_review_revision(&id, &digest, previous.unwrap_or(false));
         result.map_err(estr)
     })
     .await
