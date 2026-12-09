@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Snapvere by Brendigo
 """Install the pinned RustSec scanner from its verified registry archive.
 
 Only reviewed withdrawn or security-affected entries and required compatible

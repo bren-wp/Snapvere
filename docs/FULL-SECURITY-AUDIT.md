@@ -153,3 +153,8 @@ This is native library functionality, not a fully integrated application backup 
 ## Current candidate reconciliation — 2026-12-09
 
 PR #91: source candidate v1.0.16. The scanner bootstrap pins the archive SHA-256, verifies expected original lock entries and builds with --locked. The candidate updates Serde and scanner QUIC/JSON/URL/rustix dependencies; the native clock uses Jiff. The desktop lock still contains chrono 0.4.45, GLib 0.18.5, proc-macro-error 1.0.4 and both zbus 5/6. Heapless remains constrained by faster-hex in the scanner graph. Release workflow now denies all RustSec warnings for the application and verifier locks. No suppression or zero-findings claim; verify resolver, actual audit reports and native tests. See [current status](CURRENT-STATUS.md).
+
+
+## CI lock reconciliation — 2026-12-09
+
+CI run [48405739056](https://github.com/bren-wp/Snapvere/actions/runs/48405739056) at `0680bed732bdebdd4b501d7b6176a38e42a2e3c5` failed the source-header gate and Windows/Linux locked Rust tests. The scanner script now carries the required Snapvere by Brendigo header. Cargo 1.100.0 resolved the existing lock in an isolated manifest-only workspace using `cargo update --workspace`: zero package upgrades, exactly two obsolete Chrono dependency edges (`js-sys`, `wasm-bindgen`) removed following the direct Jiff migration. Offline locked metadata could not finish because `aead 0.5.2` was not cached; full native CI is still required. The RustSec job completed under the PR policy with nine Heapless 0.8.0 unsound warnings in the scanner and six warnings in application dependencies. Strict publication remains blocked until all findings are remediated.

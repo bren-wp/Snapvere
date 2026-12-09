@@ -2,6 +2,8 @@
 
 ## v1.0.16 — Development candidate (PR #91; not published)
 
+- Correct CI source branding and Cargo-resolver lock drift after direct Chrono-to-Jiff migration; no registry package version changes. Exact-head tests pending.
+
 - Synchronize application versions after v1.0.15 publication.
 - Replace withdrawn Serde lock entries; remediate pinned CI scanner dependencies and strengthen the RustSec release gate. Exact-head security acceptance remains pending.
 - Reconcile active product, deployment and acceptance documentation; historical evidence remains revision-specific.
