@@ -187,7 +187,7 @@ fn register_still(
         height: preview.height(),
         size_bytes: size,
         source: CaptureSource::Import.as_str().to_owned(),
-        created_at: Utc::now().timestamp_millis(),
+        created_at: crate::clock::unix_millis(),
         is_uploaded: false,
         tags: Vec::new(),
     };

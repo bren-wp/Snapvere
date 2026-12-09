@@ -281,11 +281,7 @@ impl Db {
             [],
             |row| row.get(0),
         )?;
-        naming::render(
-            &template,
-            next,
-            &chrono::Utc::now().format("%Y-%m-%d").to_string(),
-        )
+        naming::render(&template, next, &crate::clock::utc_date())
     }
 
     /// Record the intended output before any encoder creates it.

@@ -37,7 +37,7 @@ pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, Str
         .ok_or("Invalid destination path")?
         .to_owned();
     copy.thumb_path = None;
-    copy.created_at = Utc::now().timestamp_millis();
+    copy.created_at = crate::clock::unix_millis();
     copy.is_uploaded = false;
     copy.tags.clear();
     let (mut reader, digest) = crate::media_journal::digest_file(source, original.size_bytes)?;

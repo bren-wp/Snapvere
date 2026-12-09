@@ -55,7 +55,7 @@ gif = "0.14.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 
 uuid = { version = "1", features = ["v4"] }
-chrono = "0.4"
+jiff = "=0.2.46"
 anyhow = "1"
 base64 = "0.23"
 tempfile = "3.27"

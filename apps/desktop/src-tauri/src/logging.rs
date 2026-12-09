@@ -72,7 +72,7 @@ pub fn log(msg: &str) {
     let _guard = LOG_WRITE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+    let stamp = crate::clock::local_log_stamp();
     let entry = format!("{stamp}  {message}\n");
     // A failed rotation must not turn diagnostics into unbounded disk writes.
     if rotate_if_oversize(path, entry.len() as u64).is_err() {

@@ -7,6 +7,7 @@ compile_error!("Snapvere supports Windows and Linux only.");
 pub mod backup_manifest;
 pub mod backup_stream;
 mod capture;
+mod clock;
 mod commands;
 mod credential_vault;
 mod db;

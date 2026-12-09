@@ -52,7 +52,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use base64::Engine;
-use chrono::Utc;
 use tauri::ipc::Response;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
@@ -1355,7 +1354,7 @@ fn save_encoded_to_gallery(
         height: img.height(),
         size_bytes: bytes.len() as u64,
         source: source.as_str().to_string(),
-        created_at: Utc::now().timestamp_millis(),
+        created_at: crate::clock::unix_millis(),
         is_uploaded: false,
         tags: Vec::new(),
     };
@@ -1475,7 +1474,7 @@ pub(crate) fn journal_finalized_recording(
         height,
         size_bytes,
         source: CaptureSource::Recording.as_str().to_string(),
-        created_at: Utc::now().timestamp_millis(),
+        created_at: crate::clock::unix_millis(),
         is_uploaded: false,
         tags: Vec::new(),
     };
