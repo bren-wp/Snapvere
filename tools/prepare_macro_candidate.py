@@ -67,7 +67,7 @@ def edit_closure(source: str) -> str:
     # rather than discarded (syn emits an additional compile_error).
     source = replace_once(source, r'''abort!(
                     name,
-                    "Can't use `self` as variable name. Try storing it in a temporary variable or \\
+                    "Can't use `self` as variable name. Try storing it in a temporary variable or \
                     rename it using `as`."
                 )''', '''return Err(syn::Error::new_spanned(
                     name,
@@ -91,10 +91,10 @@ def edit_closure(source: str) -> str:
     source = replace_once(source, 'abort!(closure, "Async closure not allowed")', 'return Err(syn::Error::new_spanned(closure, "Async closure not allowed"))')
     source = replace_once(source, r'''abort!(
                 closure,
-                "Closure with captures needs to be \\"moved\\" so please add `move` before closure"
+                "Closure with captures needs to be \"moved\" so please add `move` before closure"
             )''', r'''return Err(syn::Error::new_spanned(
                 closure,
-                "Closure with captures needs to be \\"moved\\" so please add `move` before closure",
+                "Closure with captures needs to be \"moved\" so please add `move` before closure",
             ))''')
     return source
 
@@ -191,7 +191,7 @@ def main():
     edit(gtk / "src/composite_template_derive.rs", edit_gtk)
     for crate in (glib, gtk):
         for path in (crate / "src").rglob("*.rs"):
-            if re.search(r"\b(?:proc_macro_error2?|abort_call_site|abort!)\b", path.read_text(encoding="utf-8")):
+            if re.search(r"\b(?:proc_macro_error2?|abort_call_site)\b|\babort!", path.read_text(encoding="utf-8")):
                 raise ValueError(f"Remaining retired macro invocation: {path}")
     print("Both GTK macro crates now use syn errors; candidate resolver verification required.")
 
