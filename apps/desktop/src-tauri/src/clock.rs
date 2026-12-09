@@ -46,24 +46,17 @@ mod tests {
     #[test]
     fn diagnostic_timestamp_keeps_exactly_three_fractional_digits() {
         let instant = Timestamp::from_millisecond(7).unwrap();
-        assert_eq!(
-            log_stamp_at(instant, TimeZone::UTC),
-            "1970-01-01 00:00:00.007"
-        );
+        let expected = "1970-01-01 00:00:00.007";
+        assert_eq!(log_stamp_at(instant, TimeZone::UTC), expected);
         let instant = Timestamp::from_millisecond(0).unwrap();
-        assert_eq!(
-            log_stamp_at(instant, TimeZone::UTC),
-            "1970-01-01 00:00:00.000"
-        );
+        let expected = "1970-01-01 00:00:00.000";
+        assert_eq!(log_stamp_at(instant, TimeZone::UTC), expected);
     }
 
     #[test]
     fn diagnostic_timestamp_uses_the_supplied_local_timezone() {
         let instant = Timestamp::from_millisecond(0).unwrap();
         let zone = TimeZone::get("Europe/Zagreb").unwrap();
-        assert_eq!(
-            log_stamp_at(instant, zone),
-            "1970-01-01 01:00:00.000"
-        );
+        assert_eq!(log_stamp_at(instant, zone), "1970-01-01 01:00:00.000");
     }
 }

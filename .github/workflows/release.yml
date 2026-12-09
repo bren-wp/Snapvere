@@ -297,13 +297,13 @@ jobs:
         working-directory: apps/desktop
         run: npm audit --audit-level=high
       - name: Install pinned RustSec advisory scanner
-        run: python tools/install_rustsec.py
+        run: python tools/install_rustsec.py --strict
       - name: Assert SQLite bundled crate contains known CVE-2026-119375 fix
         run: python tools/check_sqlite_security.py
       - name: Check Rust dependency advisories before publishing
         run: |
-          cargo audit --deny yanked --file apps/desktop/src-tauri/Cargo.lock
-          cargo audit --deny yanked --file tools/native-update-auth/Cargo.lock
+          cargo audit --deny warnings --file apps/desktop/src-tauri/Cargo.lock
+          cargo audit --deny warnings --file tools/native-update-auth/Cargo.lock
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --all -- --check

@@ -7,6 +7,7 @@ Cargo still validates the resulting dependency graph and builds with --locked.
 This tool is CI-only; it never runs in the desktop application.
 """
 
+import argparse
 import hashlib
 from pathlib import Path
 import re
@@ -102,6 +103,9 @@ def remediate_lock(original: str) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strict", action="store_true", help="Reject every RustSec warning")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="snapvere-rustsec-") as temp:
         root = Path(temp)
         archive = root / "cargo-audit.crate"
@@ -120,7 +124,8 @@ def main() -> None:
         subprocess.run(["cargo", "install", "--path", str(crate), "--locked", "--force"], check=True)
         if lock.read_text(encoding="utf-8") != corrected:
             raise ValueError("Cargo changed the verified scanner lock")
-        subprocess.run(["cargo", "audit", "--deny", "yanked", "--file", str(lock)], check=True)
+        deny = "warnings" if args.strict else "yanked"
+        subprocess.run(["cargo", "audit", "--deny", deny, "--file", str(lock)], check=True)
 
 
 if __name__ == "__main__":
