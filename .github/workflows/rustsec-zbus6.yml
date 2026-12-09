@@ -9,6 +9,9 @@ on:
       - 'tools/rustsec-patches/**'
       - 'tools/native/test_zbus_single_instance.sh'
       - '.github/workflows/rustsec-zbus6.yml'
+      - 'apps/desktop/src-tauri/src/lib.rs'
+      - 'apps/desktop/src-tauri/src/commands.rs'
+      - 'apps/desktop/src-tauri/src/startup.rs'
       - 'apps/desktop/src-tauri/Cargo.toml'
       - 'apps/desktop/src-tauri/Cargo.lock'
   workflow_dispatch:

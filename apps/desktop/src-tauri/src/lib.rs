@@ -64,8 +64,20 @@ pub fn run() {
         })
         // Keep login startup silent even if an instance is already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !startup::is_background_start(args) {
-                let _ = commands::show_home_native(app.clone());
+            if startup::is_background_start(args) {
+                log("Single-instance background launch ignored");
+                return;
+            }
+            // Single-instance delivery can run on a D-Bus/runtime worker.
+            // Window creation and monitor/focus operations belong to the UI thread.
+            let handle = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || {
+                match commands::show_home_native(handle) {
+                    Ok(()) => log("Single-instance activation completed"),
+                    Err(error) => log(&format!("Single-instance activation failed: {error}")),
+                }
+            }) {
+                log(&format!("Single-instance activation dispatch failed: {error}"));
             }
         }))
         // ── ostali plugini ───────────────────────────────────────
@@ -368,6 +380,9 @@ pub fn run() {
 
     match app {
         Ok(app) => app.run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::Ready) {
+                log("Native event loop ready");
+            }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
                 // `code: None` = zatvoren zadnji prozor. Snapvere je tray aplikacija i
                 // mora preživjeti — bez ovoga se proces ugasi i hotkey prestane raditi.
