@@ -177,6 +177,18 @@ impl Encoder {
         }
     }
 
+    pub(super) fn output_dimensions(&self, capture: (u32, u32)) -> (u32, u32) {
+        #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
+        let _ = capture;
+        match self {
+            Encoder::Gif(encoder) => encoder.output_dimensions(),
+            #[cfg(windows)]
+            Encoder::Mp4(_) => capture,
+            #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+            Encoder::LinuxMp4(_) => capture,
+        }
+    }
+
     pub(super) fn preview_pts_100ns(&self, frame_id: u64, input_pts: u64) -> u64 {
         #[cfg(not(any(windows, all(target_os = "linux", feature = "linux-native-media"))))]
         let _ = input_pts;
