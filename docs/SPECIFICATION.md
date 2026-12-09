@@ -3,18 +3,18 @@
 **Product:** SNAPVERE  
 **Publisher / maintainer:** BRENDIGO · https://brendigo.com  
 **Official product domain:** https://snapvere.com  
-**Latest published desktop package:** v1.0.9 (2026-12-04); **development candidate:** v1.0.10 (PR #82). Published status is not evidence of physical acceptance or signing.  
+**Latest published desktop package:** v1.0.15 (2026-12-09); **development candidate:** v1.0.16 (PR #91). See [current status](CURRENT-STATUS.md). Published status is not evidence of physical acceptance or signing.  
 **Current source implementation:** Tauri 2 + Rust + React/TypeScript; this is not the separate WinUI implementation presently displayed on the public domain.
 
 This document describes the **current codebase**, not an aspirational feature list. Availability must be checked against actual source, native tests and Windows release artifacts.
 
 ## Platform and edition scope
 
-Windows 10/11 x64 is primary. Development and distribution are limited to Windows and Linux. Linux x64 is a preview with shared interface, image capture/editor/gallery and silent GIF; public MP4/audio and cursor compositing remain gated. Free keeps core capture and editing; Pro adds eight recording presets, six local profiles, smart collections, export profiles, native batch export (100 items) and A/B playback review. Optional account/billing and live audio meter code exist; complete native video rendering remains open. PR #82 introduces optional Linux OCR with system models and explicit local indexing, pending exact native acceptance. Windows OCR is not yet available. Browser extensions were retired. See [roadmap](../ROADMAP.md) and [current verification](TASK-BREAKDOWN.md).
+Windows 10/11 x64 is primary. Linux x86_64 DEB and AppImage are published in the stable distribution channel, but native MP4/audio and cursor compositing remain gated. One free local edition includes Capture Studio tools, without activation or payment. Desktop registration, sign-in, Cloud storage/sync and billing are retired. Explicit sharing and updates are separate online operations. Local OCR is platform/model-dependent; complete native rendering and device acceptance remain open. Browser extensions were retired. See [current status](CURRENT-STATUS.md) and [verification matrix](TASK-BREAKDOWN.md).
 
 ## Product principles
 
-- Fast screenshot capture and optional screen recording with no mandatory user account.
+- Fast screenshot capture and optional screen recording without registration or sign-in, including offline use.
 - Local-first file storage and a SQLite gallery.
 - Reliable screen selection: the desktop must remain visible behind the selection overlay.
 - Honest affordances: no controls for unimplemented upload or window-capture features.
@@ -39,7 +39,7 @@ These components have different window constraints. In particular, applying the 
 
 ## Brand & UI tokens
 
-The canonical SNAPVERE dark palette and shape values are stored under the `--brand-*` variables in both `site/styles.css` and `apps/desktop/src/styles.css`. The CI brand check requires them to match.
+The canonical SNAPVERE dark palette and shape values are stored under the `--brand-*` variables in both the maintained website and desktop stylesheets. The CI brand check requires them to match.
 
 - Dark base: `#0a0a0b`
 - Content surface: `#141416`; elevated surface: `#1a1a1d`
@@ -48,7 +48,7 @@ The canonical SNAPVERE dark palette and shape values are stored under the `--bra
 - Cards: 18px radius; primary pill controls: fully rounded
 - SNAPVERE wordmark and product silhouette shared with the website vector favicon
 
-Dark and light desktop themes must preserve readable contrast and keyboard focus. Reduced-motion preferences disable unnecessary animations. Use tested responsive layouts at the main window's minimum dimensions and on 100/125/150/200% system scaling.
+The dark-only desktop theme must preserve readable contrast and keyboard focus. Reduced-motion preferences disable unnecessary animations. Use tested responsive layouts at the main window's minimum dimensions and on 100/125/150/200% system scaling.
 
 ## Screenshot capture invariants
 
@@ -67,13 +67,13 @@ A fully black image captured by the operating system from protected, secure or e
 
 ## Release and distribution
 
-Windows release artifacts: `Snapvere-Portable.exe`, `Snapvere-Setup.exe`, `Snapvere-Setup.msi`, `SHA256SUMS.txt`. The website's download mirror is kept first-party, with SHA-256 verification. A Git branch update alone does not deploy the live website or create a new release.
+The nine v1.0.15 assets are listed in [distribution](DISTRIBUTION-PRIVACY-AND-TRANSFERS.md). Repository packages use a distinct Tauri/Rust identity from the separate WinUI website edition; a Git branch update does not deploy the site or publish a release.
 
-The current unsigned preview packages may show Windows SmartScreen warnings. Do not claim code signing, Windows production field validation or zero visual deviation without the corresponding evidence.
+The unsigned Windows packages may show Windows SmartScreen warnings. Do not claim code signing, Windows production field validation or zero visual deviation without the corresponding evidence.
 
 ## Feature boundaries
 
-Active-window screenshot capture, remote storage, password-protected share links, account services and production cloud upload are **not supported shipping features in this codebase**. Do not show nonfunctional controls or describe them as available in marketing material.
+Desktop account services, remote user storage, Cloud sync and billing are permanently out of scope. Window capture, protected sharing, OCR, video editing and other platform-sensitive features must be described only at their evidenced scope in the [functional matrix](FUNCTIONAL-OPTION-MATRIX.md); source presence is not complete native acceptance. Do not show nonfunctional controls or describe them as available in marketing material.
 
 ## Quality gates
 

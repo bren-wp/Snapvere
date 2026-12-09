@@ -1,8 +1,8 @@
 # Snapvere — functional option matrix
 
-**Current owner-directed change (2026-12-07, PR #89):** all account registration, sign-in, Cloud storage, synchronization, account recovery and payment functionality is retired. The account-related rows below describe historical versions only; they are not current product requirements. Local captures, recording, editing, local recovery, direct sharing and signed updates remain in scope. Current exact-head native acceptance is pending.
+**Current owner-directed change (2026-12-07, PR #89):** all account registration, sign-in, Cloud storage, synchronization, account recovery and payment functionality is retired. The account-related rows below describe historical versions only; they are not current product requirements. Local captures, recording, editing, local recovery, explicit direct sharing and independently verified updates remain in scope. Current exact-head native acceptance is pending.
 
-Latest published desktop release: **v1.0.10** (2026-12-05 07:34 UTC, nine assets, main `5b2d266`). Current development candidate: **v1.0.11** ([PR #86](https://github.com/bren-wp/Snapvere/pull/86)), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 

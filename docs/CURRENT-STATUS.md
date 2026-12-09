@@ -1,0 +1,41 @@
+# Snapvere — current release, feature and acceptance register
+
+**Documentation snapshot:** 2026-12-09, [PR #91](https://github.com/bren-wp/Snapvere/pull/91), source inspected at `999f0ab75438a2f4f98b179b62d7a35b7fd27450`. This is a source/evidence register, not a certificate for later commits.
+
+## Release identity
+
+- Published: [v1.0.15](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15), 2026-12-09 16:43 UTC; release source `2793685743df72c5aae4e5b3644a92cabecfe164`.
+- Candidate: v1.0.16, unpublished. All six application version declarations must agree.
+- Windows x64 and Linux x86_64 only. Stable distribution channel is not proof of device coverage or executable signing.
+- Nine published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json.
+- Repository Tauri/Rust packages are distinct from the separate WinUI/.NET website edition. Use the repository-specific download route. All executables/installers are unsigned; optional catalog signatures are separate. Never infer publisher identity from SHA-256 alone.
+
+## Product contract
+
+Snapvere by Brendigo; dark-only desktop, English primary, one free local edition including Capture Studio. Permanent zero account registration, zero sign-in and zero Cloud storage. No mandatory network, subscription, telemetry or automatic upload. Explicit online sharing and update checks are optional. Preserve original media, existing data, reference images and licensing rights. No dependency bots.
+
+## Capabilities and remaining acceptance
+
+| Domain | Source/evidence scope | Outstanding acceptance |
+|---|---|---|
+| Screenshot | Region/full screen, monitor selection, overlay, window-capture and scrolling code paths | Real mixed-DPI multi-monitor, protected surfaces, window selection and scrolling parity |
+| Recording | Native recorder, HUD controls, frame diagnostics, masks, audio configuration and recording profiles | Real Windows/Linux MP4/GIF, long sessions, disk-full, pause/resume/cancel, audio, cursor zoom and actual FPS; Linux experimental routes remain gated |
+| Image editing | Annotation geometry, layers, history, editor project and export code | Non-destructive persistence, privacy masks/redaction, undo/redo, all controls and native save/reopen |
+| Video editing | Viewer, timeline helpers and scoped GIF segment export evidence | Complete native multi-clip timeline, trim/split/merge/crop/resize/speed/audio, verified rendering and recovery |
+| Media manager | SQLite/gallery, search, tags, collections, paging, thumbnails and media journals | All options against actual files, large libraries, stale-source rejection and crash/power-loss testing |
+| OCR | Local indexing/privacy/model-dependent source paths | Native Windows/Linux language/model and offline acceptance |
+| Profiles/settings | Named profile and preference paths; native shortcut and startup modules | Transactional persistence, rollback, defaults, DPI-aware lifecycle and recovery |
+| Local backup | Native backup stream/manifest and recovery-lock modules, isolated reference evidence | Complete snapshot authority, scheduler, transactional restore, data preservation and independent recovery QA |
+| Sharing | Explicit clipboard/export and scoped direct online share paths | Service/browser/native interoperability, consent and expiry; no account or Cloud storage |
+| Updates | Independent native Windows NSIS admission; Linux read-only checks; separate optional signed catalog | NSIS/MSI/portable/DEB/AppImage transaction journals, installer receipt, health acknowledgement, restart and rollback |
+| Localization | 12 active locales in current source | Complete all 24, including native dialogs/tray, proofreading and responsive layout |
+| Branding | 11 immutable owner reference images; sign-in reference archival | Genuine current native English captures, integrated settings review and applicable 1:1 comparisons |
+| Security/quality | RustSec, npm, IPC, reachability and clone gates | Exact-head zero findings, full backdoor/dead-code/semantic-clone review and native regression acceptance |
+
+Source names alone do not prove complete functional availability. Consult [functional option matrix](FUNCTIONAL-OPTION-MATRIX.md), [roadmap](../ROADMAP.md), [user guide](USER-GUIDE.md) and [production acceptance](PRODUCTION-ACCEPTANCE.md) for detailed evidence.
+
+## Security and CI
+
+Prior scanner audit [failed with seven vulnerabilities and ten allowed unsound warnings](https://github.com/bren-wp/Snapvere/actions/runs/48401821383/job/148653311683). Pinned compatible replacements target Serde, pin-project-lite, quinn-proto, quinn-udp, serde_json, form_urlencoded, url and rustix. Current clock source uses Jiff; transitive chrono remains in the desktop lock. GLib 0.18.5, proc-macro-error 1.0.4, zbus 5.19.0 and associated zvariant generation remain in the lock alongside zbus 6.3.0. Scanner heapless 0.8 is constrained by faster-hex. Review actual current audit results before closing any advisory. The release workflow denies RustSec warnings; no advisory suppression is acceptable.
+
+**Release gate: OPEN/BLOCKED.** Exact-head unified CI, post-merge CI, physical Windows/Linux acceptance, all 30 phases, 24 localizations, original branding, full functional/security review and nine verified distribution assets remain mandatory. No stable v1.0.16 publication is claimed. See [PR checks](https://github.com/bren-wp/Snapvere/pull/91?panel=mergeStatus).

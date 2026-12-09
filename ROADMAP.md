@@ -1,12 +1,12 @@
 # Snapvere — product roadmap and release acceptance
 
-Latest published desktop release: **v1.0.10** (2026-12-05 07:34 UTC, nine assets, main `5b2d266`). Current development candidate: **v1.0.11** ([PR #86](https://github.com/bren-wp/Snapvere/pull/86)), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](docs/CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 
 ## Product contract
 
-- Windows and Linux only; original Snapvere design, English primary, one free local edition, offline capture/editor/library. No required account, telemetry, mandatory server or automatic media upload. Optional Snapvere Cloud may add explicitly opted-in paid hosted capabilities without restricting existing local or sharing tools. Preserve existing user data and upstream license rights.
+- Windows and Linux only; original Snapvere design, English primary, one free local edition, offline capture/editor/library. No required account, telemetry, mandatory server or automatic media upload. Desktop Cloud, accounts, sign-in, registration, billing and synchronization are permanently retired. Explicit sharing and update checks remain optional; historical Cloud sections below are archived evidence, not future scope. Preserve existing user data and upstream license rights.
 - Keep one active development PR. Never disable a test, suppress a security finding, misrepresent a placeholder as functionality, or publish a package that did not pass its exact-revision gate.
 - Capture and recording use real native devices; every visible control must have a working handler, validated input, progress, failure and cancellation states where applicable. Unavailable capabilities are clearly disclosed.
 - Recording must support short and long sessions, with an explicit optional timer, streaming encoders and no arbitrary product-level file-size or duration cap. Storage capacity, filesystem limits, codec limits, RAM, CPU/GPU and failure handling remain real constraints. Do not remove resource limits on untrusted decoding, IPC payloads or image allocation; use streaming/seekable readers for large media instead.

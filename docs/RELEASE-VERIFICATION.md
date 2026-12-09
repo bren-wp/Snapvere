@@ -1,8 +1,10 @@
 # Snapvere — Release verification (in progress)
 
+**Current release gate:** v1.0.16 is unpublished; the nine-asset v1.0.15 inventory does not imply signing or current candidate acceptance. See [current status](CURRENT-STATUS.md). The following baselines are historical evidence.
+
 Baseline: `84e9970530cdcc79c579e93b58726070106896c4`, 2026-12-04. [Frontend CI job 145314005668](https://github.com/bren-wp/Snapvere/actions/runs/47410871248/job/145314005668), completed successfully: 521 tracked files / 411 source-config files; 119 production TS/TSX modules plus one shared JS reachable; 69/69 Rust modules reported reachable; 349 structural clone files scanned, 3 cross-file candidates, 0 Python parse failures; 108/108 frontend/native IPC commands and 108 origin checks; npm audit reported 0 vulnerabilities. This evidence covers automated checks only. Native Windows/Linux jobs had reached package build, not completed at inspection. Physical hardware unavailable (both connected devices offline). No proof of semantic equivalence, complete absence of dead code, comprehensive security, or physical acceptance.
 
-Latest published release: v1.0.9, eight assets, verified main revision 37bb21184b6082291203f41df26cfd818271124e. Candidate v1.0.10 on PR #82 is not published. Do not merge or publish as a verified stable release before all applicable owner gates, including physical QA, pass. Package hashes and signatures are separate claims.
+Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 ### Dedicated manual Windows upgrade (v1.0.10 candidate)
 

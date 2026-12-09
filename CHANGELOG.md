@@ -1,5 +1,15 @@
 # Snapvere by Brendigo — Release history
 
+## v1.0.16 — Development candidate (PR #91; not published)
+
+- Synchronize application versions after v1.0.15 publication.
+- Replace withdrawn Serde lock entries; remediate pinned CI scanner dependencies and strengthen the RustSec release gate. Exact-head security acceptance remains pending.
+- Reconcile active product, deployment and acceptance documentation; historical evidence remains revision-specific.
+
+## v1.0.15 — Published 2026-12-09 (nine assets)
+
+Published at 16:43 UTC, source `2793685743df72c5aae4e5b3644a92cabecfe164`. [Official release notes](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15) document separation of Tauri and WinUI distribution, version-specific update notices, compatible Windows installer admission and unsigned manual packages. Linux experimental MP4/audio and representative physical-device QA remain gated. See the [immutable release history](https://github.com/bren-wp/Snapvere/releases) for v1.0.12–v1.0.14.
+
 ## v1.0.11 — Development candidate (PR #86; not published)
 
 - Reject malformed authenticated update package collections before counting; retain signature validation.

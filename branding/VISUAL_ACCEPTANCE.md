@@ -85,3 +85,8 @@ python tools/compare_ui_references.py --current-product --commit <full-commit-sh
 ```
 
 This diagnostic requires image hash, declared commit, English/dark state, fixture, native-source declaration and supported DPI metadata. It produces separate reference, actual, difference and overlay images for equal-sized captures. Reference 05 receives diagnostic metrics but requires independent review of integrated Settings, not whole-raster equality. Reference 10 remains archived and is not captured. The nine other references still require zero RGB differences. A successful diagnostic does not authenticate hardware provenance, certify mixed-DPI coverage, certify functional acceptance or approve a release. Use a fresh output directory for each audit. The original eleven-raster archival mode remains unchanged.
+
+
+## Current candidate reconciliation — 2026-12-09
+
+Current v1.0.16 candidate: the 11 original images remain immutable; reference 10 (retired sign-in) is archival and reference 05 requires integrated Settings review. The README v1.0.9 assets are English frontend fixture previews, not native installed screenshots. Do not claim 1:1 visual acceptance or relabel historical PNGs until actual exact-revision device captures and review exist. See [current status](../docs/CURRENT-STATUS.md).

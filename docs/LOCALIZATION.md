@@ -88,3 +88,8 @@ The shared date formatter now has a bounded 24-entry, 30-second cache; new regre
 GIF segment export adds eight strings in each of 24 target language codes (192 entries), with validation tests. Only the existing 12 active locales are exposed in Settings; the other 12 remain incomplete at app level. Native picker title is English. No human proofreading or native overflow acceptance claimed.
 
 Reference recovery, indexing and recording workspace expansion: `tools/localization-reference-tools-candidates.json` stages eight live source labels for each of the twelve target locales (96 draft translations). Regression coverage binds their order to the live English source and checks all active language rows. No picker activation or linguistic/native acceptance is implied.
+
+
+## Current candidate reconciliation — 2026-12-09
+
+Current source registry (`apps/desktop/src/lib/i18n.ts`) exposes 12 languages: en, hr, de, es, fr, it, pt, nl, pl, cs, sk, sl. The other 12 remain target candidates; all 24 require complete native UI, tray/dialogs, accessibility, layout and linguistic verification. English is authoritative. Do not count draft translation files or date-format tests as production locale activation.
