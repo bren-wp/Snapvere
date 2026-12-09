@@ -1,0 +1,60 @@
+// Snapvere by Brendigo
+#![cfg(target_os = "linux")]
+
+use std::{collections::HashMap, os::fd::AsRawFd, path::PathBuf, sync::mpsc, time::Duration};
+use zbus::{connection, interface, wire::{Fd, OwnedObjectPath, Variant}};
+
+struct FileManager(mpsc::Sender<Vec<String>>);
+
+#[interface(name = "org.freedesktop.FileManager1")]
+impl FileManager {
+    fn show_items(&self, uris: Vec<String>, _startup_id: String) {
+        self.0.send(uris).unwrap();
+    }
+}
+
+struct Portal(mpsc::Sender<PathBuf>);
+
+#[interface(name = "org.freedesktop.portal.OpenURI")]
+impl Portal {
+    fn open_directory(
+        &self,
+        _parent: String,
+        fd: Fd<'_>,
+        _options: HashMap<String, Variant<'_>>,
+    ) -> OwnedObjectPath {
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).unwrap();
+        self.0.send(path).unwrap();
+        OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/test/reveal").unwrap()
+    }
+}
+
+#[test]
+fn reveal_uses_real_dbus_filemanager_and_portal_fd_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("selected file.txt");
+    std::fs::write(&path, "test").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let fm = tauri::async_runtime::block_on(async {
+        connection::Builder::session()
+            .name("org.freedesktop.FileManager1")
+            .serve_at("/org/freedesktop/FileManager1", FileManager(tx))
+            .build().await.unwrap()
+    });
+    tauri_plugin_opener::reveal_item_in_dir(&path).unwrap();
+    let uris = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(uris.len(), 1);
+    assert!(uris[0].starts_with("file://"));
+    assert!(uris[0].ends_with("/selected%20file.txt"));
+    tauri::async_runtime::block_on(fm.release_name("org.freedesktop.FileManager1")).unwrap();
+    drop(fm);
+    let (tx, rx) = mpsc::channel();
+    let _portal = tauri::async_runtime::block_on(async {
+        connection::Builder::session()
+            .name("org.freedesktop.portal.Desktop")
+            .serve_at("/org/freedesktop/portal/desktop", Portal(tx))
+            .build().await.unwrap()
+    });
+    tauri_plugin_opener::reveal_item_in_dir(&path).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), path.canonicalize().unwrap());
+}
