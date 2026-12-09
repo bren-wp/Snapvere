@@ -99,3 +99,8 @@ The remaining macro dependency proc-macro-error2 2.0.1 is unmaintained (RUSTSEC-
 ## Native capture source and screenshot regression
 
 The recording fallback previously re-read geometry through its retained Xcap monitor object. The existing Source adapter now resolves the selected monitor identity before DXGI initialization and on either side of each Xcap grab. This fails closed on disappearance or changed geometry instead of accepting pixels using cached coordinates. Re-enumeration adds work to the fallback path; performance and physical hotplug/DPI acceptance remain open. The dedicated X11 CI test now captures real root pixels, crops them, writes PNG/JPEG/WebP files and independently decodes and checks their dimensions, codecs and color values. Empty images are rejected before invoking any encoder, and empty WebP output is rejected. Physical Windows/Linux multi-monitor, cursor and long-duration acceptance are not inferred from Xvfb. Linux experimental media remains gated.
+
+
+## Native screenshot IPC finalization
+
+The unannotated native finish_region_capture IPC route now requires a visible, revealed, current screenshot session and acquires a token-scoped native exclusive claim before copying or saving pixels. Concurrent and replayed requests fail; failed operations release the claim for retry; successful ones consume the frame. The already-registered image is not duplicated if editor opening fails. Hotkey cancellation and cancel_capture refuse while the claim is active. Tests cover pre-reveal, wrong token, recording-mode token, retry, replay, and stale claim isolation. Annotated frontend export and the broader IPC surface remain separate audit tasks; this is not a full IPC security certification.

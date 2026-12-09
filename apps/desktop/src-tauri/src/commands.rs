@@ -1979,13 +1979,16 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
         let _ = app.emit("snapvere:toast", "A recording is already in progress.");
         return;
     }
+    if lock(&app.state::<AppState>().frozen).screenshot_finish_in_progress() {
+        return;
+    }
     // Drugi pritisak dok je overlay već gore = odustani. Prije je ponovno hvatao
     // ekran (uključujući sam overlay) — beskorisno i sporo.
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
             let state = app.state::<AppState>();
             let mut frozen = lock(&state.frozen);
-            if frozen.recording_start_in_progress() {
+            if frozen.recording_start_in_progress() || frozen.screenshot_finish_in_progress() {
                 return;
             }
             frozen.clear();
@@ -2234,7 +2237,11 @@ pub async fn finish_region_capture(
 ) -> Result<Option<Screenshot>, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        if !window.is_visible().map_err(estr)? {
+            return Err("Screenshot selection is not visible.".into());
+        }
         let state = app.state::<AppState>();
+        let claim = crate::state::ScreenshotFinishClaim::acquire(&state.frozen, token)?;
         let cropped = {
             let frozen = lock(&state.frozen);
             let frame = frozen
@@ -2256,7 +2263,7 @@ pub async fn finish_region_capture(
 
         // Preserve the frozen frame on I/O failure for a retry. The overlay
         // closes only the matching session after successful save or copy.
-        match action {
+        let result = match action {
             CaptureAction::Copy => {
                 copy_rgba_to_clipboard(&app, &cropped)?;
                 Ok(None)
@@ -2285,10 +2292,17 @@ pub async fn finish_region_capture(
                     ImageFormat::Png,
                     100,
                 )?;
+                // A successfully registered capture must not be replayed if opening
+                // the separate editor workspace fails.
+                claim.complete();
                 open_editor_workspace(&app, &shot)?;
                 Ok(Some(shot))
             }
+        };
+        if result.is_ok() {
+            claim.complete();
         }
+        result
     })
     .await
     .map_err(|error| format!("Capture task: {error}"))?
@@ -2310,6 +2324,9 @@ pub fn cancel_capture(
         }
         if frozen.recording_start_in_progress() {
             return Err("Recording initialization is in progress.".into());
+        }
+        if frozen.screenshot_finish_in_progress() {
+            return Err("Screenshot finalization is in progress.".into());
         }
         let recording_setup = frozen.is_recording_setup(token);
         frozen.clear();
