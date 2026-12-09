@@ -44,3 +44,8 @@ Prior scanner audit [failed with seven vulnerabilities and ten allowed unsound w
 ## CI lock reconciliation — 2026-12-09
 
 CI run [48405739056](https://github.com/bren-wp/Snapvere/actions/runs/48405739056) at `0680bed732bdebdd4b501d7b6176a38e42a2e3c5` failed the source-header gate and Windows/Linux locked Rust tests. The scanner script now carries the required Snapvere by Brendigo header. Cargo 1.100.0 resolved the existing lock in an isolated manifest-only workspace using `cargo update --workspace`: zero package upgrades, exactly two obsolete Chrono dependency edges (`js-sys`, `wasm-bindgen`) removed following the direct Jiff migration. Offline locked metadata could not finish because `aead 0.5.2` was not cached; full native CI is still required. The RustSec job completed under the PR policy with nine Heapless 0.8.0 unsound warnings in the scanner and six warnings in application dependencies. Strict publication remains blocked until all findings are remediated.
+
+
+## Scanner dependency migration — 2026-12-09
+
+The pinned upstream RustSec development revision `d180e667cab425eab8e252d3b203b822dac964c7` (cargo-audit 0.24.0, not a released version) uses gix 0.91.0 and faster-hex 2.1.0. Its full workspace lock has no heapless package; the installer verifies the immutable upstream commit and tree, updates only the three withdrawn Serde entries, checks locked dependency identities, and builds using a separate pinned CI toolchain. The upstream commit is unsigned; the pinned source identity is not a signature verification. Strict release audit remains mandatory. Scanner and application exact-head CI must confirm this candidate; no zero-findings claim is made.

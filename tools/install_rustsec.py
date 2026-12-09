@@ -1,33 +1,25 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
-"""Install the pinned RustSec scanner from its verified registry archive.
+"""Install the exact reviewed upstream RustSec scanner development revision.
 
-Only reviewed withdrawn or security-affected entries and required compatible
-transitive updates in the published lock are changed.
-Cargo still validates the resulting dependency graph and builds with --locked.
-This tool is CI-only; it never runs in the desktop application.
+The published 0.23.0 dependency graph retains heapless 0.8 via faster-hex.
+The pinned upstream 0.24.0 development revision upgrades gix to 0.91 and
+faster-hex to 2.1, removing heapless from the full workspace lock.
+No advisory suppression or target filtering is used.
 """
 
 import argparse
-import hashlib
 from pathlib import Path
 import re
 import subprocess
-import tarfile
 import tempfile
 import tomllib
-import urllib.request
 
-VERSION = "0.23.0"
-ARCHIVE_SHA256 = "956f85aedfb64db887ec38466f982fc2b1ae55de726d4a12f2fddd5b812c6446"
-# Registry index: rust-lang/crates.io-index, se/rd/{serde,serde_core,serde_derive}
-# and pi/n-/pin-project-lite. The additional security fixes below use the
-# same registry index and upstream cargo-audit/v0.23.0 lock identities.
-# url 2.5.9 requires form_urlencoded >=1.2.3; its percent-encoding
-# requirement is already satisfied by the upstream lock (2.3.2).
-# serde_json's new optional preserve_order dependencies are not active here.
-# heapless 0.8 is still constrained by faster-hex 0.10.1; do not force
-# an incompatible major-version substitution or suppress its audit findings.
+UPSTREAM = "https://github.com/RustSec/rustsec.git"
+REVISION = "d180e667cab425eab8e252d3b203b822dac964c7"
+TREE = "10313ca680c0024d8025c493c7cc8089b90a6b9e"
+# CI-only toolchain; application MSRV and native authentication tests are unchanged.
+TOOLCHAIN = "1.100.0"
 REPLACEMENTS = {
     "serde": (
         "1.0.229", "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
@@ -40,34 +32,6 @@ REPLACEMENTS = {
     "serde_derive": (
         "1.0.229", "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
         "1.0.230", "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
-    ),
-    "pin-project-lite": (
-        "0.2.17", "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
-        "0.2.19", "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
-    ),
-    "quinn-proto": (
-        "0.11.18", "a9746dbde176634f4f2f1faf2404e30a31b2bc1e9cafb5329c95d8177a18c9fc",
-        "0.11.19", "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe",
-    ),
-    "quinn-udp": (
-        "0.5.15", "35a133f956daabe89a61a685c2649f13d82d5aa4bd5d12d1277e1072a21c0694",
-        "0.5.16", "af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016",
-    ),
-    "serde_json": (
-        "1.0.151", "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-        "1.0.157", "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
-    ),
-    "form_urlencoded": (
-        "1.2.2", "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf",
-        "1.2.3", "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
-    ),
-    "url": (
-        "2.5.8", "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed",
-        "2.5.9", "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a",
-    ),
-    "rustix": (
-        "1.1.5", "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d",
-        "1.1.6", "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
     ),
 }
 
@@ -103,26 +67,43 @@ def remediate_lock(original: str) -> str:
     return result
 
 
+def run_git(root: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], text=True
+    ).strip()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strict", action="store_true", help="Reject every RustSec warning")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="snapvere-rustsec-") as temp:
         root = Path(temp)
-        archive = root / "cargo-audit.crate"
-        url = f"https://static.crates.io/crates/cargo-audit/cargo-audit-{VERSION}.crate"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            payload = response.read(16 * 1024 * 1024 + 1)
-        if len(payload) > 16 * 1024 * 1024 or hashlib.sha256(payload).hexdigest() != ARCHIVE_SHA256:
-            raise ValueError("RustSec scanner archive checksum mismatch")
-        archive.write_bytes(payload)
-        with tarfile.open(archive, "r:gz") as source:
-            source.extractall(root, filter="data")
-        crate = root / f"cargo-audit-{VERSION}"
-        lock = crate / "Cargo.lock"
+        run_git(root, "init", "--quiet")
+        run_git(root, "remote", "add", "origin", UPSTREAM)
+        run_git(root, "fetch", "--depth=1", "--no-tags", "origin", REVISION)
+        run_git(root, "checkout", "--detach", REVISION)
+        if run_git(root, "rev-parse", "HEAD") != REVISION:
+            raise ValueError("Unexpected RustSec source revision")
+        if run_git(root, "rev-parse", "HEAD^{tree}") != TREE:
+            raise ValueError("Unexpected RustSec source tree")
+        if run_git(root, "status", "--porcelain"):
+            raise ValueError("RustSec checkout is not clean")
+
+        lock = root / "Cargo.lock"
         corrected = remediate_lock(lock.read_text(encoding="utf-8"))
+        packages = tomllib.loads(corrected)["package"]
+        if any(p["name"] == "heapless" for p in packages):
+            raise ValueError("Heapless remains in the scanner workspace lock")
+        for name, version in (("cargo-audit", "0.24.0"), ("gix", "0.91.0"), ("faster-hex", "2.1.0")):
+            if [p["version"] for p in packages if p["name"] == name] != [version]:
+                raise ValueError(f"Unexpected scanner dependency identity: {name}")
         lock.write_text(corrected, encoding="utf-8")
-        subprocess.run(["cargo", "install", "--path", str(crate), "--locked", "--force"], check=True)
+        subprocess.run(["rustup", "toolchain", "install", TOOLCHAIN, "--profile", "minimal"], check=True)
+        subprocess.run(
+            ["cargo", f"+{TOOLCHAIN}", "install", "--path", str(root / "cargo-audit"), "--locked", "--force"],
+            check=True,
+        )
         if lock.read_text(encoding="utf-8") != corrected:
             raise ValueError("Cargo changed the verified scanner lock")
         deny = "warnings" if args.strict else "yanked"
