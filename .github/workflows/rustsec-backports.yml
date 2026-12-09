@@ -55,7 +55,7 @@ jobs:
           from pathlib import Path
           packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
           names = {p["name"] for p in packages}
-          forbidden = names & {"chrono", "proc-macro-error", "proc-macro-error-attr"}
+          forbidden = names & {"chrono", "proc-macro-error", "proc-macro-error-attr", "proc-macro-error2", "proc-macro-error-attr2"}
           if forbidden:
               raise SystemExit(f"Unresolved dependency removal: {forbidden}")
           metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "candidate-metadata.json").read_text())
@@ -63,8 +63,6 @@ jobs:
               matches = [p for p in metadata["packages"] if p["name"] == name]
               if len(matches) != 1 or matches[0]["source"] is not None or "vendor/rustsec-backports/" not in matches[0]["manifest_path"]:
                   raise SystemExit(f"Patched source is not active: {name}")
-          if "proc-macro-error2" not in names:
-              raise SystemExit("Maintained macro implementation missing")
           PY
       - name: Install frontend dependencies and build
         shell: bash
