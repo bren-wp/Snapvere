@@ -1,7 +1,10 @@
 // Snapvere by Brendigo
 //! Native recording-window geometry and per-monitor placement.
 
-use super::{cursor_pos, ensure_rec_windows, estr, raise_topmost, REC_HUD_H, REC_HUD_W};
+use super::{
+    cursor_pos, ensure_rec_windows, estr, raise_topmost, set_record_overlay_click_through, REC_HUD_H,
+    REC_HUD_W,
+};
 use crate::capture;
 use crate::models::{MonitorInfo, RecFrameRect, Region};
 use crate::record::RecordTarget;
@@ -151,7 +154,7 @@ pub(super) fn show_rec_draw(
     win.set_size(PhysicalSize::new(ow, oh)).map_err(estr)?;
     // Dok nije odabran alat sloj mora propuštati klikove — inače se ne može
     // raditi ništa drugo dok snimanje traje.
-    win.set_ignore_cursor_events(true).map_err(estr)?;
+    set_record_overlay_click_through(&win, true)?;
     win.show().map_err(estr)?;
     Ok(())
 }
@@ -181,7 +184,7 @@ pub(super) fn show_rec_frame(
         .ok_or("prozor okvira nedostaje")?;
     let _ = win.set_position(PhysicalPosition::new(target.monitor_x, target.monitor_y));
     let _ = win.set_size(PhysicalSize::new(target.monitor_w, target.monitor_h));
-    let _ = win.set_ignore_cursor_events(true);
+    set_record_overlay_click_through(&win, true)?;
     // Event ide PRIJE show-a: prvi prikaz već nosi točan okvir, bez bljeska praznog sloja.
     let _ = win.emit("snapvere:rec-frame", rect);
     let _ = win.show();

@@ -1737,6 +1737,43 @@ pub fn ensure_overlay(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Set recording-overlay input shape without requiring a realized GDK surface.
+/// GTK stores the widget-level region and applies it upon realization, including
+/// after hide/unrealize. Tao 0.37.3 unwraps a missing GDK window for click-through.
+#[cfg(target_os = "linux")]
+fn set_record_overlay_click_through(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+    fn apply(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+        use gtk::prelude::WidgetExt;
+        let widget = win.gtk_window().map_err(estr)?;
+        if ignore {
+            let empty = gtk::cairo::Region::create();
+            widget.input_shape_combine_region(Some(&empty));
+        } else {
+            widget.input_shape_combine_region(None);
+        }
+        Ok(())
+    }
+
+    if gtk::is_initialized_main_thread() {
+        return apply(win, ignore);
+    }
+
+    // Recording startup runs on a blocking worker; GTK must run on its UI thread.
+    // Wait for the shape to be installed before presenting the overlay.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let native = win.clone();
+    win.run_on_main_thread(move || {
+        let _ = sender.send(apply(&native, ignore));
+    })
+    .map_err(estr)?;
+    receiver.recv().map_err(estr)?
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_record_overlay_click_through(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+    win.set_ignore_cursor_events(ignore).map_err(estr)
+}
+
 /// Pred-kreiraj HUD i sloj za crtanje (skrivene). Stvaranje WebView2 prozora traje
 /// ~0.5 s po prozoru — kad bi se radilo tek na klik "Record", snimanje bi već teklo
 /// sekundu prije nego korisnik vidi ikakvu kontrolu.
@@ -1774,7 +1811,7 @@ pub fn ensure_rec_windows(app: &AppHandle) -> Result<(), String> {
                 .visible(false)
                 .build()
                 .map_err(estr)?;
-        let _ = win.set_ignore_cursor_events(true);
+        set_record_overlay_click_through(&win, true)?;
     }
     if app.get_webview_window("recframe").is_none() {
         // Okvir snimanja: cijeli monitor, zatamni sve OKO snimanog područja i nacrta rub.
@@ -1795,7 +1832,7 @@ pub fn ensure_rec_windows(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(estr)?;
-        let _ = win.set_ignore_cursor_events(true);
+        set_record_overlay_click_through(&win, true)?;
         exclude_from_capture(&win);
     }
     Ok(())
@@ -3057,7 +3094,7 @@ pub fn set_draw_interactive(
     let Some(win) = app.get_webview_window("recdraw") else {
         return Ok(());
     };
-    win.set_ignore_cursor_events(!interactive).map_err(estr)?;
+    set_record_overlay_click_through(&win, !interactive)?;
     if interactive {
         let _ = win.set_focus();
     }
@@ -3105,7 +3142,9 @@ pub fn close_rec_hud(
         }
         *lock(&app.state::<AppState>().rec_frame) = None;
         if let Some(win) = app.get_webview_window("recdraw") {
-            let _ = win.set_ignore_cursor_events(true);
+            if let Err(error) = set_record_overlay_click_through(&win, true) {
+                log(&format!("Recording overlay input reset failed: {error}"));
+            }
         }
     })
 }

@@ -524,6 +524,14 @@ jobs:
             xsetroot -solid "#123456"
             cargo test --locked native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
           '
+      - name: Exercise production Linux startup and single-instance lifecycle
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm run build
+          cd src-tauri
+          cargo build --locked
+          dbus-run-session -- xvfb-run -a bash ../../../tools/native/test_zbus_single_instance.sh target/debug/snapvere
       - name: Encode and decode a real Linux H.264 MP4 (experimental backend)
         working-directory: apps/desktop/src-tauri
         shell: bash

@@ -160,8 +160,9 @@ pub fn run() {
             if let Err(e) = commands::ensure_overlay(app.handle()) {
                 log(&format!("pred-kreiranje overlaya: {e}"));
             }
-            if let Err(e) = commands::ensure_rec_windows(app.handle()) {
-                log(&format!("pred-kreiranje prozora snimanja: {e}"));
+            match commands::ensure_rec_windows(app.handle()) {
+                Ok(()) => log("Recording overlay input shapes initialized"),
+                Err(error) => log(&format!("pred-kreiranje prozora snimanja: {error}")),
             }
             record::warm_up();
 

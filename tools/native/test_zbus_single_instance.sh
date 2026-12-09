@@ -37,6 +37,7 @@ wait_for_log() {
 "$binary" --snapvere-startup-hidden >"$state/primary.log" 2>&1 &
 primary=$!
 wait_for_log 'Native event loop ready'
+wait_for_log 'Recording overlay input shapes initialized'
 owner="$(bus_owner)"
 test -n "$owner"
 timeout 30 "$binary" --snapvere-startup-hidden >"$state/background.log" 2>&1
