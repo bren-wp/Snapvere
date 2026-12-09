@@ -2,8 +2,8 @@
 //! Native recording-window geometry and per-monitor placement.
 
 use super::{
-    cursor_pos, ensure_rec_windows, estr, raise_topmost, set_record_overlay_click_through, REC_HUD_H,
-    REC_HUD_W,
+    cursor_pos, ensure_rec_windows, estr, raise_topmost, set_record_overlay_click_through,
+    REC_HUD_H, REC_HUD_W,
 };
 use crate::capture;
 use crate::models::{MonitorInfo, RecFrameRect, Region};

@@ -1741,7 +1741,10 @@ pub fn ensure_overlay(app: &AppHandle) -> Result<(), String> {
 /// GTK stores the widget-level region and applies it upon realization, including
 /// after hide/unrealize. Tao 0.37.3 unwraps a missing GDK window for click-through.
 #[cfg(target_os = "linux")]
-fn set_record_overlay_click_through(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+fn set_record_overlay_click_through(
+    win: &tauri::WebviewWindow,
+    ignore: bool,
+) -> Result<(), String> {
     fn apply(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
         use gtk::prelude::WidgetExt;
         let widget = win.gtk_window().map_err(estr)?;
@@ -1770,7 +1773,10 @@ fn set_record_overlay_click_through(win: &tauri::WebviewWindow, ignore: bool) ->
 }
 
 #[cfg(not(target_os = "linux"))]
-fn set_record_overlay_click_through(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+fn set_record_overlay_click_through(
+    win: &tauri::WebviewWindow,
+    ignore: bool,
+) -> Result<(), String> {
     win.set_ignore_cursor_events(ignore).map_err(estr)
 }
 
