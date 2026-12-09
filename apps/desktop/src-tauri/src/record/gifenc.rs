@@ -180,9 +180,7 @@ impl GifEncoder {
         };
         let mut w = enc.into_inner().map_err(|e| format!("GIF trailer: {e}"))?;
         w.flush().map_err(|e| format!("GIF flush: {e}"))?;
-        w.get_ref()
-            .sync_all()
-            .map_err(|e| format!("GIF sync: {e}"))
+        w.get_ref().sync_all().map_err(|e| format!("GIF sync: {e}"))
     }
 
     /// BGRA (izvorna rezolucija) → RGBA (izlazna rezolucija), nearest-neighbour.

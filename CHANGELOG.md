@@ -2,6 +2,8 @@
 
 ## v1.0.16 — Development candidate (PR #91; not published)
 
+- Apply the exact Windows Rustfmt correction to durable GIF finalization, retaining the original file-handle sync and all error handling.
+
 - Apply the exact Windows/Linux Rustfmt correction to the Xcap source variant; preserve monitor identity validation and screenshot finalization behavior.
 
 - Apply the exact Windows/Linux Rustfmt correction for the GTK overlay lifecycle change; native runtime acceptance remains required.

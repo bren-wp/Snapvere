@@ -119,3 +119,8 @@ The [native macro candidate](https://github.com/bren-wp/Snapvere/actions/runs/48
 ## GIF output metadata and durable finalization
 
 The GIF encoder may scale the source to 480/720/960 pixels wide. The recorder now passes the actual encoded dimensions to the finalized recording journal and gallery rather than the unscaled capture rectangle. Exact input length and open-encoder state are required; the GIF writer flushes and syncs its own original file handle before the existing worker persistence checks. Added tests decode actual scaled GIF pixels and metadata, reject under/oversized frames and writes after close, and verify that a 700-second logical static GIF splits its centisecond delay without losing playback duration. This is a deterministic encoder timing regression, not a 700-second physical capture or a power-loss test. Linux MP4 production enablement, automatic scroll driving and physical Windows/Linux acceptance remain gated.
+
+
+## GIF finalization formatting reconciliation — 2026-12-10
+
+At `07a2ab42fc4b4a639f3fb97d0328762121bd77a4`, the [Windows quality job](https://github.com/bren-wp/Snapvere/actions/runs/48434604552/job/148770857375) stopped before compilation at the non-mutating Rustfmt gate. Its single reported diff compacted the GIF writer's `sync_all` error-mapping expression. Applied the exact formatting without changing flush, durable sync, encoded dimensions, atomic gallery migration, security dependencies or CI gates. The [previous main quality cycle](https://github.com/bren-wp/Snapvere/actions/runs/48432920209) passed on `304c7532fc52b504772d46380e4f7a8f6aa18388`; this is not evidence for the later changes. Exact-head native tests and strict RustSec verification remain required.
