@@ -71,9 +71,10 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
           cargo test --locked --lib
+          cargo test --locked --test rustsec_glib_backport
       - name: Export candidate resolver evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: rustsec-backport-candidate-${{ github.sha }}
           path: |

@@ -136,6 +136,34 @@ def main() -> None:
         relative = "../../../" + path.relative_to(root).as_posix()
         patch += f'{name} = {{ path = "{relative}" }}\n'
     manifest.write_text(original + patch, encoding="utf-8")
+    # Exercise the exact affected public iterator API in the real patched graph.
+    test = manifest.parent / "tests/rustsec_glib_backport.rs"
+    if test.exists():
+        raise ValueError("Candidate regression test already exists")
+    test.parent.mkdir(exist_ok=True)
+    test.write_text(
+        """// Snapvere by Brendigo
+#![cfg(target_os = "linux")]
+use gtk::glib::{variant::ToVariant, Variant};
+
+#[test]
+fn variant_string_iterator_preserves_forward_and_reverse_values() {
+    let v = Variant::array_from_iter::<String>([
+        "zero".to_variant(),
+        "one".to_variant(),
+        "two".to_variant(),
+        "three".to_variant(),
+    ]);
+    let mut iter = v.array_iter_str().unwrap();
+    assert_eq!(iter.next(), Some("zero"));
+    assert_eq!(iter.next_back(), Some("three"));
+    assert_eq!(iter.nth(1), Some("two"));
+    assert_eq!(iter.next(), None);
+    assert_eq!(v.array_iter_str().unwrap().last(), Some("three"));
+}
+""",
+        encoding="utf-8",
+    )
     print(json.dumps({name: str(path.relative_to(root)) for name, path in paths.items()}, indent=2))
 
 
