@@ -23,6 +23,8 @@ CRATES = {
     "glib-macros": ("0.18.5", "0bb0228f477c0900c880fd78c8759b95c7636dbd7842707f49e132378aa2acdc"),
     "gtk3-macros": ("0.18.2", "52ff3c5b21f14f0736fed6dcfc0bfb4225ebf5725f3c0209edeec181e4d73e9d"),
     "serde_with": ("3.24.0", "df9adc193c780ef8f159aee8b61e2d5801aaa555e6eb0947fe45530ec506296f"),
+    "tauri-plugin-single-instance": ("2.5.5", "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"),
+    "tauri-plugin-opener": ("2.7.3", "54592c6718b42ab198bf11bda6a428a3553ca2f2f8e506df56f6a063ec328331"),
 }
 
 
@@ -112,6 +114,79 @@ def unpack(name: str, version: str, checksum: str, destination: Path) -> Path:
     return destination / f"{name}-{version}"
 
 
+SINGLE_BASE_BLOB = "2e98ea5ed5f69324165741be331cb70e8f705339"
+SINGLE_PATCH_BLOB = "4bb95403cdfdd592bc29b36cc091922823b6fc64"
+OPENER_BASE_BLOB = "461898c928bb4ff7ee56aab563939d0f5a98a6d6"
+
+
+def blob_sha(data: bytes) -> str:
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+
+
+def require_blob(path: Path, expected: str) -> None:
+    if blob_sha(path.read_bytes()) != expected:
+        raise ValueError(f"Unexpected upstream source: {path}")
+
+
+def patch_manifest(crate: Path, single: bool) -> None:
+    path = crate / "Cargo.toml"
+    original = path.read_text(encoding="utf-8")
+    expected = tomllib.loads(original)
+    targets = [target for target in expected["target"].values()
+               if "zbus" in target.get("dependencies", {})]
+    if len(targets) != 1 or targets[0]["dependencies"]["zbus"] != {"version": "5.9"}:
+        raise ValueError("Unexpected plugin Zbus manifest")
+    features = ["default-rt", "service"] if single else ["default-rt"]
+    targets[0]["dependencies"]["zbus"] = {
+        "version": "=6.3.0", "default-features": False, "features": features
+    }
+    source, count = re.subn(
+        r'(?m)^(\[target\.[^\n]+\.dependencies\.zbus\]\n)version = "5\.9"$',
+        lambda m: m[1] + 'version = "=6.3.0"\ndefault-features = false\nfeatures = '
+        + repr(features).replace("'", '"'),
+        original,
+    )
+    if count != 1:
+        raise ValueError("Unexpected Zbus manifest table")
+    if single:
+        tokio = expected["dependencies"]["tokio"]
+        if tokio.get("features") != ["net"]:
+            raise ValueError("Unexpected Tokio feature list")
+        tokio["features"].append("rt-multi-thread")
+        match = re.search(r'(?ms)^\[dependencies\.tokio\]\n.*?(?=^\[|\Z)', source)
+        if not match:
+            raise ValueError("Tokio table missing")
+        updated, count = re.subn(r'(?ms)^features\s*=\s*\[[^\]]*\]',
+                                 'features = ["net", "rt-multi-thread"]', match[0])
+        if count != 1:
+            raise ValueError("Unexpected Tokio manifest")
+        source = replace_once(source, match[0], updated)
+    if tomllib.loads(source) != expected:
+        raise ValueError("Unreviewed plugin manifest change")
+    path.write_text(source, encoding="utf-8", newline="\n")
+
+
+def edit_zbus_plugins(paths: dict, root: Path) -> None:
+    single = paths["tauri-plugin-single-instance"]
+    patch_manifest(single, True)
+    source = single / "src/platform_impl/linux.rs"
+    require_blob(source, SINGLE_BASE_BLOB)
+    replacement = root / "tools/rustsec-patches/single-instance-linux-6.rs.txt"
+    require_blob(replacement, SINGLE_PATCH_BLOB)
+    source.write_bytes(replacement.read_bytes())
+
+    opener = paths["tauri-plugin-opener"]
+    patch_manifest(opener, False)
+    source = opener / "src/reveal_item_in_dir.rs"
+    require_blob(source, OPENER_BASE_BLOB)
+    text = source.read_text(encoding="utf-8")
+    start = text.index('#[cfg(any(\n    target_os = "linux",')
+    end = text.index('#[cfg(target_os = "macos")]', start)
+    replacement = (root / "tools/rustsec-patches/opener-linux-6.rs.txt").read_text(encoding="utf-8")
+    source.write_text(text[:start] + replacement + "\n" + text[end:],
+                      encoding="utf-8", newline="\n")
+
+
 def expected_patches() -> dict:
     return {name: {"path": f"../../../vendor/rustsec-backports/{name}-{version}"}
             for name, (version, _) in CRATES.items()}
@@ -128,7 +203,9 @@ def verify_lock(root: Path) -> None:
         matches = [p for p in packages if p["name"] == name]
         if len(matches) != 1 or matches[0]["version"] != version or "source" in matches[0] or "checksum" in matches[0]:
             raise ValueError(f"Unexpected patched lock identity: {name}")
-    forbidden = {p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr"}
+    forbidden = {p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr", "zbus_names", "zvariant", "zvariant_derive", "zvariant_utils"}
+    if [p["version"] for p in packages if p["name"] == "zbus"] != ["6.3.0"]:
+        raise ValueError("Expected exactly Zbus 6.3.0")
     if forbidden:
         raise ValueError(f"Retired dependencies in production lock: {forbidden}")
 
@@ -166,6 +243,7 @@ def main() -> None:
         edit_serde_with(paths["serde_with"])
         for name in ("glib-macros", "gtk3-macros"):
             edit_macros(paths[name])
+        edit_zbus_plugins(paths, root)
         expected = tree_hashes(prepared)
         if vendor.exists() or vendor.is_symlink():
             if tree_hashes(vendor) != expected:

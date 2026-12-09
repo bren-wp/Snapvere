@@ -4,7 +4,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'tools/prepare_zbus6_candidate.py'
       - 'tools/prepare_rustsec_backports.py'
       - 'tools/rustsec-patches/**'
       - 'tools/native/test_zbus_single_instance.sh'
@@ -45,12 +44,11 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/zbus6-candidate" HEAD
           python tools/prepare_rustsec_backports.py "$RUNNER_TEMP/zbus6-candidate"
-          python tools/prepare_zbus6_candidate.py "$RUNNER_TEMP/zbus6-candidate"
-      - name: Resolve only candidate graph and require old D-Bus crates absent
+          cp tools/rustsec-patches/zbus6-regression.rs.txt "$RUNNER_TEMP/zbus6-candidate/apps/desktop/src-tauri/tests/rustsec_zbus6.rs"
+      - name: Verify locked production graph and require old D-Bus crates absent
         shell: bash
         run: |
           cd "$RUNNER_TEMP/zbus6-candidate/apps/desktop/src-tauri"
-          cargo metadata --format-version 1 > /dev/null
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/zbus6-metadata.json"
           python - <<'PY'
           import json, os, tomllib
@@ -61,9 +59,9 @@ jobs:
           metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "zbus6-metadata.json").read_text())
           for name in ("tauri-plugin-single-instance", "tauri-plugin-opener"):
               matches = [p for p in metadata["packages"] if p["name"] == name]
-              assert len(matches) == 1 and matches[0]["source"] is None and "vendor/rustsec-zbus-candidate/" in matches[0]["manifest_path"], name
+              assert len(matches) == 1 and matches[0]["source"] is None and "vendor/rustsec-backports/" in matches[0]["manifest_path"], name
           PY
-      - name: Build actual frontend and test native candidate
+      - name: Build actual frontend and test production graph
         shell: bash
         run: |
           cd "$RUNNER_TEMP/zbus6-candidate/apps/desktop"

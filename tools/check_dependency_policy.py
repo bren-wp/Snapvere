@@ -56,7 +56,7 @@ for path, package in packages.items():
     assert package.get("resolved", "").startswith("https://registry.npmjs.org/"), path
     assert re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", package.get("integrity", "")), path
 
-# Admit only the in-tree verifier and the four checksum-pinned backports.
+# Admit only the in-tree verifier and the six checksum-pinned backports.
 # Source materialization independently verifies every archive before building.
 # All other dependencies still require registry provenance and a checksum.
 verify_lock(ROOT)

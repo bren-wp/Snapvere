@@ -30,3 +30,8 @@ At `8802e010f224b7a1a77ac1274b590ef60e9b94d5`, [Zbus native lifecycle CI](https:
 ## GTK overlay formatting reconciliation — 2026-12-09
 
 At `17375131acd4a346f602a3f6c416910758b80a74`, both [Windows](https://github.com/bren-wp/Snapvere/actions/runs/48423752987/job/148731698084) and [Linux](https://github.com/bren-wp/Snapvere/actions/runs/48423752987/job/148731698478) quality jobs stopped at `cargo fmt -- --check`, before compilation. Their identical formatter output required wrapping the overlay helper signatures and import list. Applied the exact reported diff; no functional code, dependency graph, CI gates or GTK input-shape behavior changed. The actual production and isolated candidate startup/lifecycle acceptance still requires successful exact-head native execution. Strict zero-advisory publication remains blocked.
+
+
+## Zbus 6 production integration
+
+The Single Instance 2.5.5 and Opener 2.7.3 registry releases are also checksum-pinned path backports. Linux activation follows upstream [PR #3759](https://github.com/tauri-apps/plugins-workspace/pull/3759); Opener uses asynchronous D-Bus with the FileManager1 and portal FD contract. Original source identities and licenses are preserved. The real Linux candidate passed [CI](https://github.com/bren-wp/Snapvere/actions/runs/48425126834). The 601-package production lock reproduces the candidate resolver output exactly. The unixexec session bus limitation remains open. proc-macro-error2 is unmaintained and must still be removed (RUSTSEC-2026-0173).
