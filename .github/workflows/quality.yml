@@ -254,13 +254,13 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install pinned RustSec cargo-audit scanner
-        run: cargo install cargo-audit --version 0.23.0 --locked
+        run: python tools/install_rustsec.py
       - name: Assert SQLite bundled crate contains known CVE-2026-119375 fix
         run: python tools/check_sqlite_security.py
       - name: Fail on RustSec dependency security advisories
         run: |
-          cargo audit --file apps/desktop/src-tauri/Cargo.lock
-          cargo audit --file tools/native-update-auth/Cargo.lock
+          cargo audit --deny yanked --file apps/desktop/src-tauri/Cargo.lock
+          cargo audit --deny yanked --file tools/native-update-auth/Cargo.lock
 
   native:
     name: Rust tests and all Windows packages

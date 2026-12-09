@@ -7,6 +7,7 @@ on:
     paths:
       - 'tools/native-update-auth/**'
       - 'tools/test_native_update_auth.py'
+      - 'tools/install_rustsec.py'
       - '.github/workflows/native-update-auth.yml'
   workflow_dispatch:
 permissions:
@@ -36,7 +37,6 @@ jobs:
         run: python tools/test_native_update_auth.py tools/native-update-auth/target/debug/snapvere-native-update-auth
       - name: Audit locked authentication dependencies
         if: runner.os == 'Linux'
-        working-directory: tools/native-update-auth
         run: |
-          cargo install cargo-audit --version 0.23.0 --locked
-          cargo audit --file Cargo.lock
+          python tools/install_rustsec.py
+          cargo audit --deny yanked --file tools/native-update-auth/Cargo.lock
