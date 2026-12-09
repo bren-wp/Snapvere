@@ -49,3 +49,8 @@ CI run [48405739056](https://github.com/bren-wp/Snapvere/actions/runs/4840573905
 ## Scanner dependency migration — 2026-12-09
 
 The pinned upstream RustSec development revision `d180e667cab425eab8e252d3b203b822dac964c7` (cargo-audit 0.24.0, not a released version) uses gix 0.91.0 and faster-hex 2.1.0. Its full workspace lock has no heapless package; the installer verifies the immutable upstream commit and tree, updates only the three withdrawn Serde entries, checks locked dependency identities, and builds using a separate pinned CI toolchain. The upstream commit is unsigned; the pinned source identity is not a signature verification. Strict release audit remains mandatory. Scanner and application exact-head CI must confirm this candidate; no zero-findings claim is made.
+
+
+## Isolated backport candidate
+
+The heapless-free scanner and authentication lock were audited successfully in [Linux CI](https://github.com/bren-wp/Snapvere/actions/runs/48408765171/job/148678254895), without RustSec warnings. The desktop graph is not yet accepted. A separate disposable checkout now evaluates checksum-pinned registry sources: GLib's exact upstream #1343 fix, serde_with's weak Chrono feature references and proc-macro-error2 migration for the GTK macros. Resolver checks require actual dependency removal and confirm the patched source identities. Linux tests are required before promotion; the production manifest and lock remain unchanged. The candidate is not an upstream release or a zero-findings claim. Zbus migration remains open.
