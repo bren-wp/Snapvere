@@ -89,3 +89,8 @@ At `17375131acd4a346f602a3f6c416910758b80a74`, both [Windows](https://github.com
 ## Production Zbus 6 integration
 
 All eight workflows passed at `3a95335eb7720ec8bb26b3ce7d639f2e9437f210`. [Zbus CI](https://github.com/bren-wp/Snapvere/actions/runs/48425126834/job/148736555787) passed 313 library tests (2 ignored), FileManager1/portal FD regression, and actual primary/secondary process activation. Artifact 16346140537 (archive SHA-256 56a56e995dfbca3259223e9aee0f79683498c0e6c9a0cbce3b83f96516507533) supplied the exact 601-package resolver lock (SHA-256 b9a3915705d3296091dabefd117fac5d2598799d41c31f9702d79bab7f89ccac). Both Tauri plugins are now materialized by the production source preparation tool; no broad update, advisory exception, or registry version spoofing. Existing licenses remain intact. CI verifies the same D-Bus contract against the locked production graph. The unixexec session-bus compatibility limitation and final distribution license review remain open; the previous macro replacement proc-macro-error2 is still unmaintained. Full exact-head CI and strict audit remain required.
+
+
+## Direct syn diagnostics candidate
+
+The remaining macro dependency proc-macro-error2 2.0.1 is unmaintained (RUSTSEC-2026-0173). Instead of adding another compatibility fork, the detached candidate converts GLib and GTK macro failures to existing syn::Error diagnostics, ordinary Result propagation and combined spans for multiple captures. Resolver checks require removal of both old macro families, and native valid-input and deliberately invalid-input compilation tests are mandatory. The production graph remains unchanged until verified. No audit suppression is used.
