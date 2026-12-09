@@ -18,7 +18,6 @@ pub(super) enum Source {
     /// Fallback: xcap BitBlt petlja (sporije, ali radi kad duplikacija nije dostupna —
     /// npr. RDP sesija ili zaključan output).
     Xcap {
-        monitor: xcap::Monitor,
         buf: Vec<u8>,
         target: RecordTarget,
     },
@@ -26,28 +25,28 @@ pub(super) enum Source {
 
 impl Source {
     pub(super) fn open(target: &RecordTarget) -> Result<Self, String> {
-        #[cfg(windows)]
-        {
-            match dxgi::DxgiGrabber::new(target.monitor_x, target.monitor_y) {
-                Ok(g) => return Ok(Source::Dxgi(Box::new(g))),
-                Err(e) => log(&format!("DXGI nedostupan ({e}); prelazim na xcap fallback")),
-            }
-        }
-
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         if super::wayland::active() {
             return Err("Wayland recording requires a bound native output".into());
         }
 
-        let monitors = xcap::Monitor::all().map_err(|e| format!("xcap monitors: {e}"))?;
-        let monitor = monitors
-            .into_iter()
-            .find(|m| m.id().map(|id| id == target.monitor_id).unwrap_or(false))
-            .ok_or("monitor za snimanje nije pronađen")?;
-        verify_monitor(&monitor, target)?;
+        // DXGI selects an output by its desktop origin. First bind that origin
+        // to the exact selected monitor identity, including on the fast path.
+        resolve_monitor(target)?;
+        #[cfg(windows)]
+        {
+            match dxgi::DxgiGrabber::new(target.monitor_x, target.monitor_y) {
+                Ok(g) => {
+                    resolve_monitor(target)?;
+                    return Ok(Source::Dxgi(Box::new(g)));
+                }
+                Err(e) => log(&format!("DXGI nedostupan ({e}); prelazim na xcap fallback")),
+            }
+            resolve_monitor(target)?;
+        }
+
         let buf = allocate_bgra(target.monitor_w, target.monitor_h)?;
         Ok(Source::Xcap {
-            monitor,
             buf,
             target: *target,
         })
@@ -61,19 +60,17 @@ impl Source {
             Source::Dxgi(g) => g.grab(timeout_ms),
             #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
             Source::Wayland(g) => g.grab(timeout_ms),
-            Source::Xcap {
-                monitor,
-                buf,
-                target,
-            } => {
-                verify_monitor(monitor, target)?;
+            Source::Xcap { buf, target } => {
+                // Xcap monitor objects may cache platform geometry. Resolve
+                // a fresh object on every grab, and re-enumerate after capture.
+                let monitor = resolve_monitor(target)?;
                 let img = monitor
                     .capture_image()
                     .map_err(|e| format!("xcap capture: {e}"))?;
                 // A changed monitor geometry invalidates crop and redaction
                 // coordinates. Stop rather than encode pixels from a different
                 // region or silently pad a partial frame.
-                verify_monitor(monitor, target)?;
+                resolve_monitor(target)?;
                 rgba_to_bgra_frame(&img, target.monitor_w, target.monitor_h, buf)?;
                 Ok(buf)
             }
@@ -120,6 +117,16 @@ impl Source {
             Source::Xcap { .. } => true,
         }
     }
+}
+
+fn resolve_monitor(target: &RecordTarget) -> Result<xcap::Monitor, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("xcap monitors: {e}"))?;
+    let monitor = monitors
+        .into_iter()
+        .find(|m| m.id().ok() == Some(target.monitor_id))
+        .ok_or("Selected capture monitor is no longer available")?;
+    verify_monitor(&monitor, target)?;
+    Ok(monitor)
 }
 
 fn verify_monitor(monitor: &xcap::Monitor, target: &RecordTarget) -> Result<(), String> {
@@ -261,6 +268,58 @@ mod tests {
         let mut stale = target;
         stale.monitor_x += 1;
         assert!(Source::open(&stale).is_err());
+        let mut stale_id = target;
+        stale_id.monitor_id = target.monitor_id.wrapping_add(1);
+        assert!(resolve_monitor(&stale_id).is_err());
+
+        // Exercise the real screenshot engine against the same X11 display,
+        // not an image manufactured by the test. The normal CI step already
+        // invokes this ignored test under a dedicated colored Xvfb screen.
+        let expected = crate::capture::list_monitors()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.id == target.monitor_id)
+            .unwrap();
+        let screenshot = crate::capture::capture_monitor(&expected, false).unwrap();
+        assert_eq!(screenshot.dimensions(), (640, 480));
+        assert_eq!(&screenshot.get_pixel(0, 0).0[..3], &[0x12, 0x34, 0x56]);
+        let cropped = crate::capture::crop(
+            &screenshot,
+            &crate::models::Region {
+                monitor_id: target.monitor_id,
+                x: 10,
+                y: 20,
+                width: 64,
+                height: 48,
+            },
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        for (format, codec) in [
+            (crate::models::ImageFormat::Png, image::ImageFormat::Png),
+            (crate::models::ImageFormat::Jpg, image::ImageFormat::Jpeg),
+            (crate::models::ImageFormat::Webp, image::ImageFormat::WebP),
+        ] {
+            let path = dir.path().join(format!("capture.{}", format.ext()));
+            let bytes = crate::capture::encode(&cropped, format, 95).unwrap();
+            assert!(!bytes.is_empty());
+            std::fs::write(&path, &bytes).unwrap();
+            let persisted = std::fs::read(&path).unwrap();
+            assert_eq!(image::guess_format(&persisted).unwrap(), codec);
+            let decoded = image::load_from_memory_with_format(&persisted, codec)
+                .unwrap()
+                .to_rgba8();
+            assert_eq!(decoded.dimensions(), (64, 48));
+            if codec == image::ImageFormat::Png {
+                assert_eq!(decoded, cropped);
+            } else {
+                for pixel in decoded.pixels() {
+                    for (actual, expected) in pixel.0[..3].iter().zip([0x12u8, 0x34, 0x56]) {
+                        assert!(actual.abs_diff(expected) <= 8);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

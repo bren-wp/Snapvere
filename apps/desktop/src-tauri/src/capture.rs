@@ -248,6 +248,10 @@ pub fn crop(img: &RgbaImage, region: &Region) -> Result<RgbaImage> {
 
 /// Encode slike u traženi format. `quality` 1..=100 (ignorira se za PNG).
 pub fn encode(img: &RgbaImage, format: ImageFormat, quality: u8) -> Result<Vec<u8>> {
+    anyhow::ensure!(
+        img.width() > 0 && img.height() > 0,
+        "Cannot encode an empty capture"
+    );
     match format {
         ImageFormat::Png => {
             let mut buf = Cursor::new(Vec::new());
@@ -281,6 +285,7 @@ pub fn encode(img: &RgbaImage, format: ImageFormat, quality: u8) -> Result<Vec<u
             // webp crate: lossy s zadanom kvalitetom.
             let encoder = webp::Encoder::from_rgba(img.as_raw(), img.width(), img.height());
             let mem = encoder.encode(quality.clamp(1, 100) as f32);
+            anyhow::ensure!(!mem.is_empty(), "WebP encoder returned no data");
             Ok(mem.to_vec())
         }
     }
@@ -369,6 +374,14 @@ mod crop_tests {
         assert!(crop(&img, &region(10, 0, 1, 1)).is_err());
         assert!(crop(&img, &region(0, 6, 1, 1)).is_err());
         assert!(crop(&img, &region(-30, 0, 5, 4)).is_err());
+    }
+
+    #[test]
+    fn all_image_encoders_reject_empty_capture() {
+        for format in [ImageFormat::Png, ImageFormat::Jpg, ImageFormat::Webp] {
+            assert!(encode(&RgbaImage::new(0, 1), format, 95).is_err());
+            assert!(encode(&RgbaImage::new(1, 0), format, 95).is_err());
+        }
     }
 
     #[test]

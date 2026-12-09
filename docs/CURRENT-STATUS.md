@@ -94,3 +94,8 @@ All eight workflows passed at `3a95335eb7720ec8bb26b3ce7d639f2e9437f210`. [Zbus 
 ## Direct syn diagnostics candidate
 
 The remaining macro dependency proc-macro-error2 2.0.1 is unmaintained (RUSTSEC-2026-0173). Instead of adding another compatibility fork, the detached candidate converts GLib and GTK macro failures to existing syn::Error diagnostics, ordinary Result propagation and combined spans for multiple captures. Resolver checks require removal of both old macro families, and native valid-input and deliberately invalid-input compilation tests are mandatory. The production graph remains unchanged until verified. No audit suppression is used.
+
+
+## Native capture source and screenshot regression
+
+The recording fallback previously re-read geometry through its retained Xcap monitor object. The existing Source adapter now resolves the selected monitor identity before DXGI initialization and on either side of each Xcap grab. This fails closed on disappearance or changed geometry instead of accepting pixels using cached coordinates. Re-enumeration adds work to the fallback path; performance and physical hotplug/DPI acceptance remain open. The dedicated X11 CI test now captures real root pixels, crops them, writes PNG/JPEG/WebP files and independently decodes and checks their dimensions, codecs and color values. Empty images are rejected before invoking any encoder, and empty WebP output is rejected. Physical Windows/Linux multi-monitor, cursor and long-duration acceptance are not inferred from Xvfb. Linux experimental media remains gated.
