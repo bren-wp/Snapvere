@@ -323,8 +323,38 @@ const duplicateLabels: Record<Language, readonly [string, string]> = {
   sk: ["Duplikovať", "Nepodporovaný uložený profil"],
   sl: ["Podvoji", "Nepodprt shranjeni profil"],
 };
-export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string } => {
+const startupLabels: Record<Language, readonly [string, string]> = {
+  en: ["Use at startup", "Clear startup profile"],
+  hr: ["Koristi pri pokretanju", "Ukloni početni profil"],
+  de: ["Beim Start verwenden", "Startprofil entfernen"],
+  es: ["Usar al iniciar", "Quitar perfil de inicio"],
+  fr: ["Utiliser au démarrage", "Retirer le profil de démarrage"],
+  it: ["Usa all’avvio", "Rimuovi profilo di avvio"],
+  pt: ["Usar ao iniciar", "Remover perfil de arranque"],
+  nl: ["Gebruiken bij opstarten", "Opstartprofiel verwijderen"],
+  pl: ["Używaj przy uruchomieniu", "Usuń profil startowy"],
+  cs: ["Použít při spuštění", "Odebrat výchozí profil"],
+  sk: ["Použiť pri spustení", "Odstrániť profil pri spustení"],
+  sl: ["Uporabi ob zagonu", "Odstrani zagonski profil"],
+};
+const destinationLabels: Record<Language, readonly [string, string]> = {
+  en: ["Choose recording folder", "Use default folder"],
+  hr: ["Odaberi mapu snimanja", "Koristi zadanu mapu"],
+  de: ["Aufnahmeordner wählen", "Standardordner verwenden"],
+  es: ["Elegir carpeta de grabación", "Usar carpeta predeterminada"],
+  fr: ["Choisir le dossier d’enregistrement", "Utiliser le dossier par défaut"],
+  it: ["Scegli cartella di registrazione", "Usa cartella predefinita"],
+  pt: ["Escolher pasta de gravação", "Usar pasta predefinida"],
+  nl: ["Opnamemap kiezen", "Standaardmap gebruiken"],
+  pl: ["Wybierz folder nagrywania", "Użyj folderu domyślnego"],
+  cs: ["Vybrat složku nahrávek", "Použít výchozí složku"],
+  sk: ["Vybrať priečinok nahrávok", "Použiť predvolený priečinok"],
+  sl: ["Izberi mapo posnetkov", "Uporabi privzeto mapo"],
+};
+export const proProfileCopy = (language: Language): Texts & { profileName: string; rename: string; duplicate: string; unsupported: string; useStartup: string; clearStartup: string; chooseDestination: string; defaultDestination: string } => {
   const [profileName, rename] = nameLabels[language] ?? nameLabels.en;
   const [duplicate, unsupported] = duplicateLabels[language] ?? duplicateLabels.en;
-  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported };
+  const [useStartup, clearStartup] = startupLabels[language] ?? startupLabels.en;
+  const [chooseDestination, defaultDestination] = destinationLabels[language] ?? destinationLabels.en;
+  return { ...(strings[language] ?? strings.en), profileName, rename, duplicate, unsupported, useStartup, clearStartup, chooseDestination, defaultDestination };
 };

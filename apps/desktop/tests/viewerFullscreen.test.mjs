@@ -57,3 +57,14 @@ test("failed native writes do not poison later fullscreen operations", async () 
   await second.close();
   assert.deepEqual(calls, [true, true, false]);
 });
+
+test("integrated editor can release viewer fullscreen without destroying its session", async () => {
+  const calls = [];
+  const controller = createViewerFullscreenController(async on => { calls.push(on); });
+  const viewer = controller.open();
+  assert.equal(await viewer.set(true), true);
+  assert.equal(await viewer.set(false), true);
+  assert.equal(await viewer.set(true), true);
+  await viewer.close();
+  assert.deepEqual(calls, [true, false, true, false]);
+});

@@ -85,6 +85,7 @@ export function HotkeyInput({ label, value, onChange, disabled = false }: { labe
     <div className="flex flex-col items-end gap-1">
       <input
         readOnly
+        data-hotkey-capture=""
         disabled={disabled}
         aria-label={label}
         value={capturing ? t("Press a combination…") : value}
@@ -94,6 +95,7 @@ export function HotkeyInput({ label, value, onChange, disabled = false }: { labe
           // Plain Tab and Shift+Tab remain keyboard navigation; modified
           // shortcuts such as Ctrl+Tab remain available for registration.
           if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+          e.stopPropagation();
           if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
             e.preventDefault();
             setCapturing(false);

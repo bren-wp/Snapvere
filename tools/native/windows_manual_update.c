@@ -6,6 +6,7 @@
 #include <objbase.h>
 #include <wchar.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "update_version.h"
 #include "windows_update_process.h"
 
@@ -160,6 +161,51 @@ static void cleanup(void) {
     if (*temp_dir) RemoveDirectoryW(temp_dir);
 }
 
+/* Record the launcher's observed result, not a health acknowledgement.
+ * No caller-supplied path. Only an in-app staging directory with an existing
+ * handoff record qualifies; manual downloads and --check never write receipts.
+ * A missing or interrupted receipt must remain an unknown outcome. */
+static void record_result(DWORD code) {
+    wchar_t folder[PATH_CAP], intent[PATH_CAP], partial[PATH_CAP], result[PATH_CAP];
+    wchar_t *leaf, *name;
+    char json[256];
+    DWORD length, written;
+    int count;
+    HANDLE out;
+    BOOL ok;
+    length = GetModuleFileNameW(NULL,folder,PATH_CAP);
+    if (!length || length>=PATH_CAP) return;
+    leaf = wcsrchr(folder,L'\\');
+    if (!leaf || _wcsicmp(leaf+1,L"Snapvere-Update.exe")) return;
+    *leaf=0;
+    name=wcsrchr(folder,L'\\');
+    if (!name || wcsncmp(name+1,L"snapvere-update-",16) ||
+        wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(folder)) return;
+    if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",folder)<0 ||
+        !regular(intent) ||
+        swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",folder)<0 ||
+        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",folder)<0) return;
+    count=_snprintf_s(json,sizeof(json),_TRUNCATE,
+        "{\"schema\":1,\"target\":\"%ls\",\"exit_code\":%lu}",
+        SNAPVERE_TARGET_VERSION,(unsigned long)code);
+    if (count<=0) return;
+    out=CreateFileW(partial,GENERIC_WRITE,0,NULL,CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,NULL);
+    if (out==INVALID_HANDLE_VALUE) return;
+    ok=WriteFile(out,json,(DWORD)count,&written,NULL) &&
+        written==(DWORD)count && FlushFileBuffers(out);
+    CloseHandle(out);
+    if (ok) {
+        /* No replacement of an existing result, even after a retry. */
+        MoveFileExW(partial,result,MOVEFILE_WRITE_THROUGH);
+    }
+}
+
+static int finish_result(int mode, DWORD code) {
+    if (mode==2) record_result(code);
+    return (int)code;
+}
+
 /* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
     uint64_t old,target,now,again;
@@ -183,11 +229,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     if (mode==3) return 12;
     if (!installation(&old,&target)) {
         MessageBoxW(NULL,L"No supported current-user Snapvere NSIS installation was found. Use the original installation type.",caption,MB_ICONWARNING|MB_OK);
-        return 10;
+        return finish_result(mode,10);
     }
     if (old>=target) {
         MessageBoxW(NULL,L"Your installed version is already current or newer.",caption,MB_ICONINFORMATION|MB_OK);
-        return 11;
+        return finish_result(mode,11);
     }
     if (mode==0 && MessageBoxW(NULL,L"Save your work and exit Snapvere from the tray before continuing. Update your existing installation to " SNAPVERE_TARGET_VERSION L"? Your captures and settings are not removed.",caption,MB_ICONQUESTION|MB_OKCANCEL|MB_DEFBUTTON2)!=IDOK) return 2;
     if (mode==2) {
@@ -196,23 +242,28 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     }
     if (app_running()) {
         MessageBoxW(NULL,L"Snapvere is still running. Exit it from the tray and start the update again.",caption,MB_ICONWARNING|MB_OK);
-        return 13;
+        return finish_result(mode,13);
     }
     if (!installation(&now,&again) || now!=old || again!=target || !extract_payload() ||
         swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P /R /D=%ls",payload,installed)<0) {
         cleanup();
         MessageBoxW(NULL,L"The installation changed or the embedded update could not be prepared.",caption,MB_ICONERROR|MB_OK);
-        return 14;
+        return finish_result(mode,14);
     }
     startup.cb=sizeof(startup);
     if (CreateProcessW(payload,command,NULL,NULL,FALSE,0,NULL,temp_dir,&startup,&process)) {
         CloseHandle(process.hThread);
-        if (WaitForSingleObject(process.hProcess,INFINITE)==WAIT_OBJECT_0)
-            GetExitCodeProcess(process.hProcess,&code);
+        if (WaitForSingleObject(process.hProcess,INFINITE)==WAIT_OBJECT_0) {
+            DWORD installer_code;
+            if (GetExitCodeProcess(process.hProcess,&installer_code) &&
+                installer_code!=STILL_ACTIVE) code=installer_code;
+        }
         CloseHandle(process.hProcess);
     }
     cleanup();
     if (code==0 && (!installation(&now,&again) || now!=target || again!=target)) code=15;
+    /* Publish before showing an error dialog that might be left open. */
+    if (mode==2) record_result(code);
     if (code!=0) MessageBoxW(NULL,L"The update did not complete successfully. Check the existing installation before trying again.",caption,MB_ICONERROR|MB_OK);
     return (int)code;
 }

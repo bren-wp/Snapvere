@@ -14,6 +14,7 @@ const MAX_BUFFERED_PLAYBACK: u64 = 32 * 1024 * 1024;
 const TTL: Duration = Duration::from_secs(900);
 const MAX_SESSIONS: usize = 4;
 struct Session {
+    media_id: String,
     file: File,
     size: u64,
     stamp: SourceStamp,
@@ -22,7 +23,7 @@ struct Session {
 static SESSIONS: LazyLock<Mutex<HashMap<String, Session>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
+pub(crate) fn open(file: File, expected: u64, media_id: &str) -> Result<String, String> {
     if expected == 0 {
         return Err("Empty media".into());
     }
@@ -36,6 +37,7 @@ pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
     sessions.insert(
         token.clone(),
         Session {
+            media_id: media_id.to_owned(),
             file,
             size: expected,
             stamp,
@@ -43,6 +45,50 @@ pub(crate) fn open(file: File, expected: u64) -> Result<String, String> {
         },
     );
     Ok(token)
+}
+
+/// Review metadata must refer to the same bytes as the active player, not
+/// just a newly opened gallery path. Serialize with range reads because a
+/// cloned file handle may share its seek position.
+pub(crate) fn verify_review_source(
+    token: &str,
+    media_id: &str,
+    digest: &str,
+) -> Result<(), String> {
+    let mut sessions = SESSIONS.lock().map_err(|error| error.to_string())?;
+    sessions.retain(|_, session| session.expires > Instant::now());
+    let session = sessions.get_mut(token).ok_or("Video stream expired")?;
+    if session.media_id != media_id || session.size > 16 * 1024 * 1024 * 1024 {
+        return Err("Video review source mismatch".into());
+    }
+    let result = (|| {
+        session
+            .stamp
+            .verify(&session.file)
+            .map_err(|error| error.to_string())?;
+        let mut file = session
+            .file
+            .try_clone()
+            .map_err(|error| error.to_string())?;
+        file.seek(SeekFrom::Start(0))
+            .map_err(|error| error.to_string())?;
+        let (_, actual) =
+            crate::media_journal::digest_opened_file(file, session.size, session.size)?;
+        session
+            .stamp
+            .verify(&session.file)
+            .map_err(|error| error.to_string())?;
+        if actual != digest {
+            return Err("Video review source mismatch".into());
+        }
+        Ok(())
+    })();
+    if result.is_ok() {
+        session.expires = Instant::now() + TTL;
+    } else {
+        sessions.remove(token);
+    }
+    result
 }
 
 pub(crate) fn close(token: &str) {
@@ -224,13 +270,19 @@ mod tests {
     fn buffered_playback_is_token_bound_and_size_limited() {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(b"registered video").unwrap();
-        let token = open(file, 16).unwrap();
+        let token = open(file, 16, "registered").unwrap();
         assert_eq!(buffered_playback(&token).unwrap(), b"registered video");
-        close(&token);
+        let digest = crate::media_journal::digest_bytes(b"registered video");
+        assert!(verify_review_source(&token, "other", &digest).is_err());
+        assert!(verify_review_source(&token, "registered", &digest).is_ok());
+        assert_eq!(buffered_playback(&token).unwrap(), b"registered video");
+        assert!(verify_review_source(&token, "registered", &"0".repeat(64)).is_err());
         assert!(buffered_playback(&token).is_err());
+        close(&token);
+        assert!(verify_review_source(&token, "registered", &digest).is_err());
         let large = tempfile::tempfile().unwrap();
         large.set_len(MAX_BUFFERED_PLAYBACK + 1).unwrap();
-        let token = open(large, MAX_BUFFERED_PLAYBACK + 1).unwrap();
+        let token = open(large, MAX_BUFFERED_PLAYBACK + 1, "large").unwrap();
         assert!(buffered_playback(&token).is_err());
         close(&token);
     }
@@ -262,7 +314,7 @@ mod tests {
         file.set_modified(UNIX_EPOCH + Duration::from_secs(1_600_000_000))
             .unwrap();
         let writer = file.try_clone().unwrap();
-        let token = open(file, 8).unwrap();
+        let token = open(file, 8, "original").unwrap();
         let request = Request::builder()
             .method("HEAD")
             .uri(format!("/{token}"))
@@ -284,7 +336,7 @@ mod tests {
         let size = file.metadata().unwrap().len();
         let mut reference = File::open(path).unwrap();
         assert!(size > 1_u64 << 32);
-        let token = open(file, size).unwrap();
+        let token = open(file, size, "fixture").unwrap();
         let request = Request::builder()
             .method("HEAD")
             .uri(format!("/{token}"))
@@ -342,7 +394,7 @@ mod tests {
         file.seek(SeekFrom::Start(size - 4)).unwrap();
         file.write_all(b"TEST").unwrap();
         file.sync_all().unwrap();
-        let token = open(file, size).unwrap();
+        let token = open(file, size, "fixture").unwrap();
         let request = Request::builder()
             .uri(format!("/{token}"))
             .header("Range", "bytes=-4")

@@ -147,7 +147,14 @@ TAURI_PREVIEW = r"""
         window.__SNAPVERE_TEST_EDITOR_CLOSED = true;
         return null;
       }
-      if (command === "take_settings_request") return false;
+      if (command === "take_settings_request") {
+        const editorActive = !window.__SNAPVERE_TEST_EDITOR_CLOSED &&
+          (window.__SNAPVERE_TEST_GALLERY_EDITOR || new URL(window.location.href).searchParams.has("previewEmbeddedEditor"));
+        if (editorActive) return false;
+        const requested = !!window.__SNAPVERE_TEST_SETTINGS_REQUEST;
+        window.__SNAPVERE_TEST_SETTINGS_REQUEST = false;
+        return requested;
+      }
       if (command === "get_startup_preference") return window.__SNAPVERE_TEST_STARTUP ?? false;
       if (command === "set_startup_preference") { window.__SNAPVERE_TEST_STARTUP = args.enabled; return null; }
       if (command === "open_settings_resource") return null;
@@ -159,28 +166,57 @@ TAURI_PREVIEW = r"""
         return null;
       }
       if (command === "choose_capture_destination") return null;
-      if (command === "get_recording_profiles") return {
+      if (command === "get_recording_profiles") return structuredClone({
         current: window.__SNAPVERE_TEST_PROFILE_CURRENT || {},
-        slots: window.__SNAPVERE_TEST_PROFILE_SLOTS || []
-      };
+        slots: window.__SNAPVERE_TEST_PROFILE_SLOTS || Array(6).fill(null),
+        startupSlot: window.__SNAPVERE_TEST_PROFILE_STARTUP ?? null,
+        destinations: window.__SNAPVERE_TEST_PROFILE_DESTINATIONS || Array(6).fill(null)
+      });
+      if (command === "set_startup_recording_profile") {
+        if (args.index !== null && !window.__SNAPVERE_TEST_PROFILE_SLOTS?.[args.index]) throw new Error("Missing profile");
+        window.__SNAPVERE_TEST_PROFILE_STARTUP = args.index;
+        return null;
+      }
+      if (command === "set_recording_profile_destination") {
+        if (!window.__SNAPVERE_TEST_PROFILE_SLOTS?.[args.index]) throw new Error("Missing profile");
+        if (args.choose && window.__SNAPVERE_TEST_PROFILE_PICK_CANCELLED) return false;
+        const destinations = window.__SNAPVERE_TEST_PROFILE_DESTINATIONS || Array(6).fill(null);
+        destinations[args.index] = args.choose ? "/preview/Recordings/Tutorial" : null;
+        window.__SNAPVERE_TEST_PROFILE_DESTINATIONS = destinations;
+        return true;
+      }
+      if (command === "apply_saved_recording_profile") {
+        const profile = window.__SNAPVERE_TEST_PROFILE_SLOTS?.[args.index];
+        if (!profile) throw new Error("Missing profile");
+        window.__SNAPVERE_TEST_PROFILE_CURRENT = structuredClone(profile);
+        window.__SNAPVERE_TEST_PROFILE_ACTIVE_DESTINATION = window.__SNAPVERE_TEST_PROFILE_DESTINATIONS?.[args.index] ?? null;
+        return null;
+      }
       if (command === "save_recording_profile_slot") {
         const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS || Array(6).fill(null);
-        slots[args.index] = args.profile;
+        slots[args.index] = structuredClone(args.profile);
         window.__SNAPVERE_TEST_PROFILE_SLOTS = slots;
-        return slots;
+        if (args.profile === null) {
+          if (window.__SNAPVERE_TEST_PROFILE_STARTUP === args.index) window.__SNAPVERE_TEST_PROFILE_STARTUP = null;
+          if (window.__SNAPVERE_TEST_PROFILE_DESTINATIONS) window.__SNAPVERE_TEST_PROFILE_DESTINATIONS[args.index] = null;
+        }
+        return structuredClone(slots);
       }
       if (command === "rename_recording_profile_slot") {
         const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS;
         if (!slots || !slots[args.index]) throw new Error("Missing profile");
         slots[args.index] = {...slots[args.index], name: args.name};
-        return slots;
+        return structuredClone(slots);
       }
       if (command === "duplicate_recording_profile_slot") {
         const slots = window.__SNAPVERE_TEST_PROFILE_SLOTS;
         const destination = slots.findIndex((slot, index) => index < 6 && slot == null);
         if (!slots[args.index] || destination < 0) throw new Error("Missing or full profile slots");
-        slots[destination] = {...slots[args.index]};
-        return slots;
+        slots[destination] = structuredClone(slots[args.index]);
+        const destinations = window.__SNAPVERE_TEST_PROFILE_DESTINATIONS || Array(6).fill(null);
+        destinations[destination] = destinations[args.index];
+        window.__SNAPVERE_TEST_PROFILE_DESTINATIONS = destinations;
+        return structuredClone(slots);
       }
       if (command === "apply_recording_profile") {
         window.__SNAPVERE_TEST_PROFILE_CURRENT = args.profile;
@@ -375,10 +411,17 @@ TAURI_PREVIEW = r"""
           sizeBytes: 12345, source: "region", createdAt: 1747300800000, isUploaded: false, tags: []};
       }
       if (["plugin:window|hide", "plugin:window|show", "plugin:window|set_focus"].includes(command)) return null;
-      if (command === "active_hotkeys") return window.location.search.includes("previewPrintScreenTaken")
-        ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : ["PrintScreen", "Ctrl+Shift+R"];
+      if (command === "active_hotkeys") {
+        if (window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED) return [null, null];
+        return window.location.search.includes("previewPrintScreenTaken")
+          ? ["Ctrl+Shift+1", "Ctrl+Shift+R"] : [window.__SNAPVERE_TEST_CAPTURE_HOTKEY || "PrintScreen", "Ctrl+Shift+R"];
+      }
       if (command === "update_hotkey" && window.location.search.includes("previewPrintScreenTaken")) {
         throw new Error("PrintScreen reserved by Windows Snipping Tool");
+      }
+      if (command === "update_hotkey") {
+        window.__SNAPVERE_TEST_CAPTURE_HOTKEY = args.accelerator;
+        return null;
       }
       if (command === "plugin:autostart|is_enabled") return false;
       if (command.startsWith("plugin:event|")) return 1;
@@ -844,7 +887,27 @@ with sync_playwright() as p:
     startup.click()
     embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_STARTUP === true")
     embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).click()
-    embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True).wait_for()
+    shortcut = embedded_panel.get_by_role("textbox", name="Screenshot shortcut", exact=True)
+    shortcut.wait_for()
+    shortcut.focus()
+    shortcut.press("Control+f")
+    embedded_settings.wait_for_function("() => window.__SNAPVERE_TEST_CAPTURE_HOTKEY === 'Ctrl+F'")
+    assert embedded_panel.is_visible()
+    assert embedded_nav.get_by_role("button", name="Settings", exact=True).get_attribute("aria-current") == "page"
+    assert shortcut.input_value() == "Ctrl+F"
+    # Outside the shortcut input, prevent Ctrl+R from reloading the shared WebView.
+    embedded_panel.get_by_role("button", name="Hotkeys settings", exact=True).focus()
+    embedded_settings.keyboard.press("Control+r")
+    assert embedded_panel.is_visible()
+    assert embedded_settings.evaluate("() => window.__SNAPVERE_TEST_CAPTURE_HOTKEY === 'Ctrl+F'")
+    embedded_settings.evaluate("() => window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED = true")
+    shortcut.focus()
+    shortcut.press("Control+Shift+9")
+    embedded_panel.get_by_text("Shortcut was not changed:", exact=False).wait_for()
+    assert shortcut.input_value() == "—"
+    assert embedded_panel.get_by_role("textbox", name="Recording shortcut", exact=True).input_value() == "—"
+    assert embedded_panel.get_by_text("Screenshot shortcut updated.", exact=True).count() == 0
+    embedded_settings.evaluate("() => window.__SNAPVERE_TEST_HOTKEY_UNCONFIRMED = false")
     embedded_panel.get_by_role("button", name="Privacy settings", exact=True).click()
     embedded_panel.get_by_role("button", name="Open data folder", exact=True).wait_for()
     embedded_panel.get_by_role("button", name="About settings", exact=True).click()
@@ -893,9 +956,25 @@ with sync_playwright() as p:
     name_input.fill("Tutorial project")
     profile_region.get_by_role("button", name="Rename", exact=True).click()
     assert profile_page.evaluate("() => window.__SNAPVERE_TEST_PROFILE_SLOTS[0].name") == "Tutorial project"
+    first_slot = profile_region.locator(".snapvere-profile-slot").nth(0)
+    second_slot = profile_region.locator(".snapvere-profile-slot").nth(1)
+    first_slot.get_by_role("button", name="Choose recording folder", exact=True).click()
+    first_slot.get_by_text("/preview/Recordings/Tutorial", exact=True).wait_for()
+    profile_page.evaluate("() => {window.__SNAPVERE_TEST_PROFILE_PICK_CANCELLED = true}")
+    first_slot.get_by_role("button", name="Choose recording folder", exact=True).click()
+    assert first_slot.get_by_text("/preview/Recordings/Tutorial", exact=True).is_visible()
+    profile_page.evaluate("() => {window.__SNAPVERE_TEST_PROFILE_PICK_CANCELLED = false}")
+    first_slot.get_by_role("button", name="Use at startup 1", exact=True).click()
+    profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_STARTUP === 0")
     profile_region.get_by_role("button", name="Duplicate 1", exact=True).click()
     profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_SLOTS?.[1]?.name === 'Tutorial project'")
     assert profile_region.get_by_role("textbox", name="Profile name 2", exact=True).input_value() == "Tutorial project"
+    second_slot.get_by_text("/preview/Recordings/Tutorial", exact=True).wait_for()
+    second_slot.get_by_role("button", name="Apply", exact=True).click()
+    profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_ACTIVE_DESTINATION === '/preview/Recordings/Tutorial'")
+    second_slot.get_by_role("button", name="Use default folder", exact=True).click()
+    profile_page.wait_for_function("() => window.__SNAPVERE_TEST_PROFILE_DESTINATIONS?.[1] === null")
+    assert profile_page.evaluate("() => window.__SNAPVERE_TEST_PROFILE_DESTINATIONS[0]") == "/preview/Recordings/Tutorial"
     profile_page.locator(".snapvere-home-nav").get_by_role("button", name="Capture", exact=True).click()
     profile_nav.click()
     assert profile_region.get_by_role("textbox", name="Profile name 1", exact=True).input_value() == "Tutorial project"
@@ -1313,14 +1392,22 @@ with sync_playwright() as p:
     embedded_editor.wait_for_function("() => document.querySelector('canvas')?.width >= 900", timeout=20000)
     assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
     assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    embedded_editor.evaluate("""() => {
+        window.__SNAPVERE_TEST_SETTINGS_REQUEST = true;
+        window.__TAURI_INTERNALS__.previewEmitNative("snapvere:open-settings", null);
+    }""")
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === true")
     embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = true")
     embedded_editor.get_by_role("button", name="Close", exact=True).click()
     embedded_editor.locator(".snapvere-editor-notice").wait_for(state="visible", timeout=10000)
     assert not embedded_editor.locator(".snapvere-home-nav").is_visible()
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === true")
     embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_FAIL_CLOSE = false")
     embedded_editor.get_by_role("button", name="Close", exact=True).click()
     embedded_editor.locator(".snapvere-home-nav").wait_for(state="visible", timeout=10000)
     assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_EDITOR_CLOSED === true")
+    embedded_editor.locator(".snapvere-home-settings").wait_for(state="visible", timeout=10000)
+    assert embedded_editor.evaluate("() => window.__SNAPVERE_TEST_SETTINGS_REQUEST === false")
     assert embedded_editor.locator(".snapvere-app-brandbar").count() == 1
     embedded_editor.close()
     light_editor.goto("http://127.0.0.1:1420/#editor?p=" + editor_path, wait_until="networkidle")

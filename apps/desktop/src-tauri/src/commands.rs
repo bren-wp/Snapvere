@@ -34,7 +34,7 @@ use fullscreen_selection::valid_fullscreen_selection;
 pub use gallery_cursor::GalleryCursor;
 use platform_capabilities::installed_update_eligible;
 pub use platform_capabilities::PlatformCapabilities;
-use record_preferences::record_options;
+use record_preferences::session_configuration;
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
 
 use gallery_helpers::{allow_media_dirs, decode_copy_image_file, media_path};
@@ -279,17 +279,15 @@ pub fn get_overlay_recording_preferences(
 ) -> Result<OverlayRecordingPreferences, String> {
     require_window_label(window.label(), &["overlay"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
+    let store = recording_preference_snapshot(&app)?;
     let get_flag = |key| {
         store
             .get(key)
             .and_then(|value| value.as_bool())
             .unwrap_or(false)
     };
-    let stored_format = store.get("recordFormat");
-    let record_format = record_preferences::normalize_record_format(
-        stored_format.as_ref().and_then(|v| v.as_str()),
-    );
+    let stored_format = store.get("recordFormat").and_then(|v| v.as_str());
+    let record_format = record_preferences::normalize_record_format(stored_format);
     let supports_audio = record_preferences::record_audio_allowed(record_format);
     Ok(OverlayRecordingPreferences {
         record_mic: supports_audio && get_flag("recordMic"),
@@ -313,13 +311,48 @@ const RECORD_PROFILE_CATALOG: &str = "proRecordingProfilesV1";
 // Serialize native profile read/modify/write and embedded settings operations.
 static RECORD_PREFERENCES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-// Callers hold RECORD_PREFERENCES_LOCK. Use one save and restore every
-// changed key if it fails, including keys that were previously absent.
-// This is an in-memory rollback, not a power-loss atomic disk transaction.
+// Initialize before any window or tray can read the preferences. An existing
+// committed snapshot is authoritative even when the legacy store has changed.
+pub(crate) fn initialize_recording_preferences(
+    app: &AppHandle,
+    db: &crate::db::Db,
+) -> Result<(), String> {
+    if db.recording_preferences().map_err(estr)?.is_some() {
+        return Ok(());
+    }
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = crate::db::recording_preferences::KEYS
+        .iter()
+        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .collect();
+    db.initialize_recording_preferences(legacy).map_err(estr)
+}
+
+pub(crate) fn recording_preference_snapshot(
+    app: &AppHandle,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let state = app.state::<AppState>();
+    let result = lock(&state.db).recording_preferences().map_err(estr)?;
+    result.ok_or_else(|| "Recording preferences not initialized".into())
+}
+
+// Callers hold RECORD_PREFERENCES_LOCK. Recording fields commit in SQLite;
+// screenshot and destination preferences still use the legacy store.
 fn persist_recording_updates(
     app: &AppHandle,
     updates: &[(&str, serde_json::Value)],
 ) -> Result<(), String> {
+    let recording = crate::db::recording_preferences::KEYS;
+    if updates.iter().all(|(key, _)| recording.contains(key)) {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db)
+            .update_recording_preferences(updates)
+            .map_err(estr);
+        return result;
+    }
+    if updates.iter().any(|(key, _)| recording.contains(key)) {
+        return Err("Mixed recording and legacy preference update".into());
+    }
     let store = app.store("settings.json").map_err(estr)?;
     let previous: Vec<_> = updates
         .iter()
@@ -386,17 +419,22 @@ pub fn get_recording_profiles(
     require_window_label(window.label(), &["home", "settings"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
+    let snapshot = recording_preference_snapshot(&app)?;
     let current: serde_json::Map<String, serde_json::Value> = RECORD_PROFILE_KEYS
         .iter()
-        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .filter_map(|key| {
+            snapshot
+                .get(*key)
+                .map(|value| ((*key).to_owned(), value.clone()))
+        })
         .collect();
     let legacy = store
         .get(RECORD_PROFILE_CATALOG)
         .unwrap_or(serde_json::Value::Null);
     let state = app.state::<AppState>();
-    let catalog = lock(&state.db)
-        .recording_profile_catalog(legacy)
-        .map_err(estr)?;
+    let db = lock(&state.db);
+    let catalog = db.recording_profile_catalog(legacy).map_err(estr)?;
+    let startup_slot = db.startup_recording_profile_slot().map_err(estr)?;
     let slots = match catalog {
         serde_json::Value::Null => serde_json::json!([]),
         serde_json::Value::Array(items) => {
@@ -404,7 +442,12 @@ pub fn get_recording_profiles(
         }
         _ => serde_json::json!({"unsupported": true}),
     };
-    Ok(serde_json::json!({ "current": current, "slots": slots }))
+    Ok(serde_json::json!({
+        "current": current,
+        "slots": slots,
+        "startupSlot": startup_slot,
+        "destinations": db.recording_profile_destinations().map_err(estr)?
+    }))
 }
 
 fn recognized_record_profile(value: &serde_json::Value) -> bool {
@@ -424,6 +467,223 @@ fn recognized_record_profile(value: &serde_json::Value) -> bool {
         None => true,
         Some(name) => name.as_str().is_some_and(valid_record_profile_name),
     }
+}
+
+// Normalize a saved cross-platform profile without changing its catalog entry.
+fn startup_profile_updates(
+    profile: &serde_json::Value,
+) -> Result<Vec<(&'static str, serde_json::Value)>, String> {
+    if !recognized_record_profile(profile) {
+        return Err("Unrecognized stored recording profile".into());
+    }
+    let mut settings = serde_json::Value::Object(
+        RECORD_PROFILE_KEYS
+            .iter()
+            .map(|key| ((*key).to_owned(), profile[*key].clone()))
+            .collect(),
+    );
+    if !cfg!(windows) {
+        settings["recordFormat"] = serde_json::json!("gif");
+        settings["recordCursor"] = serde_json::json!(false);
+    }
+    if settings["recordFormat"] == "gif" {
+        if settings["recordFps"].as_u64().is_some_and(|fps| fps > 50) {
+            settings["recordFps"] = serde_json::json!(50);
+        }
+        settings["recordMic"] = serde_json::json!(false);
+        settings["recordSystemAudio"] = serde_json::json!(false);
+    }
+    if !valid_record_profile(&settings, true) {
+        return Err("Invalid startup recording profile".into());
+    }
+    Ok(RECORD_PROFILE_KEYS
+        .into_iter()
+        .map(|key| (key, settings[key].clone()))
+        .collect())
+}
+
+// Startup selection is explicit. Ordinary settings remain editable until the
+// next application launch; this never starts a recording or changes the catalog.
+pub(crate) fn apply_startup_recording_profile(db: &crate::db::Db) -> Result<(), String> {
+    let Some(index) = db.startup_recording_profile_slot().map_err(estr)? else {
+        return Ok(());
+    };
+    let catalog = db
+        .recording_profile_catalog(serde_json::Value::Null)
+        .map_err(estr)?;
+    let profile = catalog
+        .get(index)
+        .ok_or("Startup recording profile missing")?;
+    apply_saved_profile(db, index, profile)
+}
+
+fn apply_saved_profile(
+    db: &crate::db::Db,
+    index: usize,
+    profile: &serde_json::Value,
+) -> Result<(), String> {
+    let mut updates = startup_profile_updates(profile)?;
+    let destinations = db.recording_profile_destinations().map_err(estr)?;
+    let destination = destinations
+        .get(index)
+        .ok_or("Invalid recording profile slot")?;
+    if let Some(path) = destination {
+        validate_recording_destination(path)?;
+    }
+    updates.push(("recordDestination", serde_json::json!(destination)));
+    db.update_recording_preferences(&updates).map_err(estr)
+}
+
+fn validate_recording_destination(path: &str) -> Result<(), String> {
+    let folder = Path::new(path);
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Recording destination is unavailable".into());
+    }
+    Ok(())
+}
+
+fn recording_destination(
+    app: &AppHandle,
+    snapshot: &serde_json::Map<String, serde_json::Value>,
+) -> Result<PathBuf, String> {
+    match snapshot.get("recordDestination") {
+        None | Some(serde_json::Value::Null) => gallery_dir(app),
+        Some(serde_json::Value::String(path)) => {
+            validate_recording_destination(path)?;
+            Ok(PathBuf::from(path))
+        }
+        _ => Err("Invalid recording destination".into()),
+    }
+}
+
+#[tauri::command]
+pub fn apply_saved_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let db = lock(&state.db);
+    let catalog = db.recording_profile_catalog(legacy).map_err(estr)?;
+    let profile = catalog
+        .get(index)
+        .filter(|_| index < 6)
+        .ok_or("Invalid recording profile slot")?;
+    apply_saved_profile(&db, index, profile)
+}
+
+#[tauri::command]
+pub async fn set_recording_profile_destination(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: usize,
+    choose: bool,
+) -> Result<bool, String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let store = app.store("settings.json").map_err(estr)?;
+        let legacy = store
+            .get(RECORD_PROFILE_CATALOG)
+            .unwrap_or(serde_json::Value::Null);
+        let state = app.state::<AppState>();
+        let expected = {
+            let _guard = lock(&RECORD_PREFERENCES_LOCK);
+            let catalog = lock(&state.db)
+                .recording_profile_catalog(legacy.clone())
+                .map_err(estr)?;
+            catalog
+                .get(index)
+                .filter(|entry| index < 6 && recognized_record_profile(entry))
+                .cloned()
+                .ok_or("Invalid recording profile slot")?
+        };
+        let destination = if choose {
+            let _guard = image_export::SaveAsGuard::acquire()?;
+            let selected = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Snapvere")
+                .blocking_pick_folder();
+            let Some(selected) = selected else {
+                return Ok(false);
+            };
+            let folder = selected.into_path().map_err(estr)?;
+            let path = folder.to_str().ok_or("Unsupported recording folder path")?;
+            validate_recording_destination(path)?;
+            Some(path.to_owned())
+        } else {
+            None
+        };
+        let _guard = lock(&RECORD_PREFERENCES_LOCK);
+        lock(&state.db)
+            .set_recording_profile_destination(legacy, index, &expected, destination.as_deref())
+            .map_err(estr)?;
+        Ok(true)
+    })
+    .await
+    .map_err(estr)?
+}
+
+#[tauri::command]
+pub fn set_startup_recording_profile(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    index: Option<usize>,
+) -> Result<(), String> {
+    require_window_label(window.label(), &["home", "settings"])?;
+    let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
+    let store = app.store("settings.json").map_err(estr)?;
+    let legacy = store
+        .get(RECORD_PROFILE_CATALOG)
+        .unwrap_or(serde_json::Value::Null);
+    let state = app.state::<AppState>();
+    let db = lock(&state.db);
+    if let Some(index) = index {
+        let catalog = db.recording_profile_catalog(legacy.clone()).map_err(estr)?;
+        let profile = catalog
+            .get(index)
+            .filter(|_| index < 6)
+            .ok_or("Startup recording profile missing")?;
+        startup_profile_updates(profile)?;
+    }
+    db.set_startup_recording_profile(legacy, index)
+        .map_err(estr)
+}
+
+#[cfg(test)]
+#[test]
+fn startup_profile_is_platform_safe_and_preserves_catalog() {
+    let profile = serde_json::json!({
+        "recordFormat": "mp4",
+        "recordFps": 120,
+        "recordQuality": 90,
+        "recordCursor": true,
+        "recordMic": true,
+        "recordSystemAudio": true,
+        "recordMaxSeconds": 1800,
+        "name": "Tutorial"
+    });
+    let updated = serde_json::Value::Object(
+        startup_profile_updates(&profile)
+            .unwrap()
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    );
+    assert!(valid_record_profile(&updated, true));
+    assert_eq!(updated["recordMic"], cfg!(windows));
+    assert_eq!(updated["recordFps"], if cfg!(windows) { 120 } else { 50 });
+    assert_eq!(profile["recordMic"], true);
+    assert_eq!(profile["name"], "Tutorial");
+    assert!(startup_profile_updates(&serde_json::json!({"future":true})).is_err());
 }
 
 fn valid_record_profile_name(name: &str) -> bool {
@@ -514,7 +774,7 @@ pub fn duplicate_recording_profile_slot(
         .unwrap_or(serde_json::Value::Null);
     let state = app.state::<AppState>();
     let entries = lock(&state.db)
-        .update_recording_profile_catalog(legacy, |catalog| {
+        .duplicate_recording_profile_catalog(legacy, index, |catalog| {
             duplicate_record_profile_slot(catalog, index)
         })
         .map_err(estr)?;
@@ -612,7 +872,10 @@ pub fn apply_recording_profile(
         return Err("Invalid recording profile".into());
     }
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let updates = RECORD_PROFILE_KEYS.map(|key| (key, profile[key].clone()));
+    let mut updates = RECORD_PROFILE_KEYS
+        .map(|key| (key, profile[key].clone()))
+        .to_vec();
+    updates.push(("recordDestination", serde_json::Value::Null));
     persist_recording_updates(&app, &updates)
 }
 
@@ -722,9 +985,17 @@ pub fn get_capture_recording_settings(
     require_window_label(window.label(), &["home"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
     let store = app.store("settings.json").map_err(estr)?;
+    let snapshot = recording_preference_snapshot(&app)?;
     let mut values: serde_json::Map<String, serde_json::Value> = CAPTURE_RECORDING_SETTING_KEYS
         .iter()
-        .filter_map(|key| store.get(*key).map(|value| ((*key).to_owned(), value)))
+        .filter_map(|key| {
+            let value = if crate::db::recording_preferences::KEYS.contains(key) {
+                snapshot.get(*key).cloned()
+            } else {
+                store.get(*key)
+            };
+            value.map(|value| ((*key).to_owned(), value))
+        })
         .collect();
     values.insert(
         "saveFolder".into(),
@@ -809,15 +1080,14 @@ pub fn set_capture_recording_setting(
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
-    let format = store.get("recordFormat");
-    let mp4 = cfg!(windows)
-        && (key == "recordFormat" || format.as_ref().and_then(|v| v.as_str()) != Some("gif"));
+    let store = recording_preference_snapshot(&app)?;
+    let format = store.get("recordFormat").and_then(|v| v.as_str());
+    let mp4 = cfg!(windows) && (key == "recordFormat" || format != Some("gif"));
     if !valid_capture_recording_setting(&key, &value, mp4) {
         return Err("Invalid capture or recording setting".into());
     }
     let previous_fps = store.get("recordFps");
-    let updates = capture_setting_updates(&key, value, previous_fps.as_ref());
+    let updates = capture_setting_updates(&key, value, previous_fps);
     persist_recording_updates(&app, &updates)
 }
 
@@ -896,13 +1166,10 @@ pub fn set_overlay_audio_preference(
         return Err("Audio recording is not supported on Linux".into());
     }
     let _preferences_guard = lock(&RECORD_PREFERENCES_LOCK);
-    let store = app.store("settings.json").map_err(estr)?;
-    let stored_format = store.get("recordFormat");
-    if enabled
-        && !record_preferences::record_audio_allowed(record_preferences::normalize_record_format(
-            stored_format.as_ref().and_then(|v| v.as_str()),
-        ))
-    {
+    let store = recording_preference_snapshot(&app)?;
+    let stored_format = store.get("recordFormat").and_then(|v| v.as_str());
+    let format = record_preferences::normalize_record_format(stored_format);
+    if enabled && !record_preferences::record_audio_allowed(format) {
         return Err("GIF recordings cannot enable audio".into());
     }
     persist_recording_updates(&app, &[(&key, serde_json::json!(enabled))])
@@ -2453,12 +2720,12 @@ pub async fn start_recording(
         }
         let state = app.state::<AppState>();
         let _claim = crate::state::RecordingSetupClaim::acquire(&state.frozen, token)?;
-        let opts = options.unwrap_or_else(|| record_options(&app));
+        let configuration = session_configuration(&app, options)?;
         let result = start_recording_inner(
             &app,
             region,
             monitor_id,
-            opts,
+            configuration,
             logical_selection,
             cursor_zoom.unwrap_or(false),
         );
@@ -2475,7 +2742,7 @@ fn start_recording_inner(
     app: &AppHandle,
     region: Option<Region>,
     monitor_id: Option<u32>,
-    opts: RecordOptions,
+    configuration: record::SessionConfiguration,
     logical_selection: Option<crate::models::LogicalRecordingSelection>,
     cursor_zoom: bool,
 ) -> Result<RecordStatus, String> {
@@ -2536,7 +2803,7 @@ fn start_recording_inner(
     let status = record::start(
         app,
         target,
-        opts,
+        configuration,
         cursor_zoom,
         #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
         portal,
@@ -2616,8 +2883,16 @@ pub fn dispatch_record_fullscreen(app: &AppHandle) {
                 let _ = record::stop(&app);
                 return;
             }
-            let opts = record_options(&app);
-            if let Err(e) = start_recording_inner(&app, None, None, opts, None, false) {
+            let configuration = match session_configuration(&app, None) {
+                Ok(options) => options,
+                Err(error) => {
+                    let _ = show_home_native(app.clone());
+                    let _ = app.emit("snapvere:recording-error", &error);
+                    log(&format!("dispatch_record_fullscreen: {error}"));
+                    return;
+                }
+            };
+            if let Err(e) = start_recording_inner(&app, None, None, configuration, None, false) {
                 let _ = show_home_native(app.clone());
                 let _ = app.emit("snapvere:recording-error", &e);
                 log(&format!("dispatch_record_fullscreen: {e}"));
@@ -3469,9 +3744,9 @@ pub async fn trim_gallery_gif(
 }
 
 // Source hashing is bounded and runs off the UI thread. No raw path accepted.
-fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
-    if id.is_empty() || id.len() > 128 {
-        return Err("Invalid media id".into());
+fn video_review_source(app: &AppHandle, id: &str, stream_token: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 128 || stream_token.len() != 36 {
+        return Err("Invalid video review session".into());
     }
     let state = app.state::<AppState>();
     let shot = lock(&state.db)
@@ -3487,6 +3762,7 @@ fn video_review_source(app: &AppHandle, id: &str) -> Result<String, String> {
     lock(&state.db)
         .check_media_digest(id, &digest)
         .map_err(estr)?;
+    crate::streaming::video::verify_review_source(stream_token, id, &digest)?;
     Ok(digest)
 }
 
@@ -3495,12 +3771,13 @@ pub async fn store_video_review(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    stream_token: String,
     review: crate::db::video_reviews::VideoReview,
 ) -> Result<(), String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let digest = video_review_source(&app, &id)?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
         let state = app.state::<AppState>();
         let result = lock(&state.db).store_video_review(&id, &digest, review);
         result.map_err(estr)
@@ -3514,13 +3791,37 @@ pub async fn load_video_review(
     window: tauri::WebviewWindow,
     app: AppHandle,
     id: String,
+    stream_token: String,
+    previous: Option<bool>,
 ) -> Result<Option<crate::db::video_reviews::VideoReview>, String> {
     require_window_label(window.label(), &["home"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let digest = video_review_source(&app, &id)?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
         let state = app.state::<AppState>();
-        let result = lock(&state.db).load_video_review(&id, &digest);
+        let result =
+            lock(&state.db).load_video_review_revision(&id, &digest, previous.unwrap_or(false));
+        result.map_err(estr)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Edit a local non-destructive timeline bound to the active MP4 source.
+#[tauri::command]
+pub async fn edit_video_timeline(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    id: String,
+    stream_token: String,
+    action: crate::db::video_timeline::TimelineAction,
+) -> Result<Option<crate::db::video_timeline::TimelineSnapshot>, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = image_export::SaveAsGuard::acquire()?;
+        let digest = video_review_source(&app, &id, &stream_token)?;
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).edit_video_timeline(&id, &digest, action);
         result.map_err(estr)
     })
     .await
@@ -3548,7 +3849,7 @@ pub async fn open_video_stream(
             return Err("Only MP4 can be streamed".into());
         }
         let (_, file) = media_path(&app, &id)?;
-        crate::streaming::video::open(file, shot.size_bytes)
+        crate::streaming::video::open(file, shot.size_bytes, &id)
     })
     .await
     .map_err(estr)?
@@ -3928,7 +4229,10 @@ fn fit_window_axis(
 }
 
 pub(crate) fn fit_home_to_monitor(win: &tauri::WebviewWindow) -> Result<(), String> {
-    if win.is_fullscreen().unwrap_or(false) || win.is_maximized().unwrap_or(false) {
+    if win.is_fullscreen().map_err(estr)?
+        || win.is_maximized().map_err(estr)?
+        || win.is_minimized().map_err(estr)?
+    {
         return Ok(());
     }
     let Some(monitor) = win
@@ -4002,6 +4306,11 @@ pub fn open_settings(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn take_settings_request(window: tauri::WebviewWindow) -> Result<bool, String> {
     require_window_label(window.label(), &["home"])?;
+    // Preserve native requests until the editor has successfully committed
+    // its recovery state and released its source session.
+    if editor_session_active() {
+        return Ok(false);
+    }
     Ok(SETTINGS_REQUESTED.swap(false, Ordering::AcqRel))
 }
 

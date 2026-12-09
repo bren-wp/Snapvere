@@ -65,3 +65,23 @@ The region-capture Edit action now requests an integrated Image Editor in the ex
 ### Registered image reopening and exit protection
 
 The PNG viewer now offers an Image Editor action using a registered media ID. The native command resolves that ID from SQLite and uses the existing verified source/session admission, not a renderer-provided path. This makes the saved project and recovery controls reachable after a normal app restart. Non-PNG sources are not advertised. Explicit app exit is deferred while an editor session is active, bringing Home back rather than adding a confirmation popup. A failed editor close remains visible at the top of the editor. Hard process termination and power loss are not covered by this exit protection; continuous autosave is still opt-in. The original source path remains part of the legacy project fingerprint; rename migration and independently derived native project-key verification remain open.
+
+## Single-window lifecycle acceptance follow-up
+
+Reference 05's separate window and background Home composition are retained only in the immutable original. The current Settings workspace uses one shared Home brandbar and the original dark visual language; exact whole-image RGB equality is not claimed. Reference 10 remains not applicable (owner decision). Recheck the native Home work area on focus and DPI changes, without resizing minimized, maximized or fullscreen windows. An integrated editor must not inherit the hidden Viewer's fullscreen ownership. Native mixed-DPI, monitor disconnect, sleep/resume, focus and compact-window interaction tests remain required; source changes and browser preview artifacts do not certify them.
+
+## Current-product visual evidence
+
+Use the existing Windows native capture helper for states reference-01 through reference-09 and reference-11. For example, on a real Windows 10/11 desktop running the intended build:
+
+```powershell
+.\tools\windows-native-capture.ps1 -State reference-05 -Theme dark -Commit <full-commit-sha> -Locale en -Fixture 'Recording settings, empty gallery, deterministic settings'
+```
+
+Collect the PNG and matching metadata sidecar for each applicable state at one DPI and commit. Run:
+
+```sh
+python tools/compare_ui_references.py --current-product --commit <full-commit-sha> --actual-dir /path/to/captures --report-dir /path/to/new-audit
+```
+
+This diagnostic requires image hash, declared commit, English/dark state, fixture, native-source declaration and supported DPI metadata. It produces separate reference, actual, difference and overlay images for equal-sized captures. Reference 05 receives diagnostic metrics but requires independent review of integrated Settings, not whole-raster equality. Reference 10 remains archived and is not captured. The nine other references still require zero RGB differences. A successful diagnostic does not authenticate hardware provenance, certify mixed-DPI coverage, certify functional acceptance or approve a release. Use a fresh output directory for each audit. The original eleven-raster archival mode remains unchanged.

@@ -21,11 +21,25 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('dark', 'light')]
   [string]$Theme,
+  [ValidatePattern('^[0-9a-f]{40}$')]
+  [string]$Commit,
+  [ValidatePattern('^[a-z]{2}$')]
+  [string]$Locale,
+  [ValidateLength(1, 512)]
+  [string]$Fixture,
   [switch]$Hud,
   [string]$OutputDirectory = (Join-Path $PWD 'native-evidence')
 )
 
 $ErrorActionPreference = 'Stop'
+if ($State -match '^reference-(0[1-9]|11)$') {
+  if ($Theme -ne 'dark' -or $Locale -ne 'en' -or -not $Commit -or -not $Fixture -or $Hud) {
+    throw 'Product reference captures require dark theme, en locale, full commit SHA, deterministic fixture and foreground Home.'
+  }
+}
+if ($State -eq 'reference-10') {
+  throw 'Reference 10 is archival only; do not restore sign-in to capture it.'
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 if (-not ('SnapvereNativeQa' -as [type])) {
@@ -131,6 +145,9 @@ $meta = [ordered]@{
   display_scale_percent = [int]$percent
   theme_operator_confirmed = $Theme
   screen_state_operator_confirmed = $State
+  capture_commit_operator_confirmed = $Commit
+  locale_operator_confirmed = $Locale
+  fixture_operator_confirmed = $Fixture
   window_hwnd = $target.ToInt64().ToString('x')
   captured_pixel_dimensions = @([int]$width, [int]$height)
   foreground_capture = (-not $Hud)

@@ -2,7 +2,9 @@
 //! Native Pro-only, explicit local folder batch export.
 //! Never accept filesystem paths from the renderer or connect to cloud services.
 use super::*;
-use crate::pinned_directory::{open_bounded_source, PinnedDirectory};
+#[cfg(test)]
+use crate::pinned_directory::open_bounded_source;
+use crate::pinned_directory::PinnedDirectory;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
@@ -178,23 +180,38 @@ impl BatchImageScratch {
         self.bytes.clear();
     }
 
+    #[cfg(test)]
     fn decode(
         &mut self,
         source: &Path,
         format: image::ImageFormat,
     ) -> Result<image::DynamicImage, String> {
+        let source = open_bounded_source(source, MAX_IMAGE_BYTES)?;
+        self.decode_verified(source, format, |_| Ok(()))
+    }
+
+    fn decode_verified(
+        &mut self,
+        source: (File, u64),
+        format: image::ImageFormat,
+        verify: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<image::DynamicImage, String> {
         self.clear();
-        let result = self.decode_inner(source, format);
+        let result = self.decode_inner(source, format, verify);
         self.clear();
         result
     }
 
     fn decode_inner(
         &mut self,
-        source: &Path,
+        (mut reader, expected): (File, u64),
         format: image::ImageFormat,
+        verify: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<image::DynamicImage, String> {
-        let (mut reader, expected) = open_bounded_source(source, MAX_IMAGE_BYTES)?;
+        if expected == 0 || expected > MAX_IMAGE_BYTES {
+            return Err("Source exceeds image export size limit".into());
+        }
+        let stamp = crate::media_source::SourceStamp::capture(&reader, expected).map_err(estr)?;
         let size = usize::try_from(expected).map_err(estr)?;
         self.bytes
             .try_reserve_exact(size)
@@ -205,6 +222,9 @@ impl BatchImageScratch {
         if reader.read(&mut extra).map_err(estr)? != 0 {
             return Err("Source changed during image export".into());
         }
+        stamp.verify(&reader).map_err(estr)?;
+        // Verify exactly the immutable bytes passed to the decoder.
+        verify(&crate::media_journal::digest_bytes(&self.bytes))?;
         let (width, height) =
             image::ImageReader::with_format(Cursor::new(self.bytes.as_slice()), format)
                 .into_dimensions()
@@ -235,22 +255,24 @@ fn transform_exclusively(
     preset: BatchPreset,
 ) -> Result<(), String> {
     transform_with_scratch(
-        source,
+        open_bounded_source(source, MAX_IMAGE_BYTES)?,
         destination,
         source_format,
         preset,
         &mut BatchImageScratch::default(),
+        |_| Ok(()),
     )
 }
 
 fn transform_with_scratch(
-    source: &Path,
+    source: (File, u64),
     destination: &Path,
     source_format: image::ImageFormat,
     preset: BatchPreset,
     scratch: &mut BatchImageScratch,
+    verify: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut decoded = scratch.decode(source, source_format)?;
+    let mut decoded = scratch.decode_verified(source, source_format, verify)?;
     if let Some(edge) = preset
         .max_edge()
         .filter(|edge| decoded.width() > *edge || decoded.height() > *edge)
@@ -368,7 +390,6 @@ pub(super) async fn export(
                 return Err("Image presets do not convert recordings".into());
             }
             let ext = preset.extension(&shot.format)?;
-            let src = PathBuf::from(shot.file_path);
             let file = destination.path.join(format!(
                 "Snapvere-Pro-{}.{}",
                 uuid::Uuid::new_v4().simple(),
@@ -382,12 +403,18 @@ pub(super) async fn export(
                         .map_err(estr)
                 })
             } else {
+                let (_, reader) = media_path(&app, &shot.id)?;
                 transform_with_scratch(
-                    &src,
+                    (reader, shot.size_bytes),
                     &file,
                     still_format(&shot.format)?,
                     preset,
                     &mut scratch,
+                    |digest| {
+                        lock(&state.db)
+                            .check_media_digest(&shot.id, digest)
+                            .map_err(estr)
+                    },
                 )
             }
         });
@@ -463,6 +490,54 @@ mod tests {
         copy_verified_exclusively(reader, size, &target, verify).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"original");
         assert_eq!(fs::read(&source).unwrap(), b"original");
+    }
+
+    #[test]
+    fn image_conversion_rejects_unverified_bytes_before_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        let target = dir.path().join("converted.webp");
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255]))
+            .save(&source)
+            .unwrap();
+        let original = fs::read(&source).unwrap();
+        let mut scratch = BatchImageScratch::default();
+        let verify = |digest: &str| {
+            if digest == crate::media_journal::digest_bytes(&original) {
+                Ok(())
+            } else {
+                Err("Registered original changed".into())
+            }
+        };
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([4, 5, 6, 255]))
+            .save(&source)
+            .unwrap();
+        assert!(transform_with_scratch(
+            open_bounded_source(&source, MAX_IMAGE_BYTES).unwrap(),
+            &target,
+            image::ImageFormat::Png,
+            BatchPreset::Webp,
+            &mut scratch,
+            verify,
+        )
+        .is_err());
+        assert!(!target.exists());
+        assert!(scratch.bytes.is_empty());
+        fs::write(&source, &original).unwrap();
+        transform_with_scratch(
+            open_bounded_source(&source, MAX_IMAGE_BYTES).unwrap(),
+            &target,
+            image::ImageFormat::Png,
+            BatchPreset::Webp,
+            &mut scratch,
+            verify,
+        )
+        .unwrap();
+        assert_eq!(
+            image::open(&target).unwrap().to_rgba8().get_pixel(0, 0).0,
+            [1, 2, 3, 255]
+        );
+        assert_eq!(fs::read(&source).unwrap(), original);
     }
 
     #[test]

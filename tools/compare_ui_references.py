@@ -6,7 +6,10 @@ Inventory mode reports coverage gaps; compare mode requires an external approved
 reference PNG for every actual PNG. Results record exact and tolerant pixel deltas.
 """
 import argparse
+import hashlib
 import json
+import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -38,11 +41,15 @@ NATIVE_ONLY = (
 )
 
 
-def compare(actual: Path, reference: Path, output: Path, threshold: int):
+def compare(actual: Path, reference: Path, output: Path, threshold: int, bundle=False):
     with Image.open(actual) as a, Image.open(reference) as r:
         a = a.convert("RGB")
         r = r.convert("RGB")
         row = {"file": actual.name, "actual_size": list(a.size), "reference_size": list(r.size)}
+        if bundle:
+            output.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(reference, output / "reference.png")
+            shutil.copyfile(actual, output / "actual.png")
         if a.size != r.size:
             row["status"] = "dimension_mismatch"
             return row
@@ -63,6 +70,8 @@ def compare(actual: Path, reference: Path, output: Path, threshold: int):
         )
         output.mkdir(parents=True, exist_ok=True)
         delta.save(output / (actual.stem + "-diff.png"))
+        if bundle:
+            Image.blend(r, a, 0.5).save(output / "overlay.png")
         return row
 
 
@@ -150,6 +159,108 @@ def compare_official_entries(entries, branding_dir: Path, actual_dir: Path,
     return report
 
 
+# Preserve the archival gate. Only reference 10 is retired; reference 05
+# requires separate visual review because its window composition changed.
+PRODUCT_EXACT = frozenset(("01", "02", "03", "04", "06", "07", "08", "09", "11"))
+PRODUCT_ACTIVE = PRODUCT_EXACT | {"05"}
+
+
+def capture_metadata(actual: Path, commit: str, dimensions):
+    sidecar = actual.with_suffix(".metadata.json")
+    if not sidecar.is_file() or sidecar.is_symlink():
+        raise ValueError("Missing or unsafe capture metadata")
+    meta = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+    expected = {
+        "artifact": actual.name,
+        "sha256": hashlib.sha256(actual.read_bytes()).hexdigest(),
+        "source": "native_Windows_screen_region_of_Snapvere_HWND",
+        "is_browser_preview": False,
+        "capture_commit_operator_confirmed": commit,
+        "theme_operator_confirmed": "dark",
+        "screen_state_operator_confirmed": actual.stem,
+        "locale_operator_confirmed": "en",
+        "captured_pixel_dimensions": dimensions,
+    }
+    if not isinstance(meta, dict) or any(meta.get(k) != v for k, v in expected.items()):
+        raise ValueError("Capture metadata does not match image, state or commit")
+    dpi = meta.get("display_dpi")
+    if type(dpi) is not int or dpi not in (96, 120, 144, 192):
+        raise ValueError("Unsupported or missing capture DPI")
+    if meta.get("display_scale_percent") != dpi * 100 // 96:
+        raise ValueError("Inconsistent display scale")
+    fixture = meta.get("fixture_operator_confirmed")
+    if not isinstance(fixture, str) or not fixture.strip():
+        raise ValueError("Missing fixture description")
+    return meta
+
+
+def compare_current_product(entries, branding_dir: Path, actual_dir: Path,
+                            report_dir: Path, threshold: int, commit: str):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Expected full lowercase commit SHA")
+    if len(entries) != 11 or {entry["id"] for entry in entries} != PRODUCT_ACTIVE | {"10"}:
+        raise ValueError("Unexpected product reference inventory")
+    originals = (branding_dir / "references" / "originals").resolve()
+    actual_root, report_root = actual_dir.resolve(), report_dir.resolve()
+    if any(p == originals or p.is_relative_to(originals) for p in (actual_root, report_root)):
+        raise ValueError("Evidence must not modify the owner reference directory")
+    if (report_root == actual_root or report_root.is_relative_to(actual_root)
+            or actual_root.is_relative_to(report_root) or originals.is_relative_to(report_root)):
+        raise ValueError("Evidence output and captured images must be separate")
+    # Require a fresh output directory to avoid stale diff files and symlink targets.
+    if report_dir.exists() and any(report_dir.iterdir()):
+        raise ValueError("Use a new empty evidence directory")
+    rows = []
+    for entry in entries:
+        rid = entry["id"]
+        reference = branding_dir / entry["path"]
+        actual = actual_dir / reference.name
+        row = {"reference_id": rid, "screen": entry["screen"],
+               "reference_sha256": entry["sha256"], "metadata_consistent": False}
+        if rid == "10":
+            row["status"] = "not_applicable_owner_decision"
+        elif not actual.is_file():
+            row["status"] = "missing_actual_capture"
+        elif actual.is_symlink() or actual.samefile(reference):
+            row["status"] = "actual_is_reference_or_symlink"
+        else:
+            try:
+                if hashlib.sha256(actual.read_bytes()).hexdigest() == entry["sha256"]:
+                    raise ValueError("Actual capture is an exact copy of the archived file")
+                with Image.open(actual) as image:
+                    dimensions = list(image.size)
+                row["capture"] = capture_metadata(actual, commit, dimensions)
+                row.update(compare(actual, reference, report_dir / ("reference-" + rid),
+                                   threshold, bundle=True))
+                row["metadata_consistent"] = True
+                if rid == "05":
+                    row["diagnostic_status"] = row["status"]
+                    row["status"] = "integrated_settings_visual_review_required"
+            except (OSError, ValueError, TypeError) as error:
+                row["status"] = "invalid_capture_evidence"
+                row["error"] = str(error)
+        rows.append(row)
+    exact = [row for row in rows if row["reference_id"] in PRODUCT_EXACT]
+    active = [row for row in rows if row["reference_id"] in PRODUCT_ACTIVE]
+    dpis = {row["capture"]["display_dpi"] for row in active if row["metadata_consistent"]}
+    report = {
+        "mode": "current-product-reference-diagnostics",
+        "expected_commit": commit,
+        "comparisons": rows,
+        "comparable_rgb_exact": all(row["status"] == "match" for row in exact),
+        "capture_metadata_complete": all(row["metadata_consistent"] for row in active) and len(dpis) == 1,
+        "integrated_settings_visual_review_required": True,
+        "native_capture_provenance_verified": False,
+        "native_functional_acceptance_verified": False,
+        "production_visual_accepted": False,
+        "warning": "Operator metadata is not authenticated hardware evidence. Reference 05 requires independent review; reference 10 is archival.",
+    }
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "current-product-reference-report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
 def audit_official(actual_dir: Path, report_dir: Path, threshold: int):
     root = Path(__file__).resolve().parents[1]
     verify_brand_references(root)
@@ -168,9 +279,22 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inventory", action="store_true")
     mode.add_argument("--official", action="store_true", help="Compare all 11 preserved owner references by ID")
+    mode.add_argument("--current-product", action="store_true", help="Audit current product captures and operator metadata")
+    parser.add_argument("--commit", help="Full expected Git commit SHA for current-product captures")
     args = parser.parse_args()
     if not 0 <= args.threshold <= 255:
         parser.error("--threshold must be from 0 to 255")
+    if args.current_product:
+        if args.reference_dir is not None or not args.commit:
+            parser.error("--current-product requires --commit and uses the immutable owner references")
+        root = Path(__file__).resolve().parents[1]
+        verify_brand_references(root)
+        branding = root / "branding"
+        manifest = json.loads((branding / "manifest.json").read_text(encoding="utf-8"))
+        result = compare_current_product(manifest["references"], branding, args.actual_dir,
+                                         args.report_dir, args.threshold, args.commit)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0 if result["comparable_rgb_exact"] and result["capture_metadata_complete"] else 1
     if args.official:
         if args.reference_dir is not None:
             parser.error("--official uses only the preserved owner references")

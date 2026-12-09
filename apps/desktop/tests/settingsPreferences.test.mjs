@@ -73,7 +73,25 @@ test("settings expose the store only after loading saved values and serialize ho
   assert.match(source,/setS\(loaded\);\s*setStore\(st\);/);
   assert.equal((source.match(/setStore\(st\)/g)||[]).length,1);
   assert.match(source,/if \(!\(store \|\| embeddedReady\) \|\| hotkeyOperation.current\) return;\s*hotkeyOperation.current = true;/);
-  assert.match(source,/if \(embedded\) setS\(prev => \(\{ \.\.\.prev, \[key\]: prettyAccel\(active \?\? accelerator\) \}\)\);/);
+  // A requested accelerator is not evidence that the OS registered it.
+  const hotkey = source.slice(source.indexOf("const applyHotkey = async"), source.indexOf("  useEffect(() => {", source.indexOf("const applyHotkey = async")));
+  assert.match(hotkey,/if \(key === "hotkey"\) await ipc\.updateHotkey\(accelerator\);\s*else await ipc\.updateRecordHotkey\(accelerator\);\s*const \[capture, recording\] = await ipc\.activeHotkeys\(\);/);
+  assert.match(hotkey,/setS\(prev => \(\{\s*\.\.\.prev,\s*hotkey: capture \? prettyAccel\(capture\) : "—",\s*recordHotkey: recording \? prettyAccel\(recording\) : "—",\s*\}\)\);/);
+  assert.match(hotkey,/const active = key === "hotkey" \? capture : recording;/);
+  assert.match(hotkey,/if \(!active \|\| prettyAccel\(active\)\.toLowerCase\(\) !== prettyAccel\(accelerator\)\.toLowerCase\(\)\) \{\s*setNotice\([^;]+\);\s*return;\s*\}\s*\/\/ Both native entrypoints have already persisted the accepted binding\.\s*setNotice\(null\);\s*setStatus\(t\(key === "hotkey" \? "Screenshot shortcut updated\." : "Recording shortcut updated\."\)\);/);
+  assert.doesNotMatch(hotkey,/active \?\? accelerator/);
+  assert.doesNotMatch(hotkey,/\bset\(key,|\bstore\.set\(/);
+  const native = readFileSync(new URL("../src-tauri/src/shortcuts.rs",import.meta.url),"utf8");
+  for (const [command, key] of [["update_hotkey", "hotkey"], ["update_record_hotkey", "recordHotkey"]]) {
+    const start = native.indexOf("pub fn " + command + "(");
+    assert.ok(start >= 0);
+    const handler = native.slice(start, native.indexOf("\n}", start));
+    assert.ok(handler.includes('persist_binding(&app, "' + key + '", &accelerator, previous)'));
+    assert.doesNotMatch(handler, /if window\.label\(\)/);
+  }
+  assert.match(hotkey,/const current = await ipc\.activeHotkeys\(\)\.catch\(\(\) => null\);/);
+  assert.match(hotkey,/hotkey: current\[0\] \? prettyAccel\(current\[0\]\) : "—",\s*recordHotkey: current\[1\] \? prettyAccel\(current\[1\]\) : "—"/);
+  assert.match(hotkey,/setCaptureHotkeyActive\(null\);\s*setHotkeyRegistrationChecked\(false\);\s*setS\(state => \(\{ \.\.\.state, hotkey: "—", recordHotkey: "—" \}\)\);/);
   assert.match(source,/finally \{\s*hotkeyOperation.current = false;\s*setHotkeyBusy\(false\);/);
   assert.match(controls,/if \(e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey\) return;/);
   assert.match(controls,/if \(e.key === "Escape"/);
@@ -160,4 +178,41 @@ test("failed first-time settings writes restore defaults rather than retain opti
   assert.equal(recovered.format, "jpg");
   assert.equal(recovered.hotkey, "Ctrl+F9");
   assert.equal(recovered.saveFolder, "D:/Captures");
+});
+
+test("recording profile operations are barriers across settings writes and survive failure", async () => {
+  const { createSettingWriteQueue } = await import("../src/windows/settings/settingWriteQueue.ts");
+  const calls = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createSettingWriteQueue(async (key, value) => {
+    calls.push([key, value]);
+    if (calls.length === 1) await gate;
+  });
+  const first = queue.enqueue("recordFps", 24);
+  const old = queue.enqueue("recordFps", 30);
+  const latest = queue.enqueue("recordFps", 60);
+  const apply = queue.run(async () => { calls.push(["apply", 120]); return "applied"; });
+  const after = queue.enqueue("recordFps", 90);
+  const failed = queue.run(async () => { calls.push(["failed"]); throw new Error("profile failure"); });
+  const rejection = assert.rejects(failed, /profile failure/);
+  const snapshot = queue.run(async () => { calls.push(["snapshot"]); return 90; });
+  release();
+  assert.equal(await apply, "applied");
+  assert.equal(await snapshot, 90);
+  await Promise.all([first, old, latest, after, rejection, queue.idle()]);
+  assert.deepEqual(calls, [
+    ["recordFps", 24], ["recordFps", 60], ["apply", 120],
+    ["recordFps", 90], ["failed"], ["snapshot"],
+  ]);
+});
+
+test("integrated profile and settings workspaces share their preference operation queue", async () => {
+  const { readFileSync } = await import("node:fs");
+  const settings = readFileSync(new URL("../src/windows/Settings.tsx", import.meta.url), "utf8");
+  const profiles = readFileSync(new URL("../src/components/ProRecordingProfiles.tsx", import.meta.url), "utf8");
+  assert.ok(settings.includes('from "../lib/recordingPreferenceQueue"'));
+  assert.ok(profiles.includes('from "../lib/recordingPreferenceQueue"'));
+  assert.ok(profiles.includes("embeddedSettingsWriter.run(fn)"));
+  assert.ok(profiles.includes("embeddedSettingsWriter.run(() => ipc.getRecordingProfiles())"));
 });

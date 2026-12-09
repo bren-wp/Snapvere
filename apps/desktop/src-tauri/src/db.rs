@@ -19,9 +19,11 @@ mod manual_collections;
 mod media_index;
 mod naming;
 mod ocr;
+pub(crate) mod recording_preferences;
 mod recording_profiles;
 mod search;
 pub(crate) mod video_reviews;
+pub(crate) mod video_timeline;
 mod visual_index;
 
 pub struct Db {
@@ -250,7 +252,9 @@ impl Db {
         ocr::ensure(&tx)?;
         editor_projects::ensure(&tx)?;
         video_reviews::ensure(&tx)?;
+        video_timeline::ensure(&tx)?;
         recording_profiles::ensure(&tx)?;
+        recording_preferences::ensure(&tx)?;
         tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
         Ok(())

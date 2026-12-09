@@ -23,10 +23,7 @@ import { Section, Row, Toggle, Segmented, HotkeyInput } from "./settings/Setting
 import NamingSettings from "./settings/NamingSettings";
 import PrivacySettings from "./settings/PrivacySettings";
 import AboutSettings from "./settings/AboutSettings";
-import { createSettingWriteQueue } from "./settings/settingWriteQueue";
-
-// Remounting Settings must not race a write already accepted by the UI.
-const embeddedSettingsWriter = createSettingWriteQueue((key, value) => ipc.setCaptureRecordingSetting(key, value));
+import { embeddedSettingsWriter } from "../lib/recordingPreferenceQueue";
 
 type Tab =
   | "general"
@@ -122,7 +119,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
   useEffect(() => {
     if (embedded) {
       let active = true;
-      void embeddedSettingsWriter.idle().then(() => ipc.getCaptureRecordingSettings()).then(async value => {
+      void embeddedSettingsWriter.run(() => ipc.getCaptureRecordingSettings()).then(async value => {
         const loaded = normalizeSettings(value);
         const shortcuts = await ipc.activeHotkeys().catch(() => null);
         const startup = await ipc.getStartupPreference().catch(() => null);
@@ -131,7 +128,10 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
           setCaptureHotkeyActive(shortcuts[0]);
           setHotkeyRegistrationChecked(true);
           loaded.hotkey = shortcuts[0] ? prettyAccel(shortcuts[0]) : "—";
-          if (shortcuts[1]) loaded.recordHotkey = prettyAccel(shortcuts[1]);
+          loaded.recordHotkey = shortcuts[1] ? prettyAccel(shortcuts[1]) : "—";
+        } else {
+          loaded.hotkey = "—";
+          loaded.recordHotkey = "—";
         }
         if (startup !== null) { setAutostart(startup); setAutostartBusy(false); }
         setS(loaded);
@@ -161,9 +161,10 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
         setCaptureHotkeyActive(capture);
         setHotkeyRegistrationChecked(true);
         loaded.hotkey = capture ? prettyAccel(capture) : "—";
-        if (record) loaded.recordHotkey = prettyAccel(record);
+        loaded.recordHotkey = record ? prettyAccel(record) : "—";
       } catch {
-        /* noop */
+        loaded.hotkey = "—";
+        loaded.recordHotkey = "—";
       }
       // Publish the store only with the loaded settings, never with defaults.
       setS(loaded);
@@ -229,7 +230,7 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
           // Reconcile dependent values and failed writes with the native store.
           const failed = embeddedWriteFailed.current;
           try {
-            const snapshot = await ipc.getCaptureRecordingSettings();
+            const snapshot = await embeddedSettingsWriter.run(() => ipc.getCaptureRecordingSettings());
             if (revision !== embeddedRevision.current) return;
             if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("Invalid settings snapshot");
             setS(prev => reconcileEmbeddedSettings(snapshot, prev));
@@ -265,8 +266,17 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
       setCaptureHotkeyActive(capture);
       setHotkeyRegistrationChecked(true);
       const active = key === "hotkey" ? capture : recording;
-      if (embedded) setS(prev => ({ ...prev, [key]: prettyAccel(active ?? accelerator) }));
-      else set(key, prettyAccel(active ?? accelerator));
+      setS(prev => ({
+        ...prev,
+        hotkey: capture ? prettyAccel(capture) : "—",
+        recordHotkey: recording ? prettyAccel(recording) : "—",
+      }));
+      // A completed IPC invocation alone is not confirmation of the native binding.
+      if (!active || prettyAccel(active).toLowerCase() !== prettyAccel(accelerator).toLowerCase()) {
+        setNotice(`${t("Shortcut was not changed:")} ${active ? prettyAccel(active) : "—"}`);
+        return;
+      }
+      // Both native entrypoints have already persisted the accepted binding.
       setNotice(null);
       setStatus(t(key === "hotkey" ? "Screenshot shortcut updated." : "Recording shortcut updated."));
     } catch (error) {
@@ -274,8 +284,15 @@ export default function Settings({ embeddedTab }: { embeddedTab?: EmbeddedSettin
       if (current) {
         setCaptureHotkeyActive(current[0]);
         setHotkeyRegistrationChecked(true);
-        const previous = key === "hotkey" ? current[0] : current[1];
-        if (previous) setS((state) => ({ ...state, [key]: prettyAccel(previous) }));
+        setS(state => ({
+          ...state,
+          hotkey: current[0] ? prettyAccel(current[0]) : "—",
+          recordHotkey: current[1] ? prettyAccel(current[1]) : "—",
+        }));
+      } else {
+        setCaptureHotkeyActive(null);
+        setHotkeyRegistrationChecked(false);
+        setS(state => ({ ...state, hotkey: "—", recordHotkey: "—" }));
       }
       setNotice(`${t("Shortcut was not changed:")} ${String(error)}`);
     } finally {

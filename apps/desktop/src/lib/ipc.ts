@@ -81,7 +81,9 @@ export const ipc = {
   setCaptureRecordingSetting: (key: string, value: string | number | boolean) =>
     invoke<void>("set_capture_recording_setting", { key, value }),
   chooseCaptureDestination: () => invoke<string | null>("choose_capture_destination"),
-  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown }>("get_recording_profiles"),
+  getRecordingProfiles: () => invoke<{ current: unknown; slots: unknown; startupSlot: number | null; destinations: (string | null)[] }>("get_recording_profiles"),
+  setStartupRecordingProfile: (index: number | null) =>
+    invoke<void>("set_startup_recording_profile", { index }),
   saveRecordingProfileSlot: (index: number, profile: Profile | null) =>
     invoke<unknown>("save_recording_profile_slot", { index, profile }),
   renameRecordingProfileSlot: (index: number, name: string) =>
@@ -89,6 +91,9 @@ export const ipc = {
   duplicateRecordingProfileSlot: (index: number) =>
     invoke<unknown>("duplicate_recording_profile_slot", { index }),
   applyRecordingProfile: (profile: Profile) => invoke<void>("apply_recording_profile", { profile }),
+  applySavedRecordingProfile: (index: number) => invoke<void>("apply_saved_recording_profile", { index }),
+  setRecordingProfileDestination: (index: number, choose: boolean) =>
+    invoke<boolean>("set_recording_profile_destination", { index, choose }),
   getCaptureDestination: () => invoke<string>("get_capture_destination"),
   getScreenshotCursor: () => invoke<boolean | null>("get_screenshot_cursor"),
   setScreenshotCursor: (enabled: boolean) => invoke<void>("set_screenshot_cursor", { enabled }),
@@ -248,9 +253,11 @@ export const ipc = {
   copyMediaPath: (id: string) => invoke<void>("copy_media_path", { id }),
   trimGalleryGif: (id: string, startCs: number, endCs: number, operationId: string) =>
     invoke<boolean>("trim_gallery_gif", { id, startCs, endCs, operationId }),
-  storeVideoReview: (id: string, review: { duration: number; start: number; end: number }) =>
-    invoke<void>("store_video_review", { id, review }),
-  loadVideoReview: (id: string) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id }),
+  storeVideoReview: (id: string, streamToken: string, review: { duration: number; start: number; end: number }) =>
+    invoke<void>("store_video_review", { id, streamToken, review }),
+  loadVideoReview: (id: string, streamToken: string, previous = false) => invoke<{ duration: number; start: number; end: number } | null>("load_video_review", { id, streamToken, previous }),
+  editVideoTimeline: (id: string, streamToken: string, action: VideoTimelineAction) =>
+    invoke<VideoTimelineSnapshot | null>("edit_video_timeline", { id, streamToken, action }),
   openVideoStream: (id: string) => invoke<string>("open_video_stream", { id }),
   closeVideoStream: (token: string) => invoke<void>("close_video_stream", { token }),
   readBufferedVideo: (token: string) => invoke<ArrayBuffer>("read_buffered_video", { token }),
@@ -275,4 +282,20 @@ export const ipc = {
   logFilePath: () => invoke<string | null>("log_file_path"),
   openCaptureFolder: () => invoke<void>("open_capture_folder"),
   openDataFolder: () => invoke<void>("open_data_folder"),
+};
+
+// Local timeline metadata only; no source paths or encoded media.
+export type VideoTimeline = {
+  durationMs: number;
+  clips: { startMs: number; endMs: number; speedPermille: number; muted: boolean }[];
+};
+export type VideoTimelineAction =
+  | { action: "load" }
+  | { action: "save"; expectedRevision: number; timeline: VideoTimeline }
+  | { action: "undo" | "redo"; expectedRevision: number };
+export type VideoTimelineSnapshot = {
+  revision: number;
+  timeline: VideoTimeline;
+  canUndo: boolean;
+  canRedo: boolean;
 };

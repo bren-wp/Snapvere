@@ -17,7 +17,7 @@ import {
 import { ipc } from "../lib/ipc";
 import { useLanguage } from "../lib/LanguageProvider";
 import { formatMediaSize, formatMediaDate } from "../lib/mediaFormatting";
-import { modalFocusWrapIndex, viewerKeyboardShortcut } from "../lib/viewerKeyboard";
+import { modalFocusWrapIndex, viewerKeyboardShortcut, viewerOwnsShortcut } from "../lib/viewerKeyboard";
 import { createViewerFullscreenController } from "../lib/viewerFullscreen";
 import type { Screenshot } from "../lib/types";
 import ImageStage from "./viewer/ImageStage";
@@ -113,6 +113,18 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
     };
   }, []);
 
+  // A capture can open the integrated editor while a viewer is still mounted.
+  // Never leave its hidden workspace owning native fullscreen.
+  useEffect(() => {
+    if (active) return;
+    const session = fullscreenSession.current;
+    if (!session) return;
+    // Serialize the release even if native fullscreen entry is still pending.
+    void session.set(false).then(applied => {
+      if (applied && fullscreenSession.current === session) setFullscreen(false);
+    }).catch(error => console.error(error));
+  }, [active]);
+
   // Kontrole se sklanjaju dok video svira i miš miruje.
   const wake = useCallback(() => {
     setIdle(false);
@@ -196,11 +208,7 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
     const onKey = (e: KeyboardEvent) => {
       // Focused sliders own their arrow/home/end keys; never navigate away
       // from a recording while the user is scrubbing its timeline.
-      if (e.key !== "Escape" && (e.target instanceof HTMLInputElement
-        || e.target instanceof HTMLTextAreaElement
-        || (e.target instanceof HTMLElement
-          && e.target.closest('[role="slider"], [contenteditable="true"]')))
-      ) return;
+      if (!viewerOwnsShortcut(e.target, e.key)) return;
       if (e.defaultPrevented || (!fullscreen && !(e.target instanceof Node && dialogRef.current?.contains(e.target)))) return;
       const action = viewerKeyboardShortcut(
         e.key, e.ctrlKey, e.metaKey, e.altKey, e.shiftKey,
@@ -237,9 +245,6 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
       className={`viewer flex flex-col ${fullscreen ? "fixed inset-0 z-40 bg-[#0a0a0b]" : "snapvere-media-workspace relative"} ${chromeHidden ? "cursor-none" : ""}`}
       onMouseMove={wake}
       onFocusCapture={wake}
-      onMouseDown={(e) => {
-        if (fullscreen && (e.target as HTMLElement).closest("button")) e.preventDefault();
-      }}
       ref={dialogRef}
       role={fullscreen ? "dialog" : "region"}
       aria-modal={fullscreen || undefined}
@@ -251,8 +256,10 @@ export default function Viewer({ items, id, active = true, onNavigate, onClose, 
         const root = dialogRef.current;
         if (!root) return;
         const controls = Array.from(root.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-        )).filter((element) => element.getClientRects().length > 0);
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        )).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") &&
+          !element.closest("[inert], [hidden]") && element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === "visible");
         if (controls.length === 0) {
           event.preventDefault();
           root.focus({ preventScroll: true });

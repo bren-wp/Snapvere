@@ -346,16 +346,52 @@ fn ensure_audio_sources(requested: &[audio::Kind], opened: &[audio::Kind]) -> Re
 
 /// Pokreni snimanje. Vraća početni status (dimenzije, format) ili grešku ako
 /// se izvor/enkoder nije dao otvoriti — greška stiže PRIJE nego HUD ode gore.
-pub fn start(
+pub(crate) struct SessionConfiguration {
+    options: RecordOptions,
+    destination: PathBuf,
+    audio_gains: [u32; 2],
+    #[cfg(windows)]
+    endpoints: Vec<(audio::Kind, Vec<u16>)>,
+    #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+    endpoints: Option<linux_audio::Selection>,
+}
+
+impl SessionConfiguration {
+    pub(crate) fn new(
+        options: RecordOptions,
+        destination: PathBuf,
+        audio_gains: [u32; 2],
+    ) -> Result<Self, String> {
+        validate_audio_options(&options)?;
+        Ok(Self {
+            options,
+            destination,
+            audio_gains,
+            #[cfg(windows)]
+            endpoints: audio::snapshot_endpoints(&options)?,
+            #[cfg(all(target_os = "linux", feature = "linux-native-media"))]
+            endpoints: linux_audio::snapshot_selection(&options)?,
+        })
+    }
+}
+
+pub(crate) fn start(
     app: &AppHandle,
     target: RecordTarget,
-    opts: RecordOptions,
+    configuration: SessionConfiguration,
     cursor_zoom: bool,
     #[cfg(all(target_os = "linux", feature = "linux-native-media"))] portal: Option<
         wayland::OutputGeometry,
     >,
 ) -> Result<RecordStatus, String> {
     let _starting = RecorderStartGuard::acquire()?;
+    let SessionConfiguration {
+        options: opts,
+        destination,
+        audio_gains,
+        #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+        endpoints,
+    } = configuration;
     if is_active(app) {
         return Err("Snimanje je već u tijeku".into());
     }
@@ -408,7 +444,7 @@ pub fn start(
         output_owned: AtomicBool::new(false),
     });
 
-    let out_path = output_path(app, opts.format)?;
+    let out_path = output_path(app, &destination, opts.format)?;
     {
         let state = app.state::<AppState>();
         crate::state::lock(&state.db)
@@ -435,6 +471,9 @@ pub fn start(
                     &thread_path,
                     target,
                     opts,
+                    audio_gains,
+                    #[cfg(any(windows, all(target_os = "linux", feature = "linux-native-media")))]
+                    endpoints,
                     fps,
                     cursor_zoom,
                     (ox, oy, ow, oh),
@@ -1013,13 +1052,12 @@ fn finish_session(
 // ─────────────────────────────── pomoćno ───────────────────────────────
 
 /// Odredišna datoteka s trajno rezerviranim rednim brojem.
-fn output_path(app: &AppHandle, format: RecordFormat) -> Result<PathBuf, String> {
-    let dir = crate::commands::gallery_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
+fn output_path(app: &AppHandle, dir: &Path, format: RecordFormat) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("ne mogu kreirati galeriju: {e}"))?;
     let state = app.state::<AppState>();
     let (_, path) = crate::media_journal::reserve_media_path(
         &crate::state::lock(&state.db),
-        &dir,
+        dir,
         format.ext(),
     )?;
     Ok(path)

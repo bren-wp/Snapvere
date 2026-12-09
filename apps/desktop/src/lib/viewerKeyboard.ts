@@ -49,3 +49,10 @@ export function modalFocusWrapIndex(
   if (!backwards && activeIndex === focusableCount - 1) return 0;
   return null;
 }
+
+/** A focused native form or interactive text field owns its navigation keys. */
+export function viewerOwnsShortcut(target: EventTarget | null, key: string): boolean {
+  if (key === "Escape") return true;
+  if (!(target instanceof Element)) return true;
+  return !target.closest('input, textarea, select, [role="slider"], [contenteditable]:not([contenteditable="false"])');
+}

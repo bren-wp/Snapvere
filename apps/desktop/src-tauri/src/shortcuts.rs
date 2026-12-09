@@ -13,7 +13,7 @@
 use std::sync::Mutex;
 
 use tauri::AppHandle;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::commands::{self, CaptureMode};
 use crate::logging::log;
@@ -68,11 +68,13 @@ pub fn register_defaults(app: &AppHandle) -> (Option<String>, Option<String>) {
             .map(|s| s.to_string())
     });
     let record = stored_hotkey(app, "recordHotkey")
-        .filter(|hk| Some(hk) != capture.as_ref())
+        .filter(|hk| validate_pair(capture.as_deref(), Some(hk.as_str())).is_ok())
         .or_else(|| {
             DEFAULT_RECORD_HOTKEYS
                 .iter()
-                .find(|hk| Some(hk.to_string()) != capture && is_free(app, hk))
+                .find(|hk| {
+                    validate_pair(capture.as_deref(), Some(**hk)).is_ok() && is_free(app, hk)
+                })
                 .map(|s| s.to_string())
         });
 
@@ -100,6 +102,24 @@ fn is_free(app: &AppHandle, accel: &str) -> bool {
 /// Updates arrive from two different Settings controls and must be serialized.
 static REBIND: Mutex<()> = Mutex::new(());
 
+/// Reject callbacks from a partial registration, an uncommitted rebind or
+/// a failed cleanup. Never wait for REBIND on the native event thread.
+fn confirmed_binding(
+    registry: &Mutex<()>,
+    active: &Mutex<Bindings>,
+    capture: bool,
+    expected: &str,
+) -> bool {
+    let Ok(_guard) = registry.try_lock() else {
+        return false;
+    };
+    let Ok(pair) = active.lock() else {
+        return false;
+    };
+    let binding = if capture { &pair.0 } else { &pair.1 };
+    binding.as_deref() == Some(expected)
+}
+
 /// Register both handlers, or return the first error without claiming success.
 fn register_pair(
     app: &AppHandle,
@@ -108,16 +128,22 @@ fn register_pair(
 ) -> Result<(), String> {
     let gs = app.global_shortcut();
     if let Some(accel) = capture {
+        let expected = accel.to_owned();
         gs.on_shortcut(accel, move |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
+            if event.state() == ShortcutState::Pressed
+                && confirmed_binding(&REBIND, &ACTIVE, true, &expected)
+            {
                 commands::dispatch_region_capture(app, CaptureMode::Shot);
             }
         })
         .map_err(|e| format!("capture '{accel}': {e}"))?;
     }
     if let Some(accel) = record {
+        let expected = accel.to_owned();
         gs.on_shortcut(accel, move |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
+            if event.state() == ShortcutState::Pressed
+                && confirmed_binding(&REBIND, &ACTIVE, false, &expected)
+            {
                 commands::dispatch_quick_record(app);
             }
         })
@@ -126,11 +152,46 @@ fn register_pair(
     Ok(())
 }
 
+/// Use the same parser and native identity as the registration plugin. Reject
+/// malformed or equivalent bindings before unregistering the working shortcuts.
 fn validate_pair(capture: Option<&str>, record: Option<&str>) -> Result<(), String> {
+    let parse = |value: &str| {
+        value
+            .parse::<Shortcut>()
+            .map_err(|error| format!("Invalid shortcut '{value}': {error}"))
+    };
+    let capture = capture.map(parse).transpose()?;
+    let record = record.map(parse).transpose()?;
     if let (Some(a), Some(b)) = (capture, record) {
-        if a.eq_ignore_ascii_case(b) {
+        if a.id() == b.id() {
             return Err("Capture and recording cannot share the same hotkey".into());
         }
+    }
+    Ok(())
+}
+
+type Bindings = (Option<String>, Option<String>);
+
+/// Only a confirmed registry operation may publish an active pair.
+fn publish_active(pair: Bindings) {
+    if let Ok(mut active) = ACTIVE.lock() {
+        *active = pair;
+    }
+}
+
+/// Clear a partial registration before restoring the last known pair.
+/// Never claim restoration if cleanup or native registration fails.
+fn restore_pair(
+    previous: &Bindings,
+    mut clear: impl FnMut() -> Result<(), String>,
+    mut register: impl FnMut(Option<&str>, Option<&str>) -> Result<(), String>,
+) -> Result<(), String> {
+    clear().map_err(|error| format!("Could not clear partial shortcuts: {error}"))?;
+    if let Err(error) = register(previous.0.as_deref(), previous.1.as_deref()) {
+        return match clear() {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!("{error}. Cleanup failed: {cleanup}")),
+        };
     }
     Ok(())
 }
@@ -147,26 +208,27 @@ fn apply_unlocked(
     validate_pair(capture.as_deref(), record.as_deref())?;
     let previous = current();
     let gs = app.global_shortcut();
-    gs.unregister_all()
-        .map_err(|e| format!("Could not clear old shortcuts: {e}"))?;
+    let clear = || gs.unregister_all().map_err(|error| error.to_string());
+    if let Err(error) = clear() {
+        publish_active((None, None));
+        return Err(format!("Could not clear old shortcuts: {error}"));
+    }
 
     match register_pair(app, capture.as_deref(), record.as_deref()) {
         Ok(()) => {
-            if let Ok(mut active) = ACTIVE.lock() {
-                *active = (capture, record);
-            }
+            publish_active((capture, record));
             Ok(())
         }
         Err(error) => {
-            // A partial new registration must not survive a failed rebind.
-            let _ = gs.unregister_all();
-            match register_pair(app, previous.0.as_deref(), previous.1.as_deref()) {
-                Ok(()) => Err(format!("{error}. Previous shortcuts restored.")),
+            match restore_pair(&previous, clear, |capture, record| {
+                register_pair(app, capture, record)
+            }) {
+                Ok(()) => {
+                    publish_active(previous);
+                    Err(format!("{error}. Previous shortcuts restored."))
+                }
                 Err(rollback) => {
-                    let _ = gs.unregister_all();
-                    if let Ok(mut active) = ACTIVE.lock() {
-                        *active = (None, None);
-                    }
+                    publish_active((None, None));
                     Err(format!(
                         "{error}. Previous shortcuts could not be restored: {rollback}"
                     ))
@@ -193,7 +255,7 @@ fn current() -> (Option<String>, Option<String>) {
 }
 
 // Run while REBIND is held: if persistence fails, restore the previous native pair.
-fn persist_home_binding(
+fn persist_binding(
     app: &AppHandle,
     key: &str,
     accelerator: &str,
@@ -217,8 +279,24 @@ fn persist_home_binding(
         Ok(())
     })();
     if let Err(error) = result {
-        apply_unlocked(app, previous.0, previous.1)?;
-        return Err(error);
+        // Do not reapply the unsaved new pair if restoring the old pair fails.
+        let gs = app.global_shortcut();
+        match restore_pair(
+            &previous,
+            || gs.unregister_all().map_err(|err| err.to_string()),
+            |capture, record| register_pair(app, capture, record),
+        ) {
+            Ok(()) => {
+                publish_active(previous);
+                return Err(error);
+            }
+            Err(rollback) => {
+                publish_active((None, None));
+                return Err(format!(
+                    "{error}. Previous shortcuts could not be restored: {rollback}"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -239,10 +317,7 @@ pub fn update_hotkey(
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
     let previous = current();
     apply_unlocked(&app, Some(accelerator.clone()), previous.1.clone())?;
-    if window.label() == "home" {
-        persist_home_binding(&app, "hotkey", &accelerator, previous)?;
-    }
-    Ok(())
+    persist_binding(&app, "hotkey", &accelerator, previous)
 }
 
 /// Update recording hotkey without racing a screenshot hotkey update.
@@ -261,15 +336,92 @@ pub fn update_record_hotkey(
         .map_err(|_| "Shortcut registry is unavailable".to_string())?;
     let previous = current();
     apply_unlocked(&app, previous.0.clone(), Some(accelerator.clone()))?;
-    if window.label() == "home" {
-        persist_home_binding(&app, "recordHotkey", &accelerator, previous)?;
-    }
-    Ok(())
+    persist_binding(&app, "recordHotkey", &accelerator, previous)
 }
 
 #[cfg(test)]
 mod shortcut_validation_tests {
-    use super::{validate_pair, DEFAULT_HOTKEYS};
+    use super::{confirmed_binding, restore_pair, validate_pair, DEFAULT_HOTKEYS};
+    use std::sync::Mutex;
+
+    #[test]
+    fn callbacks_ignore_pending_rebind_and_stale_bindings() {
+        let registry = Mutex::new(());
+        let active = Mutex::new((Some("PrintScreen".into()), Some("Ctrl+Shift+R".into())));
+        assert!(confirmed_binding(&registry, &active, true, "PrintScreen"));
+        assert!(confirmed_binding(&registry, &active, false, "Ctrl+Shift+R"));
+        assert!(!confirmed_binding(&registry, &active, false, "PrintScreen"));
+        let pending = registry.lock().unwrap();
+        assert!(!confirmed_binding(&registry, &active, true, "PrintScreen"));
+        *active.lock().unwrap() = (Some("Ctrl+F9".into()), None);
+        assert!(!confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+        drop(pending);
+        assert!(!confirmed_binding(&registry, &active, true, "PrintScreen"));
+        assert!(confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+        assert!(!confirmed_binding(
+            &registry,
+            &active,
+            false,
+            "Ctrl+Shift+R"
+        ));
+        *active.lock().unwrap() = (None, None);
+        assert!(!confirmed_binding(&registry, &active, true, "Ctrl+F9"));
+    }
+
+    #[test]
+    fn rollback_restores_exact_previous_pair_after_cleanup() {
+        let previous = (Some("PrintScreen".into()), Some("Ctrl+Shift+R".into()));
+        let calls = std::cell::RefCell::new(Vec::new());
+        restore_pair(
+            &previous,
+            || {
+                calls.borrow_mut().push("clear");
+                Ok(())
+            },
+            |capture, record| {
+                assert_eq!(capture, Some("PrintScreen"));
+                assert_eq!(record, Some("Ctrl+Shift+R"));
+                calls.borrow_mut().push("register");
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(*calls.borrow(), ["clear", "register"]);
+    }
+
+    #[test]
+    fn rollback_never_claims_success_after_failed_cleanup() {
+        let previous = (Some("PrintScreen".into()), None);
+        let error = restore_pair(
+            &previous,
+            || Err("registry busy".into()),
+            |_, _| panic!("registration must not run after failed cleanup"),
+        )
+        .unwrap_err();
+        assert!(error.contains("registry busy"));
+    }
+
+    #[test]
+    fn failed_restore_reports_failed_final_cleanup() {
+        let previous = (Some("PrintScreen".into()), None);
+        let mut clears = 0;
+        let error = restore_pair(
+            &previous,
+            || {
+                clears += 1;
+                if clears == 1 {
+                    Ok(())
+                } else {
+                    Err("cleanup failed".into())
+                }
+            },
+            |_, _| Err("binding reserved".into()),
+        )
+        .unwrap_err();
+        assert_eq!(clears, 2);
+        assert!(error.contains("binding reserved"));
+        assert!(error.contains("cleanup failed"));
+    }
 
     #[test]
     fn print_screen_is_first_choice_for_screenshot_shortcut() {
@@ -295,6 +447,20 @@ mod shortcut_validation_tests {
     }
 
     #[test]
+    fn native_aliases_and_modifier_order_cannot_bypass_duplicate_validation() {
+        assert!(validate_pair(Some("Ctrl+Shift+R"), Some("Shift+Control+R")).is_err());
+        #[cfg(not(target_os = "macos"))]
+        assert!(validate_pair(Some("CmdOrCtrl+Shift+R"), Some("Ctrl+Shift+R")).is_err());
+    }
+
+    #[test]
+    fn invalid_single_shortcut_is_rejected_before_registration() {
+        assert!(validate_pair(Some("Ctrl+NotARealKey"), None).is_err());
+        assert!(validate_pair(None, Some("Ctrl+Shift")).is_err());
+        assert!(validate_pair(None, None).is_ok());
+    }
+
+    #[test]
     fn absent_shortcut_does_not_conflict_with_registered_shortcut() {
         assert!(validate_pair(None, Some("Ctrl+Shift+R")).is_ok());
     }
@@ -306,5 +472,8 @@ pub fn active_hotkeys(
     window: tauri::WebviewWindow,
 ) -> Result<(Option<String>, Option<String>), String> {
     commands::require_window_label(window.label(), &["home", "settings"])?;
+    let _guard = REBIND
+        .try_lock()
+        .map_err(|_| "Shortcut registry is changing or unavailable".to_string())?;
     Ok(current())
 }

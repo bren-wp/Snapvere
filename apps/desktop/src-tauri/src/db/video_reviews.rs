@@ -34,6 +34,14 @@ pub(super) fn ensure(conn: &Connection) -> anyhow::Result<()> {
             payload TEXT NOT NULL CHECK (length(payload) BETWEEN 1 AND 1024),
             digest TEXT NOT NULL CHECK (length(digest)=64
                 AND digest NOT GLOB '*[^0-9a-f]*')
+        );
+        CREATE TABLE IF NOT EXISTS video_review_previous (
+            media_id TEXT PRIMARY KEY NOT NULL CHECK (length(media_id) BETWEEN 1 AND 128),
+            source_digest TEXT NOT NULL CHECK (length(source_digest)=64
+                AND source_digest NOT GLOB '*[^0-9a-f]*'),
+            payload TEXT NOT NULL CHECK (length(payload) BETWEEN 1 AND 1024),
+            digest TEXT NOT NULL CHECK (length(digest)=64
+                AND digest NOT GLOB '*[^0-9a-f]*')
         )",
     )?;
     Ok(())
@@ -45,13 +53,25 @@ impl Db {
         id: &str,
         source_digest: &str,
     ) -> anyhow::Result<Option<VideoReview>> {
+        self.load_video_review_revision(id, source_digest, false)
+    }
+
+    pub(crate) fn load_video_review_revision(
+        &self,
+        id: &str,
+        source_digest: &str,
+        previous: bool,
+    ) -> anyhow::Result<Option<VideoReview>> {
+        let query = if previous {
+            "SELECT source_digest,payload,digest FROM video_review_previous WHERE media_id=?1"
+        } else {
+            "SELECT source_digest,payload,digest FROM video_review_slots WHERE media_id=?1"
+        };
         let row: Option<(String, String, String)> = self
             .conn
-            .query_row(
-                "SELECT source_digest,payload,digest FROM video_review_slots WHERE media_id=?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            .query_row(query, params![id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?;
         let Some((source, payload, digest)) = row else {
             return Ok(None);
@@ -79,7 +99,21 @@ impl Db {
         );
         let tx = self.conn.unchecked_transaction()?;
         // Never overwrite a record bound to changed bytes or a damaged record.
-        self.load_video_review(id, source_digest)?;
+        let current = self.load_video_review(id, source_digest)?;
+        if current == Some(review) {
+            tx.commit()?;
+            return Ok(());
+        }
+        // Keep the last distinct committed range. Rotation and publication
+        // share one transaction, including rollback on disk or SQL failure.
+        tx.execute(
+            "INSERT INTO video_review_previous(media_id,source_digest,payload,digest)
+             SELECT media_id,source_digest,payload,digest FROM video_review_slots
+             WHERE media_id=?1
+             ON CONFLICT(media_id) DO UPDATE SET source_digest=excluded.source_digest,
+                 payload=excluded.payload,digest=excluded.digest",
+            params![id],
+        )?;
         let payload = serde_json::to_string(&review)?;
         let digest = crate::media_journal::digest_bytes(payload.as_bytes());
         tx.execute(
@@ -129,6 +163,20 @@ mod tests {
         }
         let db = Db::open(&path)?;
         assert_eq!(db.load_video_review("video", &digest)?, Some(review));
+        assert_eq!(db.load_video_review_revision("video", &digest, true)?, None);
+        let second = VideoReview {
+            start: 2.5,
+            ..review
+        };
+        db.store_video_review("video", &digest, second)?;
+        db.store_video_review("video", &digest, second)?;
+        assert_eq!(
+            db.load_video_review_revision("video", &digest, true)?,
+            Some(review)
+        );
+        assert!(db
+            .load_video_review_revision("video", &"b".repeat(64), true)
+            .is_err());
         assert!(db.load_video_review("video", &"b".repeat(64)).is_err());
         assert!(db
             .store_video_review("video", &"b".repeat(64), review)
@@ -142,7 +190,11 @@ mod tests {
             ..review
         };
         assert!(db.store_video_review("video", &digest, next).is_err());
-        assert_eq!(db.load_video_review("video", &digest)?, Some(review));
+        assert_eq!(db.load_video_review("video", &digest)?, Some(second));
+        assert_eq!(
+            db.load_video_review_revision("video", &digest, true)?,
+            Some(review)
+        );
         assert!(db
             .store_video_review(
                 "video",
@@ -153,6 +205,21 @@ mod tests {
                 }
             )
             .is_err());
+        db.conn.execute_batch(
+            "DROP TRIGGER reject_review;
+             UPDATE video_review_slots SET digest=printf('%064d',0);",
+        )?;
+        assert!(db.load_video_review("video", &digest).is_err());
+        assert_eq!(
+            db.load_video_review_revision("video", &digest, true)?,
+            Some(review)
+        );
+        drop(db);
+        let db = Db::open(&path)?;
+        assert_eq!(
+            db.load_video_review_revision("video", &digest, true)?,
+            Some(review)
+        );
         Ok(())
     }
 }
