@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Install the pinned RustSec scanner from its verified registry archive.
 
-Only the four withdrawn dependency entries in the published lock are changed.
+Only reviewed withdrawn or security-affected entries and required compatible
+transitive updates in the published lock are changed.
 Cargo still validates the resulting dependency graph and builds with --locked.
 This tool is CI-only; it never runs in the desktop application.
 """
@@ -18,7 +19,13 @@ import urllib.request
 VERSION = "0.23.0"
 ARCHIVE_SHA256 = "956f85aedfb64db887ec38466f982fc2b1ae55de726d4a12f2fddd5b812c6446"
 # Registry index: rust-lang/crates.io-index, se/rd/{serde,serde_core,serde_derive}
-# and pi/n-/pin-project-lite. No non-development dependency list changes.
+# and pi/n-/pin-project-lite. The additional security fixes below use the
+# same registry index and upstream cargo-audit/v0.23.0 lock identities.
+# url 2.5.9 requires form_urlencoded >=1.2.3; its percent-encoding
+# requirement is already satisfied by the upstream lock (2.3.2).
+# serde_json's new optional preserve_order dependencies are not active here.
+# heapless 0.8 is still constrained by faster-hex 0.10.1; do not force
+# an incompatible major-version substitution or suppress its audit findings.
 REPLACEMENTS = {
     "serde": (
         "1.0.229", "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
@@ -35,6 +42,30 @@ REPLACEMENTS = {
     "pin-project-lite": (
         "0.2.17", "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
         "0.2.19", "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+    ),
+    "quinn-proto": (
+        "0.11.18", "a9746dbde176634f4f2f1faf2404e30a31b2bc1e9cafb5329c95d8177a18c9fc",
+        "0.11.19", "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe",
+    ),
+    "quinn-udp": (
+        "0.5.15", "35a133f956daabe89a61a685c2649f13d82d5aa4bd5d12d1277e1072a21c0694",
+        "0.5.16", "af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016",
+    ),
+    "serde_json": (
+        "1.0.151", "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+        "1.0.157", "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+    ),
+    "form_urlencoded": (
+        "1.2.2", "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf",
+        "1.2.3", "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
+    ),
+    "url": (
+        "2.5.8", "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed",
+        "2.5.9", "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a",
+    ),
+    "rustix": (
+        "1.1.5", "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d",
+        "1.1.6", "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
     ),
 }
 
