@@ -17,10 +17,7 @@ pub(super) enum Source {
     Wayland(Box<super::wayland::PortalSource>),
     /// Fallback: xcap BitBlt petlja (sporije, ali radi kad duplikacija nije dostupna —
     /// npr. RDP sesija ili zaključan output).
-    Xcap {
-        buf: Vec<u8>,
-        target: RecordTarget,
-    },
+    Xcap { buf: Vec<u8>, target: RecordTarget },
 }
 
 impl Source {

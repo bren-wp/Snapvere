@@ -104,3 +104,8 @@ The recording fallback previously re-read geometry through its retained Xcap mon
 ## Native screenshot IPC finalization
 
 The unannotated native finish_region_capture IPC route now requires a visible, revealed, current screenshot session and acquires a token-scoped native exclusive claim before copying or saving pixels. Concurrent and replayed requests fail; failed operations release the claim for retry; successful ones consume the frame. The already-registered image is not duplicated if editor opening fails. Hotkey cancellation and cancel_capture refuse while the claim is active. Tests cover pre-reveal, wrong token, recording-mode token, retry, replay, and stale claim isolation. Annotated frontend export and the broader IPC surface remain separate audit tasks; this is not a full IPC security certification.
+
+
+## Native capture formatting reconciliation — 2026-12-10
+
+At `ea4b94caf2e65e6a4e31051cf72ead4f1583edcf`, [Windows](https://github.com/bren-wp/Snapvere/actions/runs/48431891285/job/148760860580) and [Linux](https://github.com/bren-wp/Snapvere/actions/runs/48431891285/job/148760860651) stopped before compilation at `cargo fmt -- --check`: both reported the same single `Xcap` enum variant formatting diff. Applied the exact runner-reported correction without changing capture source identity checks, screenshot finalization, dependencies or CI gates. [RustSec audit](https://github.com/bren-wp/Snapvere/actions/runs/48431891285/job/148760860427) reports one remaining desktop advisory warning, proc-macro-error2 RUSTSEC-2026-0173. The scanner and native authentication graphs reported no warnings. Exact-head native tests, direct syn diagnostic migration and strict zero-advisory release verification remain required.
