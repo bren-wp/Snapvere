@@ -42,7 +42,13 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
-          cargo update --workspace
+          test "$(git rev-parse --show-toplevel)" = "$RUNNER_TEMP/rustsec-candidate"
+          if git symbolic-ref -q HEAD; then
+            echo "Candidate must be a detached disposable worktree" >&2
+            exit 1
+          fi
+          # Resolve only the changed candidate graph; preserve existing locked versions.
+          cargo metadata --format-version 1 > /dev/null
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"
           python - <<'PY'
           import json, os, tomllib
@@ -72,6 +78,10 @@ jobs:
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
           cargo test --locked --lib
           cargo test --locked --test rustsec_glib_backport
+      - name: Verify primary checkout remains unchanged
+        if: always()
+        shell: bash
+        run: git diff --exit-code HEAD --
       - name: Export candidate resolver evidence
         if: always()
         uses: actions/upload-artifact@v4

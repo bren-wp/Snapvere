@@ -2,6 +2,8 @@
 
 ## v1.0.16 — Development candidate (PR #91; not published)
 
+- Keep RustSec backport resolution confined to a detached disposable worktree; preserve the no-updater policy and require locked metadata plus a clean primary checkout. The previous isolated Linux candidate passed 313 library tests and the GLib regression; production promotion remains pending.
+
 - Correct CI source branding and Cargo-resolver lock drift after direct Chrono-to-Jiff migration; no registry package version changes. Exact-head tests pending.
 
 - Synchronize application versions after v1.0.15 publication.
