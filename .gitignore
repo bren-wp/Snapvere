@@ -29,3 +29,7 @@ npm-debug.log*
 
 # Claude Code lokalni config (preview launcher)
 .claude/
+
+# Reproducibly generated, checksum-verified third-party build sources
+/vendor/rustsec-backports/
+/vendor/.rustsec-*/

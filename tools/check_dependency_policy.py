@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import re
 import tomllib
+from prepare_rustsec_backports import CRATES, expected_patches, verify_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 manifest = json.loads((ROOT / "apps/desktop/package.json").read_text("utf-8"))
@@ -55,14 +56,18 @@ for path, package in packages.items():
     assert package.get("resolved", "").startswith("https://registry.npmjs.org/"), path
     assert re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", package.get("integrity", "")), path
 
-# Admit only the explicitly reviewed, in-tree native update verifier.
+# Admit only the in-tree verifier and the four checksum-pinned backports.
+# Source materialization independently verifies every archive before building.
 # All other dependencies still require registry provenance and a checksum.
+verify_lock(ROOT)
+assert cargo["patch"] == {"crates-io": expected_patches()}
 native_auth = tomllib.loads((ROOT / "tools/native-update-auth/Cargo.toml").read_text("utf-8"))
 assert native_auth["package"]["name"] == "snapvere-native-update-auth"
 assert native_auth["package"]["publish"] is False
 assert cargo["dependencies"]["snapvere-native-update-auth"] == {"path": "../../../tools/native-update-auth"}
 local_packages = {cargo["package"]["name"]: cargo["package"]["version"],
-                  native_auth["package"]["name"]: native_auth["package"]["version"]}
+                  native_auth["package"]["name"]: native_auth["package"]["version"],
+                  **{name: version for name, (version, _) in CRATES.items()}}
 updater_lock = tomllib.loads((ROOT / "tools/native-update-auth/Cargo.lock").read_text("utf-8"))
 for lock, allowed in ((cargo_lock, local_packages),
                       (updater_lock, {native_auth["package"]["name"]: native_auth["package"]["version"]})):

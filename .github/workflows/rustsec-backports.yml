@@ -8,12 +8,13 @@ on:
       - '.github/workflows/rustsec-backports.yml'
       - 'apps/desktop/src-tauri/Cargo.toml'
       - 'apps/desktop/src-tauri/Cargo.lock'
+      - 'apps/desktop/src-tauri/tests/rustsec_glib_backport.rs'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   candidate:
-    name: Isolated GLib, Chrono and macro migration
+    name: Verify production GLib, Chrono and macro backports
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -38,7 +39,7 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/rustsec-candidate" HEAD
           python tools/prepare_rustsec_backports.py "$RUNNER_TEMP/rustsec-candidate"
-      - name: Resolve patched graph and require real removal
+      - name: Verify locked patched graph and require real removal
         shell: bash
         run: |
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
@@ -47,8 +48,7 @@ jobs:
             echo "Candidate must be a detached disposable worktree" >&2
             exit 1
           fi
-          # Resolve only the changed candidate graph; preserve existing locked versions.
-          cargo metadata --format-version 1 > /dev/null
+          # The production resolver result is committed; never rewrite it in CI.
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"
           python - <<'PY'
           import json, os, tomllib
@@ -61,7 +61,7 @@ jobs:
           metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "candidate-metadata.json").read_text())
           for name in ("glib", "glib-macros", "gtk3-macros", "serde_with"):
               matches = [p for p in metadata["packages"] if p["name"] == name]
-              if len(matches) != 1 or matches[0]["source"] is not None or "vendor/rustsec-candidate/" not in matches[0]["manifest_path"]:
+              if len(matches) != 1 or matches[0]["source"] is not None or "vendor/rustsec-backports/" not in matches[0]["manifest_path"]:
                   raise SystemExit(f"Patched source is not active: {name}")
           if "proc-macro-error2" not in names:
               raise SystemExit("Maintained macro implementation missing")
@@ -72,12 +72,12 @@ jobs:
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop"
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
-      - name: Test real Linux candidate
+      - name: Test real Linux production graph
         shell: bash
         run: |
           cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
           cargo test --locked --lib
-          cargo test --locked --test rustsec_glib_backport
+          cargo test --locked --release --test rustsec_glib_backport
       - name: Verify primary checkout remains unchanged
         if: always()
         shell: bash

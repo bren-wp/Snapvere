@@ -13,6 +13,7 @@ import tomllib
 import uuid
 from pathlib import Path
 from urllib.parse import quote
+from prepare_rustsec_backports import CRATES, verify_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 NPM_LOCK = ROOT / "apps/desktop/package-lock.json"
@@ -43,6 +44,7 @@ def npm_integrity_hash(integrity):
 
 
 def components():
+    verify_lock(ROOT)
     npm = json.loads(NPM_LOCK.read_text(encoding="utf-8"))
     seen = {}
 
@@ -74,14 +76,20 @@ def components():
     for lock in (CARGO_LOCK, UPDATER_LOCK):
         cargo = tomllib.loads(lock.read_text(encoding="utf-8"))
         for entry in cargo["package"]:
-            if entry["name"] == "snapvere" or not entry.get("source"):
-                continue
             name, version = entry["name"], entry["version"]
+            if name == "snapvere" or (not entry.get("source") and name not in CRATES):
+                continue
             purl = f"pkg:cargo/{quote(name, safe='')}@{quote(version, safe='')}"
             record = {"type": "library", "bom-ref": purl,
                       "name": name, "version": version, "purl": purl}
             if checksum := entry.get("checksum"):
                 record["hashes"] = [{"alg": "SHA-256", "content": checksum.lower()}]
+            elif name in CRATES:
+                record["properties"] = [
+                    {"name": "snapvere:source", "value": "reviewed-local-backport"},
+                    {"name": "snapvere:upstream-archive-sha256", "value": CRATES[name][1]},
+                    {"name": "snapvere:patch-preparation", "value": "tools/prepare_rustsec_backports.py"},
+                ]
             add(record, lock, "native-runtime/build-unclassified")
     return sorted(seen.values(), key=lambda item: item["bom-ref"])
 

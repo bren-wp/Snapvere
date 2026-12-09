@@ -278,12 +278,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
       - name: Verify Rust format without changing source
         working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
+        run: cargo fmt -- --check
       - name: Install locked dependencies without lifecycle hooks
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -477,12 +479,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
+        run: cargo fmt -- --check
       - name: Verify native Linux update transport buffer boundaries
         run: |
           cc -Wall -Wextra -Werror -DSNAPVERE_UPDATE_ORIGIN_TEST apps/desktop/src-tauri/native/linux_update_origin.c $(pkg-config --cflags --libs libcurl) -pthread -o "$RUNNER_TEMP/snapvere-linux-update-origin-test"

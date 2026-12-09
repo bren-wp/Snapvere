@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # Snapvere by Brendigo
-"""Prepare an isolated, checksum-verified RustSec backport candidate.
+"""Materialize the reviewed RustSec source backports before a native build.
 
-Run only in a disposable checkout. This does not modify production sources or
-suppress advisories. Keep original third-party sources and licenses intact
-except for the explicitly described compatibility patches.
+The committed manifest and lock are authoritative. Recreate exact registry
+sources, preserve third-party licenses and compare any existing generated
+tree against a fresh checksum-verified reconstruction. No runtime download,
+advisory suppression or dependency resolver mutation is performed.
 """
 
 import argparse
@@ -38,7 +39,7 @@ def edit_glib(crate: Path) -> None:
     source = replace_once(source, "let p: *mut libc::c_char = std::ptr::null_mut();",
                           "let mut p: *mut libc::c_char = std::ptr::null_mut();")
     source = replace_once(source, "                &p,\n", "                &mut p,\n")
-    path.write_text(source, encoding="utf-8")
+    path.write_text(source, encoding="utf-8", newline="\n")
 
 
 def edit_serde_with(crate: Path) -> None:
@@ -64,7 +65,7 @@ def edit_serde_with(crate: Path) -> None:
     expected["features"]["chrono_0_4"] += ["chrono_0_4/alloc", "chrono_0_4/clock", "chrono_0_4/std"]
     if tomllib.loads(source) != expected:
         raise ValueError("Unexpected serde_with manifest change")
-    path.write_text(source, encoding="utf-8")
+    path.write_text(source, encoding="utf-8", newline="\n")
 
 
 def edit_macros(crate: Path) -> None:
@@ -79,13 +80,13 @@ def edit_macros(crate: Path) -> None:
                           '[dependencies.proc-macro-error2]\nversion = "=2.0.1"')
     if tomllib.loads(source) != expected:
         raise ValueError("Unexpected macro dependency changes")
-    path.write_text(source, encoding="utf-8")
+    path.write_text(source, encoding="utf-8", newline="\n")
     changed = 0
     for path in sorted((crate / "src").rglob("*.rs")):
         original = path.read_text(encoding="utf-8")
         source, count = re.subn(r"\bproc_macro_error::", "proc_macro_error2::", original)
         if count:
-            path.write_text(source, encoding="utf-8")
+            path.write_text(source, encoding="utf-8", newline="\n")
             changed += count
     if not changed:
         raise ValueError("No macro imports migrated")
@@ -111,60 +112,68 @@ def unpack(name: str, version: str, checksum: str, destination: Path) -> Path:
     return destination / f"{name}-{version}"
 
 
+def expected_patches() -> dict:
+    return {name: {"path": f"../../../vendor/rustsec-backports/{name}-{version}"}
+            for name, (version, _) in CRATES.items()}
+
+
+def verify_lock(root: Path) -> None:
+    manifest = root / "apps/desktop/src-tauri/Cargo.toml"
+    if tomllib.loads(manifest.read_text(encoding="utf-8")).get("patch") != {
+        "crates-io": expected_patches()
+    }:
+        raise ValueError("Unexpected Cargo patch configuration")
+    packages = tomllib.loads(manifest.with_name("Cargo.lock").read_text(encoding="utf-8"))["package"]
+    for name, (version, _) in CRATES.items():
+        matches = [p for p in packages if p["name"] == name]
+        if len(matches) != 1 or matches[0]["version"] != version or "source" in matches[0] or "checksum" in matches[0]:
+            raise ValueError(f"Unexpected patched lock identity: {name}")
+    forbidden = {p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr"}
+    if forbidden:
+        raise ValueError(f"Retired dependencies in production lock: {forbidden}")
+
+
+def tree_hashes(root: Path) -> dict:
+    records = {}
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"Invalid source tree: {root}")
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"Unexpected source symlink: {path}")
+        if path.is_file():
+            records[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        elif not path.is_dir():
+            raise ValueError(f"Unexpected source entry: {path}")
+    return records
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     args = parser.parse_args()
     root = args.checkout.resolve()
-    manifest = root / "apps/desktop/src-tauri/Cargo.toml"
-    vendor = root / "vendor/rustsec-candidate"
-    if vendor.exists():
-        raise ValueError("Candidate directory already exists")
-    original = manifest.read_text(encoding="utf-8")
-    if "patch" in tomllib.loads(original):
-        raise ValueError("Existing Cargo patch configuration requires manual reconciliation")
-    vendor.mkdir(parents=True)
-    paths = {}
-    for name, (version, checksum) in CRATES.items():
-        paths[name] = unpack(name, version, checksum, vendor)
-    edit_glib(paths["glib"])
-    edit_serde_with(paths["serde_with"])
-    for name in ("glib-macros", "gtk3-macros"):
-        edit_macros(paths[name])
-    patch = "\n[patch.crates-io]\n"
-    for name, path in paths.items():
-        relative = "../../../" + path.relative_to(root).as_posix()
-        patch += f'{name} = {{ path = "{relative}" }}\n'
-    manifest.write_text(original + patch, encoding="utf-8")
-    # Exercise the exact affected public iterator API in the real patched graph.
-    test = manifest.parent / "tests/rustsec_glib_backport.rs"
-    if test.exists():
-        raise ValueError("Candidate regression test already exists")
-    test.parent.mkdir(exist_ok=True)
-    test.write_text(
-        """// Snapvere by Brendigo
-#![cfg(target_os = "linux")]
-use gtk::glib::{variant::ToVariant, Variant};
-
-#[test]
-fn variant_string_iterator_preserves_forward_and_reverse_values() {
-    let v = Variant::array_from_iter::<String>([
-        "zero".to_variant(),
-        "one".to_variant(),
-        "two".to_variant(),
-        "three".to_variant(),
-    ]);
-    let mut iter = v.array_iter_str().unwrap();
-    assert_eq!(iter.next(), Some("zero"));
-    assert_eq!(iter.next_back(), Some("three"));
-    assert_eq!(iter.nth(1), Some("two"));
-    assert_eq!(iter.next(), None);
-    assert_eq!(v.array_iter_str().unwrap().last(), Some("three"));
-}
-""",
-        encoding="utf-8",
-    )
-    print(json.dumps({name: str(path.relative_to(root)) for name, path in paths.items()}, indent=2))
+    verify_lock(root)
+    vendor = root / "vendor/rustsec-backports"
+    if vendor.parent.is_symlink():
+        raise ValueError("Unexpected vendor symlink")
+    vendor.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".rustsec-", dir=vendor.parent) as temp:
+        prepared = Path(temp) / "sources"
+        prepared.mkdir()
+        paths = {name: unpack(name, version, checksum, prepared)
+                 for name, (version, checksum) in CRATES.items()}
+        edit_glib(paths["glib"])
+        edit_serde_with(paths["serde_with"])
+        for name in ("glib-macros", "gtk3-macros"):
+            edit_macros(paths[name])
+        expected = tree_hashes(prepared)
+        if vendor.exists() or vendor.is_symlink():
+            if tree_hashes(vendor) != expected:
+                raise ValueError("Generated source differs from verified backports; remove the generated directory and prepare again")
+        else:
+            prepared.rename(vendor)
+        print(json.dumps({"archive_sha256": {n: v[1] for n, v in CRATES.items()},
+                          "verified_source_files": len(expected)}, sort_keys=True))
 
 
 if __name__ == "__main__":
