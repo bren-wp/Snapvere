@@ -2,6 +2,8 @@
 
 ## v1.0.16 — Development candidate (PR #91; not published)
 
+- Use fixed-size RGBA chunks in the scaled GIF regression, explicitly rejecting trailing partial pixels and retaining all pixel assertions. Strict RustSec audit passed on the preceding candidate; exact-head acceptance remains mandatory.
+
 - Apply the exact Windows Rustfmt correction to durable GIF finalization, retaining the original file-handle sync and all error handling.
 
 - Apply the exact Windows/Linux Rustfmt correction to the Xcap source variant; preserve monitor identity validation and screenshot finalization behavior.

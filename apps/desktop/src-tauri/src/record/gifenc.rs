@@ -311,7 +311,9 @@ mod tests {
         assert_eq!((reader.width(), reader.height()), (480, 24));
         let decoded = reader.read_next_frame().unwrap().unwrap();
         assert_eq!(decoded.buffer.len(), 480 * 24 * 4);
-        for pixel in decoded.buffer.chunks_exact(4) {
+        let (pixels, remainder) = decoded.buffer.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        for pixel in pixels {
             assert!(pixel[0].abs_diff(10) <= 8);
             assert!(pixel[1].abs_diff(20) <= 8);
             assert!(pixel[2].abs_diff(30) <= 8);
