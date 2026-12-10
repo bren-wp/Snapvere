@@ -54,3 +54,8 @@ This is native library functionality, not a fully integrated application backup 
 ## Exact-revision native acceptance reconciliation
 
 [Unified run 47534792883](https://github.com/bren-wp/Snapvere/actions/runs/47534792883) at 92fcf898b1127a8466a82fc3483601737768655b: all six jobs succeeded. Windows job 145719698289: 288 passed, 0 failed, 3 ignored in the main Rust suite; Linux job 145719698376: 278 passed, 0 failed, 3 ignored. Both explicitly passed all three backup_stream and all three backup_manifest tests and the cross-process recovery lock regression. Linux also passed the symlink/hardlink rejection test. These are native automated test results, not full application recovery, physical power-loss acceptance or evidence for any later revision. Existing independent authority, snapshot integration, incremental blob reuse, scheduler and restore obligations remain open.
+
+
+## Current candidate reconciliation — 2026-12-09
+
+Current v1.0.16 candidate: the reference and native encrypted streaming/member/manifest primitives are not equivalent to a fully integrated transactional backup and restore product. Keep original media and SQLite together, preserve interrupted journals and never infer recovery authority from an untrusted backup. Exact-head tests, application-wide writer coordination, persistent authority, cross-platform restore/rollback and real power-loss acceptance remain open. See [current status](CURRENT-STATUS.md).

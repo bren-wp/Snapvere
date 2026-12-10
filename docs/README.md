@@ -1,6 +1,6 @@
 # Snapvere documentation
 
-Latest published desktop release: **v1.0.9** (2026-12-04 19:12 UTC, eight assets, verified main `37bb211`). Current development candidate: **v1.0.10** (PR #82), not yet published. Exact-revision CI, package verification and physical acceptance remain separate gates.
+Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 The published release and development candidate are different. See [official Releases](https://github.com/bren-wp/Snapvere/releases) and [Changelog](../CHANGELOG.md). Historical audit results are evidence for their own revisions, not current certification.
 
@@ -8,6 +8,15 @@ The published release and development candidate are different. See [official Rel
 
 | Document | Purpose |
 |---|---|
+| [Current release and capability status](CURRENT-STATUS.md) | Published vs candidate, module status and blockers |
+| [User guide](USER-GUIDE.md) | Installation, workflows, offline use and troubleshooting |
+| [Documentation inventory](DOCUMENTATION-INVENTORY.md) | Tracked documentation review register |
+| [Production acceptance](PRODUCTION-ACCEPTANCE.md) | Release gates |
+| [Release verification](RELEASE-VERIFICATION.md) | Package and CI evidence |
+| [Security audit](FULL-SECURITY-AUDIT.md) | Security findings |
+| [Dead-code audit](FULL-DEAD-CODE-AUDIT.md) | Reachability and removal evidence |
+| [Semantic clone audit](FULL-SEMANTIC-CLONE-AUDIT.md) | Duplication evidence |
+| [Performance audit](PERFORMANCE-AUDIT.md) | Measured results and open benchmarks |
 | [Product specification](SPECIFICATION.md) | Architecture and platform boundaries |
 | [Roadmap](../ROADMAP.md) | 30 mandatory development phases and acceptance gates |
 | [Functional option matrix](FUNCTIONAL-OPTION-MATRIX.md) | Implementation and verification evidence |
@@ -21,7 +30,7 @@ The published release and development candidate are different. See [official Rel
 | [Recovery catalog](RECOVERY-CATALOG.md) | Backup and recovery implementation evidence |
 | [Wayland QA](QA-WAYLAND-COMPOSITORS.md) | Compositor and portal acceptance |
 | [PHP sharing deployment](../deploy/snpv.re/README.txt) | Shared-hosting operator instructions |
-| [Node sharing service](../snpv.re/README.md) | Alternative service and historical protocol evidence |
+| [Node sharing service](../services/sharing/README.md) | Alternative service and historical protocol evidence |
 | [Update deployment](../deploy/update.snapvere.com/README.txt) | PHP update service instructions |
 
 ## Licensing

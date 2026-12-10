@@ -1,7 +1,7 @@
 # Snapvere by Brendigo
 [package]
 name = "snapvere"
-version = "1.0.15"
+version = "1.0.16"
 license-file = "../../../LICENSE"
 publish = false
 description = "Snapvere — brzi, privatni screenshot i screen-recording alat"
@@ -55,7 +55,7 @@ gif = "0.14.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 
 uuid = { version = "1", features = ["v4"] }
-chrono = "0.4"
+jiff = "=0.2.46"
 anyhow = "1"
 base64 = "0.23"
 tempfile = "3.27"
@@ -113,3 +113,14 @@ panic = "unwind"
 # Snimanje mora biti brzo i u debug buildu — inače dropa frameove.
 [profile.dev.package."*"]
 opt-level = 2
+
+[patch.crates-io]
+glib = { path = "../../../vendor/rustsec-backports/glib-0.18.5" }
+glib-macros = { path = "../../../vendor/rustsec-backports/glib-macros-0.18.5" }
+gtk3-macros = { path = "../../../vendor/rustsec-backports/gtk3-macros-0.18.2" }
+serde_with = { path = "../../../vendor/rustsec-backports/serde_with-3.24.0" }
+tauri-plugin-single-instance = { path = "../../../vendor/rustsec-backports/tauri-plugin-single-instance-2.5.5" }
+tauri-plugin-opener = { path = "../../../vendor/rustsec-backports/tauri-plugin-opener-2.7.3" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = "=6.3.0"

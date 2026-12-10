@@ -1,5 +1,7 @@
 # Snapvere — Production acceptance (in progress)
 
+**Current gate (PR #91, v1.0.16): BLOCKED pending exact-head CI and independent native acceptance.** See [current status](CURRENT-STATUS.md) and the [documentation inventory](DOCUMENTATION-INVENTORY.md). No historical result certifies the current candidate. Documentation parity is mandatory for each release.
+
 Baseline: `84e9970530cdcc79c579e93b58726070106896c4`, 2026-12-04. [Frontend CI job 145314005668](https://github.com/bren-wp/Snapvere/actions/runs/47410871248/job/145314005668), completed successfully: 521 tracked files / 411 source-config files; 119 production TS/TSX modules plus one shared JS reachable; 69/69 Rust modules reported reachable; 349 structural clone files scanned, 3 cross-file candidates, 0 Python parse failures; 108/108 frontend/native IPC commands and 108 origin checks; npm audit reported 0 vulnerabilities. This evidence covers automated checks only. Native Windows/Linux jobs had reached package build, not completed at inspection. Physical hardware unavailable (both connected devices offline). No proof of semantic equivalence, complete absence of dead code, comprehensive security, or physical acceptance.
 
 Release gate: BLOCKED. Physical Windows dual-monitor recording, installed package startup and playback, cursor-follow zoom, 24-language parity, full feature completion and native acceptance remain outstanding. See QA-WINDOWS-DUAL-MONITOR-RECORDING.md and FUNCTIONAL-OPTION-MATRIX.md. Do not equate browser/virtual-device results with physical acceptance.

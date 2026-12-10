@@ -140,6 +140,7 @@ pub(super) fn run(
         opts.quality,
         mixer.is_some(),
     )?;
+    let (output_w, output_h) = encoder.output_dimensions((ow, oh));
     // Linux experimental MP4 owns an anonymous inode until successful publication.
     let delayed_publication = cfg!(all(target_os = "linux", feature = "linux-native-media"))
         && opts.format == RecordFormat::Mp4;
@@ -593,8 +594,8 @@ pub(super) fn run(
         return Ok(Recorded {
             cancelled,
             stopped_for_disk: false,
-            width: ow,
-            height: oh,
+            width: output_w,
+            height: output_h,
             thumb,
         });
     }
@@ -628,8 +629,8 @@ pub(super) fn run(
             app,
             final_path,
             &ctl.session_id,
-            ow,
-            oh,
+            output_w,
+            output_h,
             opts.format.ext(),
         )?;
     }
@@ -637,8 +638,8 @@ pub(super) fn run(
     Ok(Recorded {
         cancelled,
         stopped_for_disk,
-        width: ow,
-        height: oh,
+        width: output_w,
+        height: output_h,
         thumb,
     })
 }

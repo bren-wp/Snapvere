@@ -5,7 +5,7 @@
 
 This file replaces the outdated initial-project scaffolding task list. It documents engineering verification rather than claiming future features are complete.
 
-Latest published desktop release: **v1.0.8** (eight assets); current development candidate: **v1.0.9** (PR #81, exact-revision CI required). The earlier evidence below is revision-specific.
+Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 ## Verified in source / CI
 
@@ -17,7 +17,7 @@ Latest published desktop release: **v1.0.8** (eight assets); current development
 | Home, Settings, Editor, website previews | Implemented | Playwright-generated images in `docs/screenshots` |
 | Screenshot frozen-frame binary transfer | Implemented | Tauri IPC, header/pixel validation and PNG memory fallback |
 | Black-overlay error handling | Implemented | Cancel and report failure rather than display an empty canvas |
-| Desktop package build | v1.0.8 published; v1.0.9 candidate | Three Windows x64 binaries, two Linux x86_64 packages, SBOM, version manifest and checksums; physical QA and signing require separate evidence |
+| Desktop package build | v1.0.15 published; v1.0.16 candidate | Nine assets; native acceptance and package integrity require exact-revision evidence |
 | Recording subsystem and HUD | Implemented | Rust/React source, release tests; live Windows device QA still required |
 
 ## Historical release evidence
@@ -38,11 +38,11 @@ Main commit `3c6846255422d314f48c13a7c269fd5644df7d1f`: [quality](https://github
 
 ## Excluded from shipping UI
 
-No placeholder active-window capture, incomplete private upload buttons, mock donation features, unverified cloud upload claims or stale version banners.
+No placeholder or unsupported capture modes, incomplete private upload buttons, mock donation features, unverified cloud upload claims or stale version banners.
 
 ## Release policy
 
-Do not merge without passing relevant CI jobs. Publish a fresh set of Portable EXE / Setup EXE / MSI assets with checksums after a validated release revision. Confirm Windows behavior on physical hardware before marking the build production stable.
+Do not merge without passing relevant CI jobs. Publish all nine required release assets after exact-revision and post-merge gates; see distribution and release verification. Confirm Windows behavior on physical hardware before marking the build production stable.
 
 The live public site currently presents a separate release technology and version. Reconcile public-product metadata, licensing and technical capability before replacing the live site with repository HTML.
 

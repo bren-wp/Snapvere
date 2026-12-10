@@ -6,3 +6,5 @@
 *.html  text eol=lf
 *.css   text eol=lf
 *.py    text eol=lf
+# Exact upstream patch blob identity across operating systems.
+tools/rustsec-patches/*.txt text eol=lf

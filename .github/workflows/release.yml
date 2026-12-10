@@ -166,6 +166,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
@@ -181,7 +183,7 @@ jobs:
       - name: Native Linux Rust checks
         working-directory: apps/desktop/src-tauri
         run: |
-          cargo fmt --all -- --check
+          cargo fmt -- --check
           cargo test --locked
           cargo clippy --all-targets --locked -- -D warnings
       - name: Build Linux DEB and AppImage
@@ -232,6 +234,8 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - name: Rust stable
         uses: dtolnay/rust-toolchain@stable
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - name: Rust build cache
         uses: swatinem/rust-cache@v2
         with:
@@ -297,14 +301,16 @@ jobs:
         working-directory: apps/desktop
         run: npm audit --audit-level=high
       - name: Install pinned RustSec advisory scanner
-        run: cargo install cargo-audit --version 0.23.0 --locked
+        run: python tools/install_rustsec.py --strict
       - name: Assert SQLite bundled crate contains known CVE-2026-119375 fix
         run: python tools/check_sqlite_security.py
       - name: Check Rust dependency advisories before publishing
-        run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+        run: |
+          cargo audit --deny warnings --file apps/desktop/src-tauri/Cargo.lock
+          cargo audit --deny warnings --file tools/native-update-auth/Cargo.lock
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
+        run: cargo fmt -- --check
       - name: Enforce Rust Clippy
         working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings

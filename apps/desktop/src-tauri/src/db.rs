@@ -79,21 +79,21 @@ impl Db {
     }
 
     fn migrate(&self) -> anyhow::Result<()> {
-        let version: i64 = self
-            .conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        // Acquire the write lock before reading the schema version. Keep all
+        // schema changes and the final version marker in one transaction.
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         anyhow::ensure!(
             (0..=12).contains(&version),
             "Unsupported gallery schema version"
         );
-        if version >= 2 {
-            return self.ensure_gallery_indexes();
-        }
-        // SQLite DDL participates in transactions: partial schema upgrades
-        // must not leave a database that looks successfully migrated.
-        self.conn.execute_batch(
-            r#"
-            BEGIN IMMEDIATE;
+        if version < 2 {
+            // SQLite DDL participates in the same transaction as the indexes.
+            tx.execute_batch(
+                r#"
             CREATE TABLE IF NOT EXISTS screenshots (
                 id            TEXT PRIMARY KEY,
                 file_path     TEXT NOT NULL,
@@ -131,25 +131,15 @@ impl Db {
                 staged_thumb_path TEXT,
                 committed         INTEGER NOT NULL DEFAULT 0 CHECK (committed IN (0, 1))
             );
-            PRAGMA user_version = 1;
-            COMMIT;
-            "#,
-        )?;
-        self.conn.execute_batch(
-            "BEGIN IMMEDIATE;
-             ALTER TABLE pending_deletions ADD COLUMN file_identity TEXT;
-             ALTER TABLE pending_deletions ADD COLUMN thumb_identity TEXT;
-             PRAGMA user_version = 2;
-             COMMIT;",
-        )?;
-        self.ensure_gallery_indexes()
-    }
-
-    // Idempotent index maintenance also runs for already migrated galleries.
-    // Never replay the ALTER TABLE statements for a schema-v2 database.
-    fn ensure_gallery_indexes(&self) -> anyhow::Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                "#,
+            )?;
+            tx.execute_batch(
+                "ALTER TABLE pending_deletions ADD COLUMN file_identity TEXT;
+                 ALTER TABLE pending_deletions ADD COLUMN thumb_identity TEXT;",
+            )?;
+        }
+        // Idempotent index maintenance also runs for already migrated galleries.
+        // Never replay the ALTER TABLE statements for a schema-v2 database.
         tx.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_screenshots_order
                  ON screenshots(created_at DESC, id DESC);
@@ -281,11 +271,7 @@ impl Db {
             [],
             |row| row.get(0),
         )?;
-        naming::render(
-            &template,
-            next,
-            &chrono::Utc::now().format("%Y-%m-%d").to_string(),
-        )
+        naming::render(&template, next, &crate::clock::utc_date())
     }
 
     /// Record the intended output before any encoder creates it.
@@ -2435,6 +2421,56 @@ mod gallery_tests {
         assert_eq!(count, 0);
         db.check_media_digest(&legacy.id, &"b".repeat(64))?;
         db.migrate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn schema_v1_failed_upgrade_rolls_back_ddl_and_preserves_rows() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("migration.sqlite");
+        {
+            let db = Db::open(&path)?;
+            db.conn.execute_batch(
+                "ALTER TABLE pending_deletions DROP COLUMN file_identity;
+                 ALTER TABLE pending_deletions DROP COLUMN thumb_identity;
+                 PRAGMA user_version = 1;
+                 INSERT INTO pending_deletions
+                    (id, file_path, staged_file_path, committed)
+                 VALUES ('legacy', 'original', 'staged', 0);
+                 CREATE TRIGGER reject_migration BEFORE INSERT ON media_name_sequence
+                 BEGIN SELECT RAISE(ABORT, 'fixture migration failure'); END;",
+            )?;
+            assert!(db.migrate().is_err());
+            assert!(db.conn.is_autocommit());
+        }
+        // Inspect without running application recovery on fixture paths.
+        let conn = Connection::open(&path)?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 1);
+        let columns: i64 = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('pending_deletions')
+             WHERE name IN ('file_identity', 'thumb_identity')",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(columns, 0);
+        let original: String = conn.query_row(
+            "SELECT file_path FROM pending_deletions WHERE id='legacy'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(original, "original");
+        conn.execute_batch("DROP TRIGGER reject_migration;")?;
+        let db = Db { conn };
+        db.migrate()?;
+        assert_eq!(
+            db.conn
+                .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
+            12
+        );
+        let legacy = db.pending_delete("legacy")?.expect("legacy journal");
+        assert_eq!(legacy.file_path, "original");
+        assert!(legacy.file_identity.is_none());
         Ok(())
     }
 

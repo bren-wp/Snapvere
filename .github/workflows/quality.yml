@@ -254,13 +254,13 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install pinned RustSec cargo-audit scanner
-        run: cargo install cargo-audit --version 0.23.0 --locked
+        run: python tools/install_rustsec.py --strict
       - name: Assert SQLite bundled crate contains known CVE-2026-119375 fix
         run: python tools/check_sqlite_security.py
       - name: Fail on RustSec dependency security advisories
         run: |
-          cargo audit --file apps/desktop/src-tauri/Cargo.lock
-          cargo audit --file tools/native-update-auth/Cargo.lock
+          cargo audit --deny warnings --file apps/desktop/src-tauri/Cargo.lock
+          cargo audit --deny warnings --file tools/native-update-auth/Cargo.lock
 
   native:
     name: Rust tests and all Windows packages
@@ -278,12 +278,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
       - name: Verify Rust format without changing source
         working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
+        run: cargo fmt -- --check
       - name: Install locked dependencies without lifecycle hooks
         working-directory: apps/desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -477,12 +479,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Materialize and verify pinned RustSec source backports
+        run: python tools/prepare_rustsec_backports.py .
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
       - name: Verify Rust formatting
         working-directory: apps/desktop/src-tauri
-        run: cargo fmt --all -- --check
+        run: cargo fmt -- --check
       - name: Verify native Linux update transport buffer boundaries
         run: |
           cc -Wall -Wextra -Werror -DSNAPVERE_UPDATE_ORIGIN_TEST apps/desktop/src-tauri/native/linux_update_origin.c $(pkg-config --cflags --libs libcurl) -pthread -o "$RUNNER_TEMP/snapvere-linux-update-origin-test"
@@ -520,6 +524,14 @@ jobs:
             xsetroot -solid "#123456"
             cargo test --locked native_x11_capture_checks_real_pixels_and_monitor_identity -- --ignored
           '
+      - name: Exercise production Linux startup and single-instance lifecycle
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm run build
+          cd src-tauri
+          cargo build --locked
+          dbus-run-session -- xvfb-run -a bash ../../../tools/native/test_zbus_single_instance.sh target/debug/snapvere
       - name: Encode and decode a real Linux H.264 MP4 (experimental backend)
         working-directory: apps/desktop/src-tauri
         shell: bash

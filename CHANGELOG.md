@@ -1,5 +1,31 @@
 # Snapvere by Brendigo — Release history
 
+## v1.0.16 — Development candidate (PR #91; not published)
+
+- Use fixed-size RGBA chunks in the scaled GIF regression, explicitly rejecting trailing partial pixels and retaining all pixel assertions. Strict RustSec audit passed on the preceding candidate; exact-head acceptance remains mandatory.
+
+- Apply the exact Windows Rustfmt correction to durable GIF finalization, retaining the original file-handle sync and all error handling.
+
+- Apply the exact Windows/Linux Rustfmt correction to the Xcap source variant; preserve monitor identity validation and screenshot finalization behavior.
+
+- Apply the exact Windows/Linux Rustfmt correction for the GTK overlay lifecycle change; native runtime acceptance remains required.
+
+- Fix Linux hidden recording-overlay input shape initialization using GTK's realization-aware API, preserving click-through and drawing interaction. Require actual Linux startup and single-instance lifecycle tests on both production and Zbus 6 graphs.
+
+- Dispatch single-instance activation on the native UI thread and strengthen real D-Bus lifecycle acceptance with event-loop readiness, callback completion, retained bus ownership and failure diagnostics. Zbus 6 production promotion remains pending.
+
+- Keep RustSec backport resolution confined to a detached disposable worktree; preserve the no-updater policy and require locked metadata plus a clean primary checkout. The previous isolated Linux candidate passed 313 library tests and the GLib regression; production promotion remains pending.
+
+- Correct CI source branding and Cargo-resolver lock drift after direct Chrono-to-Jiff migration; no registry package version changes. Exact-head tests pending.
+
+- Synchronize application versions after v1.0.15 publication.
+- Replace withdrawn Serde lock entries; remediate pinned CI scanner dependencies and strengthen the RustSec release gate. Exact-head security acceptance remains pending.
+- Reconcile active product, deployment and acceptance documentation; historical evidence remains revision-specific.
+
+## v1.0.15 — Published 2026-12-09 (nine assets)
+
+Published at 16:43 UTC, source `2793685743df72c5aae4e5b3644a92cabecfe164`. [Official release notes](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15) document separation of Tauri and WinUI distribution, version-specific update notices, compatible Windows installer admission and unsigned manual packages. Linux experimental MP4/audio and representative physical-device QA remain gated. See the [immutable release history](https://github.com/bren-wp/Snapvere/releases) for v1.0.12–v1.0.14.
+
 ## v1.0.11 — Development candidate (PR #86; not published)
 
 - Reject malformed authenticated update package collections before counting; retain signature validation.

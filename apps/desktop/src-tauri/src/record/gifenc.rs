@@ -102,6 +102,10 @@ impl GifEncoder {
         })
     }
 
+    pub(super) fn output_dimensions(&self) -> (u32, u32) {
+        (self.out_w, self.out_h)
+    }
+
     /// GIF uses an integral centisecond delay, not the recorder's wall clock.
     /// Even when identical frames merge, their logical presentation intervals
     /// remain on this timeline.
@@ -117,8 +121,11 @@ impl GifEncoder {
     /// centisecond field, preserving long (10+ minute) static recordings.
     pub fn write(&mut self, bgra: &[u8]) -> Result<(), String> {
         let required = input_frame_bytes(self.src_w, self.src_h)?;
-        if bgra.len() < required {
-            return Err("GIF input frame is truncated".into());
+        if self.enc.is_none() {
+            return Err("GIF encoder is already closed".into());
+        }
+        if bgra.len() != required {
+            return Err("GIF input frame length does not match capture dimensions".into());
         }
         self.fill_rgba(bgra);
 
@@ -172,7 +179,8 @@ impl GifEncoder {
             return Ok(());
         };
         let mut w = enc.into_inner().map_err(|e| format!("GIF trailer: {e}"))?;
-        w.flush().map_err(|e| format!("GIF flush: {e}"))
+        w.flush().map_err(|e| format!("GIF flush: {e}"))?;
+        w.get_ref().sync_all().map_err(|e| format!("GIF sync: {e}"))
     }
 
     /// BGRA (izvorna rezolucija) → RGBA (izlazna rezolucija), nearest-neighbour.
@@ -281,6 +289,62 @@ mod tests {
         );
         assert!(reader.read_next_frame().expect("decode end").is_none());
         std::fs::remove_file(path).expect("cleanup");
+    }
+
+    #[test]
+    fn actual_scaled_gif_dimensions_and_pixels_match_encoder_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scaled.gif");
+        let mut encoder = GifEncoder::new(&path, 800, 40, 10, 30).unwrap();
+        let frame = [30u8, 20, 10, 255].repeat(800 * 40);
+        assert!(encoder.write(&frame[..frame.len() - 4]).is_err());
+        let mut oversized = frame.clone();
+        oversized.extend_from_slice(&[0; 4]);
+        assert!(encoder.write(&oversized).is_err());
+        encoder.write(&frame).unwrap();
+        assert_eq!(encoder.output_dimensions(), (480, 24));
+        encoder.finish().unwrap();
+        assert!(encoder.write(&frame).is_err());
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut reader = options.read_info(File::open(&path).unwrap()).unwrap();
+        assert_eq!((reader.width(), reader.height()), (480, 24));
+        let decoded = reader.read_next_frame().unwrap().unwrap();
+        assert_eq!(decoded.buffer.len(), 480 * 24 * 4);
+        let (pixels, remainder) = decoded.buffer.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        for pixel in pixels {
+            assert!(pixel[0].abs_diff(10) <= 8);
+            assert!(pixel[1].abs_diff(20) <= 8);
+            assert!(pixel[2].abs_diff(30) <= 8);
+            assert_eq!(pixel[3], 255);
+        }
+        assert!(reader.read_next_frame().unwrap().is_none());
+    }
+
+    #[test]
+    fn long_static_gif_splits_delay_without_losing_playback_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.gif");
+        let mut encoder = GifEncoder::new(&path, 16, 16, 10, 80).unwrap();
+        let frame = [30u8, 20, 10, 255].repeat(16 * 16);
+        // 700 seconds of logical playback, not a physical 700-second run.
+        for _ in 0..7000 {
+            encoder.write(&frame).unwrap();
+        }
+        encoder.finish().unwrap();
+        let mut reader = gif::DecodeOptions::new()
+            .read_info(File::open(&path).unwrap())
+            .unwrap();
+        let mut duration = 0u64;
+        let mut descriptors = 0;
+        while let Some(frame) = reader.read_next_frame().unwrap() {
+            assert!(frame.delay > 0);
+            duration += u64::from(frame.delay);
+            descriptors += 1;
+        }
+        assert_eq!(duration, 70_000);
+        assert_eq!(descriptors, 2);
     }
 
     #[test]

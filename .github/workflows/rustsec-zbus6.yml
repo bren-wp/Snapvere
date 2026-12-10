@@ -1,0 +1,88 @@
+# Snapvere by Brendigo
+name: RustSec Zbus 6 candidate acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/prepare_rustsec_backports.py'
+      - 'tools/rustsec-patches/**'
+      - 'tools/native/test_zbus_single_instance.sh'
+      - '.github/workflows/rustsec-zbus6.yml'
+      - 'apps/desktop/src-tauri/src/lib.rs'
+      - 'apps/desktop/src-tauri/src/commands.rs'
+      - 'apps/desktop/src-tauri/src/commands/record_windows.rs'
+      - 'apps/desktop/src-tauri/src/startup.rs'
+      - 'apps/desktop/src-tauri/Cargo.toml'
+      - 'apps/desktop/src-tauri/Cargo.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    name: Isolated Zbus 6 resolver and native D-Bus lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
+            libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth dbus-daemon libtesseract5
+      - name: Prepare isolated registry-verified sources
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/zbus6-candidate" HEAD
+          python tools/prepare_rustsec_backports.py "$RUNNER_TEMP/zbus6-candidate"
+          cp tools/rustsec-patches/zbus6-regression.rs.txt "$RUNNER_TEMP/zbus6-candidate/apps/desktop/src-tauri/tests/rustsec_zbus6.rs"
+      - name: Verify locked production graph and require old D-Bus crates absent
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/zbus6-candidate/apps/desktop/src-tauri"
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/zbus6-metadata.json"
+          python - <<'PY'
+          import json, os, tomllib
+          from pathlib import Path
+          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          assert [p["version"] for p in packages if p["name"] == "zbus"] == ["6.3.0"]
+          assert not ({p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr", "zbus_names", "zvariant", "zvariant_derive"})
+          metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "zbus6-metadata.json").read_text())
+          for name in ("tauri-plugin-single-instance", "tauri-plugin-opener"):
+              matches = [p for p in metadata["packages"] if p["name"] == name]
+              assert len(matches) == 1 and matches[0]["source"] is None and "vendor/rustsec-backports/" in matches[0]["manifest_path"], name
+          PY
+      - name: Build actual frontend and test production graph
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/zbus6-candidate/apps/desktop"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cd src-tauri
+          cargo test --locked --lib
+          cargo test --locked --test rustsec_zbus6 --no-run
+          dbus-run-session -- timeout 60 cargo test --locked --test rustsec_zbus6
+          cargo build --locked
+          dbus-run-session -- xvfb-run -a bash "$GITHUB_WORKSPACE/tools/native/test_zbus_single_instance.sh" target/debug/snapvere
+      - name: Verify primary checkout remained unchanged
+        if: always()
+        run: git diff --exit-code HEAD --
+      - name: Export candidate resolver evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustsec-zbus6-candidate-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/zbus6-candidate/apps/desktop/src-tauri/Cargo.toml
+            ${{ runner.temp }}/zbus6-candidate/apps/desktop/src-tauri/Cargo.lock
+            ${{ runner.temp }}/zbus6-metadata.json
+          if-no-files-found: warn

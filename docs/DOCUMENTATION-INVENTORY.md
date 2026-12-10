@@ -1,0 +1,97 @@
+# Snapvere — documentation inventory and maintenance register
+
+Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumerated all tracked Markdown/text documentation and root license paths using the recursive Git tree (not truncated). This is a coverage register, not a declaration that all documents were read end to end. Active HTML/PHP website/help copy, JSON metadata, source comments, release assets, native screenshots and external services need separate cross-checks. Keep legal, historical and approved visual evidence immutable unless an authorized correction is explicitly documented.
+
+## Existing documentation (79 paths)
+
+| Path | Disposition |
+|---|---|
+| [`.github/pull_request_template.md`](../.github/pull_request_template.md) | Updated in this documentation cycle |
+| [`AGENTS.md`](../AGENTS.md) | Updated in this documentation cycle |
+| [`CHANGELOG.md`](../CHANGELOG.md) | Updated in this documentation cycle |
+| [`LICENSE`](../LICENSE) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`README.md`](../README.md) | Updated in this documentation cycle |
+| [`ROADMAP.md`](../ROADMAP.md) | Updated in this documentation cycle |
+| [`SOURCE-PROVENANCE.md`](../SOURCE-PROVENANCE.md) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`apps/desktop/public/fonts/LICENSE.txt`](../apps/desktop/public/fonts/LICENSE.txt) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`branding/BRAND_GUIDELINES.md`](../branding/BRAND_GUIDELINES.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`branding/README.md`](../branding/README.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`branding/UI_UX_STANDARD.md`](../branding/UI_UX_STANDARD.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`branding/VISUAL_ACCEPTANCE.md`](../branding/VISUAL_ACCEPTANCE.md) | Updated in this documentation cycle |
+| [`branding/web/fonts/LICENSE.txt`](../branding/web/fonts/LICENSE.txt) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`deploy/snpv.re/README.txt`](../deploy/snpv.re/README.txt) | Inventoried; full content/implementation cross-check remains pending |
+| [`deploy/update.snapvere.com/README.txt`](../deploy/update.snapvere.com/README.txt) | Updated in this documentation cycle |
+| [`deploy/web-design/snapvere.com/assets/fonts/LICENSE.txt`](../deploy/web-design/snapvere.com/assets/fonts/LICENSE.txt) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`deploy/web-design/snapvere.com/core/disposable-domains.txt`](../deploy/web-design/snapvere.com/core/disposable-domains.txt) | Operational data/configuration; not rewritten as prose |
+| [`deploy/web-design/snapvere.com/robots.txt`](../deploy/web-design/snapvere.com/robots.txt) | Operational data/configuration; not rewritten as prose |
+| [`deploy/web-design/snpv.re/robots.txt`](../deploy/web-design/snpv.re/robots.txt) | Operational data/configuration; not rewritten as prose |
+| [`deploy/web-design/update.snapvere.com/robots.txt`](../deploy/web-design/update.snapvere.com/robots.txt) | Operational data/configuration; not rewritten as prose |
+| [`docs/AUDIT-2026-11-22-repository-wide.md`](../docs/AUDIT-2026-11-22-repository-wide.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-11-26.md`](../docs/AUDIT-2026-11-26.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-11-30-v1.0.1.md`](../docs/AUDIT-2026-11-30-v1.0.1.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-01-v1.0.4.md`](../docs/AUDIT-2026-12-01-v1.0.4.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-02-notifications.md`](../docs/AUDIT-2026-12-02-notifications.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-03-media-integrity.md`](../docs/AUDIT-2026-12-03-media-integrity.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-03-v1.0.6.md`](../docs/AUDIT-2026-12-03-v1.0.6.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-03-v1.0.8-candidate.md`](../docs/AUDIT-2026-12-03-v1.0.8-candidate.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-account-architecture.md`](../docs/AUDIT-2026-12-04-account-architecture.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-editor-phase4.md`](../docs/AUDIT-2026-12-04-editor-phase4.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-high-frame-rate.md`](../docs/AUDIT-2026-12-04-high-frame-rate.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-media-manager-phase3.md`](../docs/AUDIT-2026-12-04-media-manager-phase3.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-native-media-phase2.md`](../docs/AUDIT-2026-12-04-native-media-phase2.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-ocr-native-increment.md`](../docs/AUDIT-2026-12-04-ocr-native-increment.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-ocr-sharing-phase5.md`](../docs/AUDIT-2026-12-04-ocr-sharing-phase5.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-phase9-increment.md`](../docs/AUDIT-2026-12-04-phase9-increment.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-public-distribution.md`](../docs/AUDIT-2026-12-04-public-distribution.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-2026-12-04-recording-customer-report.md`](../docs/AUDIT-2026-12-04-recording-customer-report.md) | Historical evidence; retain original revision and claims |
+| [`docs/AUDIT-v0.2.32-release-integrity.md`](../docs/AUDIT-v0.2.32-release-integrity.md) | Historical evidence; retain original revision and claims |
+| [`docs/BROWSER-CLIPBOARD-HANDOFF.md`](../docs/BROWSER-CLIPBOARD-HANDOFF.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/CROP-AND-GALLERY-QA-v0.2.24.md`](../docs/CROP-AND-GALLERY-QA-v0.2.24.md) | Historical evidence; retain original revision and claims |
+| [`docs/DISTRIBUTION-PRIVACY-AND-TRANSFERS.md`](../docs/DISTRIBUTION-PRIVACY-AND-TRANSFERS.md) | Updated in this documentation cycle |
+| [`docs/FULL-DEAD-CODE-AUDIT.md`](../docs/FULL-DEAD-CODE-AUDIT.md) | Updated in this documentation cycle |
+| [`docs/FULL-SECURITY-AUDIT.md`](../docs/FULL-SECURITY-AUDIT.md) | Updated in this documentation cycle |
+| [`docs/FULL-SEMANTIC-CLONE-AUDIT.md`](../docs/FULL-SEMANTIC-CLONE-AUDIT.md) | Updated in this documentation cycle |
+| [`docs/FUNCTIONAL-OPTION-MATRIX.md`](../docs/FUNCTIONAL-OPTION-MATRIX.md) | Updated in this documentation cycle |
+| [`docs/LINUX-PREVIEW-QA-2026-11-22.md`](../docs/LINUX-PREVIEW-QA-2026-11-22.md) | Historical evidence; retain original revision and claims |
+| [`docs/LOCALIZATION.md`](../docs/LOCALIZATION.md) | Updated in this documentation cycle |
+| [`docs/NATIVE-WINDOWS-QA-v0.2.18.md`](../docs/NATIVE-WINDOWS-QA-v0.2.18.md) | Historical evidence; retain original revision and claims |
+| [`docs/PERFORMANCE-AUDIT.md`](../docs/PERFORMANCE-AUDIT.md) | Updated in this documentation cycle |
+| [`docs/PHASE-1-EXECUTION-LEDGER.md`](../docs/PHASE-1-EXECUTION-LEDGER.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/PHASE-2-EXECUTION-LEDGER.md`](../docs/PHASE-2-EXECUTION-LEDGER.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/PHASE-3-EXECUTION-LEDGER.md`](../docs/PHASE-3-EXECUTION-LEDGER.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/PHASE-6-ACCEPTANCE.md`](../docs/PHASE-6-ACCEPTANCE.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/PRODUCTION-ACCEPTANCE.md`](../docs/PRODUCTION-ACCEPTANCE.md) | Updated in this documentation cycle |
+| [`docs/QA-WAYLAND-COMPOSITORS.md`](../docs/QA-WAYLAND-COMPOSITORS.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/QA-WINDOWS-BRANDED-CONSENT.md`](../docs/QA-WINDOWS-BRANDED-CONSENT.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/QA-WINDOWS-DUAL-MONITOR-RECORDING.md`](../docs/QA-WINDOWS-DUAL-MONITOR-RECORDING.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/README.md`](../docs/README.md) | Updated in this documentation cycle |
+| [`docs/RECORDING-SHUTDOWN-v0.2.23.md`](../docs/RECORDING-SHUTDOWN-v0.2.23.md) | Historical evidence; retain original revision and claims |
+| [`docs/RECOVERY-CATALOG.md`](../docs/RECOVERY-CATALOG.md) | Updated in this documentation cycle |
+| [`docs/RELEASE-QA-2026-11-23-FREE-PRO.md`](../docs/RELEASE-QA-2026-11-23-FREE-PRO.md) | Historical evidence; retain original revision and claims |
+| [`docs/RELEASE-VERIFICATION.md`](../docs/RELEASE-VERIFICATION.md) | Updated in this documentation cycle |
+| [`docs/SECURITY-AND-DEAD-CODE-AUDIT-v0.2.21.md`](../docs/SECURITY-AND-DEAD-CODE-AUDIT-v0.2.21.md) | Historical evidence; retain original revision and claims |
+| [`docs/SECURITY-STABILITY-v0.2.18.md`](../docs/SECURITY-STABILITY-v0.2.18.md) | Historical evidence; retain original revision and claims |
+| [`docs/SECURITY-save-as-boundary.md`](../docs/SECURITY-save-as-boundary.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/SITE-CSP-2026-11-22.md`](../docs/SITE-CSP-2026-11-22.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/SPECIFICATION.md`](../docs/SPECIFICATION.md) | Updated in this documentation cycle |
+| [`docs/STARTUP-AND-TRAY.md`](../docs/STARTUP-AND-TRAY.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`docs/TASK-BREAKDOWN.md`](../docs/TASK-BREAKDOWN.md) | Updated in this documentation cycle |
+| [`docs/THREE-DOMAIN-RELEASE.md`](../docs/THREE-DOMAIN-RELEASE.md) | Updated in this documentation cycle |
+| [`docs/UPDATE-SERVER.md`](../docs/UPDATE-SERVER.md) | Updated in this documentation cycle |
+| [`docs/V1.0.13-WORKSPACE-ACCEPTANCE.md`](../docs/V1.0.13-WORKSPACE-ACCEPTANCE.md) | Historical evidence; retain original revision and claims |
+| [`docs/WINDOWS-VISUAL-QA-v0.2.18.md`](../docs/WINDOWS-VISUAL-QA-v0.2.18.md) | Historical evidence; retain original revision and claims |
+| [`docs/screenshots/v1.0.9/PROVENANCE.md`](../docs/screenshots/v1.0.9/PROVENANCE.md) | Historical evidence; retain original revision and claims |
+| [`legal/HISTORICAL-MIT.txt`](../legal/HISTORICAL-MIT.txt) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`legal/SNAPVERE-COMMERCIAL-EULA.txt`](../legal/SNAPVERE-COMMERCIAL-EULA.txt) | Preserve legal/provenance record; substantive review pending if applicable |
+| [`services/sharing/README.md`](../services/sharing/README.md) | Inventoried; full content/implementation cross-check remains pending |
+| [`services/sharing/robots.txt`](../services/sharing/robots.txt) | Operational data/configuration; not rewritten as prose |
+
+## New documents
+
+- [Current status](CURRENT-STATUS.md): source and publication identity, feature/acceptance boundaries, known security issues.
+- [User guide](USER-GUIDE.md): installation, workflows, troubleshooting and privacy.
+- This inventory: record coverage and remaining review explicitly.
+
+## Mandatory cycle review
+
+For every change, inspect affected UI, IPC, native handlers, tests, settings, localization, data schema, dependencies, OS package formats and public release identity. Update the corresponding documentation, release notes, screenshots only when authentic, privacy/deployment/help instructions and feature status. Preserve historical evidence and distinguish implemented, tested, incomplete and unsupported functionality. Record exact SHA, CI run, actual device evidence and blockers before a stable release. Do not equate an inventory with content verification.

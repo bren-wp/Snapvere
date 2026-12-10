@@ -52,7 +52,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use base64::Engine;
-use chrono::Utc;
 use tauri::ipc::Response;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
@@ -1355,7 +1354,7 @@ fn save_encoded_to_gallery(
         height: img.height(),
         size_bytes: bytes.len() as u64,
         source: source.as_str().to_string(),
-        created_at: Utc::now().timestamp_millis(),
+        created_at: crate::clock::unix_millis(),
         is_uploaded: false,
         tags: Vec::new(),
     };
@@ -1475,7 +1474,7 @@ pub(crate) fn journal_finalized_recording(
         height,
         size_bytes,
         source: CaptureSource::Recording.as_str().to_string(),
-        created_at: Utc::now().timestamp_millis(),
+        created_at: crate::clock::unix_millis(),
         is_uploaded: false,
         tags: Vec::new(),
     };
@@ -1738,6 +1737,49 @@ pub fn ensure_overlay(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Set recording-overlay input shape without requiring a realized GDK surface.
+/// GTK stores the widget-level region and applies it upon realization, including
+/// after hide/unrealize. Tao 0.37.3 unwraps a missing GDK window for click-through.
+#[cfg(target_os = "linux")]
+fn set_record_overlay_click_through(
+    win: &tauri::WebviewWindow,
+    ignore: bool,
+) -> Result<(), String> {
+    fn apply(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+        use gtk::prelude::WidgetExt;
+        let widget = win.gtk_window().map_err(estr)?;
+        if ignore {
+            let empty = gtk::cairo::Region::create();
+            widget.input_shape_combine_region(Some(&empty));
+        } else {
+            widget.input_shape_combine_region(None);
+        }
+        Ok(())
+    }
+
+    if gtk::is_initialized_main_thread() {
+        return apply(win, ignore);
+    }
+
+    // Recording startup runs on a blocking worker; GTK must run on its UI thread.
+    // Wait for the shape to be installed before presenting the overlay.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let native = win.clone();
+    win.run_on_main_thread(move || {
+        let _ = sender.send(apply(&native, ignore));
+    })
+    .map_err(estr)?;
+    receiver.recv().map_err(estr)?
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_record_overlay_click_through(
+    win: &tauri::WebviewWindow,
+    ignore: bool,
+) -> Result<(), String> {
+    win.set_ignore_cursor_events(ignore).map_err(estr)
+}
+
 /// Pred-kreiraj HUD i sloj za crtanje (skrivene). Stvaranje WebView2 prozora traje
 /// ~0.5 s po prozoru — kad bi se radilo tek na klik "Record", snimanje bi već teklo
 /// sekundu prije nego korisnik vidi ikakvu kontrolu.
@@ -1775,7 +1817,7 @@ pub fn ensure_rec_windows(app: &AppHandle) -> Result<(), String> {
                 .visible(false)
                 .build()
                 .map_err(estr)?;
-        let _ = win.set_ignore_cursor_events(true);
+        set_record_overlay_click_through(&win, true)?;
     }
     if app.get_webview_window("recframe").is_none() {
         // Okvir snimanja: cijeli monitor, zatamni sve OKO snimanog područja i nacrta rub.
@@ -1796,7 +1838,7 @@ pub fn ensure_rec_windows(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(estr)?;
-        let _ = win.set_ignore_cursor_events(true);
+        set_record_overlay_click_through(&win, true)?;
         exclude_from_capture(&win);
     }
     Ok(())
@@ -1937,13 +1979,16 @@ pub fn dispatch_region_capture(app: &AppHandle, mode: CaptureMode) {
         let _ = app.emit("snapvere:toast", "A recording is already in progress.");
         return;
     }
+    if lock(&app.state::<AppState>().frozen).screenshot_finish_in_progress() {
+        return;
+    }
     // Drugi pritisak dok je overlay već gore = odustani. Prije je ponovno hvatao
     // ekran (uključujući sam overlay) — beskorisno i sporo.
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
             let state = app.state::<AppState>();
             let mut frozen = lock(&state.frozen);
-            if frozen.recording_start_in_progress() {
+            if frozen.recording_start_in_progress() || frozen.screenshot_finish_in_progress() {
                 return;
             }
             frozen.clear();
@@ -2192,7 +2237,11 @@ pub async fn finish_region_capture(
 ) -> Result<Option<Screenshot>, String> {
     require_window_label(window.label(), &["overlay"])?;
     tauri::async_runtime::spawn_blocking(move || {
+        if !window.is_visible().map_err(estr)? {
+            return Err("Screenshot selection is not visible.".into());
+        }
         let state = app.state::<AppState>();
+        let claim = crate::state::ScreenshotFinishClaim::acquire(&state.frozen, token)?;
         let cropped = {
             let frozen = lock(&state.frozen);
             let frame = frozen
@@ -2214,7 +2263,7 @@ pub async fn finish_region_capture(
 
         // Preserve the frozen frame on I/O failure for a retry. The overlay
         // closes only the matching session after successful save or copy.
-        match action {
+        let result = match action {
             CaptureAction::Copy => {
                 copy_rgba_to_clipboard(&app, &cropped)?;
                 Ok(None)
@@ -2243,10 +2292,17 @@ pub async fn finish_region_capture(
                     ImageFormat::Png,
                     100,
                 )?;
+                // A successfully registered capture must not be replayed if opening
+                // the separate editor workspace fails.
+                claim.complete();
                 open_editor_workspace(&app, &shot)?;
                 Ok(Some(shot))
             }
+        };
+        if result.is_ok() {
+            claim.complete();
         }
+        result
     })
     .await
     .map_err(|error| format!("Capture task: {error}"))?
@@ -2268,6 +2324,9 @@ pub fn cancel_capture(
         }
         if frozen.recording_start_in_progress() {
             return Err("Recording initialization is in progress.".into());
+        }
+        if frozen.screenshot_finish_in_progress() {
+            return Err("Screenshot finalization is in progress.".into());
         }
         let recording_setup = frozen.is_recording_setup(token);
         frozen.clear();
@@ -3058,7 +3117,7 @@ pub fn set_draw_interactive(
     let Some(win) = app.get_webview_window("recdraw") else {
         return Ok(());
     };
-    win.set_ignore_cursor_events(!interactive).map_err(estr)?;
+    set_record_overlay_click_through(&win, !interactive)?;
     if interactive {
         let _ = win.set_focus();
     }
@@ -3106,7 +3165,9 @@ pub fn close_rec_hud(
         }
         *lock(&app.state::<AppState>().rec_frame) = None;
         if let Some(win) = app.get_webview_window("recdraw") {
-            let _ = win.set_ignore_cursor_events(true);
+            if let Err(error) = set_record_overlay_click_through(&win, true) {
+                log(&format!("Recording overlay input reset failed: {error}"));
+            }
         }
     })
 }

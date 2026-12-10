@@ -13,3 +13,6 @@
 - [ ] No generated mockup is presented as an actual screenshot; reference changes have explicit owner approval.
 - [ ] Exact-head CI, functional and security checks pass; no waived gates.
 - [ ] Stable release only after merge, post-merge verification and verified distribution artifacts (minimum nine).
+
+- [ ] All affected active documentation (README, help, feature matrix, architecture, roadmap, security, localization, build, deployment, update/recovery and release notes) agrees with actual code, version and verified evidence; historical records and reference images remain unchanged.
+- [ ] Record changed, reviewed unchanged and outstanding documents; no unverified functionality is described as completed.

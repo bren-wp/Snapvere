@@ -14,6 +14,8 @@ Capture screenshots, record your screen, annotate images and keep everything org
 
 **Windows · Linux · Local workspace · Dark interface**
 
+**Latest published repository edition: [v1.0.15](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15).** Development candidate v1.0.16 is unpublished. The Tauri/Rust and separate WinUI/.NET editions are not interchangeable. [Repository downloads](https://snapvere.com/download/tauri/) · [User guide](docs/USER-GUIDE.md).
+
 <p><em>English interface previews from Snapvere 1.0.9 (application frontend, not installed-app screenshots).</em></p>
 <img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 English frontend capture workspace preview" width="900" />
 </div>
@@ -56,7 +58,7 @@ Create tutorials, document a problem or demonstrate a process. Choose recording 
 
 ## Local-first, no account
 
-Capture, edit and organize your files directly on your device. No account or subscription is required or offered in the desktop workspace.
+Capture, edit and organize your files directly on your device. One free local edition, without registration, sign-in, subscription, Cloud library or automatic upload. Explicit online sharing and update checks are optional and separate from offline work.
 
 ## Download Snapvere
 

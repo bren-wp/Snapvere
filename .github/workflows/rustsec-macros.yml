@@ -1,0 +1,111 @@
+# Snapvere by Brendigo
+name: RustSec native macro migration candidate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/prepare_rustsec_backports.py'
+      - '.github/workflows/rustsec-macros.yml'
+      - '.github/workflows/rustsec-backports.yml'
+      - 'apps/desktop/src-tauri/Cargo.toml'
+      - 'apps/desktop/src-tauri/Cargo.lock'
+      - 'apps/desktop/src-tauri/tests/rustsec_glib_backport.rs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    name: Verify direct syn diagnostic migration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
+            libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - name: Prepare disposable checkout and verify original registry sources
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/rustsec-candidate" HEAD
+          python tools/prepare_rustsec_backports.py "$RUNNER_TEMP/rustsec-candidate"
+      - name: Verify locked patched graph and require real removal
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
+          test "$(git rev-parse --show-toplevel)" = "$RUNNER_TEMP/rustsec-candidate"
+          if git symbolic-ref -q HEAD; then
+            echo "Candidate must be a detached disposable worktree" >&2
+            exit 1
+          fi
+          # Verify the committed production lock without resolver changes.
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"
+          python - <<'PY'
+          import json, os, tomllib
+          from pathlib import Path
+          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          names = {p["name"] for p in packages}
+          forbidden = names & {"chrono", "proc-macro-error", "proc-macro-error-attr", "proc-macro-error2", "proc-macro-error-attr2"}
+          if forbidden:
+              raise SystemExit(f"Unresolved dependency removal: {forbidden}")
+          metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "candidate-metadata.json").read_text())
+          for name in ("glib", "glib-macros", "gtk3-macros", "serde_with"):
+              matches = [p for p in metadata["packages"] if p["name"] == name]
+              if len(matches) != 1 or matches[0]["source"] is not None or "vendor/rustsec-backports/" not in matches[0]["manifest_path"]:
+                  raise SystemExit(f"Patched source is not active: {name}")
+
+          PY
+      - name: Install frontend dependencies and build
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Test real Linux production graph
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rustsec-candidate/apps/desktop/src-tauri"
+          cargo test --locked --lib
+          cargo test --locked --test rustsec_glib_backport
+          mkdir -p examples
+          cat > examples/rustsec_invalid_macro.rs <<'RS'
+          #[derive(gtk::glib::Enum)]
+          struct InvalidEnum;
+          #[derive(gtk::CompositeTemplate)]
+          struct InvalidTemplate;
+          fn main() {}
+          RS
+          if cargo check --locked --example rustsec_invalid_macro > "$RUNNER_TEMP/invalid-macro.log" 2>&1; then
+            echo "Invalid macro input unexpectedly accepted" >&2
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/invalid-macro.log"
+          grep -F 'only supports enums' "$RUNNER_TEMP/invalid-macro.log"
+          grep -F 'requires #[template(...)]' "$RUNNER_TEMP/invalid-macro.log"
+          if grep -F 'proc macro panicked' "$RUNNER_TEMP/invalid-macro.log"; then exit 1; fi
+          rm examples/rustsec_invalid_macro.rs
+      - name: Verify primary checkout remains unchanged
+        if: always()
+        shell: bash
+        run: git diff --exit-code HEAD --
+      - name: Export candidate resolver evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustsec-macro-candidate-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rustsec-candidate/apps/desktop/src-tauri/Cargo.toml
+            ${{ runner.temp }}/rustsec-candidate/apps/desktop/src-tauri/Cargo.lock
+            ${{ runner.temp }}/candidate-metadata.json
+          if-no-files-found: warn

@@ -23,3 +23,8 @@ Linux release checking now uses a fixed native libcurl adapter with system TLS v
 ## NSIS write-ahead handoff evidence
 
 Before launching the verified private NSIS updater, the application writes a bounded, non-overwriting `handoff.json` in the same private staging directory, recording the transaction token, current and target versions, package size and SHA-256. It flushes the file before starting the child and retains the directory even if launching fails. On startup, a bounded local scan reads only these records and writes a non-overwriting `version-observed.json` when the running version is the target or newer. It does not execute old files, delete captures, or infer an installer exit code. This is the first persistent journal boundary; an installer result receipt, health acknowledgement, rollback and old-stage retention policy are still required for complete transactional acceptance. Windows directory metadata durability across sudden power loss is not yet verified.
+
+
+## Current candidate reconciliation — 2026-12-09
+
+Current published repository distribution v1.0.15 contains nine assets; candidate v1.0.16 is unpublished. Preserve distinct Tauri/Rust download routes and separate WinUI/.NET distribution. Root-ready web packaging is not live host deployment; latest release identity, HTTPS, package hashes and independent host acceptance must be verified for each domain. See [current status](CURRENT-STATUS.md).

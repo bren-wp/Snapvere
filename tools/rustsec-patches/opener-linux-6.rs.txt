@@ -1,0 +1,80 @@
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+mod imp {
+    use super::*;
+    use std::{collections::HashMap, os::fd::AsFd};
+    use zbus::{Connection, wire::{Fd, OwnedObjectPath, Variant}};
+
+    pub fn reveal_items_in_dir(paths: &[PathBuf]) -> crate::Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // The connection and all its calls finish on a dedicated thread;
+        // never nest a blocking D-Bus runtime inside a Tauri async task.
+        std::thread::scope(|scope| {
+            scope.spawn(|| zbus::block_on(reveal_items_async(paths)))
+                .join()
+                .unwrap_or_else(|error| std::panic::resume_unwind(error))
+        })
+    }
+
+    async fn reveal_items_async(paths: &[PathBuf]) -> crate::Result<()> {
+        let connection = Connection::session().await?;
+        match reveal_with_filemanager1(paths, &connection).await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if let Some(first) = paths.first() {
+                    reveal_with_open_uri_portal(first, &connection).await
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    async fn reveal_with_filemanager1(
+        paths: &[PathBuf],
+        connection: &Connection,
+    ) -> crate::Result<()> {
+        let uris: Result<Vec<_>, _> = paths.iter().map(|path| {
+            url::Url::from_file_path(path)
+                .map_err(|_| crate::Error::FailedToConvertPathToFileUrl)
+        }).collect();
+        let uris = uris?;
+        let uri_strs: Vec<&str> = uris.iter().map(|uri| uri.as_str()).collect();
+        connection.call_method(
+            Some("org.freedesktop.FileManager1"),
+            "/org/freedesktop/FileManager1",
+            Some("org.freedesktop.FileManager1"),
+            "ShowItems",
+            &(uri_strs, ""),
+        ).await?;
+        Ok(())
+    }
+
+    async fn reveal_with_open_uri_portal(
+        path: &Path,
+        connection: &Connection,
+    ) -> crate::Result<()> {
+        // OpenDirectory requires (s, h, a{sv}) and returns a request object
+        // path, not a file URI string. Keep the borrowed file alive through
+        // the D-Bus call so SCM_RIGHTS transfers a valid descriptor.
+        let file = std::fs::File::open(path)?;
+        let fd = Fd::Borrowed(file.as_fd());
+        let options: HashMap<&str, Variant<'_>> = HashMap::new();
+        let reply = connection.call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.OpenURI"),
+            "OpenDirectory",
+            &("", fd, options),
+        ).await?;
+        let _: OwnedObjectPath = reply.body().deserialize()?;
+        Ok(())
+    }
+}
