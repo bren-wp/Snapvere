@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Bind native NSIS installer receipts to the exact pre-install transaction intent SHA-256; preserve legacy receipts as diagnostic evidence without promoting them to new startup acknowledgements. Native and Rust regressions added; full receipt authentication and exact-head CI remain pending.
+
 - Reconcile existing NSIS handoff records after native event-loop readiness and persist separate write-once startup evidence only for an exact target with a matching observation and successful installer result. Full application health, restart and rollback remain unverified.
 
 - Retain the original pinned Windows installer staging directory from verified download publication through launch or discard; reject directory replacement during the ready state. Native regression added; exact-head CI pending.

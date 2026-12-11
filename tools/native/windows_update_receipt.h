@@ -1,0 +1,36 @@
+// Snapvere by Brendigo - bounded exact-intent receipt digest.
+#ifndef SNAPVERE_WINDOWS_UPDATE_RECEIPT_H
+#define SNAPVERE_WINDOWS_UPDATE_RECEIPT_H
+
+#include <windows.h>
+#include <bcrypt.h>
+
+/* The caller retains the original no-write/no-delete-sharing handle.
+ * Reject reparse points, hard links and oversized or empty records. */
+static BOOL snapvere_handoff_digest(HANDLE file, char hex[65]) {
+    static const char digits[]="0123456789abcdef";
+    BY_HANDLE_FILE_INFORMATION info;
+    BYTE bytes[4097], digest[32];
+    DWORD count;
+    BCRYPT_ALG_HANDLE alg=NULL;
+    NTSTATUS status;
+    unsigned i;
+    if (file==INVALID_HANDLE_VALUE || GetFileType(file)!=FILE_TYPE_DISK ||
+        !GetFileInformationByHandle(file,&info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        info.nNumberOfLinks!=1 || info.nFileSizeHigh!=0 ||
+        !info.nFileSizeLow || info.nFileSizeLow>4096 ||
+        !ReadFile(file,bytes,(DWORD)sizeof(bytes),&count,NULL) ||
+        count!=info.nFileSizeLow) return FALSE;
+    if (BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,NULL,0)!=0) return FALSE;
+    status=BCryptHash(alg,NULL,0,bytes,count,digest,(ULONG)sizeof(digest));
+    if (BCryptCloseAlgorithmProvider(alg,0)!=0 || status!=0) return FALSE;
+    for (i=0;i<32;i++) {
+        hex[i*2]=digits[digest[i]>>4];
+        hex[i*2+1]=digits[digest[i]&15];
+    }
+    hex[64]=0;
+    return TRUE;
+}
+
+#endif

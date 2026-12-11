@@ -2,6 +2,7 @@
 //! Write-ahead NSIS handoff evidence. Never grants authority to execute a file.
 use crate::pinned_directory::{open_pinned_child, PinnedDirectory};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -83,10 +84,7 @@ fn write_once(
     directory.sync_entries()
 }
 
-fn read_record<T: serde::de::DeserializeOwned>(
-    directory: &PinnedDirectory,
-    name: &str,
-) -> Result<T, String> {
+fn read_record_bytes(directory: &PinnedDirectory, name: &str) -> Result<Vec<u8>, String> {
     let (file, size) = open_pinned_child(directory, OsStr::new(name), MAX_RECORD, false)?;
     let mut bytes = Vec::with_capacity(size as usize);
     file.take(MAX_RECORD + 1)
@@ -95,7 +93,14 @@ fn read_record<T: serde::de::DeserializeOwned>(
     if bytes.len() as u64 != size {
         return Err("Update record changed during read".into());
     }
-    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+    Ok(bytes)
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(
+    directory: &PinnedDirectory,
+    name: &str,
+) -> Result<T, String> {
+    serde_json::from_slice(&read_record_bytes(directory, name)?).map_err(|error| error.to_string())
 }
 
 pub(super) fn record(
@@ -133,6 +138,8 @@ struct InstallerResult {
     schema: u8,
     target: String,
     exit_code: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    intent_sha256: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,6 +147,7 @@ enum Receipt {
     Missing,
     Success,
     Failed(u32),
+    Legacy(u32),
 }
 
 fn receipt(directory: &PinnedDirectory, intent: &Intent) -> Result<Receipt, String> {
@@ -151,8 +159,20 @@ fn receipt(directory: &PinnedDirectory, intent: &Intent) -> Result<Receipt, Stri
         Ok(_) => {}
     }
     let result: InstallerResult = read_record(directory, INSTALLER_RESULT)?;
-    if result.schema != 1 || result.target != intent.to || result.exit_code == 259 {
+    if result.target != intent.to || result.exit_code == 259 {
         return Err("Invalid installer result record".into());
+    }
+    if result.schema == 1 && result.intent_sha256.is_none() {
+        return Ok(Receipt::Legacy(result.exit_code));
+    }
+    let bytes = read_record_bytes(directory, INTENT)?;
+    let recorded: Intent = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    if result.schema != 2
+        || &recorded != intent
+        || result.intent_sha256.as_deref() != Some(digest.as_str())
+    {
+        return Err("Installer result does not match the transaction intent".into());
     }
     Ok(if result.exit_code == 0 {
         Receipt::Success
@@ -258,6 +278,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     let (mut pending, mut observed, mut invalid) = (0, 0, 0);
     let (mut missing_result, mut success_result, mut failed_result, mut invalid_result) =
         (0, 0, 0, 0);
+    let mut legacy_result = 0;
     let (mut ready_count, mut invalid_ready) = (0, 0);
     for entry in entries.take(MAX_SCAN).flatten() {
         let name = entry.file_name();
@@ -289,6 +310,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
             Ok(Receipt::Missing) => missing_result += 1,
             Ok(Receipt::Success) => success_result += 1,
             Ok(Receipt::Failed(_)) => failed_result += 1,
+            Ok(Receipt::Legacy(_)) => legacy_result += 1,
             Err(_) => invalid_result += 1,
         }
         match observe(&directory, running) {
@@ -307,7 +329,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     }
     if pending + observed + invalid > 0 {
         crate::logging::log(&format!(
-            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid; native startup acknowledgements: {ready_count} matching, {invalid_ready} invalid; no replay, rollback or deletion"
+            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid, {legacy_result} legacy unbound; native startup acknowledgements: {ready_count} matching, {invalid_ready} invalid; no replay, rollback or deletion"
         ));
     }
 }
@@ -351,9 +373,13 @@ mod tests {
         assert_eq!(observe(&directory, "1.0.14")?, State::Target);
         assert_eq!(receipt(&directory, &intent)?, Receipt::Missing);
         let mut result = InstallerResult {
-            schema: 1,
+            schema: 2,
             target: "1.0.14".into(),
             exit_code: 15,
+            intent_sha256: Some(format!(
+                "{:x}",
+                Sha256::digest(read_record_bytes(&directory, INTENT)?)
+            )),
         };
         write_once(&directory, INSTALLER_RESULT, &result)?;
         drop(directory);
@@ -385,9 +411,13 @@ mod tests {
         assert!(!acknowledge_ready(&directory, "1.0.14")?);
         assert!(!directory.path.join(STARTUP_READY).exists());
         let mut result = InstallerResult {
-            schema: 1,
+            schema: 2,
             target: "1.0.14".into(),
             exit_code: 15,
+            intent_sha256: Some(format!(
+                "{:x}",
+                Sha256::digest(read_record_bytes(&directory, INTENT)?)
+            )),
         };
         write_once(&directory, INSTALLER_RESULT, &result)?;
         assert!(!acknowledge_ready(&directory, "1.0.14")?);
@@ -418,6 +448,39 @@ mod tests {
             .map_err(|error| error.to_string())?;
         write_once(&directory, STARTUP_READY, &invalid)?;
         assert!(acknowledge_ready(&directory, "1.0.14").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn receipt_binds_original_intent_and_rejects_legacy() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
+        let intent: Intent = read_record(&directory, INTENT)?;
+        assert_eq!(observe(&directory, "1.0.14")?, State::Target);
+        let mut result = InstallerResult {
+            schema: 1,
+            target: "1.0.14".into(),
+            exit_code: 0,
+            intent_sha256: None,
+        };
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Legacy(0));
+        assert!(!acknowledge_ready(&directory, "1.0.14")?);
+        std::fs::remove_file(directory.path.join(INSTALLER_RESULT))
+            .map_err(|error| error.to_string())?;
+        let mut bytes = read_record_bytes(&directory, INTENT)?;
+        result.schema = 2;
+        result.intent_sha256 = Some(format!("{:x}", Sha256::digest(&bytes)));
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Success);
+        // Same decoded JSON, different original bytes: the receipt is not transferable.
+        bytes.push(b' ');
+        std::fs::write(directory.path.join(INTENT), bytes).map_err(|error| error.to_string())?;
+        assert!(receipt(&directory, &intent).is_err());
+        assert!(acknowledge_ready(&directory, "1.0.14").is_err());
+        assert!(!directory.path.join(STARTUP_READY).exists());
         Ok(())
     }
 

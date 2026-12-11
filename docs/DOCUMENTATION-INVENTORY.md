@@ -119,3 +119,8 @@ Updated CHANGELOG and CURRENT-STATUS to record the existing updater staging life
 ## 2026-12-11 — native startup acknowledgement
 
 Updated CHANGELOG and CURRENT-STATUS with the existing NSIS transaction evidence correction, native Ready boundary and previous-head verification. No public option, package type, translation, dependency or design reference changed. Complete production acceptance remains open.
+
+
+## 2026-12-11 — transaction-bound installer receipt
+
+Updated CHANGELOG and CURRENT-STATUS with the existing NSIS receipt correction, compatibility policy, native/Rust regressions and previous-head evidence. Windows system bcrypt is used without a third-party dependency. No new public option, package type, translation or design reference changed. Full production acceptance remains open.

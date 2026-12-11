@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include "update_version.h"
 #include "windows_update_process.h"
+#include "windows_update_receipt.h"
 
 #define PATH_CAP 32768
 #define PAYLOAD_ID 201
@@ -17,6 +18,9 @@
 
 static wchar_t installed[PATH_CAP], executable[PATH_CAP];
 static wchar_t temp_dir[PATH_CAP], payload[PATH_CAP], command[PATH_CAP];
+static wchar_t receipt_folder[PATH_CAP];
+static char receipt_digest[65];
+static HANDLE receipt_intent = INVALID_HANDLE_VALUE;
 
 static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DWORD count) {
     DWORD bytes = count * sizeof(wchar_t);
@@ -161,33 +165,45 @@ static void cleanup(void) {
     if (*temp_dir) RemoveDirectoryW(temp_dir);
 }
 
-/* Record the launcher's observed result, not a health acknowledgement.
- * No caller-supplied path. Only an in-app staging directory with an existing
- * handoff record qualifies; manual downloads and --check never write receipts.
- * A missing or interrupted receipt must remain an unknown outcome. */
+/* Capture the exact immutable intent before any installation mutation.
+ * Hold the read handle without write/delete sharing through result publication.
+ * Legacy/manual invocations without a staging record remain compatible but
+ * cannot produce a transaction-bound receipt. */
+static void prepare_receipt(void) {
+    wchar_t intent[PATH_CAP], *leaf, *name;
+    DWORD length = GetModuleFileNameW(NULL,receipt_folder,PATH_CAP);
+    if (!length || length>=PATH_CAP) return;
+    leaf=wcsrchr(receipt_folder,L'\\');
+    if (!leaf || _wcsicmp(leaf+1,L"Snapvere-Update.exe")) return;
+    *leaf=0;
+    name=wcsrchr(receipt_folder,L'\\');
+    if (!name || wcsncmp(name+1,L"snapvere-update-",16) ||
+        wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder)) return;
+    if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",receipt_folder)<0) return;
+    receipt_intent=CreateFileW(intent,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+    if (receipt_intent==INVALID_HANDLE_VALUE) return;
+    if (!snapvere_handoff_digest(receipt_intent,receipt_digest)) {
+        CloseHandle(receipt_intent);
+        receipt_intent=INVALID_HANDLE_VALUE;
+    }
+}
+
+/* A receipt is observed local evidence, not cryptographic proof of its writer.
+ * No caller-supplied path. Never overwrite an earlier receipt. */
 static void record_result(DWORD code) {
-    wchar_t folder[PATH_CAP], intent[PATH_CAP], partial[PATH_CAP], result[PATH_CAP];
-    wchar_t *leaf, *name;
+    wchar_t partial[PATH_CAP], result[PATH_CAP];
     char json[256];
-    DWORD length, written;
+    DWORD written;
     int count;
     HANDLE out;
     BOOL ok;
-    length = GetModuleFileNameW(NULL,folder,PATH_CAP);
-    if (!length || length>=PATH_CAP) return;
-    leaf = wcsrchr(folder,L'\\');
-    if (!leaf || _wcsicmp(leaf+1,L"Snapvere-Update.exe")) return;
-    *leaf=0;
-    name=wcsrchr(folder,L'\\');
-    if (!name || wcsncmp(name+1,L"snapvere-update-",16) ||
-        wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(folder)) return;
-    if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",folder)<0 ||
-        !regular(intent) ||
-        swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",folder)<0 ||
-        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",folder)<0) return;
+    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder)) return;
+    if (swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
+        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return;
     count=_snprintf_s(json,sizeof(json),_TRUNCATE,
-        "{\"schema\":1,\"target\":\"%ls\",\"exit_code\":%lu}",
-        SNAPVERE_TARGET_VERSION,(unsigned long)code);
+        "{\"schema\":2,\"target\":\"%ls\",\"exit_code\":%lu,\"intent_sha256\":\"%s\"}",
+        SNAPVERE_TARGET_VERSION,(unsigned long)code,receipt_digest);
     if (count<=0) return;
     out=CreateFileW(partial,GENERIC_WRITE,0,NULL,CREATE_NEW,
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,NULL);
@@ -195,10 +211,7 @@ static void record_result(DWORD code) {
     ok=WriteFile(out,json,(DWORD)count,&written,NULL) &&
         written==(DWORD)count && FlushFileBuffers(out);
     CloseHandle(out);
-    if (ok) {
-        /* No replacement of an existing result, even after a retry. */
-        MoveFileExW(partial,result,MOVEFILE_WRITE_THROUGH);
-    }
+    if (ok) MoveFileExW(partial,result,MOVEFILE_WRITE_THROUGH);
 }
 
 static int finish_result(int mode, DWORD code) {
@@ -279,7 +292,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         MessageBoxW(NULL,L"Another update is active or exclusive update access is unavailable.",L"Snapvere by Brendigo - Update",MB_ICONWARNING|MB_OK);
         return 16;
     }
+    if (mode==2) prepare_receipt();
     result=run_update(mode);
+    if (receipt_intent!=INVALID_HANDLE_VALUE) CloseHandle(receipt_intent);
     CloseHandle(guard);
     return result;
 }
