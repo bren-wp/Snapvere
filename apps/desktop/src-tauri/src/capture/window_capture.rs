@@ -115,11 +115,10 @@ pub(crate) fn capture_window(expected: Option<&WindowSnapshot>) -> Result<RgbaIm
     let image = window.capture_image()?;
     let (actual_window, actual) = Window::all()?
         .into_iter()
-        .filter_map(|window| {
+        .find_map(|window| {
             let actual = snapshot(&window).ok()?;
             (actual.id == selected.id).then_some((window, actual))
         })
-        .next()
         .ok_or_else(|| anyhow!("Selected window disappeared during capture"))?;
     // The focused window may change while the native backend is grabbing pixels.
     // Recheck the freshly enumerated handle rather than cached pre-grab state.
