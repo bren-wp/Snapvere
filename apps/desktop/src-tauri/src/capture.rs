@@ -395,7 +395,10 @@ mod crop_tests {
         assert!(encode_png_fast(&RgbaImage::new(1, 0)).is_err());
         let original = RgbaImage::from_pixel(2, 3, image::Rgba([2, 3, 5, 7]));
         let bytes = encode_png_fast(&original).expect("encode frozen PNG");
-        assert_eq!(image::load_from_memory(&bytes).unwrap().to_rgba8(), original);
+        assert_eq!(
+            image::load_from_memory(&bytes).unwrap().to_rgba8(),
+            original
+        );
     }
 
     #[test]
