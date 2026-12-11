@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Revalidate focus on the freshly enumerated window after native active-window capture, rejecting a changed or unavailable target instead of returning pixels. Explicit selected-window capture still supports unfocused windows. Added deterministic focus, identity and dimension regression coverage; native execution and physical focus-transition acceptance remain pending.
+
 - Validate individual monitor geometry and the existing 256 MiB RGBA composition budget before invoking native screenshot allocation; reject empty frozen PNG input and add geometry and lossless PNG regressions. Native tests and physical acceptance remain pending. The owner-directed MSI retirement policy now replaces the previous five-distribution requirement; packaging and website implementation are still pending.
 
 - Bind native NSIS installer receipts to the exact pre-install transaction intent SHA-256; preserve legacy receipts as diagnostic evidence without promoting them to new startup acknowledgements. Native and Rust regressions added; full receipt authentication and exact-head CI remain pending.

@@ -12,6 +12,10 @@
 
 ## Current candidate changes — PR #92
 
+All seven PR workflows passed at `2eedb84280feb3a2b391383a9e167365ae6a8fc2`, including [Unified CI](https://github.com/bren-wp/Snapvere/actions/runs/48892496289). The Windows Rust library suite reported 342 passed, zero failed, three ignored; the Linux native and frontend/brand jobs succeeded. This is predecessor evidence, not certification of subsequent changes or physical acceptance.
+
+Active-window screenshot capture now rechecks focus using the freshly enumerated native window after pixel acquisition. Explicit selected-window captures do not require focus; identity and dimensions remain mandatory for both routes. A deterministic regression covers focus loss and target replacement. Real Windows/X11 focus transitions and exact-head native tests remain pending.
+
 Native screenshot admission now validates individual monitor geometry and applies the existing 256 MiB RGBA composition budget before invoking the platform capture backend; 8K geometry remains within the limit. The frozen PNG path also rejects zero-sized images. Regression tests are present but native execution and physical acceptance are pending. The owner-directed MSI retirement applies to new releases only: NSIS, portable, DEB and AppImage remain mandatory, minimum nine verified assets, and historical MSI packages and existing installation data must be preserved. Build, catalog, website and updater migration remediation is still outstanding. The published v1.0.16 inventory above remains historical fact.
 
 ## Product contract
