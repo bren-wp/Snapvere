@@ -10,6 +10,10 @@
 - Nine published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json.
 - Repository Tauri/Rust packages are distinct from the separate WinUI/.NET website edition. Use the repository-specific download route. All executables/installers are unsigned; optional catalog signatures are separate. Never infer publisher identity from SHA-256 alone.
 
+## Current candidate changes — PR #92
+
+Native screenshot admission now validates individual monitor geometry and applies the existing 256 MiB RGBA composition budget before invoking the platform capture backend; 8K geometry remains within the limit. The frozen PNG path also rejects zero-sized images. Regression tests are present but native execution and physical acceptance are pending. The owner-directed MSI retirement applies to new releases only: NSIS, portable, DEB and AppImage remain mandatory, minimum nine verified assets, and historical MSI packages and existing installation data must be preserved. Build, catalog, website and updater migration remediation is still outstanding. The published v1.0.16 inventory above remains historical fact.
+
 ## Product contract
 
 Snapvere by Brendigo; dark-only desktop, English primary, one free local edition including Capture Studio. Permanent zero account registration, zero sign-in and zero Cloud storage. No mandatory network, subscription, telemetry or automatic upload. Explicit online sharing and update checks are optional. Preserve original media, existing data, reference images and licensing rights. No dependency bots.
@@ -27,7 +31,7 @@ Snapvere by Brendigo; dark-only desktop, English primary, one free local edition
 | Profiles/settings | Named profile and preference paths; native shortcut and startup modules | Transactional persistence, rollback, defaults, DPI-aware lifecycle and recovery |
 | Local backup | Native backup stream/manifest and recovery-lock modules, isolated reference evidence | Complete snapshot authority, scheduler, transactional restore, data preservation and independent recovery QA |
 | Sharing | Explicit clipboard/export and scoped direct online share paths | Service/browser/native interoperability, consent and expiry; no account or Cloud storage |
-| Updates | Independent native Windows NSIS admission; Linux read-only checks; separate optional signed catalog | NSIS/MSI/portable/DEB/AppImage transaction journals, installer receipt, health acknowledgement, restart and rollback |
+| Updates | Independent native Windows NSIS admission; Linux read-only checks; separate optional signed catalog | NSIS/portable/DEB/AppImage transaction journals, installer receipt, health acknowledgement, restart and rollback; retire new MSI packaging while preserving legacy installation safety |
 | Localization | 12 active locales in current source | Complete all 24, including native dialogs/tray, proofreading and responsive layout |
 | Branding | 11 immutable owner reference images; sign-in reference archival | Genuine current native English captures, integrated settings review and applicable 1:1 comparisons |
 | Security/quality | RustSec, npm, IPC, reachability and clone gates | Exact-head zero findings, full backdoor/dead-code/semantic-clone review and native regression acceptance |

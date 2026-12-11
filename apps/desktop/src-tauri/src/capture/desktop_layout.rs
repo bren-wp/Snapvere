@@ -210,6 +210,13 @@ impl Layout {
     }
 }
 
+/// Reject impossible or oversized monitor frames before asking the platform
+/// capture backend to allocate pixel storage. Use the same budget as composition.
+pub(super) fn validate_monitor_capture(monitor: &MonitorInfo) -> Result<()> {
+    Layout::from_bounds(Bounds::from_monitor(monitor)?)?;
+    Ok(())
+}
+
 pub(super) fn validate_topology(before: &[MonitorInfo], after: &[MonitorInfo]) -> Result<()> {
     ensure!(before.len() == after.len(), "Display topology changed");
     for monitor in before {
@@ -326,6 +333,20 @@ mod tests {
             assert!(Layout::region(&monitors, &[1, 2], invalid).is_err());
         }
         assert!(Layout::region(&monitors, &[1, 1], valid).is_err());
+    }
+
+    #[test]
+    fn single_monitor_capture_checks_geometry_and_memory_before_grab() {
+        assert!(validate_monitor_capture(&display(1, -7680, 0, 7680, 4320)).is_ok());
+        assert!(validate_monitor_capture(&display(1, 0, 0, 8192, 8192)).is_ok());
+        assert!(validate_monitor_capture(&display(1, 0, 0, 8192, 8193)).is_err());
+        assert!(validate_monitor_capture(&display(1, 0, 0, u32::MAX, u32::MAX)).is_err());
+        assert!(validate_monitor_capture(&display(1, 0, 0, 0, 1080)).is_err());
+        let mut invalid = display(1, 0, 0, 1920, 1080);
+        invalid.scale = f64::NAN as _;
+        assert!(validate_monitor_capture(&invalid).is_err());
+        invalid.scale = 0.0;
+        assert!(validate_monitor_capture(&invalid).is_err());
     }
 
     #[test]

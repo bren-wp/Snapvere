@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Validate individual monitor geometry and the existing 256 MiB RGBA composition budget before invoking native screenshot allocation; reject empty frozen PNG input and add geometry and lossless PNG regressions. Native tests and physical acceptance remain pending. The owner-directed MSI retirement policy now replaces the previous five-distribution requirement; packaging and website implementation are still pending.
+
 - Bind native NSIS installer receipts to the exact pre-install transaction intent SHA-256; preserve legacy receipts as diagnostic evidence without promoting them to new startup acknowledgements. Native and Rust regressions added; full receipt authentication and exact-head CI remain pending.
 
 - Reconcile existing NSIS handoff records after native event-loop readiness and persist separate write-once startup evidence only for an exact target with a matching observation and successful installer result. Full application health, restart and rollback remain unverified.
