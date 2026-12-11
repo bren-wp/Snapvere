@@ -399,14 +399,13 @@ mod tests {
         assert!(!acknowledge_ready(&directory, "1.0.13")?);
         assert!(!acknowledge_ready(&directory, "1.0.15")?);
         assert!(acknowledge_ready(&directory, "1.0.14")?);
-        let first = std::fs::read(directory.path.join(STARTUP_READY))
-            .map_err(|error| error.to_string())?;
+        let first =
+            std::fs::read(directory.path.join(STARTUP_READY)).map_err(|error| error.to_string())?;
         drop(directory);
         let directory = PinnedDirectory::open(root.path())?;
         assert!(acknowledge_ready(&directory, "1.0.14")?);
         assert_eq!(
-            std::fs::read(directory.path.join(STARTUP_READY))
-                .map_err(|error| error.to_string())?,
+            std::fs::read(directory.path.join(STARTUP_READY)).map_err(|error| error.to_string())?,
             first
         );
         let invalid = StartupReady {
