@@ -109,3 +109,8 @@ Updated CHANGELOG, CURRENT-STATUS, PRODUCTION-ACCEPTANCE and this inventory for 
 ## 2026-12-11 — NSIS mutual exclusion
 
 Updated CHANGELOG and CURRENT-STATUS for the existing native updater concurrency correction, actual previous-head CI evidence and current limitations. Reviewed the existing process inventory test/build integration; no public-facing option, translation, package identity, dependency or reference image changed. Full documentation and native acceptance remain open.
+
+
+## 2026-12-11 — continuous installer staging ownership
+
+Updated CHANGELOG and CURRENT-STATUS to record the existing updater staging lifecycle correction and previous-head native MSVC evidence. No new public option, package type, translation, dependency or design reference changed. Complete production acceptance remains open.

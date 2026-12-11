@@ -42,7 +42,14 @@ struct InstallerStage {
 }
 
 #[cfg(windows)]
-static READY_INSTALLER: Mutex<Option<InstallerStage>> = Mutex::new(None);
+struct ReadyInstaller {
+    // Drop the pinned handles before TempDir attempts recursive cleanup.
+    directory: PinnedDirectory,
+    stage: InstallerStage,
+}
+
+#[cfg(windows)]
+static READY_INSTALLER: Mutex<Option<ReadyInstaller>> = Mutex::new(None);
 #[cfg(windows)]
 const INSTALLER_TTL: Duration = Duration::from_secs(30 * 60);
 
@@ -347,7 +354,7 @@ impl Download {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<(), String> {
+    fn finish(mut self) -> Result<PinnedDirectory, String> {
         if self.written != self.size {
             return Err("Incomplete update".into());
         }
@@ -376,7 +383,7 @@ impl Download {
             .persist_noclobber(&self.target)
             .map_err(|e| e.to_string())?;
         self.directory.sync_entries()?;
-        Ok(())
+        Ok(self.directory)
     }
 }
 
@@ -432,6 +439,7 @@ pub fn installer_version(token: &str) -> Result<String, String> {
         .map_err(|_| "Update staging unavailable")?;
     let stage = ready
         .as_ref()
+        .map(|ready| &ready.stage)
         .filter(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
         .ok_or("Verified installer is unavailable")?;
     Ok(stage.version.clone())
@@ -440,22 +448,25 @@ pub fn installer_version(token: &str) -> Result<String, String> {
 #[cfg(windows)]
 pub fn launch_installer(token: &str) -> Result<(), String> {
     installer_version(token)?;
-    let stage = {
+    let ready = {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
         if !ready
             .as_ref()
-            .is_some_and(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
+            .is_some_and(|ready| {
+                ready.stage.token == token && ready.stage.ready_at.elapsed() <= INSTALLER_TTL
+            })
         {
             return Err("Verified installer is unavailable".into());
         }
         ready.take().ok_or("Verified installer is unavailable")?
     };
-    let directory = PinnedDirectory::open(stage.directory.path())?;
+    let stage = &ready.stage;
+    let directory = &ready.directory;
     let name = std::ffi::OsStr::new("Snapvere-Update.exe");
     let (mut file, size) =
-        crate::pinned_directory::open_pinned_child(&directory, name, stage.size, false)?;
+        crate::pinned_directory::open_pinned_child(directory, name, stage.size, false)?;
     let mut hash = Sha256::new();
     let mut buffer = [0_u8; BLOCK];
     let mut total = 0_u64;
@@ -488,7 +499,7 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
     // Persist the intent before any installation process can mutate the
     // application. A journal entry is diagnostic evidence, never authority.
     handoff::record(
-        &directory,
+        directory,
         &stage.token,
         env!("CARGO_PKG_VERSION"),
         &stage.version,
@@ -496,13 +507,13 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         &stage.digest,
     )?;
     // Retain evidence even when spawning fails. Never automatically replay.
-    let _ = stage.directory.keep();
+    let _ = ready.stage.directory.keep();
     std::process::Command::new(&path)
         .arg("--apply")
         .spawn()
         .map_err(|error| error.to_string())?;
     drop(file);
-    drop(directory);
+    drop(ready.directory);
     Ok(())
 }
 
@@ -566,14 +577,19 @@ fn finish_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String
     let mut download = download;
     #[cfg(windows)]
     let installer = download.installer.take();
-    download.finish()?;
+    let directory = download.finish()?;
     #[cfg(windows)]
     if let Some(mut installer) = installer {
         installer.ready_at = Instant::now();
         *READY_INSTALLER
             .lock()
-            .map_err(|_| "Update staging unavailable")? = Some(installer);
+            .map_err(|_| "Update staging unavailable")? = Some(ReadyInstaller {
+            directory,
+            stage: installer,
+        });
     }
+    #[cfg(not(windows))]
+    drop(directory);
     Ok(())
 }
 
@@ -584,7 +600,7 @@ pub fn abort(token: &str) -> Result<(), String> {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
-        if ready.as_ref().is_some_and(|stage| stage.token == token) {
+        if ready.as_ref().is_some_and(|ready| ready.stage.token == token) {
             *ready = None;
         }
     }
@@ -653,6 +669,42 @@ mod tests {
         )?;
         let (_, actual) = crate::media_journal::digest_opened_file(file, size, bytes.len() as u64)?;
         assert_eq!(actual, digest);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ready_installer_keeps_original_directory_pinned_until_discard() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::tempdir_in(root.path()).map_err(|e| e.to_string())?;
+        let original = temp.path().to_path_buf();
+        let name = "Snapvere-Update.exe";
+        let bytes = b"installer staging fixture";
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let mut download = Download::new(&original.join(name), name, bytes.len() as u64, &digest)?;
+        let identity = download.directory.identity()?;
+        download.write(0, &STANDARD.encode(bytes))?;
+        let ready = ReadyInstaller {
+            directory: download.finish()?,
+            stage: InstallerStage {
+                token: Uuid::new_v4().to_string(),
+                directory: temp,
+                version: "1.0.17".into(),
+                size: bytes.len() as u64,
+                digest,
+                ready_at: Instant::now(),
+            },
+        };
+        assert_eq!(ready.directory.identity()?, identity);
+        let moved = root.path().join("replacement");
+        assert!(std::fs::rename(&original, &moved).is_err());
+        assert_eq!(
+            std::fs::read(original.join(name)).map_err(|e| e.to_string())?,
+            bytes
+        );
+        drop(ready);
+        assert!(!original.exists());
+        assert!(!moved.exists());
         Ok(())
     }
 
