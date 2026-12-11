@@ -95,3 +95,8 @@ Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumer
 ## Mandatory cycle review
 
 For every change, inspect affected UI, IPC, native handlers, tests, settings, localization, data schema, dependencies, OS package formats and public release identity. Update the corresponding documentation, release notes, screenshots only when authentic, privacy/deployment/help instructions and feature status. Preserve historical evidence and distinguish implemented, tested, incomplete and unsupported functionality. Record exact SHA, CI run, actual device evidence and blockers before a stable release. Do not equate an inventory with content verification.
+
+
+## 2026-12-11 — PR #92 targeted reconciliation
+
+Updated active release identity in README, CHANGELOG, ROADMAP, CURRENT-STATUS, PRODUCTION-ACCEPTANCE, RELEASE-VERIFICATION, FUNCTIONAL-OPTION-MATRIX and USER-GUIDE. Reviewed AGENTS.md and the GIF encoder against the existing feature scope; branding references, historical evidence, dependency and licensing records were not modified. The new GIF cadence regression is pending native execution. Complete active documentation/website/help and screenshot parity, source-wide audit and native acceptance remain outstanding; this is not a full inventory revalidation.

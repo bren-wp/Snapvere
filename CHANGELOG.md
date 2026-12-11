@@ -1,6 +1,12 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.16 — Development candidate (PR #91; not published)
+## Unreleased — Existing functionality stabilization (PR #92)
+
+- Correct cumulative GIF frame timing at existing fractional centisecond rates. Preserve the 50 FPS ceiling, duplicate-frame coalescing and matching preview timestamps. Decoder regression for 24/30/50 FPS added; native execution pending.
+
+## v1.0.16 — Published 2026-12-10 (nine assets)
+
+Published at 01:42 UTC from `f2066712053b25b20aaa4ed76c48ada50f3573a8`. [Official release](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16). The following development notes retain their historical acceptance scope; publication does not certify physical-device acceptance.
 
 - Use fixed-size RGBA chunks in the scaled GIF regression, explicitly rejecting trailing partial pixels and retaining all pixel assertions. Strict RustSec audit passed on the preceding candidate; exact-head acceptance remains mandatory.
 

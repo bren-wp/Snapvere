@@ -1,6 +1,6 @@
 # Snapvere by Brendigo — user guide
 
-This guide covers the Windows/Linux Tauri/Rust repository edition. The latest published version at this revision is [v1.0.15](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15). See [current status](CURRENT-STATUS.md) for development and platform limitations.
+This guide covers the Windows/Linux Tauri/Rust repository edition. The latest published version at this revision is [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16). See [current status](CURRENT-STATUS.md) for development and platform limitations.
 
 ## Install and start
 

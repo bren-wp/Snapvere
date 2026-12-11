@@ -2,7 +2,7 @@
 
 **Current owner-directed change (2026-12-07, PR #89):** all account registration, sign-in, Cloud storage, synchronization, account recovery and payment functionality is retired. The account-related rows below describe historical versions only; they are not current product requirements. Local captures, recording, editing, local recovery, explicit direct sharing and independently verified updates remain in scope. Current exact-head native acceptance is pending.
 
-Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
+Latest published desktop release: **v1.0.16** (2026-12-10 01:42 UTC, nine assets, source `f2066712053b25b20aaa4ed76c48ada50f3573a8`). [PR #91](https://github.com/bren-wp/Snapvere/pull/91) is merged. [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is the active stabilization branch; it is not a new release. Automated CI and release inventory do not certify physical-device or full production acceptance. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 

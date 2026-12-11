@@ -1,11 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
-**Documentation snapshot:** 2026-12-09, [PR #91](https://github.com/bren-wp/Snapvere/pull/91), source inspected at `999f0ab75438a2f4f98b179b62d7a35b7fd27450`. This is a source/evidence register, not a certificate for later commits.
+**Documentation snapshot:** 2026-12-11, [PR #92](https://github.com/bren-wp/Snapvere/pull/92), based on published merge revision `f2066712053b25b20aaa4ed76c48ada50f3573a8` and GIF correction `fecaebb6ad8024d7442066523a9f26ec29229d86`. The historical evidence below retains its individual revision scope.
 
 ## Release identity
 
-- Published: [v1.0.15](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15), 2026-12-09 16:43 UTC; release source `2793685743df72c5aae4e5b3644a92cabecfe164`.
-- Candidate: v1.0.16, unpublished. All six application version declarations must agree.
+- Published: [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16), 2026-12-10 01:42 UTC; release source `f2066712053b25b20aaa4ed76c48ada50f3573a8`.
+- Active stabilization: PR #92, unreleased changes. The published tag must not be reused; synchronize all six version declarations before the next release.
 - Windows x64 and Linux x86_64 only. Stable distribution channel is not proof of device coverage or executable signing.
 - Nine published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json.
 - Repository Tauri/Rust packages are distinct from the separate WinUI/.NET website edition. Use the repository-specific download route. All executables/installers are unsigned; optional catalog signatures are separate. Never infer publisher identity from SHA-256 alone.
@@ -38,7 +38,7 @@ Source names alone do not prove complete functional availability. Consult [funct
 
 Prior scanner audit [failed with seven vulnerabilities and ten allowed unsound warnings](https://github.com/bren-wp/Snapvere/actions/runs/48401821383/job/148653311683). Pinned compatible replacements target Serde, pin-project-lite, quinn-proto, quinn-udp, serde_json, form_urlencoded, url and rustix. Current clock source uses Jiff; transitive chrono remains in the desktop lock. GLib 0.18.5, proc-macro-error 1.0.4, zbus 5.19.0 and associated zvariant generation remain in the lock alongside zbus 6.3.0. Scanner heapless 0.8 is constrained by faster-hex. Review actual current audit results before closing any advisory. The release workflow denies RustSec warnings; no advisory suppression is acceptable.
 
-**Release gate: OPEN/BLOCKED.** Exact-head unified CI, post-merge CI, physical Windows/Linux acceptance, all 30 phases, 24 localizations, original branding, full functional/security review and nine verified distribution assets remain mandatory. No stable v1.0.16 publication is claimed. See [PR checks](https://github.com/bren-wp/Snapvere/pull/91?panel=mergeStatus).
+**Next release gate: BLOCKED.** Exact-head unified CI, post-merge CI, physical Windows/Linux acceptance, all 30 phases, 24 localizations, original branding, full functional/security review and nine independently verified distribution assets remain mandatory. See [PR #92 checks](https://github.com/bren-wp/Snapvere/pull/92/checks).
 
 
 ## CI lock reconciliation — 2026-12-09
@@ -129,3 +129,8 @@ At `07a2ab42fc4b4a639f3fb97d0328762121bd77a4`, the [Windows quality job](https:/
 ## Strict Clippy and RustSec reconciliation — 2026-12-10
 
 At `1b28229167bdcada0d2e23e46b7c4bba15ea2d82`, [Windows quality CI](https://github.com/bren-wp/Snapvere/actions/runs/48435639038/job/148774180386) passed formatting, compilation, 336 library tests (0 failed, 3 ignored), three gallery snapshot tests, the delta codec test and native staging/transaction acceptance. Strict Clippy then rejected `chunks_exact(4)` in the scaled GIF decoding regression (`chunks_exact_to_as_chunks`). The regression now uses fixed-size RGBA chunks and explicitly rejects a trailing partial pixel; existing dimensions, buffer length, color and alpha assertions remain unchanged. No lint allowance, dependency change or production encoder change. The [strict RustSec job](https://github.com/bren-wp/Snapvere/actions/runs/48435639038/job/148774180266) passed without advisory warnings on the 409-crate scanner, 599-crate desktop and 39-crate native authentication locks, including `--deny warnings` for both application locks. This verifies the locked graphs at that revision, not the whole application security audit. Exact-head Windows/Linux quality, packaging and native runtime acceptance remain mandatory.
+
+
+## Post-merge reconciliation and GIF timing correction — 2026-12-11
+
+PR #91 merged on 2026-12-10. Seven push workflows succeeded at the exact merge revision, including [quality and strict RustSec checks](https://github.com/bren-wp/Snapvere/actions/runs/48439153071) and [package publication](https://github.com/bren-wp/Snapvere/actions/runs/48439153006). The GitHub release API records v1.0.16 as published, not draft or prerelease, with nine assets. Release notes explicitly retain Linux preview and physical Windows acceptance limitations. Asset listing is not independent package verification. PR #92 fixes the existing GIF encoder's cumulative rounding drift (30 FPS previously encoded 60 nominal seconds as 54 seconds). Adjacent integer centisecond boundaries distribute rounding, preserve static-frame coalescing and keep preview timestamps aligned. Decoder regression at 24/30/50 FPS is added; native Rust execution and physical recording acceptance remain pending. No new feature or dependency, no binary signing mandate, no changes to user data or visual reference bytes. All remaining production criteria are still required.
