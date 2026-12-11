@@ -452,12 +452,9 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
-        if !ready
-            .as_ref()
-            .is_some_and(|ready| {
-                ready.stage.token == token && ready.stage.ready_at.elapsed() <= INSTALLER_TTL
-            })
-        {
+        if !ready.as_ref().is_some_and(|ready| {
+            ready.stage.token == token && ready.stage.ready_at.elapsed() <= INSTALLER_TTL
+        }) {
             return Err("Verified installer is unavailable".into());
         }
         ready.take().ok_or("Verified installer is unavailable")?
@@ -600,7 +597,10 @@ pub fn abort(token: &str) -> Result<(), String> {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
-        if ready.as_ref().is_some_and(|ready| ready.stage.token == token) {
+        if ready
+            .as_ref()
+            .is_some_and(|ready| ready.stage.token == token)
+        {
             *ready = None;
         }
     }
