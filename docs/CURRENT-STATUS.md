@@ -5,7 +5,7 @@
 ## Release identity
 
 - Published: [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16), 2026-12-10 01:42 UTC; release source `f2066712053b25b20aaa4ed76c48ada50f3573a8`.
-- Active stabilization: PR #92, unreleased changes. The published tag must not be reused; synchronize all six version declarations before the next release.
+- Active stabilization: PR #92, unpublished v1.0.17 candidate. All six desktop version declarations are synchronized; the v1.0.16 tag remains unchanged. Exact-head CI and release acceptance remain pending.
 - Windows x64 and Linux x86_64 only. Stable distribution channel is not proof of device coverage or executable signing.
 - Nine published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json.
 - Repository Tauri/Rust packages are distinct from the separate WinUI/.NET website edition. Use the repository-specific download route. All executables/installers are unsigned; optional catalog signatures are separate. Never infer publisher identity from SHA-256 alone.
@@ -134,3 +134,7 @@ At `1b28229167bdcada0d2e23e46b7c4bba15ea2d82`, [Windows quality CI](https://gith
 ## Post-merge reconciliation and GIF timing correction — 2026-12-11
 
 PR #91 merged on 2026-12-10. Seven push workflows succeeded at the exact merge revision, including [quality and strict RustSec checks](https://github.com/bren-wp/Snapvere/actions/runs/48439153071) and [package publication](https://github.com/bren-wp/Snapvere/actions/runs/48439153006). The GitHub release API records v1.0.16 as published, not draft or prerelease, with nine assets. Release notes explicitly retain Linux preview and physical Windows acceptance limitations. Asset listing is not independent package verification. PR #92 fixes the existing GIF encoder's cumulative rounding drift (30 FPS previously encoded 60 nominal seconds as 54 seconds). Adjacent integer centisecond boundaries distribute rounding, preserve static-frame coalescing and keep preview timestamps aligned. Decoder regression at 24/30/50 FPS is added; native Rust execution and physical recording acceptance remain pending. No new feature or dependency, no binary signing mandate, no changes to user data or visual reference bytes. All remaining production criteria are still required.
+
+## Failed CI reconciliation — 2026-12-11
+
+[CI #1920](https://github.com/bren-wp/Snapvere/actions/runs/48873725278) at `5d2322e45d970280b444f67a59ab17e39c5c5863` failed the duplicate v1.0.16 tag gate and the same outdated GIF preview assertion on Windows (336 passed, 1 failed, 3 ignored) and Linux (319 passed, 1 failed, 2 ignored). The actual 30 FPS timestamp for frame 100 was 33,000,000 ticks (3.3 s), versus the obsolete constant-delay expectation of 29,700,000 ticks. Native Wayland, PipeWire and RustSec jobs passed at that revision. The correction retains the encoder and adds decoded per-frame timing and end-of-stream checks at 24/30/50/60/10 requested FPS. v1.0.17 is a source candidate only. No native test or package result is claimed for the corrective commit until its CI completes.

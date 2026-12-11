@@ -100,3 +100,7 @@ For every change, inspect affected UI, IPC, native handlers, tests, settings, lo
 ## 2026-12-11 — PR #92 targeted reconciliation
 
 Updated active release identity in README, CHANGELOG, ROADMAP, CURRENT-STATUS, PRODUCTION-ACCEPTANCE, RELEASE-VERIFICATION, FUNCTIONAL-OPTION-MATRIX and USER-GUIDE. Reviewed AGENTS.md and the GIF encoder against the existing feature scope; branding references, historical evidence, dependency and licensing records were not modified. The new GIF cadence regression is pending native execution. Complete active documentation/website/help and screenshot parity, source-wide audit and native acceptance remain outstanding; this is not a full inventory revalidation.
+
+## 2026-12-11 — CI #1920 remediation
+
+Updated CHANGELOG, CURRENT-STATUS, PRODUCTION-ACCEPTANCE and this inventory for the unpublished v1.0.17 candidate and actual failed CI evidence. README, ROADMAP, FUNCTIONAL-OPTION-MATRIX, RELEASE-VERIFICATION and USER-GUIDE retain the accurate latest published v1.0.16 identity. Reviewed the existing release version gate and GIF encoder; no changes to branding, localization, user data, dependencies or published releases. Exact-head native CI and broader documentation/physical-device acceptance remain outstanding.
