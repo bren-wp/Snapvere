@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Serialize mutating NSIS launcher invocations within a Windows session using a named kernel object; competing launches fail closed without modifying receipt evidence. Native claim regression added; exact-head CI pending.
+
 - Synchronize all six desktop version declarations without changing dependencies or reusing the published v1.0.16 tag. Correct the obsolete fixed-delay preview assertion and verify each timestamp against actual decoded alternating GIF frames, including the 50 FPS ceiling. Exact-head native CI remains pending.
 
 - Correct cumulative GIF frame timing at existing fractional centisecond rates. Preserve the 50 FPS ceiling, duplicate-frame coalescing and matching preview timestamps. Decoder regression for 24/30/50 FPS added; native execution pending.

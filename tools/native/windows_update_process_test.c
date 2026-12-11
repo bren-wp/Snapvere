@@ -59,6 +59,33 @@ int main(void) {
             return 1;
         }
     }
+    {
+        wchar_t name[128];
+        HANDLE first, second, collision;
+        if (swprintf_s(name, 128, L"Local\\Snapvere.Updater.Test.%lu",
+                (unsigned long)GetCurrentProcessId()) < 0) return 1;
+        first = snapvere_update_claim(name);
+        if (!first) return 1;
+        second = snapvere_update_claim(name);
+        if (second) {
+            CloseHandle(second);
+            CloseHandle(first);
+            return 1;
+        }
+        if (!CloseHandle(first)) return 1;
+        second = snapvere_update_claim(name);
+        if (!second || !CloseHandle(second)) return 1;
+        collision = CreateEventW(NULL, TRUE, FALSE, name);
+        if (!collision) return 1;
+        second = snapvere_update_claim(name);
+        if (second) {
+            CloseHandle(second);
+            CloseHandle(collision);
+            return 1;
+        }
+        if (!CloseHandle(collision)) return 1;
+    }
     puts("Windows updater process inventory: 7/7 cases passed");
+    puts("Windows updater exclusive claim: duplicate, release/reacquire and type collision passed");
     return 0;
 }

@@ -206,27 +206,14 @@ static int finish_result(int mode, DWORD code) {
     return (int)code;
 }
 
-/* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
+/* Hold an exclusive named kernel object across the entire mutating flow,
+ * including validation, consent, child execution and post-install checks. */
+static int run_update(int mode) {
     uint64_t old,target,now,again;
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     DWORD code=1;
     const wchar_t *caption=L"Snapvere by Brendigo - Update";
-    (void)instance; (void)previous; (void)show;
-    int argc=0, mode=0;
-    LPWSTR *argv=CommandLineToArgvW(GetCommandLineW(),&argc);
-    (void)args;
-    if (!argv) return 12;
-    if (argc==2 && wcscmp(argv[1],L"--check")==0) mode=1;
-    else if (argc==2 && wcscmp(argv[1],L"--apply")==0) mode=2;
-    else if (argc!=1) mode=3;
-    LocalFree(argv);
-    if (mode==1) {
-        if (!installation(&old,&target)) return 10;
-        return old<target ? 0 : 11;
-    }
-    if (mode==3) return 12;
     if (!installation(&old,&target)) {
         MessageBoxW(NULL,L"No supported current-user Snapvere NSIS installation was found. Use the original installation type.",caption,MB_ICONWARNING|MB_OK);
         return finish_result(mode,10);
@@ -266,4 +253,33 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     if (mode==2) record_result(code);
     if (code!=0) MessageBoxW(NULL,L"The update did not complete successfully. Check the existing installation before trying again.",caption,MB_ICONERROR|MB_OK);
     return (int)code;
+}
+
+/* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
+    uint64_t old,target;
+    int argc=0, mode=0, result;
+    HANDLE guard;
+    LPWSTR *argv;
+    (void)instance; (void)previous; (void)args; (void)show;
+    argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if (!argv) return 12;
+    if (argc==2 && wcscmp(argv[1],L"--check")==0) mode=1;
+    else if (argc==2 && wcscmp(argv[1],L"--apply")==0) mode=2;
+    else if (argc!=1) mode=3;
+    LocalFree(argv);
+    if (mode==1) {
+        if (!installation(&old,&target)) return 10;
+        return old<target ? 0 : 11;
+    }
+    if (mode==3) return 12;
+    guard=snapvere_update_claim(L"Local\\Snapvere.Brendigo.NSIS.Upgrade.v1");
+    if (!guard) {
+        /* Do not overwrite or race the active launcher's receipt. */
+        MessageBoxW(NULL,L"Another update is active or exclusive update access is unavailable.",L"Snapvere by Brendigo - Update",MB_ICONWARNING|MB_OK);
+        return 16;
+    }
+    result=run_update(mode);
+    CloseHandle(guard);
+    return result;
 }

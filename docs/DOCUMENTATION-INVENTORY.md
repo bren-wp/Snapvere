@@ -104,3 +104,8 @@ Updated active release identity in README, CHANGELOG, ROADMAP, CURRENT-STATUS, P
 ## 2026-12-11 — CI #1920 remediation
 
 Updated CHANGELOG, CURRENT-STATUS, PRODUCTION-ACCEPTANCE and this inventory for the unpublished v1.0.17 candidate and actual failed CI evidence. README, ROADMAP, FUNCTIONAL-OPTION-MATRIX, RELEASE-VERIFICATION and USER-GUIDE retain the accurate latest published v1.0.16 identity. Reviewed the existing release version gate and GIF encoder; no changes to branding, localization, user data, dependencies or published releases. Exact-head native CI and broader documentation/physical-device acceptance remain outstanding.
+
+
+## 2026-12-11 — NSIS mutual exclusion
+
+Updated CHANGELOG and CURRENT-STATUS for the existing native updater concurrency correction, actual previous-head CI evidence and current limitations. Reviewed the existing process inventory test/build integration; no public-facing option, translation, package identity, dependency or reference image changed. Full documentation and native acceptance remain open.
