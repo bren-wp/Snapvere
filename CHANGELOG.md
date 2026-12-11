@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Reconcile existing NSIS handoff records after native event-loop readiness and persist separate write-once startup evidence only for an exact target with a matching observation and successful installer result. Full application health, restart and rollback remain unverified.
+
 - Retain the original pinned Windows installer staging directory from verified download publication through launch or discard; reject directory replacement during the ready state. Native regression added; exact-head CI pending.
 
 - Serialize mutating NSIS launcher invocations within a Windows session using a named kernel object; competing launches fail closed without modifying receipt evidence. Native claim regression added; exact-head CI pending.

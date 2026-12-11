@@ -10,6 +10,7 @@ use tempfile::NamedTempFile;
 const INTENT: &str = "handoff.json";
 const OBSERVED: &str = "version-observed.json";
 const INSTALLER_RESULT: &str = "installer-result.json";
+const STARTUP_READY: &str = "startup-ready.json";
 const MAX_RECORD: u64 = 4096;
 const MAX_SCAN: usize = 4096;
 
@@ -201,8 +202,52 @@ fn observe(directory: &PinnedDirectory, running: &str) -> Result<State, String> 
     })
 }
 
-/// Bounded, local-only startup reconciliation. This is version evidence,
-/// and separately reported installer results, not a health check, rollback or permission to replay.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartupReady {
+    schema: u8,
+    token: String,
+    running_version: String,
+}
+
+// Only called after native startup reaches the event loop. This is bounded
+// startup evidence, not proof of all application functions or authority to
+// replay, delete or roll back an installation.
+fn acknowledge_ready(directory: &PinnedDirectory, running: &str) -> Result<bool, String> {
+    let intent: Intent = read_record(directory, INTENT)?;
+    intent.validate()?;
+    if running != intent.to || receipt(directory, &intent)? != Receipt::Success {
+        return Ok(false);
+    }
+    let observation: Observation = read_record(directory, OBSERVED)?;
+    if observation.schema != 1
+        || observation.token != intent.token
+        || observation.running_version != running
+    {
+        return Err("Invalid target startup observation".into());
+    }
+    let ready = StartupReady {
+        schema: 1,
+        token: intent.token,
+        running_version: running.to_owned(),
+    };
+    match directory.path.join(STARTUP_READY).symlink_metadata() {
+        Ok(_) => {
+            let existing: StartupReady = read_record(directory, STARTUP_READY)?;
+            if existing != ready {
+                return Err("Invalid startup acknowledgement".into());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            write_once(directory, STARTUP_READY, &ready)?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(true)
+}
+
+/// Bounded local-only reconciliation after native event-loop readiness.
+/// No automatic replay, rollback, cleanup or full functional health claim.
 pub(super) fn reconcile(root: &Path, running: &str) {
     let Ok(root) = PinnedDirectory::open(root) else {
         return;
@@ -213,6 +258,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     let (mut pending, mut observed, mut invalid) = (0, 0, 0);
     let (mut missing_result, mut success_result, mut failed_result, mut invalid_result) =
         (0, 0, 0, 0);
+    let (mut ready_count, mut invalid_ready) = (0, 0);
     for entry in entries.take(MAX_SCAN).flatten() {
         let name = entry.file_name();
         if !name
@@ -247,13 +293,21 @@ pub(super) fn reconcile(root: &Path, running: &str) {
         }
         match observe(&directory, running) {
             Ok(State::Pending) => pending += 1,
-            Ok(State::Target | State::Newer) => observed += 1,
+            Ok(State::Target) => {
+                observed += 1;
+                match acknowledge_ready(&directory, running) {
+                    Ok(true) => ready_count += 1,
+                    Ok(false) => {}
+                    Err(_) => invalid_ready += 1,
+                }
+            }
+            Ok(State::Newer) => observed += 1,
             Err(_) => invalid += 1,
         }
     }
     if pending + observed + invalid > 0 {
         crate::logging::log(&format!(
-            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid; no health acknowledgement, replay or deletion"
+            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid; native startup acknowledgements: {ready_count} matching, {invalid_ready} invalid; no replay, rollback or deletion"
         ));
     }
 }
@@ -318,6 +372,53 @@ mod tests {
         result.target = "1.0.15".into();
         write_once(&directory, INSTALLER_RESULT, &result)?;
         assert!(receipt(&directory, &intent).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn startup_ack_requires_exact_target_and_successful_receipt() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
+        assert_eq!(observe(&directory, "1.0.14")?, State::Target);
+        assert!(!acknowledge_ready(&directory, "1.0.14")?);
+        assert!(!directory.path.join(STARTUP_READY).exists());
+        let mut result = InstallerResult {
+            schema: 1,
+            target: "1.0.14".into(),
+            exit_code: 15,
+        };
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert!(!acknowledge_ready(&directory, "1.0.14")?);
+        assert!(!directory.path.join(STARTUP_READY).exists());
+        std::fs::remove_file(directory.path.join(INSTALLER_RESULT))
+            .map_err(|error| error.to_string())?;
+        result.exit_code = 0;
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert!(!acknowledge_ready(&directory, "1.0.13")?);
+        assert!(!acknowledge_ready(&directory, "1.0.15")?);
+        assert!(acknowledge_ready(&directory, "1.0.14")?);
+        let first = std::fs::read(directory.path.join(STARTUP_READY))
+            .map_err(|error| error.to_string())?;
+        drop(directory);
+        let directory = PinnedDirectory::open(root.path())?;
+        assert!(acknowledge_ready(&directory, "1.0.14")?);
+        assert_eq!(
+            std::fs::read(directory.path.join(STARTUP_READY))
+                .map_err(|error| error.to_string())?,
+            first
+        );
+        let invalid = StartupReady {
+            schema: 1,
+            token: uuid::Uuid::new_v4().to_string(),
+            running_version: "1.0.14".into(),
+        };
+        assert!(write_once(&directory, STARTUP_READY, &invalid).is_err());
+        std::fs::remove_file(directory.path.join(STARTUP_READY))
+            .map_err(|error| error.to_string())?;
+        write_once(&directory, STARTUP_READY, &invalid)?;
+        assert!(acknowledge_ready(&directory, "1.0.14").is_err());
         Ok(())
     }
 

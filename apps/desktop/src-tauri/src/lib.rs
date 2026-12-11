@@ -132,14 +132,6 @@ pub fn run() {
                 log(&format!("Startup recording profile not applied: {error}"));
             }
             app.manage(AppState::new(db, recovery_lock));
-            #[cfg(windows)]
-            {
-                let update_root = data_dir.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    update_download::reconcile_handoffs(&update_root);
-                });
-            }
-
             // A resident process must have a working tray icon before startup is enabled.
             tray::build_tray(app.handle()).map_err(|error| {
                 log(&format!("tray initialization failed: {error}"));
@@ -383,6 +375,14 @@ pub fn run() {
         Ok(app) => app.run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Ready) {
                 log("Native event loop ready");
+                // Setup has completed, including the persistent gallery and tray.
+                // Only now record native startup evidence for a successful update.
+                #[cfg(windows)]
+                if let Ok(update_root) = app_handle.path().app_data_dir() {
+                    tauri::async_runtime::spawn_blocking(move || {
+                        update_download::reconcile_handoffs(&update_root);
+                    });
+                }
             }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
                 // `code: None` = zatvoren zadnji prozor. Snapvere je tray aplikacija i
