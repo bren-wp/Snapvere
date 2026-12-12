@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Collect a native Linux Home screenshot candidate from the real DEB payload in isolated virtual X11, with fresh local state and package/executable/PNG provenance. Keep native evidence separate from browser fixtures; require manual review before permanent README inclusion. Execution pending.
+
 - Pin the staged NSIS transaction directory chain and verified single-use attempt digest through result publication and restart initiation. Reuse the exact-byte reader; preserve existing records on failure and allow concurrent read-only reconciliation. Native regression execution pending.
 
 - Hold a native non-reparse directory handle chain across NSIS payload extraction, verification and execution; reject missing/redirected components and retain unverified staging rather than deleting an unowned payload. Native directory rename/delete regression pending.

@@ -90,3 +90,7 @@ This diagnostic requires image hash, declared commit, English/dark state, fixtur
 ## Current candidate reconciliation — 2026-12-09
 
 Current v1.0.16 candidate: the 11 original images remain immutable; reference 10 (retired sign-in) is archival and reference 05 requires integrated Settings review. The README v1.0.9 assets are English frontend fixture previews, not native installed screenshots. Do not claim 1:1 visual acceptance or relabel historical PNGs until actual exact-revision device captures and review exist. See [current status](../docs/CURRENT-STATUS.md).
+
+## Native Linux marketing candidate collection
+
+Unified Linux QA now runs the executable extracted from the newly built DEB in an isolated X11 virtual display, with a clean local profile and no browser IPC fixtures. The capture is scoped to the visible application window owned by the launched PID. The artifact includes a Home PNG and machine-readable provenance. This is a real native-runtime candidate, not an installed physical-device screenshot, reference comparison or approved marketing image. Review English text, dark theme, correctness, privacy and rendering manually before committing the unmodified PNG and provenance under docs/screenshots. Do not copy fixture or reference images into the current marketing set. Windows and other native screen states remain required.

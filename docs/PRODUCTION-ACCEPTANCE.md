@@ -7,6 +7,10 @@ Baseline: `84e9970530cdcc79c579e93b58726070106896c4`, 2026-12-04. [Frontend CI j
 Release gate: BLOCKED. Physical Windows dual-monitor recording, installed package startup and playback, cursor-follow zoom, 24-language parity, full feature completion and native acceptance remain outstanding. See QA-WINDOWS-DUAL-MONITOR-RECORDING.md and FUNCTIONAL-OPTION-MATRIX.md. Do not equate browser/virtual-device results with physical acceptance.
 
 
+## Current marketing screenshot gate
+
+All existing supported options, original 1:1 branding, 30 phases and 24 localizations remain required. The README must permanently embed approved English dark native desktop screenshots, not historical fixture screenshots or expiring artifacts. The Linux QA job now attempts a native screenshot from the actual packaged DEB executable in an isolated virtual X11 display. It records source revision, package and executable hashes, capture dimensions and PNG digest. This is a candidate for manual review only; the virtual session does not satisfy physical hardware acceptance or prove reference parity. Windows native capture and current README image admission remain open. No stable publication until the full owner acceptance requirements are met.
+
 ## Phase 6 reconciliation at b5082f4 (PR #86)
 
 [Unified 47533155573](https://github.com/bren-wp/Snapvere/actions/runs/47533155573): frontend job 145714978703 succeeded (226 application unit tests, 116 IPC/origin checks, 600 tracked files, 478 source/config, 80/80 Rust files reachable, 142 TS/TSX + one shared JS reachable, 403 clone files scanned with one cross-file candidate, 129 npm and 629 registry crates checked, npm audit 0 vulnerabilities). Windows job 145714978709 and Linux 145714978811 failed formatting before new native execution. Applied the exact rustfmt diff without changing the gate. Wayland/PipeWire isolated jobs and web packages/HTTPS succeeded at that revision. RustSec and visual preview completion not confirmed at inspection. No passing exact-head unified CI or post-merge v1.0.11 evidence.

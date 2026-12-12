@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — native marketing screenshot collection
+
+Reviewed AGENTS.md, README.md, existing browser screenshot workflow, native Windows capture helper, current-product visual acceptance, production acceptance, and Linux QA build workflow. Added isolated packaged Linux capture and separate provenance; updated current status, changelog, production and visual acceptance. No reference PNG, historical screenshot or public README image was replaced with unverified evidence. Native execution, manual review and README embedding remain open.
+
 ## PR #93 — staged transaction handle lifetime
 
 Reviewed native wrapper, receipt helpers, process regressions and Rust startup reconciliation. Updated changelog, current status, update-server and release-verification guides. Reused the existing bounded exact-file reader and directory-chain helper; no user-facing behavior or branding redesign. New native acceptance and full documentation review remain open.

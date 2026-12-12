@@ -461,7 +461,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev \
             libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
             libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libfuse2t64 rpm \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth x11-xserver-utils xdotool imagemagick openbox \
             sway dbus-daemon libtesseract5 tesseract-ocr-eng tesseract-ocr-hrv tesseract-ocr-deu \
             python3-pil fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg
@@ -595,6 +595,19 @@ jobs:
           chmod 755 dist-linux/*.AppImage
           (cd dist-linux && sha256sum ./* > SHA256SUMS-Linux.txt)
           (cd dist-linux && sha256sum --check SHA256SUMS-Linux.txt)
+      - name: Capture actual packaged Linux application in isolated X11
+        shell: bash
+        run: |
+          set -euo pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp -noreset' \
+            bash tools/native/capture_packaged_linux.sh dist-linux/Snapvere-Linux-amd64.deb "$RUNNER_TEMP/snapvere-native-marketing"
+      - name: Preserve native screenshot candidates for manual marketing review
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapvere-Native-Linux-Marketing-${{ github.sha }}
+          path: ${{ runner.temp }}/snapvere-native-marketing/
+          if-no-files-found: error
+          retention-days: 90
       - name: Upload untested Linux preview and RPM QA artifacts (not public release)
         uses: actions/upload-artifact@v4
         with:
