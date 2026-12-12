@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Reject an already-published stable release in release preflight when the independently retrieved latest release has a different ID or tag, is not stable, or cannot be retrieved. Do not modify historical assets or release metadata. Regression execution pending.
+
 - Synchronize desktop package versions and lockfiles for the next release without changing the dependency graph.
 
 - Harden native installation-marker admission using bounded reads from the same verified file handle; regression tests added, execution pending.

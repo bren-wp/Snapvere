@@ -61,6 +61,13 @@ jobs:
               if [[ "$(jq -r '.[0].draft' <<< "$matches")" == false ]]; then
               [[ "$tag_count" == 1 ]] || { echo "::error::Published release is missing its tag"; exit 1; }
               [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')" == "$target" ]] || { echo "::error::Published release tag/target mismatch"; exit 1; }
+              if [[ "$(jq -r '.[0].prerelease' <<< "$matches")" == false ]]; then
+                release_id="$(jq -er '.[0].id | select(type == "number" and . > 0)' <<< "$matches")"
+                latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+                jq -e --arg tag "$tag" --argjson id "$release_id" '
+                  .id == $id and .tag_name == $tag and .draft == false and .prerelease == false
+                ' <<< "$latest" >/dev/null || { echo "::error::Published $tag is not discoverable as the latest stable release; do not deploy its update catalog"; exit 1; }
+              fi
               echo "$tag is already published; leaving all existing assets untouched."
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0

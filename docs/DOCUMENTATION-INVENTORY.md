@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — latest discovery preflight reconciliation
+
+Reviewed AGENTS.md, release workflow, preflight regression, update-server guide, release-verification guide, changelog, current status and this register. Updated the affected release documentation; no visual reference, legal text or user-facing control changed. Full documentation review and native acceptance remain open.
+
 ## PR #93 — first reconciliation, 2026-12-12
 
 Reviewed AGENTS.md, README, current status, functional matrix, roadmap, changelog, user guide, localization, update server, release verification, production acceptance, three-domain contract and this register. Updated active release identity in the affected files; removed obsolete frontend screenshots from the marketing README without deleting historical files. Updated native marker and release discovery documentation. AGENTS.md and three-domain contract remain consistent and unchanged. Full nested-document, source, visual and translation review remains open. See [current status](CURRENT-STATUS.md) for precise evidence.
