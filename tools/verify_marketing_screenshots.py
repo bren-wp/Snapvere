@@ -69,6 +69,19 @@ def png_dimensions(data):
     raise ValueError("Missing PNG end")
 
 
+def verify_capture_revision(root, source_commit, revision, desktop_tree, branding_tree):
+    # A syntactically valid SHA is not evidence that the source exists.
+    try:
+        require(git(root, "rev-parse", "--verify", f"{source_commit}^{{commit}}") == source_commit,
+                "Capture source must be a Git commit")
+        git(root, "merge-base", "--is-ancestor", source_commit, revision)
+        require(git(root, "rev-parse", f"{source_commit}:apps/desktop") == desktop_tree and
+                git(root, "rev-parse", f"{source_commit}:branding") == branding_tree,
+                "Capture commit source trees differ")
+    except subprocess.CalledProcessError as error:
+        raise ValueError("Capture source commit is missing or not an ancestor of the release") from error
+
+
 def verify(root, *, revision, desktop_tree, branding_tree, version, tracked):
     manifest_path = f"{FOLDER}/manifest.json"
     require(manifest_path in tracked, "Missing tracked current native screenshot manifest")
@@ -81,6 +94,7 @@ def verify(root, *, revision, desktop_tree, branding_tree, version, tracked):
     captures = manifest.get("captures")
     require(isinstance(captures, dict) and set(captures) == set(STATES), "Require all 17 Windows marketing screen states")
     seen = set()
+    verified_commits = set()
     for state in STATES:
         record = captures[state]
         relative = f"{FOLDER}/{state}.png"
@@ -93,6 +107,9 @@ def verify(root, *, revision, desktop_tree, branding_tree, version, tracked):
                 f"Missing {state} source commit")
         require(record.get("desktop_tree") == desktop_tree and record.get("branding_tree") == branding_tree,
                 f"Stale {state} source trees")
+        if source_commit not in verified_commits:
+            verify_capture_revision(root, source_commit, revision, desktop_tree, branding_tree)
+            verified_commits.add(source_commit)
         require(record.get("locale") == "en" and record.get("theme") == "dark" and
                 record.get("human_reviewed") is True and record.get("privacy_reviewed") is True,
                 f"Unreviewed {state} screenshot")

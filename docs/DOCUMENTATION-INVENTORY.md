@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — capture revision validation
+
+Reviewed the marketing admission verifier, unit fixtures, release checkout, production acceptance, status and changelog. Require actual ancestor commit and exact source trees; add three negative Git-history regression cases. No application source, user-facing README, visual reference or capture changed. Native Windows capture and independent review remain open.
+
 ## PR #93 — native media source consistency
 
 Reviewed native source stamp, MP4 range responder, functional option matrix, current status, production acceptance, changelog and CI logs. Added Linux ctime validation and repeated Range rejection with native regression cases. Windows stamp behavior, IPC contracts, visual references, public README and user guide remain unchanged; malformed requests and changed source reads use existing error behavior. New native execution, performance measurement and full documentation reconciliation remain open.

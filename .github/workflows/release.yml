@@ -94,6 +94,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Capture provenance requires ancestor commits, not a shallow checkout.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
