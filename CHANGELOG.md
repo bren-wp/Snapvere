@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Reconcile native NSIS attempt records with the exact handoff digest. Distinguish unattempted, attempted without result, interrupted result publication, conflicting records and completed receipts. New schema-3 receipts require a matching durable attempt before startup acknowledgement; historical schema-2 receipts remain readable. Preserve every record without automatic replay or rollback. Regression execution remains pending.
+
 - Require a staged intent for noninteractive NSIS apply and exclusively persist a single-use attempt claim bound to the exact intent digest before installation. Existing attempts, completed or partial results and inaccessible receipt paths fail closed without modifying the installation. The manual interactive path remains available; no automatic replay or rollback is authorized. Native regression execution remains pending.
 
 - Serialize the staged NSIS restart after durable transaction receipt publication. Fail closed on missing staged intent, changed installation directory or failed receipt publication. Preserve manual installer restart behavior and distinguish installation success from restart failure. Add native no-overwrite receipt regression; physical upgrade/restart/rollback verification remains pending.

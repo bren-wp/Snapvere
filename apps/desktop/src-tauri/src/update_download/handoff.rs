@@ -11,6 +11,8 @@ use tempfile::NamedTempFile;
 const INTENT: &str = "handoff.json";
 const OBSERVED: &str = "version-observed.json";
 const INSTALLER_RESULT: &str = "installer-result.json";
+const INSTALLER_ATTEMPT: &str = "installer-attempt.sha256";
+const INSTALLER_PARTIAL: &str = "installer-result.partial";
 const STARTUP_READY: &str = "startup-ready.json";
 const MAX_RECORD: u64 = 4096;
 const MAX_SCAN: usize = 4096;
@@ -145,18 +147,46 @@ struct InstallerResult {
 #[derive(Debug, PartialEq, Eq)]
 enum Receipt {
     Missing,
+    Attempted,
+    Interrupted,
     Success,
     Failed(u32),
     Legacy(u32),
 }
 
+fn record_exists(directory: &PinnedDirectory, name: &str) -> Result<bool, String> {
+    match directory.path.join(name).symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn receipt(directory: &PinnedDirectory, intent: &Intent) -> Result<Receipt, String> {
-    match directory.path.join(INSTALLER_RESULT).symlink_metadata() {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Receipt::Missing);
+    let bytes = read_record_bytes(directory, INTENT)?;
+    let recorded: Intent = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if &recorded != intent {
+        return Err("Update transaction intent changed".into());
+    }
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let attempted = record_exists(directory, INSTALLER_ATTEMPT)?;
+    if attempted && read_record_bytes(directory, INSTALLER_ATTEMPT)? != digest.as_bytes() {
+        return Err("Installer attempt does not match the transaction intent".into());
+    }
+    let partial = record_exists(directory, INSTALLER_PARTIAL)?;
+    let completed = record_exists(directory, INSTALLER_RESULT)?;
+    if partial {
+        if completed || !attempted {
+            return Err("Conflicting installer result records".into());
         }
-        Err(error) => return Err(error.to_string()),
-        Ok(_) => {}
+        return Ok(Receipt::Interrupted);
+    }
+    if !completed {
+        return Ok(if attempted {
+            Receipt::Attempted
+        } else {
+            Receipt::Missing
+        });
     }
     let result: InstallerResult = read_record(directory, INSTALLER_RESULT)?;
     if result.target != intent.to || result.exit_code == 259 {
@@ -165,11 +195,8 @@ fn receipt(directory: &PinnedDirectory, intent: &Intent) -> Result<Receipt, Stri
     if result.schema == 1 && result.intent_sha256.is_none() {
         return Ok(Receipt::Legacy(result.exit_code));
     }
-    let bytes = read_record_bytes(directory, INTENT)?;
-    let recorded: Intent = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    if result.schema != 2
-        || &recorded != intent
+    if !matches!(result.schema, 2 | 3)
+        || (result.schema == 3 && !attempted)
         || result.intent_sha256.as_deref() != Some(digest.as_str())
     {
         return Err("Installer result does not match the transaction intent".into());
@@ -279,6 +306,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     let (mut missing_result, mut success_result, mut failed_result, mut invalid_result) =
         (0, 0, 0, 0);
     let mut legacy_result = 0;
+    let (mut attempted_result, mut interrupted_result) = (0, 0);
     let (mut ready_count, mut invalid_ready) = (0, 0);
     for entry in entries.take(MAX_SCAN).flatten() {
         let name = entry.file_name();
@@ -308,6 +336,8 @@ pub(super) fn reconcile(root: &Path, running: &str) {
             receipt(&directory, &intent)
         }) {
             Ok(Receipt::Missing) => missing_result += 1,
+            Ok(Receipt::Attempted) => attempted_result += 1,
+            Ok(Receipt::Interrupted) => interrupted_result += 1,
             Ok(Receipt::Success) => success_result += 1,
             Ok(Receipt::Failed(_)) => failed_result += 1,
             Ok(Receipt::Legacy(_)) => legacy_result += 1,
@@ -329,7 +359,7 @@ pub(super) fn reconcile(root: &Path, running: &str) {
     }
     if pending + observed + invalid > 0 {
         crate::logging::log(&format!(
-            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {invalid_result} invalid, {legacy_result} legacy unbound; native startup acknowledgements: {ready_count} matching, {invalid_ready} invalid; no replay, rollback or deletion"
+            "NSIS handoff records: {pending} pending, {observed} target/newer version observed, {invalid} unreadable; installer reports: {success_result} success, {failed_result} failure, {missing_result} missing, {attempted_result} attempted without result, {interrupted_result} interrupted publication, {invalid_result} invalid, {legacy_result} legacy unbound; native startup acknowledgements: {ready_count} matching, {invalid_ready} invalid; no replay, rollback or deletion"
         ));
     }
 }
@@ -481,6 +511,50 @@ mod tests {
         assert!(receipt(&directory, &intent).is_err());
         assert!(acknowledge_ready(&directory, "1.0.14").is_err());
         assert!(!directory.path.join(STARTUP_READY).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn attempt_bound_receipts_distinguish_interrupted_and_completed() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(root.path())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
+        let intent: Intent = read_record(&directory, INTENT)?;
+        let digest = format!("{:x}", Sha256::digest(read_record_bytes(&directory, INTENT)?));
+        let attempt = directory.path.join(INSTALLER_ATTEMPT);
+        let partial = directory.path.join(INSTALLER_PARTIAL);
+        let completed = directory.path.join(INSTALLER_RESULT);
+        assert_eq!(observe(&directory, "1.0.14")?, State::Target);
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Missing);
+        std::fs::write(&attempt, digest.as_bytes()).map_err(|e| e.to_string())?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Attempted);
+        assert!(!acknowledge_ready(&directory, "1.0.14")?);
+        std::fs::write(&partial, b"{").map_err(|e| e.to_string())?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Interrupted);
+        assert!(!acknowledge_ready(&directory, "1.0.14")?);
+        let result = InstallerResult {
+            schema: 3,
+            target: "1.0.14".into(),
+            exit_code: 0,
+            intent_sha256: Some(digest.clone()),
+        };
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        assert!(receipt(&directory, &intent).is_err());
+        assert!(acknowledge_ready(&directory, "1.0.14").is_err());
+        std::fs::remove_file(&partial).map_err(|e| e.to_string())?;
+        std::fs::remove_file(&attempt).map_err(|e| e.to_string())?;
+        assert!(receipt(&directory, &intent).is_err());
+        std::fs::write(&attempt, b"wrong").map_err(|e| e.to_string())?;
+        assert!(receipt(&directory, &intent).is_err());
+        assert!(!directory.path.join(STARTUP_READY).exists());
+        std::fs::write(&attempt, digest.as_bytes()).map_err(|e| e.to_string())?;
+        drop(directory);
+        let directory = PinnedDirectory::open(root.path())?;
+        assert_eq!(receipt(&directory, &intent)?, Receipt::Success);
+        assert!(acknowledge_ready(&directory, "1.0.14")?);
+        assert!(completed.is_file());
+        assert!(attempt.is_file());
         Ok(())
     }
 

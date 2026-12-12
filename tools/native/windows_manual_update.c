@@ -201,7 +201,7 @@ static BOOL record_result(DWORD code) {
     if (swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
         swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
     count=_snprintf_s(json,sizeof(json),_TRUNCATE,
-        "{\"schema\":2,\"target\":\"%ls\",\"exit_code\":%lu,\"intent_sha256\":\"%s\"}",
+        "{\"schema\":3,\"target\":\"%ls\",\"exit_code\":%lu,\"intent_sha256\":\"%s\"}",
         SNAPVERE_TARGET_VERSION,(unsigned long)code,receipt_digest);
     if (count<=0) return FALSE;
     return snapvere_publish_receipt(partial,result,json,(DWORD)count);
