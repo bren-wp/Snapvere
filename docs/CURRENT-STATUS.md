@@ -1,10 +1,12 @@
 # Snapvere — current release, feature and acceptance register
 
-**Documentation snapshot:** 2026-12-12, [PR #93](https://github.com/bren-wp/Snapvere/pull/93). Historical entries below retain their individual revision scope.
+**Documentation snapshot:** 2026-12-13, main release-gate remediation after merged [PR #94](https://github.com/bren-wp/Snapvere/pull/94). Historical entries below retain their individual revision scope.
+
+**Current owner decision:** README marketing screenshots and the associated manifest are optional. Both the pre-merge marketing readiness job and release-inputs marketing gate are removed. Native visual QA, package verification, security, update authentication, and exact-revision CI remain required. Release workflow #80 failed on the missing marketing manifest; the corrective revision still requires execution.
 
 ## Release identity
 
-Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) is the only active stabilization PR. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
+Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) and [PR #94](https://github.com/bren-wp/Snapvere/pull/94) are merged. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
 
 - Nine listed assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json, Snapvere-build-provenance.json. All listed sizes are nonzero and GitHub provides SHA-256 metadata; independent byte verification is outstanding.
 - Main Unified CI [48920050096](https://github.com/bren-wp/Snapvere/actions/runs/48920050096): all six jobs successful. Release workflow [48920050011](https://github.com/bren-wp/Snapvere/actions/runs/48920050011): successful for the tag SHA. These are historical results for main, not PR #93 acceptance.

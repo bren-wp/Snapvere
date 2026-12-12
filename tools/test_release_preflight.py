@@ -22,6 +22,18 @@ def release(draft=True, target=SHA, preview=True):
 
 
 class ReleasePreflightTest(unittest.TestCase):
+    def test_marketing_evidence_is_not_a_release_prerequisite(self):
+        release_workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        quality = (ROOT / ".github/workflows/quality.yml").read_text()
+        self.assertNotIn("verify_marketing_screenshots.py", release_workflow)
+        self.assertNotIn("marketing-release-readiness:", quality)
+        self.assertNotIn("python tools/verify_marketing_screenshots.py", quality)
+        self.assertIn("python tools/test_marketing_screenshots.py", quality)
+        self.assertIn("quality.yml screenshots.yml native-update-auth.yml native-updater-packages.yml web-packages.yml",
+                      release_workflow)
+        self.assertIn("python tools/build_owner_web.py", release_workflow)
+        self.assertIn("python tools/signed_installer_catalog.py --check-config", release_workflow)
+
     def test_publication_requires_latest_discovery(self):
         # Static contract regression; the Windows release job executes PowerShell.
         workflow = (ROOT / ".github/workflows/release.yml").read_text()

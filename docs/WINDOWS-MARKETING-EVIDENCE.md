@@ -1,4 +1,6 @@
-# Snapvere Windows marketing evidence
+# Snapvere Windows marketing evidence (optional)
+
+This procedure is voluntary. Missing README screenshots or a marketing manifest must not block merging or release publication. The verifier is a manual tool for a complete reviewed set.
 
 Use an actual Windows 10/11 desktop session and the native executable built from the intended release source. Capture all 17 states listed in `tools/verify_marketing_screenshots.py`. Use English, dark theme and non-private fixture media. For each state, open the real application state and capture it with the existing PowerShell tool:
 
@@ -20,4 +22,4 @@ git add README.md docs/screenshots/current
 python tools/verify_marketing_screenshots.py
 ```
 
-Commit the evidence on the existing stabilization branch without changing desktop or branding source trees. Preserve capture ancestry during merging. The independent pre-merge marketing readiness job and the release publication gate must both pass. Browser screenshots, synthetic fixtures and Linux screenshots cannot substitute for the required Windows captures.
+Commit the optional evidence on the chosen documentation branch without changing desktop or branding source trees. Preserve capture ancestry during merging. Run the manual evidence verifier only when preparing this optional complete marketing set; no CI or release gate requires it. Browser screenshots, synthetic fixtures and Linux screenshots cannot substitute for the required Windows captures.
