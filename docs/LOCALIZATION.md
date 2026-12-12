@@ -62,7 +62,7 @@ language and checks responsive Settings overflow.
 The native Windows CI runs `cargo fmt --all -- --check`,
 `cargo test --locked` (including the native tray label coverage test),
 `cargo clippy --all-targets --locked -- -D warnings` and generates portable,
-NSIS and MSI preview artifacts.
+NSIS preview artifacts (MSI is retired from new releases starting with v1.0.17).
 
 **Release acceptance remains incomplete** without physical Windows 10/11
 testing of capture, audio, multi-monitor screen geometry, hardware recorder

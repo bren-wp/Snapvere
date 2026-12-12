@@ -10,14 +10,12 @@
 
 Capture screenshots, record your screen, annotate images and keep everything organized — without registration, sign-in or a subscription.
 
-[**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Latest release](https://github.com/bren-wp/Snapvere/releases/latest)
+[**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Published release](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)
 
 **Windows · Linux · Local workspace · Dark interface**
 
-**Latest published repository edition: [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16).** The Tauri/Rust and separate WinUI/.NET editions are not interchangeable. [Repository downloads](https://snapvere.com/download/tauri/) · [User guide](docs/USER-GUIDE.md).
+**Published repository edition: [v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17).** The Tauri/Rust and separate WinUI/.NET editions are not interchangeable. [Repository downloads](https://snapvere.com/download/tauri/) · [User guide](docs/USER-GUIDE.md).
 
-<p><em>English interface previews from Snapvere 1.0.9 (application frontend, not installed-app screenshots).</em></p>
-<img src="docs/screenshots/v1.0.9/home.png" alt="Snapvere 1.0.9 English frontend capture workspace preview" width="900" />
 </div>
 
 ## Everything you need to communicate visually
@@ -33,28 +31,19 @@ Capture screenshots, record your screen, annotate images and keep everything org
 
 ## Capture exactly what matters
 
-<p align="center"><img src="docs/screenshots/v1.0.9/capture-overlay.png" alt="English screen selection overlay" width="900" /></p>
-
 Select the content you want to show, rather than explaining it in a long message. Capture a region or the entire screen and take the next step from your workspace.
 
 ## Turn screenshots into clear visual stories
-
-<p align="center"><img src="docs/screenshots/v1.0.9/editor.png" alt="Snapvere English image editor and annotation tools" width="900" /></p>
 
 Add context with annotations, shapes and highlights. Use the editing tools to cover unwanted details and export your result.
 
 ## Record your workflow
 
-<p align="center"><img src="docs/screenshots/v1.0.9/settings-recording.png" alt="English recording preferences" width="900" /></p>
-
 Create tutorials, document a problem or demonstrate a process. Choose recording preferences and use pause, resume and stop controls. Supported formats, audio options and capture capabilities vary by platform.
 
 ## A workspace that feels like yours
 
-<table>
-<tr><td><img src="docs/screenshots/v1.0.9/settings-hotkeys.png" alt="Keyboard shortcuts" /></td><td><img src="docs/screenshots/v1.0.9/settings-save.png" alt="Save preferences" /></td></tr>
-<tr><td align="center"><b>Quick keyboard shortcuts</b></td><td align="center"><b>Your preferred save location</b></td></tr>
-</table>
+Use keyboard shortcuts and choose your preferred save location.
 
 ## Local-first, no account
 

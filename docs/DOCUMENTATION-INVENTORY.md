@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — first reconciliation, 2026-12-12
+
+Reviewed AGENTS.md, README, current status, functional matrix, roadmap, changelog, user guide, localization, update server, release verification, production acceptance, three-domain contract and this register. Updated active release identity in the affected files; removed obsolete frontend screenshots from the marketing README without deleting historical files. Updated native marker and release discovery documentation. AGENTS.md and three-domain contract remain consistent and unchanged. Full nested-document, source, visual and translation review remains open. See [current status](CURRENT-STATUS.md) for precise evidence.
+
 Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumerated all tracked Markdown/text documentation and root license paths using the recursive Git tree (not truncated). This is a coverage register, not a declaration that all documents were read end to end. Active HTML/PHP website/help copy, JSON metadata, source comments, release assets, native screenshots and external services need separate cross-checks. Keep legal, historical and approved visual evidence immutable unless an authorized correction is explicitly documented.
 
 ## PR #92 — MSI retirement documentation scope

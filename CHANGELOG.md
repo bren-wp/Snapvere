@@ -1,6 +1,14 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.17 — Unreleased stabilization candidate (PR #92)
+## Next release — Unreleased stabilization (PR #93)
+
+- Harden native installation-marker admission using bounded reads from the same verified file handle; regression tests added, execution pending.
+- Explicitly designate and verify the latest release during future publication. Independent update discovery remains blocked until the public endpoint agrees with the published tag.
+- Reconcile active documentation and remove obsolete marketing preview images. Real native screenshots remain required.
+
+## v1.0.17 — Published 2026-12-12 (PR #92)
+
+The notes below record development-time evidence; pending physical acceptance is not resolved by publication.
 
 - Restrict NSIS startup reconciliation to the existing native installed-distribution classifier. Portable, historical MSI and unregistered processes sharing the same application data or version cannot create NSIS observations or startup acknowledgements. Reject malformed registry strings in the independent Windows update launcher. Add regression for skipped non-NSIS reconciliation and preserved transaction evidence. Physical installation acceptance remains pending.
 

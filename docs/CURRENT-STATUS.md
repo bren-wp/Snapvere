@@ -1,16 +1,22 @@
 # Snapvere — current release, feature and acceptance register
 
-**Documentation snapshot:** 2026-12-11, [PR #92](https://github.com/bren-wp/Snapvere/pull/92), based on published merge revision `f2066712053b25b20aaa4ed76c48ada50f3573a8` and GIF correction `fecaebb6ad8024d7442066523a9f26ec29229d86`. The historical evidence below retains its individual revision scope.
+**Documentation snapshot:** 2026-12-12, [PR #93](https://github.com/bren-wp/Snapvere/pull/93). Historical entries below retain their individual revision scope.
 
 ## Release identity
 
-- Published: [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16), 2026-12-10 01:42 UTC; release source `f2066712053b25b20aaa4ed76c48ada50f3573a8`.
-- Active stabilization: PR #92, unpublished v1.0.17 candidate. All six desktop version declarations are synchronized; the v1.0.16 tag remains unchanged. Exact-head CI and release acceptance remain pending.
-- Windows x64 and Linux x86_64 only. Stable distribution channel is not proof of device coverage or executable signing.
-- Nine published assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Setup.msi, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json.
-- Repository Tauri/Rust packages are distinct from the separate WinUI/.NET website edition. Use the repository-specific download route. All executables/installers are unsigned; optional catalog signatures are separate. Never infer publisher identity from SHA-256 alone.
+Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) is the only active stabilization PR. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
 
-## Current candidate changes — PR #92
+- Nine listed assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json, Snapvere-build-provenance.json. All listed sizes are nonzero and GitHub provides SHA-256 metadata; independent byte verification is outstanding.
+- Main Unified CI [48920050096](https://github.com/bren-wp/Snapvere/actions/runs/48920050096): all six jobs successful. Release workflow [48920050011](https://github.com/bren-wp/Snapvere/actions/runs/48920050011): successful for the tag SHA. These are historical results for main, not PR #93 acceptance.
+- Four supported distributions; unsigned executables; legacy MSI detection preserved. No new release or host deployment authorized.
+
+## PR #93 candidate evidence
+
+- Native installed-update marker uses the shared bounded, pinned source reader, exact content and EOF checks. Two Rust regression tests added; native execution pending.
+- Publication requests explicit latest designation and verifies release ID and tag through the native discovery endpoint before workflow success. Static contract regression added; real publication acceptance pending. Existing v1.0.17 release metadata has not been mutated.
+- Both registered physical test devices were offline. Current native screenshots, hardware tests and measured benchmarks remain outstanding.
+
+## Historical candidate changes — PR #92
 
 All nine workflows completed successfully at `af20d6e8ef8b968911a3d81050b84918f3cc0505`, including all six jobs of [Unified CI 48915749052](https://github.com/bren-wp/Snapvere/actions/runs/48915749052). Windows tests confirm attempt-bound receipt reconciliation and native rejection of prior results, partial results and replay. Startup reconciliation now requires the existing native NSIS installation classifier, preventing portable or historical MSI processes from acknowledging an NSIS restart. The independent wrapper rejects malformed registry strings. New regression execution and physical upgrade/rollback acceptance remain pending.
 

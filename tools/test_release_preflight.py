@@ -22,6 +22,20 @@ def release(draft=True, target=SHA, preview=True):
 
 
 class ReleasePreflightTest(unittest.TestCase):
+    def test_publication_requires_latest_discovery(self):
+        # Static contract regression; the Windows release job executes PowerShell.
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = workflow.index("-F draft=false -F prerelease=false -f make_latest=true")
+        check = workflow.index('gh api "repos/$repo/releases/latest"', publish)
+        guard = workflow.index("if (-not $latestVerified)", check)
+        success = workflow.index("Published verified Snapvere stable-channel packages", guard)
+        self.assertLess(publish, check)
+        self.assertLess(check, guard)
+        self.assertLess(guard, success)
+        self.assertIn("$latest.id -eq $releaseId", workflow[check:guard])
+        self.assertIn("$latest.tag_name -eq $tag", workflow[check:guard])
+        self.assertIn("throw", workflow[guard:success])
+
     def test_release_decisions(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         match = re.search(r"        id: plan\n[\s\S]*?        run: \|\n((?:          [^\n]*\n)+)", workflow)

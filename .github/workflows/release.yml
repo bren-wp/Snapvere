@@ -619,7 +619,7 @@ jobs:
           # created release with the same name or an unverified asset set.
           $mainSha = gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0 -or $mainSha -ne $env:GITHUB_SHA) { throw 'Main changed before publication; leaving verified draft private' }
-          $published = gh api --method PATCH "repos/$repo/releases/$releaseId" -F draft=false -F prerelease=false | ConvertFrom-Json
+          $published = gh api --method PATCH "repos/$repo/releases/$releaseId" -F draft=false -F prerelease=false -f make_latest=true | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw "Unable to publish verified release $tag" }
           if ($published.id -ne $releaseId -or $published.tag_name -ne $tag -or
               $published.draft -or $published.prerelease) {
@@ -633,5 +633,20 @@ jobs:
           $tagCommit = gh api "repos/$repo/commits/$tag" --jq '.sha'
           if ($LASTEXITCODE -ne 0 -or $tagCommit -ne '${{ github.sha }}') {
             throw "Published tag $tag does not resolve to the tested commit"
+          }
+          # Both native update origin adapters use /releases/latest. A tag
+          # that is public but undiscoverable there must not pass this gate.
+          $latestVerified = $false
+          for ($attempt = 0; $attempt -lt 5; $attempt++) {
+            $latest = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
+            if ($LASTEXITCODE -eq 0 -and $latest.id -eq $releaseId -and
+                $latest.tag_name -eq $tag -and -not $latest.draft -and -not $latest.prerelease) {
+              $latestVerified = $true
+              break
+            }
+            if ($attempt -lt 4) { Start-Sleep -Seconds 3 }
+          }
+          if (-not $latestVerified) {
+            throw "Published $tag is not discoverable as the latest stable release; do not deploy its update catalog"
           }
           Write-Host "Published verified Snapvere stable-channel packages: $tag (id=$releaseId)"
