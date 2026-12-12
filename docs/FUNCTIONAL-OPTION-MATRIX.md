@@ -77,6 +77,10 @@ Critical native destination repair: Cloud copy duplicates the approved live dire
 
 Native copy authorization race remediation: child read/write/finish runs under the same session mutex as expiry checks, session replacement and revocation. Once stop returns, old child handles are closed; a previously authorized in-flight operation may complete before stop. Independent manual transfers retain their existing token checks. Regression added for mutex ownership and expired child scope. Native CI pending.
 
+## PR #93 — native media source and range consistency
+
+Linux open-handle source stamps additionally compare inode change time (ctime seconds and nanoseconds), so a same-size rewrite with restored mtime can be detected when ctime changes. Metadata-only changes can conservatively invalidate reads. This is not a cryptographic snapshot or a Windows timestamp-preservation defense. Native MP4 playback rejects repeated Range headers instead of silently choosing one; the registered token remains usable for valid requests. Regression coverage added; new native execution and complete playback/editor acceptance remain open.
+
 ## v1.0.8 candidate — media integrity and indexing
 
 Baseline: v1.0.7 was published on 2026-12-03 21:14 UTC, with eight release assets. PR #78 merged; main 73155194a2cbb4c5e708705b5cb72600da2adf2f. The eight latest main workflow runs inspected were successful (including quality 47195796621, release 47195796811 and previews 47195796579). These are baseline results, not evidence for the new candidate.

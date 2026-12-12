@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Detect Linux open-handle media changes using inode change time in addition to size and mtime, including same-size rewrites with restored mtime when ctime changes. Reject ambiguous repeated MP4 Range headers without invalidating the stream token. Add regression coverage; new native execution pending.
+
 - Require all 17 owner-requested native Windows marketing screen states in the release screenshot gate. Linux native screenshots remain separate QA evidence. Add regression cases for Linux provenance and incomplete inventories; reconcile documentation. New exact-head execution pending.
 
 - Correct packaged native Linux screenshot readiness to use the isolated production diagnostic log rather than debug-only stdout. Retain actual window identity checks and bounded failure diagnostics. New execution pending.

@@ -214,7 +214,14 @@ pub(crate) fn respond(home: bool, request: &Request<Vec<u8>>) -> Response<Vec<u8
         return error(409);
     }
     let size = session.size;
-    let header = request.headers().get("Range");
+    let ranges = request.headers().get_all("Range");
+    let mut headers = ranges.iter();
+    let header = headers.next();
+    // Reject ambiguous repeated range headers just as comma-separated
+    // multi-range requests are rejected by the bounded range parser.
+    if headers.next().is_some() {
+        return error(400);
+    }
     let range_header = match header {
         Some(value) => match value.to_str() {
             Ok(value) => Some(value),
@@ -404,6 +411,19 @@ mod tests {
         let response = respond(true, &request);
         assert_eq!(response.status(), 206);
         assert_eq!(response.body(), b"TEST");
+        let mut ambiguous = Request::builder()
+            .uri(format!("/{token}"))
+            .header("Range", "bytes=0-0")
+            .body(Vec::new())
+            .unwrap();
+        ambiguous
+            .headers_mut()
+            .append("Range", tauri::http::HeaderValue::from_static("bytes=-4"));
+        let response = respond(true, &ambiguous);
+        assert_eq!(response.status(), 400);
+        assert!(response.body().is_empty());
+        // A malformed request must not revoke an otherwise valid stream.
+        assert_eq!(respond(true, &request).body(), b"TEST");
         close(&token);
         assert_eq!(respond(true, &request).status(), 404);
     }

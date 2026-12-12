@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — native media source consistency
+
+Reviewed native source stamp, MP4 range responder, functional option matrix, current status, production acceptance, changelog and CI logs. Added Linux ctime validation and repeated Range rejection with native regression cases. Windows stamp behavior, IPC contracts, visual references, public README and user guide remain unchanged; malformed requests and changed source reads use existing error behavior. New native execution, performance measurement and full documentation reconciliation remain open.
+
 ## PR #93 — Windows marketing admission parity
 
 Reviewed the owner-required inventory, native capture helper, marketing verifier and unit fixtures, public README, branding documentation, current status, user guide and production acceptance. Tightened the release gate to 17 Windows states and corrected stale release/candidate identity in the documentation index. Updated changelog and acceptance documentation. No reference raster, public screenshot, native application code or historical release changed. Actual reviewed Windows captures, physical QA and full documentation reconciliation remain open.
