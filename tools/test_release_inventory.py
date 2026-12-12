@@ -31,12 +31,17 @@ class ReleaseInventoryTests(unittest.TestCase):
         self.assertEqual(len(legacy), 13)
         current = set(package_names_for_version("1.0.10")) | EXTRA
         self.assertEqual(len(current), 9)
+        new = (current - {"Snapvere-Setup.msi"}) | {"Snapvere-build-provenance.json"}
+        self.assertEqual(len(new), 9)
         for version, inventory in (("1.0.1", legacy), ("1.0.2", names), ("1.0.9", names),
-                                   ("1.0.10", current), ("1.1.0", current)):
+                                   ("1.0.10", current), ("1.0.16", current),
+                                   ("1.0.17", new), ("1.1.0", new)):
             self.assertEqual(release_catalog(fixture(version, inventory))["packages"], [])
         for version, inventory in (("1.0.1", names), ("1.0.2", legacy),
                                    ("1.0.2", names - {"SHA256SUMS.txt"}),
-                                   ("1.0.10", names), ("1.0.9", current)):
+                                   ("1.0.10", names), ("1.0.9", current),
+                                   ("1.0.17", current), ("1.0.16", new),
+                                   ("1.0.17", new - {"Snapvere-build-provenance.json"})):
             with self.assertRaises(ValueError):
                 release_catalog(fixture(version, inventory))
 
@@ -102,6 +107,19 @@ class ReleaseInventoryTests(unittest.TestCase):
             (root / "Snapvere-Portable.exe").write_bytes(b"tampered")
             with self.assertRaises(ValueError):
                 stage_full_release_assets(release, root, root / "bad")
+
+    def test_new_release_manifest_excludes_msi(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.17"
+            names = package_names_for_version(version)
+            self.assertEqual(len(names), 5)
+            self.assertNotIn("Snapvere-Setup.msi", names)
+            for name in names:
+                (root / name).write_bytes(b"x" * 1000000)
+            manifest = root / "stable.json"
+            write_manifest(version, manifest, root)
+            self.assertEqual([p["name"] for p in json.loads(manifest.read_bytes())["packages"]], list(names))
 
     def test_exact_published_web_release_identity(self):
         from verify_web_release_identity import verify_identity

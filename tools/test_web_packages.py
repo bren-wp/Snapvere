@@ -121,11 +121,13 @@ def main(directory):
                 assert f"\x27current/{name}\x27=>\x27{digest}\x27" in gate
     if design_ready():
         from build_web_packages import FULL_FORMATS
+        from generate_update_manifest import package_names_for_version
         with zipfile.ZipFile(directory / "update.snapvere.com-English.zip") as z:
             inventory = json.loads(z.read("release-assets.json"))
             assert inventory["product"] == "snapvere-full-release-v1"
-            assert {p["distribution"] for p in inventory["packages"]} == set(FULL_FORMATS.values())
-            assert len(inventory["packages"]) == len(FULL_FORMATS)
+            formats = {name: FULL_FORMATS[name] for name in package_names_for_version(inventory["version"])}
+            assert {p["distribution"] for p in inventory["packages"]} == set(formats.values())
+            assert len(inventory["packages"]) == len(formats)
             receipt = json.loads((directory / "deployment-manifest.json").read_bytes())
             assert inventory["version"] == receipt["version"]
             assert inventory["release_id"] == receipt["release_id"]

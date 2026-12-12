@@ -346,9 +346,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop-only distribution audit failed" }
       - name: Require all three owner web source trees before stable publication
         run: python tools/build_owner_web.py
-      - name: Build Windows NSIS EXE and MSI
+      - name: Build Windows NSIS EXE
         working-directory: apps/desktop
-        run: npm run tauri -- build --bundles nsis,msi
+        run: npm run tauri -- build --bundles nsis
       - name: Stage Windows binaries and installer packages
         shell: pwsh
         run: |
@@ -358,11 +358,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $exe = Join-Path $base 'snapvere.exe'
           $nsis = @(Get-ChildItem (Join-Path $base 'bundle/nsis') -Filter '*.exe' -File)
-          $msi = @(Get-ChildItem (Join-Path $base 'bundle/msi') -Filter '*.msi' -File)
-          if (!(Test-Path $exe) -or $nsis.Count -ne 1 -or $msi.Count -ne 1) { throw 'Incomplete Windows package set' }
+          if (!(Test-Path $exe) -or $nsis.Count -ne 1) { throw 'Incomplete Windows package set' }
           Copy-Item $exe (Join-Path $dist 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $dist 'Snapvere-Setup.exe')
-          Copy-Item $msi[0].FullName (Join-Path $dist 'Snapvere-Setup.msi')
           & tools/build_windows_update.ps1 -Setup (Join-Path $dist 'Snapvere-Setup.exe') -Output (Join-Path $dist 'Snapvere-Update.exe') -Version "${{ steps.version.outputs.value }}"
       - name: Optionally sign native Windows update catalog (not the executable)
         if: vars.SNAPVERE_SIGN_UPDATE_CATALOG == 'true'
@@ -388,7 +386,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $dist = Join-Path $PWD "dist-installers"
-          $windowsNames = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi','Snapvere-Update.exe')
+          $windowsNames = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Update.exe')
           foreach ($name in $windowsNames) {
             $file = Join-Path $dist $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {
@@ -432,7 +430,7 @@ jobs:
           if ($feed.product -ne 'snapvere-tauri-windows' -or
               $feed.version -ne "${{ steps.version.outputs.value }}" -or
               $feed.download_url -ne 'https://snapvere.com/download/tauri/' -or
-              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 6 -or
+              $feed.channel -ne 'stable' -or @($feed.packages).Count -ne 5 -or
               ($feed.PSObject.Properties.Name -contains 'installer_catalog') -ne $signCatalog) {
             throw 'Invalid release version manifest; refusing publication'
           }
@@ -442,8 +440,24 @@ jobs:
             if (-not (Test-Path $f)) { throw "Required Windows artifact missing: $name" }
             if ((Get-Item $f).Length -lt 1000000) { throw "Unexpectedly small artifact: $name" }
           }
-          # Also authenticate the published SBOM against the release manifest.
-          $checksumTargets = @($expected) + @('Snapvere-SBOM.cdx.json', 'Snapvere-update-stable.json')
+          # Record actual build identity and exact artifact digests. This is
+          # unsigned build evidence, not a publisher signature.
+          $inputs = @($expected) + @('Snapvere-SBOM.cdx.json', 'Snapvere-update-stable.json')
+          $evidence = foreach ($name in $inputs) {
+            $file = Get-Item -LiteralPath (Join-Path $dist $name)
+            [ordered]@{ name = $name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          }
+          $record = [ordered]@{
+            schema = 1
+            repository = $env:GITHUB_REPOSITORY
+            source_sha = $env:GITHUB_SHA
+            version = "${{ steps.version.outputs.value }}"
+            workflow_run_id = $env:GITHUB_RUN_ID
+            workflow_run_attempt = $env:GITHUB_RUN_ATTEMPT
+            artifacts = @($evidence)
+          }
+          $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dist 'Snapvere-build-provenance.json') -Encoding utf8
+          $checksumTargets = @($inputs) + @('Snapvere-build-provenance.json')
           $hashes = foreach ($name in $checksumTargets) {
             $file = Join-Path $dist $name
             $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -489,18 +503,18 @@ jobs:
             ### Download
             - **Snapvere-Portable.exe** — run directly; no installer or administrator access required (Windows WebView2 runtime is required)
             - **Snapvere-Setup.exe** — NSIS installer
-            - **Snapvere-Setup.msi** — MSI installer
             - **Snapvere-Update.exe** — unsigned full-payload upgrade for compatible current-user NSIS installations. Not a delta package.
             - **Snapvere-Linux-amd64.deb** — Linux amd64 preview; install on compatible Debian/Ubuntu distributions
             - **Snapvere-Linux-x86_64.AppImage** — Linux x86_64 preview AppImage (requires compatible system libraries)
             - **Capture Studio** — all recording profiles, smart selection, batch export and advanced media tools are included without payment or activation.
+            - **Snapvere-build-provenance.json** — unsigned build record containing the source revision, workflow run and artifact sizes and digests
             - **SHA256SUMS.txt** — integrity checksums for all packages and the dependency inventory
             - **Snapvere-SBOM.cdx.json** — reproducible CycloneDX 1.6 dependency inventory from npm and Cargo lockfiles
             - **Snapvere-update-stable.json** — release inventory, including an independently verified Windows catalog only if optional catalog signing was explicitly enabled.
 
             All Windows and Linux installers, the SBOM and the update manifest are covered by SHA256SUMS.txt.
 
-            All four Windows packages and two Linux packages are compiled from the **same Git revision** with one application identity.
+            All three Windows packages and two Linux packages are compiled from the **same Git revision** with one application identity.
 
             ### Changes in v${{ steps.version.outputs.value }}
             - Separate Tauri/Rust update notices from incompatible WinUI/.NET website installers.
@@ -521,7 +535,7 @@ jobs:
             catalog signing is independent of executable signing and is not
             required for publication. The existing native installer admission
             requires authenticated metadata; a release inventory alone does not
-            authorize execution. NSIS, MSI, portable, DEB and AppImage must each
+            authorize execution. NSIS, portable, DEB and AppImage must each
             pass their own automatic installation, restart and rollback acceptance.
 
             **Stable distribution channel, unsigned packages.** Linux uses the same React/Tauri design, screenshot/editor/gallery and silent GIF backend. Experimental native MP4, PipeWire microphone/system audio and Wayland portal components have isolated CI coverage but remain gated pending native acceptance. No production support or physical compatibility is implied.
@@ -560,11 +574,11 @@ jobs:
           $requiredAssets = @(
             'Snapvere-Portable.exe',
             'Snapvere-Setup.exe',
-            'Snapvere-Setup.msi',
             'Snapvere-Update.exe',
             'Snapvere-Linux-amd64.deb',
             'Snapvere-Linux-x86_64.AppImage',
             'Snapvere-SBOM.cdx.json',
+            'Snapvere-build-provenance.json',
             'Snapvere-update-stable.json',
             'SHA256SUMS.txt'
           )

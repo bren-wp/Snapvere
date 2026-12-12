@@ -23,7 +23,7 @@ for workflow in (ROOT / ".github/workflows").glob("*.yml"):
 release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 match = re.search(r"\$requiredAssets = @\(\s*(.*?)\s*\)", release, re.S)
 expected = {
-    "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi", "Snapvere-Update.exe",
+    "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-build-provenance.json", "Snapvere-Update.exe",
     "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage",
     "Snapvere-SBOM.cdx.json", "Snapvere-update-stable.json", "SHA256SUMS.txt",
 }

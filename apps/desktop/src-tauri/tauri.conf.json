@@ -48,13 +48,6 @@
     "category": "Productivity",
     "shortDescription": "Screenshots and screen recording",
     "longDescription": "Snapvere by Brendigo: private capture, annotation and recording.",
-    "windows": {
-      "wix": {
-        "language": [
-          "en-US"
-        ]
-      }
-    },
     "licenseFile": "windows/snapvere-eula.rtf",
     "publisher": "Brendigo",
     "copyright": "Copyright (c) 2026 Brendigo"

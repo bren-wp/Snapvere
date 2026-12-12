@@ -27,12 +27,18 @@ PACKAGE_NAMES = tuple(
 
 
 MANUAL_UPDATE_NAME = "Snapvere-Update.exe"
+MSI_RETIREMENT = (1, 0, 17)
+PROVENANCE_NAME = "Snapvere-build-provenance.json"
 
 
 def package_names_for_version(version):
     if not SEMVER.fullmatch(version):
         raise ValueError("Invalid release version")
-    return PACKAGE_NAMES + ((MANUAL_UPDATE_NAME,) if tuple(map(int, version.split("."))) >= (1, 0, 10) else ())
+    parts = tuple(map(int, version.split(".")))
+    names = PACKAGE_NAMES
+    if parts >= MSI_RETIREMENT:
+        names = tuple(name for name in names if name != "Snapvere-Setup.msi")
+    return names + ((MANUAL_UPDATE_NAME,) if parts >= (1, 0, 10) else ())
 
 
 def write_manifest(version: str, target: Path, packages_dir: Path | None = None, installer_catalog: Path | None = None) -> None:

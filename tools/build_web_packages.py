@@ -13,7 +13,8 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
+from generate_update_manifest import (PACKAGE_NAMES, SEMVER, MSI_RETIREMENT,
+                                      PROVENANCE_NAME, package_names_for_version)
 from prepare_update_site import prepare, prepare_installer
 from build_owner_web import design_ready, stage_marketing, overlay_share, overlay_update, verified_copy
 
@@ -33,6 +34,8 @@ def release_catalog(release):
     if tuple(map(int, tag[1:].split("."))) < (1, 0, 2):
         package_names |= {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
     expected = package_names | EXTRA
+    if tuple(map(int, tag[1:].split("."))) >= MSI_RETIREMENT:
+        expected.add(PROVENANCE_NAME)
     if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
         raise ValueError("Release asset inventory incomplete")
     for a in assets:
@@ -120,6 +123,8 @@ def stage_full_release_assets(release, assets_dir, update):
     metadata = {item["name"]: item for item in release["assets"]}
     packages = []
     for name, distribution in FULL_FORMATS.items():
+        if name not in package_names_for_version(catalog["version"]):
+            continue
         relative = f"releases/{tag}/{name}"
         entry = metadata[name]
         digest = verified_copy(assets_dir / name, update / relative, entry)
