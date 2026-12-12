@@ -1,6 +1,7 @@
 //! Snapvere by Brendigo — platform capabilities and installed-update eligibility.
 
-use std::fs;
+use std::io::Read;
+use std::path::Path;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -66,14 +67,23 @@ pub(crate) fn installed_update_eligible(app: &AppHandle) -> bool {
     let Ok(resources) = app.path().resource_dir() else {
         return false;
     };
-    let marker = resources.join("update-install.marker");
-    let Ok(metadata) = fs::symlink_metadata(&marker) else {
+    valid_install_marker(&resources.join("update-install.marker"))
+}
+
+// Read only from the bounded native file handle, not a second path lookup.
+// A resource marker is classification evidence, never update authorization.
+fn valid_install_marker(marker: &Path) -> bool {
+    const EXPECTED: &[u8; 22] = b"snapvere-installed-v1\n";
+    let Ok((mut file, size)) =
+        crate::pinned_directory::open_bounded_source(marker, EXPECTED.len() as u64)
+    else {
         return false;
     };
-    metadata.is_file()
-        && !metadata.file_type().is_symlink()
-        && metadata.len() == 22
-        && fs::read(marker).is_ok_and(|bytes| bytes == b"snapvere-installed-v1\n")
+    let mut bytes = [0_u8; EXPECTED.len()];
+    size == EXPECTED.len() as u64
+        && file.read_exact(&mut bytes).is_ok()
+        && &bytes == EXPECTED
+        && matches!(file.read(&mut [0_u8; 1]), Ok(0))
 }
 
 #[cfg(windows)]
@@ -108,4 +118,40 @@ fn native_capabilities_never_advertise_missing_linux_features() {
         capabilities.linux_audio_picker,
         cfg!(all(target_os = "linux", feature = "linux-native-media"))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn install_marker_requires_exact_bounded_regular_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("update-install.marker");
+    assert!(!valid_install_marker(&marker));
+    std::fs::write(&marker, b"snapvere-installed-v1\n").unwrap();
+    assert!(valid_install_marker(&marker));
+    for invalid in [
+        &b""[..],
+        &b"snapvere-installed-v2\n"[..],
+        &b"snapvere-installed-v1\nextra"[..],
+        &b"snapvere-installed-v1"[..],
+    ] {
+        std::fs::write(&marker, invalid).unwrap();
+        assert!(!valid_install_marker(&marker));
+    }
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
+    assert!(!valid_install_marker(&marker));
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn install_marker_rejects_symlink_and_hardlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original");
+    let marker = dir.path().join("update-install.marker");
+    std::fs::write(&original, b"snapvere-installed-v1\n").unwrap();
+    std::os::unix::fs::symlink(&original, &marker).unwrap();
+    assert!(!valid_install_marker(&marker));
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::hard_link(&original, &marker).unwrap();
+    assert!(!valid_install_marker(&marker));
 }
