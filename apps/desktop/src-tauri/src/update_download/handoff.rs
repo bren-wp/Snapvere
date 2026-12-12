@@ -521,7 +521,10 @@ mod tests {
         let token = uuid::Uuid::new_v4().to_string();
         record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
         let intent: Intent = read_record(&directory, INTENT)?;
-        let digest = format!("{:x}", Sha256::digest(read_record_bytes(&directory, INTENT)?));
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(read_record_bytes(&directory, INTENT)?)
+        );
         let attempt = directory.path.join(INSTALLER_ATTEMPT);
         let partial = directory.path.join(INSTALLER_PARTIAL);
         let completed = directory.path.join(INSTALLER_RESULT);
