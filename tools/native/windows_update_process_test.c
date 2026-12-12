@@ -157,6 +157,31 @@ int main(void) {
             count==64 && memcmp(bytes,digest,64)==0;
         if (!CloseHandle(file) || !DeleteFileW(attempt) || !ok) return 1;
     }
+    {
+        wchar_t base[MAX_PATH], path[MAX_PATH], moved[MAX_PATH];
+        BYTE expected[32770];
+        DWORD written;
+        HANDLE writer, verified, competing;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        memset(expected,0x5a,sizeof(expected));
+        if (!length || length>=MAX_PATH || !GetTempFileNameW(base,L"svp",0,path) ||
+            !GetTempFileNameW(base,L"svm",0,moved) || !DeleteFileW(moved)) return 1;
+        writer=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+        if (writer==INVALID_HANDLE_VALUE) return 1;
+        if (!WriteFile(writer,expected,(DWORD)sizeof(expected),&written,NULL) ||
+            written!=(DWORD)sizeof(expected) || !CloseHandle(writer)) return 1;
+        verified=snapvere_pin_payload(path,expected,(DWORD)sizeof(expected));
+        if (verified==INVALID_HANDLE_VALUE) return 1;
+        competing=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+        if (competing!=INVALID_HANDLE_VALUE) { CloseHandle(competing); return 1; }
+        if (MoveFileExW(path,moved,0) || DeleteFileW(path) || !CloseHandle(verified)) return 1;
+        expected[sizeof(expected)-1]^=1;
+        if (snapvere_pin_payload(path,expected,(DWORD)sizeof(expected))!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_payload(path,expected,(DWORD)sizeof(expected)-1)!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_payload(path,expected,(DWORD)sizeof(expected)+1)!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_payload(path,expected,0)!=INVALID_HANDLE_VALUE || !DeleteFileW(path)) return 1;
+    }
+    puts("Windows updater extracted payload: exact bytes, size and exclusive read pin passed");
     puts("Windows updater attempt claim: prior result, partial result and replay rejected");
     puts("Windows updater receipt publication: durable result and no overwrite passed");
     puts("Windows updater receipt digest: native SHA-256 known-answer and invalid handle passed");

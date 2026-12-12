@@ -135,7 +135,7 @@ static BOOL app_running(void) {
         Process32NextW, GetLastError, CloseHandle);
 }
 
-static BOOL extract_payload(void) {
+static BOOL extract_payload(HANDLE *verified) {
     wchar_t base[PATH_CAP], id[48];
     DWORD length = GetTempPathW(PATH_CAP,base), bytes, written;
     GUID guid;
@@ -144,6 +144,7 @@ static BOOL extract_payload(void) {
     const void *address;
     HANDLE out;
     BOOL ok;
+    *verified=INVALID_HANDLE_VALUE;
     if (!length || length >= PATH_CAP || CoCreateGuid(&guid)!=S_OK ||
         !StringFromGUID2(&guid,id,48)) return FALSE;
     if (swprintf_s(temp_dir,PATH_CAP,L"%lsSnapvere-Update-%ls",base,id)<0 ||
@@ -159,8 +160,9 @@ static BOOL extract_payload(void) {
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,NULL);
     if (out==INVALID_HANDLE_VALUE) return FALSE;
     ok = WriteFile(out,address,bytes,&written,NULL) && written==bytes && FlushFileBuffers(out);
-    CloseHandle(out);
-    return ok;
+    if (!CloseHandle(out) || !ok) return FALSE;
+    *verified=snapvere_pin_payload(payload,address,bytes);
+    return *verified!=INVALID_HANDLE_VALUE;
 }
 
 static void cleanup(void) {
@@ -231,6 +233,7 @@ static int run_update(int mode) {
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     DWORD code=1;
+    HANDLE verified_payload=INVALID_HANDLE_VALUE;
     const wchar_t *caption=L"Snapvere by Brendigo - Update";
     if (mode==2 && (!staged_invocation || receipt_intent==INVALID_HANDLE_VALUE)) {
         MessageBoxW(NULL,L"The update transaction record is unavailable. No installation was attempted.",caption,MB_ICONERROR|MB_OK);
@@ -259,9 +262,10 @@ static int run_update(int mode) {
         return finish_result(mode,13);
     }
     if (!installation(&now,&again) || now!=old || again!=target ||
-        _wcsicmp(installed,original_install) || !extract_payload() ||
+        _wcsicmp(installed,original_install) || !extract_payload(&verified_payload) ||
         swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P%ls /D=%ls",
             payload,staged_invocation ? L"" : L" /R",installed)<0) {
+        if (verified_payload!=INVALID_HANDLE_VALUE) CloseHandle(verified_payload);
         cleanup();
         MessageBoxW(NULL,L"The installation changed or the embedded update could not be prepared.",caption,MB_ICONERROR|MB_OK);
         return finish_result(mode,14);
@@ -276,6 +280,7 @@ static int run_update(int mode) {
         }
         CloseHandle(process.hProcess);
     }
+    CloseHandle(verified_payload);
     cleanup();
     if (code==0 && (!installation(&now,&again) || now!=target || again!=target ||
         _wcsicmp(installed,original_install))) code=15;

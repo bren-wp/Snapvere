@@ -12,6 +12,9 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- All seven retrieved PR workflows at `da5e5a9f7235b212d4460fc4cc92711d15821862` passed, including [Unified CI 49013462815](https://github.com/bren-wp/Snapvere/actions/runs/49013462815) and web packaging. The independent latest API still returned v1.0.16; production release discovery remains blocked.
+- The native NSIS wrapper now reopens the extracted embedded Setup with no write/delete sharing, verifies single-link regular-file identity and the exact embedded bytes in bounded chunks, and holds the handle through child execution. Native tests cover multi-chunk comparison, changed bytes, wrong lengths and write/rename/delete denial. Native CI and physical installation acceptance pending; parent-directory races and transactional rollback are not certified by this change.
+
 - Production web packaging now verifies independent latest release identity and every asset name, size, digest and official URL against the publication response before downloading packages. Both release-event and release-completion paths fail closed; non-production PR/push checks remain unchanged. Regression execution and live deployment acceptance pending.
 
 - At `a392237d4f67ca7bcf2655cd94def59c8209cecd`, all seven retrieved pull-request workflows completed successfully, including all six jobs of [Unified CI 49010465997](https://github.com/bren-wp/Snapvere/actions/runs/49010465997). Candidate package versions and lockfiles are 1.0.18; this is not a published release. A fresh API lookup still returned v1.0.16 as latest and v1.0.17 by tag (release ID 479111119).

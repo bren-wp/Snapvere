@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <string.h>
 
 /* The caller retains the original no-write/no-delete-sharing handle.
  * Reject reparse points, hard links and oversized or empty records. */
@@ -31,6 +32,36 @@ static BOOL snapvere_handoff_digest(HANDLE file, char hex[65]) {
     }
     hex[64]=0;
     return TRUE;
+}
+
+/* Reopen the extracted child without write/delete sharing, reject redirected
+ * or multiply linked files and compare the entire embedded payload in bounded
+ * chunks. The caller retains the verified handle through child creation. */
+static HANDLE snapvere_pin_payload(const wchar_t *path, const void *expected, DWORD length) {
+    HANDLE file;
+    BY_HANDLE_FILE_INFORMATION info;
+    BYTE buffer[32768];
+    const BYTE *source=(const BYTE *)expected;
+    DWORD offset=0, count, wanted;
+    if (!expected || !length || length>256U*1024U*1024U) return INVALID_HANDLE_VALUE;
+    file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
+    if (file==INVALID_HANDLE_VALUE) return file;
+    if (GetFileType(file)!=FILE_TYPE_DISK || !GetFileInformationByHandle(file,&info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        info.nNumberOfLinks!=1 || info.nFileSizeHigh!=0 || info.nFileSizeLow!=length) goto fail;
+    while (offset<length) {
+        wanted=length-offset;
+        if (wanted>(DWORD)sizeof(buffer)) wanted=(DWORD)sizeof(buffer);
+        if (!ReadFile(file,buffer,wanted,&count,NULL) || !count || count>wanted ||
+            memcmp(buffer,source+offset,count)!=0) goto fail;
+        offset+=count;
+    }
+    if (!ReadFile(file,buffer,1,&count,NULL) || count!=0) goto fail;
+    return file;
+fail:
+    CloseHandle(file);
+    return INVALID_HANDLE_VALUE;
 }
 
 /* Publish one durable result without overwriting existing evidence. */

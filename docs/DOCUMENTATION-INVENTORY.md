@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — native embedded payload admission
+
+Reviewed AGENTS.md, the native Windows wrapper, receipt helpers, native process regressions and build script. Updated affected changelog, current status, update-server and release-verification records. Build script and original visual references remain unchanged. Full documentation and physical acceptance remain open.
+
 ## PR #93 — production web packaging discovery reconciliation
 
 Reviewed the web packaging workflow, release identity verifier and inventory regressions. Updated the affected three-domain, update-server, release-verification, changelog and current-status documents. PR/push QA packaging and approved visual references remain unchanged. Full documentation and live deployment acceptance remain open.
