@@ -61,8 +61,9 @@ release = read(".github/workflows/release.yml")
 for name, source in (("quality", quality), ("release", release)):
     assert "Snapvere-Pro-" not in source, f"{name}: separate Pro packages remain"
     assert "--config src-tauri/tauri.pro.conf.json" not in source
+    assert "Snapvere-Setup.msi" not in source and "nsis,msi" not in source, f"{name}: retired MSI packaging remains"
     for artifact in (
-        "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Setup.msi",
+        "Snapvere-Portable.exe", "Snapvere-Setup.exe", "Snapvere-Update.exe",
         "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage",
     ):
         assert artifact in source, f"{name}: missing {artifact}"
@@ -73,6 +74,10 @@ assert '$verified.tag_name -ne $tag' in release, "Verify identity after publicat
 assert "SHA256SUMS.txt" in release and "SHA256SUMS-Linux.txt" in release
 assert "Snapvere-update-stable.json" in release
 assert "Snapvere-Pro-update-stable.json" not in release, "No unaudited Pro update feed"
+assert "Snapvere-build-provenance.json" in release
+windows_config = json.loads(read("apps/desktop/src-tauri/tauri.windows.conf.json"))
+assert windows_config["bundle"]["targets"] == ["nsis"], "Windows bundles must exclude MSI"
+assert "wix" not in config["bundle"].get("windows", {}), "Retired WiX settings remain"
 # Studio tools must remain real workflows in the unified app.
 pro_profiles = read("apps/desktop/src/lib/proProfiles.ts")
 pro_selection = read("apps/desktop/src/lib/proSelection.ts")

@@ -2,6 +2,10 @@
 
 Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumerated all tracked Markdown/text documentation and root license paths using the recursive Git tree (not truncated). This is a coverage register, not a declaration that all documents were read end to end. Active HTML/PHP website/help copy, JSON metadata, source comments, release assets, native screenshots and external services need separate cross-checks. Keep legal, historical and approved visual evidence immutable unless an authorized correction is explicitly documented.
 
+## PR #92 — MSI retirement documentation scope
+
+Updated active changelog, current status, update server, three-domain release, user guide and release verification for the versioned nine-asset inventory. AGENTS.md already records the owner-directed four-distribution policy. Historical release records and reference images remain unchanged. Other active guides and physical acceptance evidence still require complete reconciliation before release.
+
 ## Existing documentation (79 paths)
 
 | Path | Disposition |

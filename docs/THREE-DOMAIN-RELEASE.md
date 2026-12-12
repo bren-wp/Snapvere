@@ -6,7 +6,8 @@
 - Import the sanitized source-only baseline before the stable release gate. Never commit the original archives' legacy binaries or secrets.
 - Each published release builds three domain-root ZIPs. Marketing version, installer sizes and SHA-256 values come from the same immutable release asset inventory. The other domains are regenerated and the sharing release marker records that version. Web artifacts must be uploaded to their respective hosts using a separately authorized deployment process.
 - Publish the update artifact and backend before atomically switching stable.json. Preserve external private storage, download-gate state, short links and keys. Remove retired account code from public roots without deleting private records.
-- All five distribution types (Windows NSIS, MSI and portable; Linux DEB and AppImage) require native in-app download, transactional installation, restart and rollback acceptance. Never launch an artifact based solely on a digest supplied by the same download origin.
+- Starting with v1.0.17, new releases omit MSI and replace its release asset with an unsigned build provenance record. Historical releases and legacy installation safety are preserved. Current marketing deployment offers portable EXE instead of MSI and binds the gate hashes to the verified release files. Actual deployment remains a separate gate.
+- All four distribution types (Windows NSIS and portable; Linux DEB and AppImage) require native in-app download, transactional installation, restart and rollback acceptance. Never launch an artifact based solely on a digest supplied by the same download origin.
 
 ## Production release configuration and deployment evidence
 
@@ -27,4 +28,4 @@ Before launching the verified private NSIS updater, the application writes a bou
 
 ## Current candidate reconciliation — 2026-12-09
 
-Current published repository distribution v1.0.15 contains nine assets; candidate v1.0.16 is unpublished. Preserve distinct Tauri/Rust download routes and separate WinUI/.NET distribution. Root-ready web packaging is not live host deployment; latest release identity, HTTPS, package hashes and independent host acceptance must be verified for each domain. See [current status](CURRENT-STATUS.md).
+Current published repository distribution v1.0.16 contains nine assets; candidate v1.0.17 is unpublished. Preserve distinct Tauri/Rust download routes and separate WinUI/.NET distribution. Root-ready web packaging is not live host deployment; latest release identity, HTTPS, package hashes and independent host acceptance must be verified for each domain. See [current status](CURRENT-STATUS.md).

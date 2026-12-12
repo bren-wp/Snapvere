@@ -13,7 +13,7 @@ TAURI = APP / "src-tauri"
 config = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
 license_file = config.get("bundle", {}).get("licenseFile")
 assert isinstance(license_file, str) and license_file.endswith(".rtf"), (
-    "Both NSIS and MSI must include an RTF commercial license"
+    "NSIS must include an RTF commercial license"
 )
 eula = (TAURI / license_file).resolve()
 assert eula.is_relative_to(TAURI.resolve()) and eula.is_file()

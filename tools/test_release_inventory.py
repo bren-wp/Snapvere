@@ -120,6 +120,19 @@ class ReleaseInventoryTests(unittest.TestCase):
             manifest = root / "stable.json"
             write_manifest(version, manifest, root)
             self.assertEqual([p["name"] for p in json.loads(manifest.read_bytes())["packages"]], list(names))
+            from build_web_packages import stage_full_release_assets
+            release = dict(fixture(version, set(names) | EXTRA | {"Snapvere-build-provenance.json"}),
+                           id=321, target_commitish="a" * 40)
+            for asset in release["assets"]:
+                source = root / asset["name"]
+                if source.is_file():
+                    asset.update(size=source.stat().st_size,
+                                 digest="sha256:" + hashlib.sha256(source.read_bytes()).hexdigest())
+            out = root / "update"
+            stage_full_release_assets(release, root, out)
+            inventory = json.loads((out / "release-assets.json").read_bytes())
+            self.assertEqual({p["name"] for p in inventory["packages"]}, set(names))
+            self.assertFalse((out / "releases/v1.0.17/Snapvere-Setup.msi").exists())
 
     def test_exact_published_web_release_identity(self):
         from verify_web_release_identity import verify_identity
