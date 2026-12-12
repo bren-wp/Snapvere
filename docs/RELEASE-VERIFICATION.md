@@ -1,5 +1,7 @@
 # Snapvere — Release verification (in progress)
 
+[Unified CI 49021153314](https://github.com/bren-wp/Snapvere/actions/runs/49021153314) verified the earlier extracted-payload and directory-chain regressions at `dd6d859e388b51b66cf46adc546d0b37895c1781`. The next candidate retains the staged transaction directory chain and a verified read-only attempt handle through result publication and restart initiation. A failed claim is retained, not replayed. New native tests remain pending; this is not authenticated receipt-writer identity or complete rollback acceptance.
+
 The Windows updater holds non-delete-sharing native directory handles for the extracted Setup path across extraction and child execution; non-directory/reparse components fail closed. Unverified payloads are retained instead of being deleted by pathname. Native directory-chain tests and physical installation acceptance remain pending; this does not certify every filesystem race.
 
 The native Windows upgrade wrapper now compares the extracted NSIS payload against the exact embedded resource using a bounded read handle denying write/delete sharing. It rejects mismatched bytes, size, reparse points and multiple links before launching the child, retaining the handle through installation. New native regression execution and physical upgrade acceptance remain pending; this is not complete rollback or installation-path security certification.

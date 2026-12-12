@@ -23,6 +23,8 @@ static struct snapvere_directory_chain payload_chain={0};
 static BOOL payload_verified=FALSE;
 static char receipt_digest[65];
 static HANDLE receipt_intent = INVALID_HANDLE_VALUE;
+static HANDLE receipt_attempt = INVALID_HANDLE_VALUE;
+static struct snapvere_directory_chain receipt_chain={0};
 static BOOL staged_invocation = FALSE;
 
 static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DWORD count) {
@@ -168,7 +170,7 @@ static BOOL extract_payload(HANDLE *verified) {
     if (out==INVALID_HANDLE_VALUE) return FALSE;
     ok = WriteFile(out,address,bytes,&written,NULL) && written==bytes && FlushFileBuffers(out);
     if (!CloseHandle(out) || !ok) return FALSE;
-    *verified=snapvere_pin_payload(payload,address,bytes);
+    *verified=snapvere_pin_exact_file(payload,address,bytes);
     payload_verified=*verified!=INVALID_HANDLE_VALUE;
     return payload_verified;
 }
@@ -196,7 +198,9 @@ static void prepare_receipt(void) {
     name=wcsrchr(receipt_folder,L'\\');
     if (!name || wcsncmp(name+1,L"snapvere-update-",16)) return;
     staged_invocation=TRUE;
-    if (wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder)) return;
+    if (wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder) ||
+        !snapvere_pin_directories(receipt_folder,&receipt_chain) ||
+        !local_directory(receipt_folder)) return;
     if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",receipt_folder)<0) return;
     receipt_intent=CreateFileW(intent,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT,NULL);
@@ -213,7 +217,8 @@ static BOOL record_result(DWORD code) {
     wchar_t partial[PATH_CAP], result[PATH_CAP];
     char json[256];
     int count;
-    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder)) return FALSE;
+    if (receipt_intent==INVALID_HANDLE_VALUE || receipt_attempt==INVALID_HANDLE_VALUE ||
+        !receipt_chain.count || !local_directory(receipt_folder)) return FALSE;
     if (swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
         swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
     count=_snprintf_s(json,sizeof(json),_TRUNCATE,
@@ -229,7 +234,8 @@ static BOOL claim_attempt(void) {
         swprintf_s(attempt,PATH_CAP,L"%ls\\installer-attempt.sha256",receipt_folder)<0 ||
         swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
         swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
-    return snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+    receipt_attempt=snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+    return receipt_attempt!=INVALID_HANDLE_VALUE;
 }
 
 static int finish_result(int mode, DWORD code) {
@@ -347,7 +353,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     }
     if (mode==2) prepare_receipt();
     result=run_update(mode);
+    if (receipt_attempt!=INVALID_HANDLE_VALUE) CloseHandle(receipt_attempt);
     if (receipt_intent!=INVALID_HANDLE_VALUE) CloseHandle(receipt_intent);
+    snapvere_unpin_directories(&receipt_chain);
     CloseHandle(guard);
     return result;
 }

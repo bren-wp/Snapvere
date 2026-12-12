@@ -134,7 +134,7 @@ int main(void) {
         wchar_t base[MAX_PATH], attempt[MAX_PATH], partial[MAX_PATH], result[MAX_PATH];
         char digest[65], bytes[65]={0};
         DWORD count;
-        HANDLE file;
+        HANDLE file, claim, competing;
         BOOL ok;
         DWORD length=GetTempPathW(MAX_PATH,base);
         memset(digest,'a',64);
@@ -144,18 +144,25 @@ int main(void) {
             !GetTempFileNameW(base,L"svp",0,partial) ||
             !GetTempFileNameW(base,L"svr",0,result)) return 1;
         if (!DeleteFileW(attempt)) return 1;
-        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)!=INVALID_HANDLE_VALUE) return 1;
         if (!DeleteFileW(partial)) return 1;
-        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)!=INVALID_HANDLE_VALUE) return 1;
         if (!DeleteFileW(result)) return 1;
-        if (!snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
-        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        claim=snapvere_claim_attempt(attempt,partial,result,digest);
+        if (claim==INVALID_HANDLE_VALUE) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)!=INVALID_HANDLE_VALUE) return 1;
+        competing=CreateFileW(attempt,GENERIC_WRITE,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+        if (competing!=INVALID_HANDLE_VALUE) { CloseHandle(competing); return 1; }
+        if (DeleteFileW(attempt)) return 1;
         file=CreateFileW(attempt,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL,NULL);
         if (file==INVALID_HANDLE_VALUE) return 1;
         ok=ReadFile(file,bytes,(DWORD)sizeof(bytes),&count,NULL) &&
             count==64 && memcmp(bytes,digest,64)==0;
-        if (!CloseHandle(file) || !DeleteFileW(attempt) || !ok) return 1;
+        if (!CloseHandle(file) || !CloseHandle(claim) || !ok) return 1;
+        /* Releasing a live handle must not grant a second attempt. */
+        if (snapvere_claim_attempt(attempt,partial,result,digest)!=INVALID_HANDLE_VALUE ||
+            !DeleteFileW(attempt)) return 1;
     }
     {
         wchar_t base[MAX_PATH], path[MAX_PATH], moved[MAX_PATH];
@@ -170,16 +177,16 @@ int main(void) {
         if (writer==INVALID_HANDLE_VALUE) return 1;
         if (!WriteFile(writer,expected,(DWORD)sizeof(expected),&written,NULL) ||
             written!=(DWORD)sizeof(expected) || !CloseHandle(writer)) return 1;
-        verified=snapvere_pin_payload(path,expected,(DWORD)sizeof(expected));
+        verified=snapvere_pin_exact_file(path,expected,(DWORD)sizeof(expected));
         if (verified==INVALID_HANDLE_VALUE) return 1;
         competing=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
         if (competing!=INVALID_HANDLE_VALUE) { CloseHandle(competing); return 1; }
         if (MoveFileExW(path,moved,0) || DeleteFileW(path) || !CloseHandle(verified)) return 1;
         expected[sizeof(expected)-1]^=1;
-        if (snapvere_pin_payload(path,expected,(DWORD)sizeof(expected))!=INVALID_HANDLE_VALUE ||
-            snapvere_pin_payload(path,expected,(DWORD)sizeof(expected)-1)!=INVALID_HANDLE_VALUE ||
-            snapvere_pin_payload(path,expected,(DWORD)sizeof(expected)+1)!=INVALID_HANDLE_VALUE ||
-            snapvere_pin_payload(path,expected,0)!=INVALID_HANDLE_VALUE || !DeleteFileW(path)) return 1;
+        if (snapvere_pin_exact_file(path,expected,(DWORD)sizeof(expected))!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_exact_file(path,expected,(DWORD)sizeof(expected)-1)!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_exact_file(path,expected,(DWORD)sizeof(expected)+1)!=INVALID_HANDLE_VALUE ||
+            snapvere_pin_exact_file(path,expected,0)!=INVALID_HANDLE_VALUE || !DeleteFileW(path)) return 1;
     }
     {
         wchar_t base[MAX_PATH], parent[MAX_PATH], child[MAX_PATH], moved[MAX_PATH];
@@ -200,7 +207,7 @@ int main(void) {
     }
     puts("Windows updater directory chain: rename/delete denial and failed-open cleanup passed");
     puts("Windows updater extracted payload: exact bytes, size and exclusive read pin passed");
-    puts("Windows updater attempt claim: prior result, partial result and replay rejected");
+    puts("Windows updater attempt claim: prior result, partial result, replay and live mutation rejected");
     puts("Windows updater receipt publication: durable result and no overwrite passed");
     puts("Windows updater receipt digest: native SHA-256 known-answer and invalid handle passed");
     puts("Windows updater process inventory: 7/7 cases passed");

@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — staged transaction handle lifetime
+
+Reviewed native wrapper, receipt helpers, process regressions and Rust startup reconciliation. Updated changelog, current status, update-server and release-verification guides. Reused the existing bounded exact-file reader and directory-chain helper; no user-facing behavior or branding redesign. New native acceptance and full documentation review remain open.
+
 ## PR #93 — extracted payload directory lifetime
 
 Reviewed native wrapper, receipt helpers, process tests and affected release documentation. Added pinned directory-chain lifetime and conservative failed-extraction cleanup; build script and branding unchanged. Native tests and physical acceptance remain open.

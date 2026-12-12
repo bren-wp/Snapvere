@@ -79,10 +79,10 @@ fail:
     return FALSE;
 }
 
-/* Reopen the extracted child without write/delete sharing, reject redirected
- * or multiply linked files and compare the entire embedded payload in bounded
- * chunks. The caller retains the verified handle through child creation. */
-static HANDLE snapvere_pin_payload(const wchar_t *path, const void *expected, DWORD length) {
+/* Reopen an exact expected file without write/delete sharing, reject redirected
+ * or multiply linked files and compare all expected bytes in bounded chunks.
+ * The caller retains the verified read-only handle for its operation. */
+static HANDLE snapvere_pin_exact_file(const wchar_t *path, const void *expected, DWORD length) {
     HANDLE file;
     BY_HANDLE_FILE_INFORMATION info;
     BYTE buffer[32768];
@@ -133,18 +133,26 @@ static BOOL snapvere_absent(const wchar_t *path) {
 
 /* Durable single-use claim, written before any child installer can mutate
  * the installation. Retain even a partial claim after failure. */
-static BOOL snapvere_claim_attempt(const wchar_t *attempt, const wchar_t *partial,
+static HANDLE snapvere_claim_attempt(const wchar_t *attempt, const wchar_t *partial,
     const wchar_t *result, const char digest[65]) {
     HANDLE out;
     DWORD written;
     BOOL ok;
-    if (!snapvere_absent(partial) || !snapvere_absent(result)) return FALSE;
+    if (!snapvere_absent(partial) || !snapvere_absent(result)) return INVALID_HANDLE_VALUE;
     out=CreateFileW(attempt,GENERIC_WRITE,0,NULL,CREATE_NEW,
         FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_WRITE_THROUGH,NULL);
-    if (out==INVALID_HANDLE_VALUE) return FALSE;
+    if (out==INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
     ok=WriteFile(out,digest,64,&written,NULL) && written==64 && FlushFileBuffers(out);
-    if (!CloseHandle(out)) ok=FALSE;
-    return ok;
+    if (!CloseHandle(out) || !ok) return INVALID_HANDLE_VALUE;
+    /* Reopen and verify after the write handle closes. A read-only pin
+     * permits startup reconciliation while denying mutation/deletion. */
+    out=snapvere_pin_exact_file(attempt,digest,64);
+    if (out==INVALID_HANDLE_VALUE) return out;
+    if (!snapvere_absent(partial) || !snapvere_absent(result)) {
+        CloseHandle(out);
+        return INVALID_HANDLE_VALUE;
+    }
+    return out;
 }
 
 #endif

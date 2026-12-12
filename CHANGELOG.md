@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Pin the staged NSIS transaction directory chain and verified single-use attempt digest through result publication and restart initiation. Reuse the exact-byte reader; preserve existing records on failure and allow concurrent read-only reconciliation. Native regression execution pending.
+
 - Hold a native non-reparse directory handle chain across NSIS payload extraction, verification and execution; reject missing/redirected components and retain unverified staging rather than deleting an unowned payload. Native directory rename/delete regression pending.
 
 - Revalidate the extracted embedded NSIS Setup byte-for-byte using a bounded pinned read handle before child execution, reject redirected or multiply linked payloads, and keep the verified file handle through installer completion. Native regression execution pending.
