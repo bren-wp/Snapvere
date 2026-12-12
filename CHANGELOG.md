@@ -1,6 +1,8 @@
 # Snapvere by Brendigo — Release history
 
-## Next release — Unreleased stabilization (PR #93)
+## v1.0.18 — Unreleased stabilization (PR #93)
+
+- Synchronize desktop package versions and lockfiles for the next release without changing the dependency graph.
 
 - Harden native installation-marker admission using bounded reads from the same verified file handle; regression tests added, execution pending.
 - Explicitly designate and verify the latest release during future publication. Independent update discovery remains blocked until the public endpoint agrees with the published tag.
