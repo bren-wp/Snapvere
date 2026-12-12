@@ -79,13 +79,20 @@ jobs:
           if python -c 'import json,sys; v=json.load(open(sys.argv[1]))["tag_name"]; sys.exit(0 if tuple(map(int,v[1:].split("."))) >= (1,0,10) else 1)' "$RUNNER_TEMP/snapvere-release.json"; then
             gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Update.exe' --pattern 'Snapvere-update-stable.json'
           fi
+          if python -c 'import sys; sys.exit(0 if tuple(map(int,sys.argv[1][1:].split("."))) >= (1,0,17) else 1)' "$tag"; then
+            gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-build-provenance.json'
+          fi
       - name: Retrieve verified full packages for the marketing and update domains
         if: ${{ steps.release.outputs.build == 'true' && hashFiles('deploy/web-design/snapvere.com/index.html') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/snapvere-release.json")
-          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" --pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Setup.msi' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage'
+          patterns=(--pattern 'Snapvere-Setup.exe' --pattern 'Snapvere-Portable.exe' --pattern 'Snapvere-Linux-amd64.deb' --pattern 'Snapvere-Linux-x86_64.AppImage')
+          if python -c 'import sys; sys.exit(0 if tuple(map(int,sys.argv[1][1:].split("."))) < (1,0,17) else 1)' "$tag"; then
+            patterns+=(--pattern 'Snapvere-Setup.msi')
+          fi
+          gh release download "$tag" --repo bren-wp/Snapvere --dir "$RUNNER_TEMP/snapvere-assets" "${patterns[@]}"
       - name: Build version-synchronized domain-root packages
         if: steps.release.outputs.build == 'true'
         run: python tools/build_web_packages.py --release-json "$RUNNER_TEMP/snapvere-release.json" --assets-dir "$RUNNER_TEMP/snapvere-assets" --out web-packages

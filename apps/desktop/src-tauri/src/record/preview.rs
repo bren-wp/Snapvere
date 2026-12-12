@@ -785,16 +785,44 @@ mod tests {
     #[test]
     fn gif_preview_clock_tracks_quantized_delays_not_capture_wall_time() {
         let dir = tempfile::tempdir().unwrap();
-        let cases = [(30, 300_000), (60, 200_000), (10, 1_000_000)];
-        for (fps, delay) in cases {
+        // Fixed, independently calculated boundaries (100 ns ticks).
+        let cases = [
+            (24, 400_000, 41_200_000),
+            (30, 300_000, 33_000_000),
+            (50, 200_000, 19_800_000),
+            (60, 200_000, 19_800_000),
+            (10, 1_000_000, 99_000_000),
+        ];
+        for (fps, first_delay, last_pts) in cases {
             let path = dir.path().join(format!("{fps}.gif"));
             let mut encoder =
                 super::super::gifenc::GifEncoder::new(&path, 16, 16, fps, 80).unwrap();
             assert_eq!(encoder.presentation_pts_100ns(1), 0);
-            assert_eq!(encoder.presentation_pts_100ns(2), delay);
-            assert_eq!(encoder.presentation_pts_100ns(100), delay * 99);
-            encoder.write(&[255; 16 * 16 * 4]).unwrap();
+            assert_eq!(encoder.presentation_pts_100ns(2), first_delay);
+            assert_eq!(encoder.presentation_pts_100ns(100), last_pts);
+
+            let mut timestamps = Vec::new();
+            for id in 1..=100 {
+                timestamps.push(encoder.presentation_pts_100ns(id));
+                // Alternate opaque colors so every logical frame is encoded.
+                let value = if id % 2 == 0 { 0 } else { 255 };
+                encoder.write(&[value; 16 * 16 * 4]).unwrap();
+            }
+            let end_pts = encoder.presentation_pts_100ns(101);
             encoder.finish().unwrap();
+
+            let mut reader = gif::DecodeOptions::new()
+                .read_info(std::fs::File::open(&path).unwrap())
+                .unwrap();
+            let mut elapsed = 0u64;
+            for expected_pts in timestamps {
+                let frame = reader.read_next_frame().unwrap().unwrap();
+                assert_eq!(elapsed, expected_pts, "{fps} FPS preview vs. GIF");
+                assert!(frame.delay >= 2, "{fps} FPS minimum delay");
+                elapsed += u64::from(frame.delay) * 100_000;
+            }
+            assert!(reader.read_next_frame().unwrap().is_none());
+            assert_eq!(elapsed, end_pts, "{fps} FPS decoded duration");
         }
     }
 

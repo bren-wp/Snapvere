@@ -1,6 +1,6 @@
 # Snapvere — product roadmap and release acceptance
 
-Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](docs/CURRENT-STATUS.md). Historical CI is not current-head certification.
+Latest published desktop release: **v1.0.16** (2026-12-10 01:42 UTC, nine assets, source `f2066712053b25b20aaa4ed76c48ada50f3573a8`). [PR #91](https://github.com/bren-wp/Snapvere/pull/91) is merged. [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is the active stabilization branch; it is not a new release. Automated CI and release inventory do not certify physical-device or full production acceptance. See [current release and capability status](docs/CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 

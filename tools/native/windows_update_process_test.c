@@ -1,6 +1,8 @@
 // Snapvere by Brendigo - deterministic native updater inventory regression.
 #define WIN32_LEAN_AND_MEAN
 #include "windows_update_process.h"
+#include "windows_update_receipt.h"
+#include <string.h>
 #include <stdio.h>
 
 enum Scenario { SNAPSHOT_FAILED, FIRST_FAILED, NEXT_FAILED, ABSENT,
@@ -59,6 +61,106 @@ int main(void) {
             return 1;
         }
     }
+    {
+        wchar_t name[128];
+        HANDLE first, second, collision;
+        if (swprintf_s(name, 128, L"Local\\Snapvere.Updater.Test.%lu",
+                (unsigned long)GetCurrentProcessId()) < 0) return 1;
+        first = snapvere_update_claim(name);
+        if (!first) return 1;
+        second = snapvere_update_claim(name);
+        if (second) {
+            CloseHandle(second);
+            CloseHandle(first);
+            return 1;
+        }
+        if (!CloseHandle(first)) return 1;
+        second = snapvere_update_claim(name);
+        if (!second || !CloseHandle(second)) return 1;
+        collision = CreateEventW(NULL, TRUE, FALSE, name);
+        if (!collision) return 1;
+        second = snapvere_update_claim(name);
+        if (second) {
+            CloseHandle(second);
+            CloseHandle(collision);
+            return 1;
+        }
+        if (!CloseHandle(collision)) return 1;
+    }
+    {
+        wchar_t base[MAX_PATH], path[MAX_PATH];
+        char digest[65];
+        DWORD written;
+        LARGE_INTEGER zero = {0};
+        HANDLE file;
+        BOOL ok;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        if (!length || length>=MAX_PATH || !GetTempFileNameW(base,L"svr",0,path)) return 1;
+        file=CreateFileW(path,GENERIC_READ|GENERIC_WRITE,0,NULL,CREATE_ALWAYS,
+            FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,NULL);
+        if (file==INVALID_HANDLE_VALUE) {
+            DeleteFileW(path);
+            return 1;
+        }
+        ok=WriteFile(file,"abc",3,&written,NULL) && written==3 &&
+            SetFilePointerEx(file,zero,NULL,FILE_BEGIN) &&
+            snapvere_handoff_digest(file,digest) &&
+            strcmp(digest,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")==0;
+        if (!CloseHandle(file) || !ok || snapvere_handoff_digest(INVALID_HANDLE_VALUE,digest))
+            return 1;
+    }
+    {
+        wchar_t base[MAX_PATH], partial[MAX_PATH], result[MAX_PATH];
+        char buffer[8]={0};
+        DWORD count;
+        HANDLE file;
+        BOOL ok;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        if (!length || length>=MAX_PATH ||
+            !GetTempFileNameW(base,L"svp",0,partial) ||
+            !GetTempFileNameW(base,L"svr",0,result)) return 1;
+        if (!DeleteFileW(partial) || !DeleteFileW(result)) return 1;
+        if (!snapvere_publish_receipt(partial,result,"first",5)) return 1;
+        if (snapvere_publish_receipt(partial,result,"second",6)) return 1;
+        if (snapvere_publish_receipt(partial,result,"third",5)) return 1;
+        file=CreateFileW(result,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE) return 1;
+        ok=ReadFile(file,buffer,(DWORD)sizeof(buffer),&count,NULL) &&
+            count==5 && memcmp(buffer,"first",5)==0;
+        if (!CloseHandle(file) || !DeleteFileW(result) || !DeleteFileW(partial) || !ok) return 1;
+    }
+    {
+        wchar_t base[MAX_PATH], attempt[MAX_PATH], partial[MAX_PATH], result[MAX_PATH];
+        char digest[65], bytes[65]={0};
+        DWORD count;
+        HANDLE file;
+        BOOL ok;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        memset(digest,'a',64);
+        digest[64]=0;
+        if (!length || length>=MAX_PATH ||
+            !GetTempFileNameW(base,L"sva",0,attempt) ||
+            !GetTempFileNameW(base,L"svp",0,partial) ||
+            !GetTempFileNameW(base,L"svr",0,result)) return 1;
+        if (!DeleteFileW(attempt)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (!DeleteFileW(partial)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (!DeleteFileW(result)) return 1;
+        if (!snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        file=CreateFileW(attempt,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE) return 1;
+        ok=ReadFile(file,bytes,(DWORD)sizeof(bytes),&count,NULL) &&
+            count==64 && memcmp(bytes,digest,64)==0;
+        if (!CloseHandle(file) || !DeleteFileW(attempt) || !ok) return 1;
+    }
+    puts("Windows updater attempt claim: prior result, partial result and replay rejected");
+    puts("Windows updater receipt publication: durable result and no overwrite passed");
+    puts("Windows updater receipt digest: native SHA-256 known-answer and invalid handle passed");
     puts("Windows updater process inventory: 7/7 cases passed");
+    puts("Windows updater exclusive claim: duplicate, release/reacquire and type collision passed");
     return 0;
 }

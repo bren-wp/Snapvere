@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "deploy/web-design"
 MARKETING_PACKAGES = {
     "WINDOWS_EXE": "Snapvere-Setup.exe",
-    "WINDOWS_MSI": "Snapvere-Setup.msi",
+    "WINDOWS_PORTABLE": "Snapvere-Portable.exe",
     "LINUX_DEB": "Snapvere-Linux-amd64.deb",
     "LINUX_APPIMAGE": "Snapvere-Linux-x86_64.AppImage",
 }
@@ -110,7 +110,7 @@ def stage_marketing(release, assets_dir, out):
         substitutions["SHA_" + token] = digest
         checksums.append(f"{digest}  {name}\n")
     (out / "files/current/SHA256SUMS.txt").write_text("".join(checksums), encoding="ascii")
-    for relative in ("index.html", "assets/js/config.js"):
+    for relative in ("index.html", "assets/js/config.js", "core/gate-core.php"):
         path = out / relative
         source = path.read_text(encoding="utf-8")
         for key, value in substitutions.items():

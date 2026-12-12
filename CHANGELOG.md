@@ -1,6 +1,42 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.16 — Development candidate (PR #91; not published)
+## v1.0.17 — Unreleased stabilization candidate (PR #92)
+
+- Restrict NSIS startup reconciliation to the existing native installed-distribution classifier. Portable, historical MSI and unregistered processes sharing the same application data or version cannot create NSIS observations or startup acknowledgements. Reject malformed registry strings in the independent Windows update launcher. Add regression for skipped non-NSIS reconciliation and preserved transaction evidence. Physical installation acceptance remains pending.
+
+- Reconcile native NSIS attempt records with the exact handoff digest. Distinguish unattempted, attempted without result, interrupted result publication, conflicting records and completed receipts. New schema-3 receipts require a matching durable attempt before startup acknowledgement; historical schema-2 receipts remain readable. Preserve every record without automatic replay or rollback. Regression execution remains pending.
+
+- Require a staged intent for noninteractive NSIS apply and exclusively persist a single-use attempt claim bound to the exact intent digest before installation. Existing attempts, completed or partial results and inaccessible receipt paths fail closed without modifying the installation. The manual interactive path remains available; no automatic replay or rollback is authorized. Native regression execution remains pending.
+
+- Serialize the staged NSIS restart after durable transaction receipt publication. Fail closed on missing staged intent, changed installation directory or failed receipt publication. Preserve manual installer restart behavior and distinguish installation success from restart failure. Add native no-overwrite receipt regression; physical upgrade/restart/rollback verification remains pending.
+
+- Classify Linux full-release checks conservatively: require exact executable ownership in bounded dpkg package file lists for DEB, or coherent AppImage runtime paths and an existing image file. Reject incomplete or unsupported installations before requesting release metadata; reuse DEB classification for installed-update eligibility. This is read-only distribution classification, not update authorization. Regression tests and physical distribution acceptance remain pending.
+
+- Require the actual new build provenance asset before generating any domain deployment archives. Check bounded bytes, GitHub digest, unique JSON fields, source SHA, version, workflow identity and every artifact size/digest against the published release. Historical inventories remain compatible. Regression execution and actual v1.0.17 publication/deployment remain pending.
+
+- Remove MSI from new Windows build, quality and release staging, while preserving historical inventory validation. The new nine-asset contract replaces MSI with an unsigned build provenance record covering actual source revision, workflow run and artifact sizes/digests. Versioned native verifier, web inventory, exact-set checks and regression fixtures distinguish pre-1.0.17 releases from the new contract. Native execution, legacy-client upgrade compatibility, complete four-distribution lifecycle and live site acceptance remain pending.
+
+- Replace the current MSI marketing download with the existing Windows Portable EXE and bind the PHP download gate hashes to the verified release bytes when generating the root-ready site. Preserve historical GitHub releases and existing stored download records. Added archive regression assertions; live deployment and native MSI retirement remain pending.
+
+- Revalidate focus on the freshly enumerated window after native active-window capture, rejecting a changed or unavailable target instead of returning pixels. Explicit selected-window capture still supports unfocused windows. Added deterministic focus, identity and dimension regression coverage; native execution and physical focus-transition acceptance remain pending.
+
+- Validate individual monitor geometry and the existing 256 MiB RGBA composition budget before invoking native screenshot allocation; reject empty frozen PNG input and add geometry and lossless PNG regressions. Native tests and physical acceptance remain pending. The owner-directed MSI retirement policy now replaces the previous five-distribution requirement; packaging and website implementation are still pending.
+
+- Bind native NSIS installer receipts to the exact pre-install transaction intent SHA-256; preserve legacy receipts as diagnostic evidence without promoting them to new startup acknowledgements. Native and Rust regressions added; full receipt authentication and exact-head CI remain pending.
+
+- Reconcile existing NSIS handoff records after native event-loop readiness and persist separate write-once startup evidence only for an exact target with a matching observation and successful installer result. Full application health, restart and rollback remain unverified.
+
+- Retain the original pinned Windows installer staging directory from verified download publication through launch or discard; reject directory replacement during the ready state. Native regression added; exact-head CI pending.
+
+- Serialize mutating NSIS launcher invocations within a Windows session using a named kernel object; competing launches fail closed without modifying receipt evidence. Native claim regression added; exact-head CI pending.
+
+- Synchronize all six desktop version declarations without changing dependencies or reusing the published v1.0.16 tag. Correct the obsolete fixed-delay preview assertion and verify each timestamp against actual decoded alternating GIF frames, including the 50 FPS ceiling. Exact-head native CI remains pending.
+
+- Correct cumulative GIF frame timing at existing fractional centisecond rates. Preserve the 50 FPS ceiling, duplicate-frame coalescing and matching preview timestamps. Decoder regression for 24/30/50 FPS added; native execution pending.
+
+## v1.0.16 — Published 2026-12-10 (nine assets)
+
+Published at 01:42 UTC from `f2066712053b25b20aaa4ed76c48ada50f3573a8`. [Official release](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16). The following development notes retain their historical acceptance scope; publication does not certify physical-device acceptance.
 
 - Use fixed-size RGBA chunks in the scaled GIF regression, explicitly rejecting trailing partial pixels and retaining all pixel assertions. Strict RustSec audit passed on the preceding candidate; exact-head acceptance remains mandatory.
 

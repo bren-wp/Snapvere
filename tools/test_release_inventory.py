@@ -31,12 +31,17 @@ class ReleaseInventoryTests(unittest.TestCase):
         self.assertEqual(len(legacy), 13)
         current = set(package_names_for_version("1.0.10")) | EXTRA
         self.assertEqual(len(current), 9)
+        new = (current - {"Snapvere-Setup.msi"}) | {"Snapvere-build-provenance.json"}
+        self.assertEqual(len(new), 9)
         for version, inventory in (("1.0.1", legacy), ("1.0.2", names), ("1.0.9", names),
-                                   ("1.0.10", current), ("1.1.0", current)):
+                                   ("1.0.10", current), ("1.0.16", current),
+                                   ("1.0.17", new), ("1.1.0", new)):
             self.assertEqual(release_catalog(fixture(version, inventory))["packages"], [])
         for version, inventory in (("1.0.1", names), ("1.0.2", legacy),
                                    ("1.0.2", names - {"SHA256SUMS.txt"}),
-                                   ("1.0.10", names), ("1.0.9", current)):
+                                   ("1.0.10", names), ("1.0.9", current),
+                                   ("1.0.17", current), ("1.0.16", new),
+                                   ("1.0.17", new - {"Snapvere-build-provenance.json"})):
             with self.assertRaises(ValueError):
                 release_catalog(fixture(version, inventory))
 
@@ -102,6 +107,75 @@ class ReleaseInventoryTests(unittest.TestCase):
             (root / "Snapvere-Portable.exe").write_bytes(b"tampered")
             with self.assertRaises(ValueError):
                 stage_full_release_assets(release, root, root / "bad")
+
+    def test_new_release_manifest_excludes_msi(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.17"
+            names = package_names_for_version(version)
+            self.assertEqual(len(names), 5)
+            self.assertNotIn("Snapvere-Setup.msi", names)
+            for name in names:
+                (root / name).write_bytes(b"x" * 1000000)
+            manifest = root / "stable.json"
+            write_manifest(version, manifest, root)
+            self.assertEqual([p["name"] for p in json.loads(manifest.read_bytes())["packages"]], list(names))
+            from build_web_packages import stage_full_release_assets
+            release = dict(fixture(version, set(names) | EXTRA | {"Snapvere-build-provenance.json"}),
+                           id=321, target_commitish="a" * 40)
+            for asset in release["assets"]:
+                source = root / asset["name"]
+                if source.is_file():
+                    asset.update(size=source.stat().st_size,
+                                 digest="sha256:" + hashlib.sha256(source.read_bytes()).hexdigest())
+            out = root / "update"
+            stage_full_release_assets(release, root, out)
+            inventory = json.loads((out / "release-assets.json").read_bytes())
+            self.assertEqual({p["name"] for p in inventory["packages"]}, set(names))
+            self.assertFalse((out / "releases/v1.0.17/Snapvere-Setup.msi").exists())
+
+    def test_build_provenance_verifies_content_not_just_asset_name(self):
+        from build_web_packages import verify_build_provenance
+        from generate_update_manifest import PROVENANCE_NAME
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.17"
+            names = set(package_names_for_version(version)) | EXTRA | {PROVENANCE_NAME}
+            release = dict(fixture(version, names), target_commitish="b" * 40, id=1)
+            entry = next(a for a in release["assets"] if a["name"] == PROVENANCE_NAME)
+            record = {"schema": 1, "repository": "bren-wp/Snapvere",
+                      "source_sha": release["target_commitish"], "version": version,
+                      "workflow_run_id": "123", "workflow_run_attempt": "1",
+                      "artifacts": [{"name": a["name"], "size": a["size"], "sha256": a["digest"][7:]}
+                                    for a in release["assets"]
+                                    if a["name"] not in {PROVENANCE_NAME, "SHA256SUMS.txt"}]}
+            source = root / PROVENANCE_NAME
+
+            def publish(value):
+                raw = json.dumps(value).encode()
+                source.write_bytes(raw)
+                entry.update(size=len(raw), digest="sha256:" + hashlib.sha256(raw).hexdigest())
+
+            publish(record)
+            verify_build_provenance(release, root)
+            source.write_bytes(source.read_bytes() + b" ")
+            with self.assertRaises(ValueError):
+                verify_build_provenance(release, root)
+            for changed in (
+                dict(record, source_sha="c" * 40),
+                dict(record, workflow_run_id="0"),
+                dict(record, artifacts=record["artifacts"][:-1]),
+                dict(record, artifacts=record["artifacts"] + record["artifacts"][:1]),
+                dict(record, artifacts=[dict(record["artifacts"][0], size=1)] + record["artifacts"][1:]),
+                dict(record, artifacts=[dict(record["artifacts"][0], sha256="d" * 64)] + record["artifacts"][1:]),
+            ):
+                publish(changed)
+                with self.assertRaises(ValueError):
+                    verify_build_provenance(release, root)
+            source.unlink()
+            with self.assertRaises(ValueError):
+                verify_build_provenance(release, root)
+            verify_build_provenance(fixture("1.0.16", set(package_names_for_version("1.0.16")) | EXTRA), None)
 
     def test_exact_published_web_release_identity(self):
         from verify_web_release_identity import verify_identity

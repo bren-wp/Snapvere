@@ -6,7 +6,7 @@ umask(0077);
 const SV_RECIPIENT = 'info@brendigo.com';
 const SV_PACKAGES = [
  'windows-exe'=>['Windows Setup EXE','current/Snapvere-Setup.exe'],
- 'windows-msi'=>['Windows Setup MSI','current/Snapvere-Setup.msi'],
+ 'windows-portable'=>['Windows Portable EXE','current/Snapvere-Portable.exe'],
  'linux-deb'=>['Linux DEB','current/Snapvere-Linux-amd64.deb'],
  'linux-appimage'=>['Linux AppImage','current/Snapvere-Linux-x86_64.AppImage'],
 ];
@@ -93,10 +93,10 @@ const SV_PACKAGE_HASHES = [
  'Snapvere-Portable.exe'=>'bb8ced280b3d93a64f8827375d5df21f59471807ff796cc172a925191cac1c70',
  'Snapvere-Setup.exe'=>'e166260418bb6d818a5e44e43315453097ce7bb64c222865c977f2f0d402130d',
  'Snapvere-Setup.msi'=>'f15435791fd90143589d4653801ce3bb2b4080bc703037ab767e909f71dc4fd2',
- 'current/Snapvere-Setup.exe'=>'4209931f0ea417ffbabf8043530d8d84566efab8b486c9a7fe524fb0473ea278',
- 'current/Snapvere-Setup.msi'=>'f94436d378efabb17a189ad1b2b0202af941d66246940e1ef6c07739cd883e23',
- 'current/Snapvere-Linux-amd64.deb'=>'0017377538c58291998a251c49351a600528d929fb15e983c039026a619ac8d5',
- 'current/Snapvere-Linux-x86_64.AppImage'=>'283206bcd4e4de36ca14397d8351e1f072f40f49b0a8d6da2e076a05ee57e93a',
+ 'current/Snapvere-Setup.exe'=>'{{SHA_WINDOWS_EXE}}',
+ 'current/Snapvere-Portable.exe'=>'{{SHA_WINDOWS_PORTABLE}}',
+ 'current/Snapvere-Linux-amd64.deb'=>'{{SHA_LINUX_DEB}}',
+ 'current/Snapvere-Linux-x86_64.AppImage'=>'{{SHA_LINUX_APPIMAGE}}',
 ];
 function sv_package(string $relative):array{
  $base=realpath(__DIR__.'/../files');$path=$base.'/'.$relative;

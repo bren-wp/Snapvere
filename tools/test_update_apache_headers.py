@@ -12,8 +12,7 @@ import time
 import urllib.request
 import zipfile
 
-NAMES = ("Snapvere-Setup.exe", "Snapvere-Setup.msi", "Snapvere-Portable.exe",
-         "Snapvere-Update.exe", "Snapvere-Linux-amd64.deb", "Snapvere-Linux-x86_64.AppImage")
+from generate_update_manifest import package_names_for_version
 MODULES = ("mpm_event", "authz_core", "headers", "mime", "rewrite", "env", "filter", "deflate", "dir")
 
 
@@ -30,11 +29,12 @@ def main(archive):
             (site / ".htaccess").write_bytes(source.read(".htaccess"))
             inventory = json.loads(source.read("release-assets.json"))
         version = inventory["version"]
+        names = package_names_for_version(version)
         release = site / "releases" / ("v" + version)
         release.mkdir(parents=True)
         # Header behavior is independent of package size. Never execute fixtures.
         payload = b"Snapvere HTTP header fixture\n" * 2048
-        for name in NAMES:
+        for name in names:
             (release / name).write_bytes(payload)
         (release / "unrelated.exe").write_bytes(payload)
         (site / "release-assets.json").write_text(json.dumps(inventory), encoding="utf-8")
@@ -78,7 +78,7 @@ DocumentRoot "{site}"
                     time.sleep(0.1)
             else:
                 raise RuntimeError("Apache fixture unavailable")
-            for name in NAMES:
+            for name in names:
                 request = urllib.request.Request(
                     f"{base}/releases/v{version}/{name}",
                     headers={"Origin": "http://tauri.localhost", "Accept-Encoding": "gzip"})

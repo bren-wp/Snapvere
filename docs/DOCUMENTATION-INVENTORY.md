@@ -2,6 +2,10 @@
 
 Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumerated all tracked Markdown/text documentation and root license paths using the recursive Git tree (not truncated). This is a coverage register, not a declaration that all documents were read end to end. Active HTML/PHP website/help copy, JSON metadata, source comments, release assets, native screenshots and external services need separate cross-checks. Keep legal, historical and approved visual evidence immutable unless an authorized correction is explicitly documented.
 
+## PR #92 — MSI retirement documentation scope
+
+Updated active changelog, current status, update server, three-domain release, user guide and release verification for the versioned nine-asset inventory. AGENTS.md already records the owner-directed four-distribution policy. Historical release records and reference images remain unchanged. Other active guides and physical acceptance evidence still require complete reconciliation before release.
+
 ## Existing documentation (79 paths)
 
 | Path | Disposition |
@@ -95,3 +99,32 @@ Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumer
 ## Mandatory cycle review
 
 For every change, inspect affected UI, IPC, native handlers, tests, settings, localization, data schema, dependencies, OS package formats and public release identity. Update the corresponding documentation, release notes, screenshots only when authentic, privacy/deployment/help instructions and feature status. Preserve historical evidence and distinguish implemented, tested, incomplete and unsupported functionality. Record exact SHA, CI run, actual device evidence and blockers before a stable release. Do not equate an inventory with content verification.
+
+
+## 2026-12-11 — PR #92 targeted reconciliation
+
+Updated active release identity in README, CHANGELOG, ROADMAP, CURRENT-STATUS, PRODUCTION-ACCEPTANCE, RELEASE-VERIFICATION, FUNCTIONAL-OPTION-MATRIX and USER-GUIDE. Reviewed AGENTS.md and the GIF encoder against the existing feature scope; branding references, historical evidence, dependency and licensing records were not modified. The new GIF cadence regression is pending native execution. Complete active documentation/website/help and screenshot parity, source-wide audit and native acceptance remain outstanding; this is not a full inventory revalidation.
+
+## 2026-12-11 — CI #1920 remediation
+
+Updated CHANGELOG, CURRENT-STATUS, PRODUCTION-ACCEPTANCE and this inventory for the unpublished v1.0.17 candidate and actual failed CI evidence. README, ROADMAP, FUNCTIONAL-OPTION-MATRIX, RELEASE-VERIFICATION and USER-GUIDE retain the accurate latest published v1.0.16 identity. Reviewed the existing release version gate and GIF encoder; no changes to branding, localization, user data, dependencies or published releases. Exact-head native CI and broader documentation/physical-device acceptance remain outstanding.
+
+
+## 2026-12-11 — NSIS mutual exclusion
+
+Updated CHANGELOG and CURRENT-STATUS for the existing native updater concurrency correction, actual previous-head CI evidence and current limitations. Reviewed the existing process inventory test/build integration; no public-facing option, translation, package identity, dependency or reference image changed. Full documentation and native acceptance remain open.
+
+
+## 2026-12-11 — continuous installer staging ownership
+
+Updated CHANGELOG and CURRENT-STATUS to record the existing updater staging lifecycle correction and previous-head native MSVC evidence. No new public option, package type, translation, dependency or design reference changed. Complete production acceptance remains open.
+
+
+## 2026-12-11 — native startup acknowledgement
+
+Updated CHANGELOG and CURRENT-STATUS with the existing NSIS transaction evidence correction, native Ready boundary and previous-head verification. No public option, package type, translation, dependency or design reference changed. Complete production acceptance remains open.
+
+
+## 2026-12-11 — transaction-bound installer receipt
+
+Updated CHANGELOG and CURRENT-STATUS with the existing NSIS receipt correction, compatibility policy, native/Rust regressions and previous-head evidence. Windows system bcrypt is used without a third-party dependency. No new public option, package type, translation or design reference changed. Full production acceptance remains open.

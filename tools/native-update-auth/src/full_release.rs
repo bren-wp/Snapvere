@@ -12,6 +12,8 @@ const FORMATS: [(&str, &str); 6] = [
     ("linux-appimage-x86_64", "Snapvere-Linux-x86_64.AppImage"),
     ("windows-nsis-upgrade", "Snapvere-Update.exe"),
 ];
+const MSI_RETIREMENT: [u32; 3] = [1, 0, 17];
+const PROVENANCE: &str = "Snapvere-build-provenance.json";
 const EXTRA: [&str; 3] = [
     "SHA256SUMS.txt",
     "Snapvere-SBOM.cdx.json",
@@ -95,6 +97,12 @@ pub fn verify_full_release_status(
     let current = version(installed).ok_or_else(|| invalid("Invalid installed version"))?;
     let next = version(&inventory.version).ok_or_else(|| invalid("Invalid release version"))?;
     let tag = format!("v{}", inventory.version);
+    let retired_msi = next >= MSI_RETIREMENT;
+    let formats: Vec<_> = FORMATS
+        .iter()
+        .filter(|(kind, _)| !retired_msi || *kind != "windows-msi")
+        .collect();
+    let extra_count = EXTRA.len() + if retired_msi { 1 } else { 0 };
     if inventory.product != "snapvere-full-release-v1"
         || inventory.channel != "stable"
         || inventory.release_id == 0
@@ -108,15 +116,16 @@ pub fn verify_full_release_status(
         || release.tag_name != tag
         || release.draft
         || release.prerelease
-        || inventory.packages.len() != FORMATS.len()
-        || release.assets.len() != FORMATS.len() + EXTRA.len()
+        || inventory.packages.len() != formats.len()
+        || release.assets.len() != formats.len() + extra_count
     {
         return Err(invalid("Release identity or version mismatch"));
     }
     let mut seen = std::collections::BTreeSet::new();
     for asset in &release.assets {
-        let known = FORMATS.iter().any(|(_, name)| *name == asset.name)
-            || EXTRA.contains(&asset.name.as_str());
+        let known = formats.iter().any(|(_, name)| *name == asset.name)
+            || EXTRA.contains(&asset.name.as_str())
+            || (retired_msi && asset.name == PROVENANCE);
         if !known
             || !seen.insert(asset.name.as_str())
             || asset.state != "uploaded"
@@ -134,10 +143,10 @@ pub fn verify_full_release_status(
             return Err(invalid("Unexpected GitHub release asset"));
         }
     }
-    let mut seen = [false; FORMATS.len()];
+    let mut seen = vec![false; formats.len()];
     let mut selected = None;
     for package in inventory.packages {
-        let index = FORMATS
+        let index = formats
             .iter()
             .position(|(kind, name)| *kind == package.distribution && *name == package.name)
             .ok_or_else(|| invalid("Unknown distribution or package"))?;
@@ -229,6 +238,36 @@ mod tests {
         assert!(verify(&web, &github, "unknown", "1.0.13").is_err());
         assert!(verify(&web, &github, FORMATS[0].0, "1.0.14").is_err());
         assert!(verify(&web, &github, FORMATS[0].0, "1.0.15").is_err());
+    }
+
+    #[test]
+    fn new_release_rejects_msi_and_requires_provenance() {
+        let (mut web, mut github) = fixture();
+        web["version"] = json!("1.0.17");
+        github["tag_name"] = json!("v1.0.17");
+        let packages = web["packages"].as_array_mut().unwrap();
+        packages.retain(|p| p["distribution"] != "windows-msi");
+        for package in packages {
+            let name = package["name"].as_str().unwrap();
+            package["path"] = json!(format!("/releases/v1.0.17/{name}"));
+        }
+        let assets = github["assets"].as_array_mut().unwrap();
+        for asset in assets.iter_mut() {
+            if asset["name"] == "Snapvere-Setup.msi" {
+                asset["name"] = json!(PROVENANCE);
+            }
+            let name = asset["name"].as_str().unwrap();
+            asset["browser_download_url"] = json!(format!(
+                "https://github.com/bren-wp/Snapvere/releases/download/v1.0.17/{name}"
+            ));
+        }
+        assert!(verify(&web, &github, "windows-nsis", "1.0.16").is_ok());
+        assert!(verify(&web, &github, "windows-msi", "1.0.16").is_err());
+        github["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|a| a["name"] != PROVENANCE);
+        assert!(verify(&web, &github, "windows-nsis", "1.0.16").is_err());
     }
 
     #[test]

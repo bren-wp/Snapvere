@@ -324,9 +324,9 @@ jobs:
       - name: Enforce Clippy correctness and dead-code checks
         working-directory: apps/desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Build Windows Portable / NSIS / MSI
+      - name: Build Windows Portable / NSIS
         working-directory: apps/desktop
-        run: npm run tauri -- build --bundles nsis,msi
+        run: npm run tauri -- build --bundles nsis
       - name: Stage and verify Windows packages
         shell: pwsh
         run: |
@@ -336,16 +336,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $exe = Join-Path $base 'snapvere.exe'
           $nsis = @(Get-ChildItem (Join-Path $base 'bundle/nsis') -Filter '*.exe' -File)
-          $msi = @(Get-ChildItem (Join-Path $base 'bundle/msi') -Filter '*.msi' -File)
-          if (!(Test-Path $exe) -or $nsis.Count -ne 1 -or $msi.Count -ne 1) {
+          if (!(Test-Path $exe) -or $nsis.Count -ne 1) {
             throw 'Missing or ambiguous Free Windows artifact'
           }
           Copy-Item $exe (Join-Path $out 'Snapvere-Portable.exe')
           Copy-Item $nsis[0].FullName (Join-Path $out 'Snapvere-Setup.exe')
-          Copy-Item $msi[0].FullName (Join-Path $out 'Snapvere-Setup.msi')
           $version = (Get-Content 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
           & tools/build_windows_update.ps1 -Setup (Join-Path $out 'Snapvere-Setup.exe') -Output (Join-Path $out 'Snapvere-Update.exe') -Version $version
-          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Setup.msi','Snapvere-Update.exe')
+          $all = @('Snapvere-Portable.exe','Snapvere-Setup.exe','Snapvere-Update.exe')
           foreach ($name in $all) {
             $file = Join-Path $out $name
             if (!(Test-Path $file) -or (Get-Item $file).Length -lt 1000000) {

@@ -13,7 +13,8 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from generate_update_manifest import PACKAGE_NAMES, SEMVER, package_names_for_version
+from generate_update_manifest import (PACKAGE_NAMES, SEMVER, MSI_RETIREMENT,
+                                      PROVENANCE_NAME, package_names_for_version)
 from prepare_update_site import prepare, prepare_installer
 from build_owner_web import design_ready, stage_marketing, overlay_share, overlay_update, verified_copy
 
@@ -33,6 +34,8 @@ def release_catalog(release):
     if tuple(map(int, tag[1:].split("."))) < (1, 0, 2):
         package_names |= {name.replace("Snapvere-", "Snapvere-Pro-", 1) for name in PACKAGE_NAMES}
     expected = package_names | EXTRA
+    if tuple(map(int, tag[1:].split("."))) >= MSI_RETIREMENT:
+        expected.add(PROVENANCE_NAME)
     if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
         raise ValueError("Release asset inventory incomplete")
     for a in assets:
@@ -49,6 +52,65 @@ def release_catalog(release):
     return {"product": "snapvere-installed-delta-v1", "version": tag[1:],
             "notes": "Latest published release. Automatic installation requires a compatible verified update.",
             "channel": "stable", "packages": []}
+
+def verify_build_provenance(release, assets_dir):
+    """Check unsigned build evidence against the independently retrieved release."""
+    catalog = release_catalog(release)
+    if tuple(map(int, catalog["version"].split("."))) < MSI_RETIREMENT:
+        return
+    if assets_dir is None:
+        raise ValueError("Build provenance asset required")
+    metadata = {asset["name"]: asset for asset in release["assets"]}
+    entry = metadata[PROVENANCE_NAME]
+    source = assets_dir / PROVENANCE_NAME
+    if (source.is_symlink() or not source.is_file()
+            or not 1 <= entry["size"] <= 16384
+            or source.stat().st_size != entry["size"]):
+        raise ValueError("Missing or invalid build provenance asset")
+    with source.open("rb") as stream:
+        raw = stream.read(16385)
+    if len(raw) != entry["size"] or "sha256:" + hashlib.sha256(raw).hexdigest() != entry["digest"]:
+        raise ValueError("Build provenance digest mismatch")
+
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("Duplicate build provenance field")
+            obj[key] = value
+        return obj
+
+    record = json.loads(raw, object_pairs_hook=unique_object)
+    fields = {"schema", "repository", "source_sha", "version", "workflow_run_id",
+              "workflow_run_attempt", "artifacts"}
+    if (not isinstance(record, dict) or set(record) != fields
+            or type(record["schema"]) is not int or record["schema"] != 1
+            or record["repository"] != "bren-wp/Snapvere"
+            or not isinstance(record["source_sha"], str)
+            or not re.fullmatch(r"[a-f0-9]{40}", record["source_sha"])
+            or record["source_sha"] != release.get("target_commitish")
+            or record["version"] != catalog["version"]):
+        raise ValueError("Build provenance identity mismatch")
+    for field in ("workflow_run_id", "workflow_run_attempt"):
+        if not isinstance(record[field], str) or not re.fullmatch(r"[1-9][0-9]{0,19}", record[field]):
+            raise ValueError("Invalid build provenance workflow identity")
+    expected = set(metadata) - {PROVENANCE_NAME, "SHA256SUMS.txt"}
+    seen = set()
+    if not isinstance(record["artifacts"], list):
+        raise ValueError("Invalid build provenance inventory")
+    for artifact in record["artifacts"]:
+        if (not isinstance(artifact, dict) or set(artifact) != {"name", "size", "sha256"}
+                or not isinstance(artifact["name"], str)
+                or artifact["name"] not in expected or artifact["name"] in seen):
+            raise ValueError("Unexpected build provenance artifact")
+        name = artifact["name"]
+        if (type(artifact["size"]) is not int or artifact["size"] != metadata[name]["size"]
+                or artifact["sha256"] != metadata[name]["digest"][7:]):
+            raise ValueError("Build provenance artifact metadata mismatch")
+        seen.add(name)
+    if seen != expected:
+        raise ValueError("Incomplete build provenance inventory")
+
 
 def archive(path, files):
     if path.exists():
@@ -120,6 +182,8 @@ def stage_full_release_assets(release, assets_dir, update):
     metadata = {item["name"]: item for item in release["assets"]}
     packages = []
     for name, distribution in FULL_FORMATS.items():
+        if name not in package_names_for_version(catalog["version"]):
+            continue
         relative = f"releases/{tag}/{name}"
         entry = metadata[name]
         digest = verified_copy(assets_dir / name, update / relative, entry)
@@ -135,6 +199,7 @@ def stage_full_release_assets(release, assets_dir, update):
 
 def build(release, out, assets_dir=None):
     catalog = release_catalog(release)
+    verify_build_provenance(release, assets_dir)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

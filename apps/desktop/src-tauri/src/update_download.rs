@@ -14,8 +14,8 @@ use uuid::Uuid;
 mod handoff;
 
 #[cfg(windows)]
-pub(crate) fn reconcile_handoffs(root: &Path) {
-    handoff::reconcile(root, env!("CARGO_PKG_VERSION"));
+pub(crate) fn reconcile_handoffs(root: &Path, installed: bool) {
+    handoff::reconcile(root, env!("CARGO_PKG_VERSION"), installed);
 }
 
 const MAX_SIZE: u64 = 512 * 1024 * 1024;
@@ -42,7 +42,14 @@ struct InstallerStage {
 }
 
 #[cfg(windows)]
-static READY_INSTALLER: Mutex<Option<InstallerStage>> = Mutex::new(None);
+struct ReadyInstaller {
+    // Drop the pinned handles before TempDir attempts recursive cleanup.
+    directory: PinnedDirectory,
+    stage: InstallerStage,
+}
+
+#[cfg(windows)]
+static READY_INSTALLER: Mutex<Option<ReadyInstaller>> = Mutex::new(None);
 #[cfg(windows)]
 const INSTALLER_TTL: Duration = Duration::from_secs(30 * 60);
 
@@ -189,6 +196,73 @@ fn validate_full_installer(
     })
 }
 
+// Linux distribution classification is intentionally conservative. A resource
+// marker or environment variable alone does not establish package ownership.
+#[cfg(target_os = "linux")]
+fn linux_deb_owner(exe: &Path, info: &Path) -> bool {
+    let package = match exe.to_str() {
+        Some("/usr/bin/snapvere") => "snapvere",
+        Some("/usr/bin/snapvere-pro") => "snapvere-pro",
+        _ => return false,
+    };
+    for name in [format!("{package}.list"), format!("{package}:amd64.list")] {
+        let path = info.join(name);
+        let Ok((file, size)) = crate::pinned_directory::open_bounded_source(&path, 256 * 1024)
+        else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.take(size + 1).read_to_end(&mut bytes).is_ok()
+            && bytes.len() as u64 == size
+            && std::str::from_utf8(&bytes)
+                .is_ok_and(|text| text.lines().any(|line| Some(line) == exe.to_str()))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn linux_distribution(
+    exe: &Path,
+    image: Option<&Path>,
+    appdir: Option<&Path>,
+    dpkg_info: &Path,
+) -> Option<&'static str> {
+    match (image, appdir) {
+        (Some(image), Some(appdir)) => {
+            if image.is_absolute()
+                && appdir.is_absolute()
+                && appdir != Path::new("/")
+                && exe.starts_with(appdir)
+                && exe != appdir
+                && std::fs::metadata(image).is_ok_and(|metadata| metadata.is_file())
+            {
+                Some("linux-appimage-x86_64")
+            } else {
+                None
+            }
+        }
+        (None, None) if linux_deb_owner(exe, dpkg_info) => Some("linux-deb-amd64"),
+        _ => None,
+    }
+}
+
+/// Read-only classification, not authentication or authorization to install.
+#[cfg(target_os = "linux")]
+pub(crate) fn linux_full_distribution() -> Option<&'static str> {
+    let exe = std::env::current_exe().ok()?;
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    linux_distribution(
+        &exe,
+        image.as_deref(),
+        appdir.as_deref(),
+        Path::new("/var/lib/dpkg/info"),
+    )
+}
+
 /// Linux uses a fixed native HTTPS origin for each of the independent inputs.
 /// No bytes, URL, version or destination are supplied by the renderer.
 #[cfg(target_os = "linux")]
@@ -212,14 +286,11 @@ pub(crate) fn check_linux_full_update() -> Result<Option<String>, String> {
         bytes.truncate(length);
         Ok(bytes)
     }
+    // Do not contact the release origins for an unsupported installation.
+    let distribution = linux_full_distribution().ok_or("Unsupported Linux installation")?;
     let web = fetch(0, 8192)?;
     let official = fetch(1, 131072)?;
     // Read-only candidate selection, never an activation authorization.
-    let distribution = if std::env::var_os("APPIMAGE").is_some() {
-        "linux-appimage-x86_64"
-    } else {
-        "linux-deb-amd64"
-    };
     snapvere_native_update_auth::verify_full_release_status(
         &web,
         &official,
@@ -347,7 +418,7 @@ impl Download {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<(), String> {
+    fn finish(mut self) -> Result<PinnedDirectory, String> {
         if self.written != self.size {
             return Err("Incomplete update".into());
         }
@@ -376,7 +447,7 @@ impl Download {
             .persist_noclobber(&self.target)
             .map_err(|e| e.to_string())?;
         self.directory.sync_entries()?;
-        Ok(())
+        Ok(self.directory)
     }
 }
 
@@ -432,6 +503,7 @@ pub fn installer_version(token: &str) -> Result<String, String> {
         .map_err(|_| "Update staging unavailable")?;
     let stage = ready
         .as_ref()
+        .map(|ready| &ready.stage)
         .filter(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
         .ok_or("Verified installer is unavailable")?;
     Ok(stage.version.clone())
@@ -440,22 +512,22 @@ pub fn installer_version(token: &str) -> Result<String, String> {
 #[cfg(windows)]
 pub fn launch_installer(token: &str) -> Result<(), String> {
     installer_version(token)?;
-    let stage = {
+    let ready = {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
-        if !ready
-            .as_ref()
-            .is_some_and(|stage| stage.token == token && stage.ready_at.elapsed() <= INSTALLER_TTL)
-        {
+        if !ready.as_ref().is_some_and(|ready| {
+            ready.stage.token == token && ready.stage.ready_at.elapsed() <= INSTALLER_TTL
+        }) {
             return Err("Verified installer is unavailable".into());
         }
         ready.take().ok_or("Verified installer is unavailable")?
     };
-    let directory = PinnedDirectory::open(stage.directory.path())?;
+    let stage = &ready.stage;
+    let directory = &ready.directory;
     let name = std::ffi::OsStr::new("Snapvere-Update.exe");
     let (mut file, size) =
-        crate::pinned_directory::open_pinned_child(&directory, name, stage.size, false)?;
+        crate::pinned_directory::open_pinned_child(directory, name, stage.size, false)?;
     let mut hash = Sha256::new();
     let mut buffer = [0_u8; BLOCK];
     let mut total = 0_u64;
@@ -488,7 +560,7 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
     // Persist the intent before any installation process can mutate the
     // application. A journal entry is diagnostic evidence, never authority.
     handoff::record(
-        &directory,
+        directory,
         &stage.token,
         env!("CARGO_PKG_VERSION"),
         &stage.version,
@@ -496,13 +568,13 @@ pub fn launch_installer(token: &str) -> Result<(), String> {
         &stage.digest,
     )?;
     // Retain evidence even when spawning fails. Never automatically replay.
-    let _ = stage.directory.keep();
+    let _ = ready.stage.directory.keep();
     std::process::Command::new(&path)
         .arg("--apply")
         .spawn()
         .map_err(|error| error.to_string())?;
     drop(file);
-    drop(directory);
+    drop(ready.directory);
     Ok(())
 }
 
@@ -566,14 +638,19 @@ fn finish_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String
     let mut download = download;
     #[cfg(windows)]
     let installer = download.installer.take();
-    download.finish()?;
+    let directory = download.finish()?;
     #[cfg(windows)]
     if let Some(mut installer) = installer {
         installer.ready_at = Instant::now();
         *READY_INSTALLER
             .lock()
-            .map_err(|_| "Update staging unavailable")? = Some(installer);
+            .map_err(|_| "Update staging unavailable")? = Some(ReadyInstaller {
+            directory,
+            stage: installer,
+        });
     }
+    #[cfg(not(windows))]
+    drop(directory);
     Ok(())
 }
 
@@ -584,7 +661,10 @@ pub fn abort(token: &str) -> Result<(), String> {
         let mut ready = READY_INSTALLER
             .lock()
             .map_err(|_| "Update staging unavailable")?;
-        if ready.as_ref().is_some_and(|stage| stage.token == token) {
+        if ready
+            .as_ref()
+            .is_some_and(|ready| ready.stage.token == token)
+        {
             *ready = None;
         }
     }
@@ -602,6 +682,39 @@ fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String>
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_distribution_rejects_unknown_and_incomplete_installations() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let info = root.path();
+        let deb = Path::new("/usr/bin/snapvere");
+        let classify = |exe, image, appdir| linux_distribution(exe, image, appdir, info);
+        assert_eq!(classify(deb, None, None), None);
+        let list = info.join("snapvere:amd64.list");
+        std::fs::write(&list, "/usr/bin/snapvere-other\n").map_err(|e| e.to_string())?;
+        assert_eq!(classify(deb, None, None), None);
+        std::fs::write(&list, "/usr/bin/snapvere\n/usr/share/snapvere\n")
+            .map_err(|e| e.to_string())?;
+        assert_eq!(classify(deb, None, None), Some("linux-deb-amd64"));
+        assert_eq!(classify(Path::new("/tmp/snapvere"), None, None), None);
+        let image = info.join("Snapvere.AppImage");
+        std::fs::write(&image, b"fixture").map_err(|e| e.to_string())?;
+        let appdir = info.join("mount");
+        let mounted_exe = appdir.join("usr/bin/snapvere");
+        assert_eq!(
+            classify(&mounted_exe, Some(&image), Some(&appdir)),
+            Some("linux-appimage-x86_64")
+        );
+        assert_eq!(classify(deb, Some(&image), None), None);
+        assert_eq!(classify(deb, None, Some(&appdir)), None);
+        assert_eq!(classify(deb, Some(&image), Some(&appdir)), None);
+        assert_eq!(
+            classify(&mounted_exe, Some(&image), Some(Path::new("/"))),
+            None
+        );
+        Ok(())
+    }
 
     #[test]
     fn download_sink_verifies_before_publication() -> Result<(), String> {
@@ -653,6 +766,42 @@ mod tests {
         )?;
         let (_, actual) = crate::media_journal::digest_opened_file(file, size, bytes.len() as u64)?;
         assert_eq!(actual, digest);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ready_installer_keeps_original_directory_pinned_until_discard() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::tempdir_in(root.path()).map_err(|e| e.to_string())?;
+        let original = temp.path().to_path_buf();
+        let name = "Snapvere-Update.exe";
+        let bytes = b"installer staging fixture";
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let mut download = Download::new(&original.join(name), name, bytes.len() as u64, &digest)?;
+        let identity = download.directory.identity()?;
+        download.write(0, &STANDARD.encode(bytes))?;
+        let ready = ReadyInstaller {
+            directory: download.finish()?,
+            stage: InstallerStage {
+                token: Uuid::new_v4().to_string(),
+                directory: temp,
+                version: "1.0.17".into(),
+                size: bytes.len() as u64,
+                digest,
+                ready_at: Instant::now(),
+            },
+        };
+        assert_eq!(ready.directory.identity()?, identity);
+        let moved = root.path().join("replacement");
+        assert!(std::fs::rename(&original, &moved).is_err());
+        assert_eq!(
+            std::fs::read(original.join(name)).map_err(|e| e.to_string())?,
+            bytes
+        );
+        drop(ready);
+        assert!(!original.exists());
+        assert!(!moved.exists());
         Ok(())
     }
 

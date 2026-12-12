@@ -75,6 +75,25 @@ fn same_window(expected: &WindowSnapshot, actual: &WindowSnapshot) -> Result<()>
     Ok(())
 }
 
+fn validate_capture_result(
+    selected: &WindowSnapshot,
+    actual: &WindowSnapshot,
+    active_window: bool,
+    still_focused: bool,
+    dimensions: (u32, u32),
+) -> Result<()> {
+    same_window(selected, actual)?;
+    ensure!(
+        !active_window || still_focused,
+        "Active window changed during capture"
+    );
+    ensure!(
+        dimensions == (selected.width, selected.height),
+        "Captured pixels do not match window dimensions"
+    );
+    Ok(())
+}
+
 pub(crate) fn capture_window(expected: Option<&WindowSnapshot>) -> Result<RgbaImage> {
     ensure!(supported(), "Window capture is unavailable in this session");
     let windows = Window::all()?;
@@ -94,16 +113,24 @@ pub(crate) fn capture_window(expected: Option<&WindowSnapshot>) -> Result<RgbaIm
         ensure!(window.is_focused()?, "Active window changed");
     }
     let image = window.capture_image()?;
-    let actual = Window::all()?
-        .iter()
-        .filter_map(|window| snapshot(window).ok())
-        .find(|candidate| candidate.id == selected.id)
+    let (actual_window, actual) = Window::all()?
+        .into_iter()
+        .find_map(|window| {
+            let actual = snapshot(&window).ok()?;
+            (actual.id == selected.id).then_some((window, actual))
+        })
         .ok_or_else(|| anyhow!("Selected window disappeared during capture"))?;
-    same_window(&selected, &actual)?;
-    ensure!(
-        image.dimensions() == (selected.width, selected.height),
-        "Captured pixels do not match window dimensions"
-    );
+    // The focused window may change while the native backend is grabbing pixels.
+    // Recheck the freshly enumerated handle rather than cached pre-grab state.
+    let active_window = expected.is_none();
+    let still_focused = !active_window || actual_window.is_focused()?;
+    validate_capture_result(
+        &selected,
+        &actual,
+        active_window,
+        still_focused,
+        image.dimensions(),
+    )?;
     Ok(image)
 }
 
@@ -135,6 +162,27 @@ mod tests {
         let mut changed = expected.clone();
         changed.title = "Another window".into();
         assert!(same_window(&expected, &changed).is_err());
+    }
+
+    #[test]
+    fn active_capture_rejects_focus_loss_but_selected_capture_does_not_require_focus() {
+        let selected = WindowSnapshot {
+            id: 1,
+            pid: 2,
+            title: "Test window".into(),
+            x: -100,
+            y: 0,
+            width: 800,
+            height: 600,
+        };
+        let size = (800, 600);
+        assert!(validate_capture_result(&selected, &selected, true, true, size).is_ok());
+        assert!(validate_capture_result(&selected, &selected, true, false, size).is_err());
+        assert!(validate_capture_result(&selected, &selected, false, false, size).is_ok());
+        assert!(validate_capture_result(&selected, &selected, false, true, (801, 600)).is_err());
+        let mut replacement = selected.clone();
+        replacement.pid = 3;
+        assert!(validate_capture_result(&selected, &replacement, true, true, size).is_err());
     }
 
     #[test]

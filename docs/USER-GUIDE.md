@@ -1,11 +1,11 @@
 # Snapvere by Brendigo — user guide
 
-This guide covers the Windows/Linux Tauri/Rust repository edition. The latest published version at this revision is [v1.0.15](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.15). See [current status](CURRENT-STATUS.md) for development and platform limitations.
+This guide covers the Windows/Linux Tauri/Rust repository edition. The latest published version at this revision is [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16). See [current status](CURRENT-STATUS.md) for development and platform limitations.
 
 ## Install and start
 
 1. Download the matching repository edition from [GitHub Releases](https://github.com/bren-wp/Snapvere/releases) or the [Tauri download page](https://snapvere.com/download/tauri/). Do not use a WinUI/.NET installer to update this edition.
-2. On Windows 10/11 x64, choose the portable EXE, NSIS Setup or MSI according to your intended installation. WebView2 is required. The dedicated Update EXE is for compatible current-user NSIS installations only. Linux x86_64 users choose DEB or AppImage according to their distribution and system libraries.
+2. On Windows 10/11 x64, choose the portable EXE or NSIS Setup according to your intended installation. Historical MSI installations are not eligible for automatic NSIS migration. WebView2 is required. The dedicated Update EXE is for compatible current-user NSIS installations only. Linux x86_64 users choose DEB or AppImage according to their distribution and system libraries.
 3. Compare the package SHA-256 with SHA256SUMS.txt from the same immutable official release. Unsigned Windows packages may show a security warning; hashes alone do not establish publisher identity. Do not run unexpected or mismatched files.
 4. Open Snapvere. No account, payment or internet connection is necessary for local work. Keep sufficient disk space for recordings and preserve your existing data before upgrades.
 

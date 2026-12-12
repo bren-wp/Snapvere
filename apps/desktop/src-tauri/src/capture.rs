@@ -194,6 +194,7 @@ fn capture_checked(
     before: &MonitorInfo,
     include_cursor: bool,
 ) -> Result<RgbaImage> {
+    desktop_layout::validate_monitor_capture(before)?;
     let image = monitor
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
@@ -306,6 +307,10 @@ pub fn thumbnail(img: &RgbaImage, max_dim: u32) -> RgbaImage {
 /// Brzi (lossless) PNG encode — minimalna kompresija, za frozen frame koji mora
 /// nastati što prije. Pikseli su identični originalu (PNG je lossless), pa export ostaje točan.
 pub fn encode_png_fast(img: &RgbaImage) -> Result<Vec<u8>> {
+    anyhow::ensure!(
+        img.width() > 0 && img.height() > 0,
+        "Cannot encode an empty capture"
+    );
     let mut buf = Cursor::new(Vec::new());
     PngEncoder::new_with_quality(&mut buf, CompressionType::Fast, PngFilterType::NoFilter)
         .write_image(
@@ -382,6 +387,18 @@ mod crop_tests {
             assert!(encode(&RgbaImage::new(0, 1), format, 95).is_err());
             assert!(encode(&RgbaImage::new(1, 0), format, 95).is_err());
         }
+    }
+
+    #[test]
+    fn frozen_png_rejects_empty_capture_and_preserves_rgba() {
+        assert!(encode_png_fast(&RgbaImage::new(0, 1)).is_err());
+        assert!(encode_png_fast(&RgbaImage::new(1, 0)).is_err());
+        let original = RgbaImage::from_pixel(2, 3, image::Rgba([2, 3, 5, 7]));
+        let bytes = encode_png_fast(&original).expect("encode frozen PNG");
+        assert_eq!(
+            image::load_from_memory(&bytes).unwrap().to_rgba8(),
+            original
+        );
     }
 
     #[test]

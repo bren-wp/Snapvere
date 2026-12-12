@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include "update_version.h"
 #include "windows_update_process.h"
+#include "windows_update_receipt.h"
 
 #define PATH_CAP 32768
 #define PAYLOAD_ID 201
@@ -17,13 +18,19 @@
 
 static wchar_t installed[PATH_CAP], executable[PATH_CAP];
 static wchar_t temp_dir[PATH_CAP], payload[PATH_CAP], command[PATH_CAP];
+static wchar_t receipt_folder[PATH_CAP];
+static char receipt_digest[65];
+static HANDLE receipt_intent = INVALID_HANDLE_VALUE;
+static BOOL staged_invocation = FALSE;
 
 static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DWORD count) {
     DWORD bytes = count * sizeof(wchar_t);
     return RegGetValueW(HKEY_CURRENT_USER, key, name,
         RRF_RT_REG_SZ | RRF_NOEXPAND, NULL, value, &bytes) == ERROR_SUCCESS &&
         bytes >= sizeof(wchar_t) && bytes <= count * sizeof(wchar_t) &&
-        value[bytes / sizeof(wchar_t) - 1] == L'\0';
+        bytes % sizeof(wchar_t) == 0 &&
+        value[bytes / sizeof(wchar_t) - 1] == L'\0' &&
+        wcslen(value) == bytes / sizeof(wchar_t) - 1;
 }
 
 static BOOL version_value(const wchar_t *s, uint64_t *value) {
@@ -161,76 +168,83 @@ static void cleanup(void) {
     if (*temp_dir) RemoveDirectoryW(temp_dir);
 }
 
-/* Record the launcher's observed result, not a health acknowledgement.
- * No caller-supplied path. Only an in-app staging directory with an existing
- * handoff record qualifies; manual downloads and --check never write receipts.
- * A missing or interrupted receipt must remain an unknown outcome. */
-static void record_result(DWORD code) {
-    wchar_t folder[PATH_CAP], intent[PATH_CAP], partial[PATH_CAP], result[PATH_CAP];
-    wchar_t *leaf, *name;
-    char json[256];
-    DWORD length, written;
-    int count;
-    HANDLE out;
-    BOOL ok;
-    length = GetModuleFileNameW(NULL,folder,PATH_CAP);
+/* Capture the exact immutable intent before any installation mutation.
+ * Hold the read handle without write/delete sharing through result publication.
+ * Manual invocations use the separate interactive path. The noninteractive
+ * apply mode requires this record and a fresh single-use attempt. */
+static void prepare_receipt(void) {
+    wchar_t intent[PATH_CAP], *leaf, *name;
+    DWORD length = GetModuleFileNameW(NULL,receipt_folder,PATH_CAP);
     if (!length || length>=PATH_CAP) return;
-    leaf = wcsrchr(folder,L'\\');
+    leaf=wcsrchr(receipt_folder,L'\\');
     if (!leaf || _wcsicmp(leaf+1,L"Snapvere-Update.exe")) return;
     *leaf=0;
-    name=wcsrchr(folder,L'\\');
-    if (!name || wcsncmp(name+1,L"snapvere-update-",16) ||
-        wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(folder)) return;
-    if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",folder)<0 ||
-        !regular(intent) ||
-        swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",folder)<0 ||
-        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",folder)<0) return;
-    count=_snprintf_s(json,sizeof(json),_TRUNCATE,
-        "{\"schema\":1,\"target\":\"%ls\",\"exit_code\":%lu}",
-        SNAPVERE_TARGET_VERSION,(unsigned long)code);
-    if (count<=0) return;
-    out=CreateFileW(partial,GENERIC_WRITE,0,NULL,CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,NULL);
-    if (out==INVALID_HANDLE_VALUE) return;
-    ok=WriteFile(out,json,(DWORD)count,&written,NULL) &&
-        written==(DWORD)count && FlushFileBuffers(out);
-    CloseHandle(out);
-    if (ok) {
-        /* No replacement of an existing result, even after a retry. */
-        MoveFileExW(partial,result,MOVEFILE_WRITE_THROUGH);
+    name=wcsrchr(receipt_folder,L'\\');
+    if (!name || wcsncmp(name+1,L"snapvere-update-",16)) return;
+    staged_invocation=TRUE;
+    if (wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder)) return;
+    if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",receipt_folder)<0) return;
+    receipt_intent=CreateFileW(intent,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+    if (receipt_intent==INVALID_HANDLE_VALUE) return;
+    if (!snapvere_handoff_digest(receipt_intent,receipt_digest)) {
+        CloseHandle(receipt_intent);
+        receipt_intent=INVALID_HANDLE_VALUE;
     }
 }
 
+/* A receipt is observed local evidence, not cryptographic proof of its writer.
+ * No caller-supplied path. Never overwrite an earlier receipt. */
+static BOOL record_result(DWORD code) {
+    wchar_t partial[PATH_CAP], result[PATH_CAP];
+    char json[256];
+    int count;
+    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder)) return FALSE;
+    if (swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
+        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
+    count=_snprintf_s(json,sizeof(json),_TRUNCATE,
+        "{\"schema\":3,\"target\":\"%ls\",\"exit_code\":%lu,\"intent_sha256\":\"%s\"}",
+        SNAPVERE_TARGET_VERSION,(unsigned long)code,receipt_digest);
+    if (count<=0) return FALSE;
+    return snapvere_publish_receipt(partial,result,json,(DWORD)count);
+}
+
+static BOOL claim_attempt(void) {
+    wchar_t attempt[PATH_CAP], partial[PATH_CAP], result[PATH_CAP];
+    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder) ||
+        swprintf_s(attempt,PATH_CAP,L"%ls\\installer-attempt.sha256",receipt_folder)<0 ||
+        swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
+        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
+    return snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+}
+
 static int finish_result(int mode, DWORD code) {
-    if (mode==2) record_result(code);
+    if (mode==2) (void)record_result(code);
     return (int)code;
 }
 
-/* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
+/* Hold an exclusive named kernel object across the entire mutating flow,
+ * including validation, consent, child execution and post-install checks. */
+static int run_update(int mode) {
     uint64_t old,target,now,again;
+    wchar_t original_install[PATH_CAP];
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     DWORD code=1;
     const wchar_t *caption=L"Snapvere by Brendigo - Update";
-    (void)instance; (void)previous; (void)show;
-    int argc=0, mode=0;
-    LPWSTR *argv=CommandLineToArgvW(GetCommandLineW(),&argc);
-    (void)args;
-    if (!argv) return 12;
-    if (argc==2 && wcscmp(argv[1],L"--check")==0) mode=1;
-    else if (argc==2 && wcscmp(argv[1],L"--apply")==0) mode=2;
-    else if (argc!=1) mode=3;
-    LocalFree(argv);
-    if (mode==1) {
-        if (!installation(&old,&target)) return 10;
-        return old<target ? 0 : 11;
+    if (mode==2 && (!staged_invocation || receipt_intent==INVALID_HANDLE_VALUE)) {
+        MessageBoxW(NULL,L"The update transaction record is unavailable. No installation was attempted.",caption,MB_ICONERROR|MB_OK);
+        return 17;
     }
-    if (mode==3) return 12;
+    if (mode==2 && !claim_attempt()) {
+        MessageBoxW(NULL,L"This update transaction has already been attempted or cannot be recorded. Check the existing installation before starting a new update.",caption,MB_ICONWARNING|MB_OK);
+        return 19;
+    }
     if (!installation(&old,&target)) {
         MessageBoxW(NULL,L"No supported current-user Snapvere NSIS installation was found. Use the original installation type.",caption,MB_ICONWARNING|MB_OK);
         return finish_result(mode,10);
     }
+    if (wcscpy_s(original_install,PATH_CAP,installed)!=0) return finish_result(mode,14);
     if (old>=target) {
         MessageBoxW(NULL,L"Your installed version is already current or newer.",caption,MB_ICONINFORMATION|MB_OK);
         return finish_result(mode,11);
@@ -244,8 +258,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         MessageBoxW(NULL,L"Snapvere is still running. Exit it from the tray and start the update again.",caption,MB_ICONWARNING|MB_OK);
         return finish_result(mode,13);
     }
-    if (!installation(&now,&again) || now!=old || again!=target || !extract_payload() ||
-        swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P /R /D=%ls",payload,installed)<0) {
+    if (!installation(&now,&again) || now!=old || again!=target ||
+        _wcsicmp(installed,original_install) || !extract_payload() ||
+        swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P%ls /D=%ls",
+            payload,staged_invocation ? L"" : L" /R",installed)<0) {
         cleanup();
         MessageBoxW(NULL,L"The installation changed or the embedded update could not be prepared.",caption,MB_ICONERROR|MB_OK);
         return finish_result(mode,14);
@@ -261,9 +277,60 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         CloseHandle(process.hProcess);
     }
     cleanup();
-    if (code==0 && (!installation(&now,&again) || now!=target || again!=target)) code=15;
-    /* Publish before showing an error dialog that might be left open. */
-    if (mode==2) record_result(code);
+    if (code==0 && (!installation(&now,&again) || now!=target || again!=target ||
+        _wcsicmp(installed,original_install))) code=15;
+    /* For journal-owned updates the installer must not restart the app before
+     * the durable receipt exists. A failed restart is distinct from installation. */
+    if (staged_invocation) {
+        if (!record_result(code)) {
+            MessageBoxW(NULL,L"The update result could not be saved. Check the installation before restarting Snapvere.",caption,MB_ICONERROR|MB_OK);
+            return 17;
+        }
+        if (code==0) {
+            STARTUPINFOW restart = {0};
+            PROCESS_INFORMATION launched = {0};
+            restart.cb=sizeof(restart);
+            if (!installation(&now,&again) || now!=target || again!=target ||
+                _wcsicmp(installed,original_install) ||
+                !CreateProcessW(executable,NULL,NULL,NULL,FALSE,0,NULL,installed,&restart,&launched)) {
+                MessageBoxW(NULL,L"The installation completed, but Snapvere could not be restarted. Open the installed application manually.",caption,MB_ICONWARNING|MB_OK);
+                return 18;
+            }
+            CloseHandle(launched.hThread);
+            CloseHandle(launched.hProcess);
+        }
+    }
     if (code!=0) MessageBoxW(NULL,L"The update did not complete successfully. Check the existing installation before trying again.",caption,MB_ICONERROR|MB_OK);
     return (int)code;
+}
+
+/* No fresh install, arbitrary arguments, silent downgrade, or user-data path. */
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
+    uint64_t old,target;
+    int argc=0, mode=0, result;
+    HANDLE guard;
+    LPWSTR *argv;
+    (void)instance; (void)previous; (void)args; (void)show;
+    argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if (!argv) return 12;
+    if (argc==2 && wcscmp(argv[1],L"--check")==0) mode=1;
+    else if (argc==2 && wcscmp(argv[1],L"--apply")==0) mode=2;
+    else if (argc!=1) mode=3;
+    LocalFree(argv);
+    if (mode==1) {
+        if (!installation(&old,&target)) return 10;
+        return old<target ? 0 : 11;
+    }
+    if (mode==3) return 12;
+    guard=snapvere_update_claim(L"Local\\Snapvere.Brendigo.NSIS.Upgrade.v1");
+    if (!guard) {
+        /* Do not overwrite or race the active launcher's receipt. */
+        MessageBoxW(NULL,L"Another update is active or exclusive update access is unavailable.",L"Snapvere by Brendigo - Update",MB_ICONWARNING|MB_OK);
+        return 16;
+    }
+    if (mode==2) prepare_receipt();
+    result=run_update(mode);
+    if (receipt_intent!=INVALID_HANDLE_VALUE) CloseHandle(receipt_intent);
+    CloseHandle(guard);
+    return result;
 }

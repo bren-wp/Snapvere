@@ -26,6 +26,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_manual_update.c') -Destination (Join-Path $work 'windows_manual_update.c')
     Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_update_process.h') -Destination (Join-Path $work 'windows_update_process.h')
+    Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_update_receipt.h') -Destination (Join-Path $work 'windows_update_receipt.h')
     Copy-Item -LiteralPath (Join-Path $root 'tools/native/windows_update_process_test.c') -Destination (Join-Path $work 'windows_update_process_test.c')
     Copy-Item -LiteralPath (Join-Path $root 'apps/desktop/src-tauri/icons/icon.ico') -Destination (Join-Path $work 'icon.ico')
     Copy-Item -LiteralPath $setupPath -Destination (Join-Path $work 'payload.exe')
@@ -63,13 +64,13 @@ END
 @echo off
 call "$vcvars" >nul
 if errorlevel 1 exit /b 1
-cl /nologo /W4 /WX /O2 /DUNICODE /D_UNICODE windows_update_process_test.c /Fe:process-test.exe
+cl /nologo /W4 /WX /O2 /DUNICODE /D_UNICODE windows_update_process_test.c /Fe:process-test.exe /link bcrypt.lib
 if errorlevel 1 exit /b 1
 process-test.exe
 if errorlevel 1 exit /b 1
 rc /nologo update.rc
 if errorlevel 1 exit /b 1
-cl /nologo /W4 /WX /O2 /DUNICODE /D_UNICODE windows_manual_update.c update.res /Fe:Snapvere-Update.exe /link /SUBSYSTEM:WINDOWS /MANIFESTUAC:"level='asInvoker' uiAccess='false'" advapi32.lib version.lib ole32.lib user32.lib shell32.lib
+cl /nologo /W4 /WX /O2 /DUNICODE /D_UNICODE windows_manual_update.c update.res /Fe:Snapvere-Update.exe /link /SUBSYSTEM:WINDOWS /MANIFESTUAC:"level='asInvoker' uiAccess='false'" advapi32.lib version.lib ole32.lib user32.lib shell32.lib bcrypt.lib
 exit /b %errorlevel%
 "@ | Set-Content -LiteralPath (Join-Path $work 'compile.cmd') -Encoding ascii
     # Use explicit child working directories; PowerShell's native current

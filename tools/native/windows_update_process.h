@@ -33,4 +33,21 @@ static BOOL snapvere_app_running(
     return running;
 }
 
+/* Existence of the named object, not recursive thread ownership, is the
+ * claim. CreateMutexW is atomic across processes in the same session.
+ * Fail closed on access denial, name collisions, or an existing claim. */
+static HANDLE snapvere_update_claim(const wchar_t *name) {
+    HANDLE guard;
+    DWORD error;
+    SetLastError(ERROR_SUCCESS);
+    guard = CreateMutexW(NULL, FALSE, name);
+    error = GetLastError();
+    if (!guard) return NULL;
+    if (error == ERROR_ALREADY_EXISTS) {
+        CloseHandle(guard);
+        return NULL;
+    }
+    return guard;
+}
+
 #endif
