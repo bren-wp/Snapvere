@@ -12,6 +12,8 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- Stable release inputs now require a reviewed, tracked native marketing screenshot set for Home, Editor and Settings, bound to the current desktop and branding trees and version. The gate requires PNG content/dimensions, distinct byte digests, native source declarations, English/dark/privacy review and actual relative README embeddings. Its negative and positive unit fixtures are synthetic test data only, never marketing evidence. The current screenshot manifest is deliberately absent until real captures are reviewed; publication remains blocked. Tests pending.
+
 - At `8963c49ca9062f5dcbd3aabf5a7f40ced0e6886b`, all seven retrieved workflows passed, including all six jobs of [Unified CI 49023309734](https://github.com/bren-wp/Snapvere/actions/runs/49023309734). [Windows job 150789847404](https://github.com/bren-wp/Snapvere/actions/runs/49023309734/job/150789847404) explicitly passed the live attempt mutation/replay regression, extracted payload and directory-chain checks (346 Rust library tests passed, zero failed, three ignored). These are automated results only.
 - The next candidate adds a Linux native screenshot collection step using the actual DEB payload, an isolated virtual X11 display, fresh data/config/cache/home directories, native process/window identity and PNG/binary/package hashes. No browser fixture or personal desktop is used. It produces a Home screenshot candidate and provenance for review, not pixel parity, physical acceptance, or automatic README publication. Execution and manual inspection pending; current marketing README still lacks approved current native screenshots.
 

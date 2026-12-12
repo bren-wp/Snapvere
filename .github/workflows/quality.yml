@@ -60,6 +60,8 @@ jobs:
         run: python tools/test_release_preflight.py
       - name: Verify unified and historical release inventories
         run: python tools/test_release_inventory.py
+      - name: Regression-test native marketing screenshot admission
+        run: python tools/test_marketing_screenshots.py
       - name: Test private sharing service
         run: node --test services/sharing/server.test.mjs services/sharing/direct.test.mjs
       - name: Verify update website and all edition download routes

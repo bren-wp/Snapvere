@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Require a current, reviewed native Home, Editor and Settings screenshot set permanently embedded in the README before new release publication. Verify source tree/version binding, distinct PNG hashes and dimensions, native provenance and explicit review flags. Regression execution pending.
+
 - Collect a native Linux Home screenshot candidate from the real DEB payload in isolated virtual X11, with fresh local state and package/executable/PNG provenance. Keep native evidence separate from browser fixtures; require manual review before permanent README inclusion. Execution pending.
 
 - Pin the staged NSIS transaction directory chain and verified single-use attempt digest through result publication and restart initiation. Reuse the exact-byte reader; preserve existing records on failure and allow concurrent read-only reconciliation. Native regression execution pending.

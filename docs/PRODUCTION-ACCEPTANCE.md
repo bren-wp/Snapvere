@@ -9,6 +9,8 @@ Release gate: BLOCKED. Physical Windows dual-monitor recording, installed packag
 
 ## Current marketing screenshot gate
 
+New release-inputs gate rejects publication unless a tracked `docs/screenshots/current/manifest.json` binds reviewed native Home, Editor and Settings PNGs to the current desktop and branding Git trees and application version. Each distinct PNG must be embedded using a relative README image path, match its recorded SHA-256, decode as PNG with its recorded dimensions, and declare native runtime provenance, English/dark review and privacy inspection. Metadata checks are not independent authentication of a screenshot; actual human review remains required. Missing evidence blocks release, but unit tests can run without manufacturing screenshots.
+
 All existing supported options, original 1:1 branding, 30 phases and 24 localizations remain required. The README must permanently embed approved English dark native desktop screenshots, not historical fixture screenshots or expiring artifacts. The Linux QA job now attempts a native screenshot from the actual packaged DEB executable in an isolated virtual X11 display. It records source revision, package and executable hashes, capture dimensions and PNG digest. This is a candidate for manual review only; the virtual session does not satisfy physical hardware acceptance or prove reference parity. Windows native capture and current README image admission remain open. No stable publication until the full owner acceptance requirements are met.
 
 ## Phase 6 reconciliation at b5082f4 (PR #86)

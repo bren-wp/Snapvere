@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — release marketing screenshot gate
+
+Added a fail-closed release input verifier and regression fixtures; reviewed release and quality workflow integration, README image inventory and production acceptance. The actual README, original visual references and historic screenshots are unchanged pending real reviewed capture bytes. No synthetic fixtures are shipped as images.
+
 ## PR #93 — native marketing screenshot collection
 
 Reviewed AGENTS.md, README.md, existing browser screenshot workflow, native Windows capture helper, current-product visual acceptance, production acceptance, and Linux QA build workflow. Added isolated packaged Linux capture and separate provenance; updated current status, changelog, production and visual acceptance. No reference PNG, historical screenshot or public README image was replaced with unverified evidence. Native execution, manual review and README embedding remain open.
