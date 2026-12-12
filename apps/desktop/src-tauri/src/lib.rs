@@ -379,8 +379,10 @@ pub fn run() {
                 // Only now record native startup evidence for a successful update.
                 #[cfg(windows)]
                 if let Ok(update_root) = app_handle.path().app_data_dir() {
+                    let app = app_handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
-                        update_download::reconcile_handoffs(&update_root);
+                        let installed = commands::installed_update_eligible(&app);
+                        update_download::reconcile_handoffs(&update_root, installed);
                     });
                 }
             }

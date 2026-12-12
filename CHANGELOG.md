@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Restrict NSIS startup reconciliation to the existing native installed-distribution classifier. Portable, historical MSI and unregistered processes sharing the same application data or version cannot create NSIS observations or startup acknowledgements. Reject malformed registry strings in the independent Windows update launcher. Add regression for skipped non-NSIS reconciliation and preserved transaction evidence. Physical installation acceptance remains pending.
+
 - Reconcile native NSIS attempt records with the exact handoff digest. Distinguish unattempted, attempted without result, interrupted result publication, conflicting records and completed receipts. New schema-3 receipts require a matching durable attempt before startup acknowledgement; historical schema-2 receipts remain readable. Preserve every record without automatic replay or rollback. Regression execution remains pending.
 
 - Require a staged intent for noninteractive NSIS apply and exclusively persist a single-use attempt claim bound to the exact intent digest before installation. Existing attempts, completed or partial results and inaccessible receipt paths fail closed without modifying the installation. The manual interactive path remains available; no automatic replay or rollback is authorized. Native regression execution remains pending.

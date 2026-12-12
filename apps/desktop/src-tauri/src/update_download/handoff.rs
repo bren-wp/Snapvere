@@ -295,7 +295,12 @@ fn acknowledge_ready(directory: &PinnedDirectory, running: &str) -> Result<bool,
 
 /// Bounded local-only reconciliation after native event-loop readiness.
 /// No automatic replay, rollback, cleanup or full functional health claim.
-pub(super) fn reconcile(root: &Path, running: &str) {
+pub(super) fn reconcile(root: &Path, running: &str, installed: bool) {
+    // A portable or legacy MSI process may share the same app data and
+    // version, but cannot provide evidence of a current-user NSIS restart.
+    if !installed {
+        return;
+    }
     let Ok(root) = PinnedDirectory::open(root) else {
         return;
     };
@@ -367,6 +372,36 @@ pub(super) fn reconcile(root: &Path, running: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconciliation_requires_installed_nsis_identity() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let path = root.path().join("snapvere-update-test");
+        std::fs::create_dir(&path).map_err(|error| error.to_string())?;
+        let directory = PinnedDirectory::open(&path)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
+        let digest = format!("{:x}", Sha256::digest(read_record_bytes(&directory, INTENT)?));
+        std::fs::write(path.join(INSTALLER_ATTEMPT), digest.as_bytes())
+            .map_err(|error| error.to_string())?;
+        let result = InstallerResult {
+            schema: 3,
+            target: "1.0.14".into(),
+            exit_code: 0,
+            intent_sha256: Some(digest),
+        };
+        write_once(&directory, INSTALLER_RESULT, &result)?;
+        drop(directory);
+        reconcile(root.path(), "1.0.14", false);
+        assert!(!path.join(OBSERVED).exists());
+        assert!(!path.join(STARTUP_READY).exists());
+        reconcile(root.path(), "1.0.14", true);
+        assert!(path.join(OBSERVED).is_file());
+        assert!(path.join(STARTUP_READY).is_file());
+        assert!(path.join(INSTALLER_ATTEMPT).is_file());
+        assert!(path.join(INSTALLER_RESULT).is_file());
+        Ok(())
+    }
 
     #[test]
     fn handoff_survives_reopen_and_never_overwrites() -> Result<(), String> {

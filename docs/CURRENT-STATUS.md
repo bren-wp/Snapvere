@@ -12,6 +12,8 @@
 
 ## Current candidate changes — PR #92
 
+All nine workflows completed successfully at `af20d6e8ef8b968911a3d81050b84918f3cc0505`, including all six jobs of [Unified CI 48915749052](https://github.com/bren-wp/Snapvere/actions/runs/48915749052). Windows tests confirm attempt-bound receipt reconciliation and native rejection of prior results, partial results and replay. Startup reconciliation now requires the existing native NSIS installation classifier, preventing portable or historical MSI processes from acknowledging an NSIS restart. The independent wrapper rejects malformed registry strings. New regression execution and physical upgrade/rollback acceptance remain pending.
+
 Native Windows startup reconciliation now validates the persistent attempt digest against the exact handoff bytes, distinguishes interrupted publication from a missing result and rejects conflicting records. New schema-3 installer receipts require the matching attempt record; historical schema-2 receipts remain compatible. This is diagnostic evidence, not proof of the writer or authority to replay or roll back. New CI and physical acceptance remain pending.
 
 All nine workflows completed successfully at `ee63639761667292a3f3b9a4b8f6a00c7fd334be`, including all six jobs of [Unified CI 48912661224](https://github.com/bren-wp/Snapvere/actions/runs/48912661224). Windows native receipt publication and no-overwrite regression passed. Noninteractive NSIS apply now requires the staged intent and a new durable single-use attempt claim, rejects old or partial results and retains interrupted attempt evidence. This does not provide automatic rollback or authenticate the receipt writer. New regression execution and physical acceptance remain pending.

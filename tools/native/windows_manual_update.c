@@ -28,7 +28,9 @@ static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DW
     return RegGetValueW(HKEY_CURRENT_USER, key, name,
         RRF_RT_REG_SZ | RRF_NOEXPAND, NULL, value, &bytes) == ERROR_SUCCESS &&
         bytes >= sizeof(wchar_t) && bytes <= count * sizeof(wchar_t) &&
-        value[bytes / sizeof(wchar_t) - 1] == L'\0';
+        bytes % sizeof(wchar_t) == 0 &&
+        value[bytes / sizeof(wchar_t) - 1] == L'\0' &&
+        wcslen(value) == bytes / sizeof(wchar_t) - 1;
 }
 
 static BOOL version_value(const wchar_t *s, uint64_t *value) {

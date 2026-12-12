@@ -39,7 +39,7 @@ pub(super) fn capabilities_for(app: &AppHandle) -> PlatformCapabilities {
 /// Windows additionally checks the exact current-user NSIS registration
 /// against the running executable. Linux AppImages are explicitly excluded.
 /// This is distribution classification, not authentication of an updater.
-pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
+pub(crate) fn installed_update_eligible(app: &AppHandle) -> bool {
     if !cfg!(any(windows, target_os = "linux")) {
         return false;
     }

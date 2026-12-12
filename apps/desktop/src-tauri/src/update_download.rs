@@ -14,8 +14,8 @@ use uuid::Uuid;
 mod handoff;
 
 #[cfg(windows)]
-pub(crate) fn reconcile_handoffs(root: &Path) {
-    handoff::reconcile(root, env!("CARGO_PKG_VERSION"));
+pub(crate) fn reconcile_handoffs(root: &Path, installed: bool) {
+    handoff::reconcile(root, env!("CARGO_PKG_VERSION"), installed);
 }
 
 const MAX_SIZE: u64 = 512 * 1024 * 1024;

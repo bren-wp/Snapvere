@@ -32,7 +32,7 @@ mod visual_similarity;
 
 use fullscreen_selection::valid_fullscreen_selection;
 pub use gallery_cursor::GalleryCursor;
-use platform_capabilities::installed_update_eligible;
+pub(crate) use platform_capabilities::installed_update_eligible;
 pub use platform_capabilities::PlatformCapabilities;
 use record_preferences::session_configuration;
 use record_windows::{resolve_target, show_rec_draw, show_rec_frame, show_rec_hud};
