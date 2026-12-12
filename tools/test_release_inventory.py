@@ -134,6 +134,49 @@ class ReleaseInventoryTests(unittest.TestCase):
             self.assertEqual({p["name"] for p in inventory["packages"]}, set(names))
             self.assertFalse((out / "releases/v1.0.17/Snapvere-Setup.msi").exists())
 
+    def test_build_provenance_verifies_content_not_just_asset_name(self):
+        from build_web_packages import verify_build_provenance
+        from generate_update_manifest import PROVENANCE_NAME
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            version = "1.0.17"
+            names = set(package_names_for_version(version)) | EXTRA | {PROVENANCE_NAME}
+            release = dict(fixture(version, names), target_commitish="b" * 40, id=1)
+            entry = next(a for a in release["assets"] if a["name"] == PROVENANCE_NAME)
+            record = {"schema": 1, "repository": "bren-wp/Snapvere",
+                      "source_sha": release["target_commitish"], "version": version,
+                      "workflow_run_id": "123", "workflow_run_attempt": "1",
+                      "artifacts": [{"name": a["name"], "size": a["size"], "sha256": a["digest"][7:]}
+                                    for a in release["assets"]
+                                    if a["name"] not in {PROVENANCE_NAME, "SHA256SUMS.txt"}]}
+            source = root / PROVENANCE_NAME
+
+            def publish(value):
+                raw = json.dumps(value).encode()
+                source.write_bytes(raw)
+                entry.update(size=len(raw), digest="sha256:" + hashlib.sha256(raw).hexdigest())
+
+            publish(record)
+            verify_build_provenance(release, root)
+            source.write_bytes(source.read_bytes() + b" ")
+            with self.assertRaises(ValueError):
+                verify_build_provenance(release, root)
+            for changed in (
+                dict(record, source_sha="c" * 40),
+                dict(record, workflow_run_id="0"),
+                dict(record, artifacts=record["artifacts"][:-1]),
+                dict(record, artifacts=record["artifacts"] + record["artifacts"][:1]),
+                dict(record, artifacts=[dict(record["artifacts"][0], size=1)] + record["artifacts"][1:]),
+                dict(record, artifacts=[dict(record["artifacts"][0], sha256="d" * 64)] + record["artifacts"][1:]),
+            ):
+                publish(changed)
+                with self.assertRaises(ValueError):
+                    verify_build_provenance(release, root)
+            source.unlink()
+            with self.assertRaises(ValueError):
+                verify_build_provenance(release, root)
+            verify_build_provenance(fixture("1.0.16", set(package_names_for_version("1.0.16")) | EXTRA), None)
+
     def test_exact_published_web_release_identity(self):
         from verify_web_release_identity import verify_identity
         names = set(package_names_for_version("1.0.14")) | EXTRA

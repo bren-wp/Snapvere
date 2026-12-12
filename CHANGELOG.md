@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Require the actual new build provenance asset before generating any domain deployment archives. Check bounded bytes, GitHub digest, unique JSON fields, source SHA, version, workflow identity and every artifact size/digest against the published release. Historical inventories remain compatible. Regression execution and actual v1.0.17 publication/deployment remain pending.
+
 - Remove MSI from new Windows build, quality and release staging, while preserving historical inventory validation. The new nine-asset contract replaces MSI with an unsigned build provenance record covering actual source revision, workflow run and artifact sizes/digests. Versioned native verifier, web inventory, exact-set checks and regression fixtures distinguish pre-1.0.17 releases from the new contract. Native execution, legacy-client upgrade compatibility, complete four-distribution lifecycle and live site acceptance remain pending.
 
 - Replace the current MSI marketing download with the existing Windows Portable EXE and bind the PHP download gate hashes to the verified release bytes when generating the root-ready site. Preserve historical GitHub releases and existing stored download records. Added archive regression assertions; live deployment and native MSI retirement remain pending.
