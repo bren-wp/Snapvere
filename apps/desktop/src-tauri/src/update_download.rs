@@ -214,9 +214,8 @@ fn linux_deb_owner(exe: &Path, info: &Path) -> bool {
         let mut bytes = Vec::new();
         if file.take(size + 1).read_to_end(&mut bytes).is_ok()
             && bytes.len() as u64 == size
-            && std::str::from_utf8(&bytes).is_ok_and(|text| {
-                text.lines().any(|line| Some(line) == exe.to_str())
-            })
+            && std::str::from_utf8(&bytes)
+                .is_ok_and(|text| text.lines().any(|line| Some(line) == exe.to_str()))
         {
             return true;
         }
