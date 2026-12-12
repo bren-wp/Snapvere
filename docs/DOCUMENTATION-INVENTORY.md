@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — native video metadata transactions
+
+Reviewed video review and timeline storage, registered media fingerprint checks, current status, functional matrix and changelog. Reserve the SQLite writer before source and history checks for mutations; reject mismatched registered digest on review loads. Extend existing native regression fixtures. No migration or public UI change; new native execution and full acceptance remain open.
+
 ## PR #93 — capture revision validation
 
 Reviewed the marketing admission verifier, unit fixtures, release checkout, production acceptance, status and changelog. Require actual ancestor commit and exact source trees; add three negative Git-history regression cases. No application source, user-facing README, visual reference or capture changed. Native Windows capture and independent review remain open.

@@ -12,6 +12,9 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- At `0dbb56dd8524de3a32dc97b7ece1b57eb0bc2261`, all seven retrieved workflows and all six jobs of [Unified CI #1965](https://github.com/bren-wp/Snapvere/actions/runs/49033676785) passed. The frontend log confirms 15 marketing verifier tests, including actual Git-history fixtures; npm audit reported zero vulnerabilities, but Node DEP0169 warnings remain. The tests do not establish native Windows capture origin.
+- Native video review writes and timeline mutations now reserve a SQLite writer before reading media registration and revision history. Review loads also reject a digest differing from registered media integrity, even before the first saved range. Existing legacy rows without a fingerprint retain their compatibility policy. Extended native regressions verify rejection without creating review or timeline history. No schema migration, source media mutation, new dependency or UI change. New native execution pending.
+
 - At `3c35dd188fb7b8a2733f8f2a1df1b2adb167e35e`, all seven workflows and all six jobs of [Unified CI #1964](https://github.com/bren-wp/Snapvere/actions/runs/49032295104) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Linux log explicitly confirms the restored-mtime regression and both native logs confirm the MP4 range admission regression. This is native CI evidence, not physical hardware acceptance.
 - Marketing gate now resolves capture source commits against actual Git ancestry and compares the source commit's desktop and branding trees. Release inputs use a full checkout; regression fixtures create real temporary Git history, including an unrelated commit with matching source trees. New execution pending. Actual reviewed Windows captures remain absent; no claim of authenticated image origin.
 

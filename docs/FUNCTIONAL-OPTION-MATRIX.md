@@ -77,6 +77,10 @@ Critical native destination repair: Cloud copy duplicates the approved live dire
 
 Native copy authorization race remediation: child read/write/finish runs under the same session mutex as expiry checks, session replacement and revocation. Once stop returns, old child handles are closed; a previously authorized in-flight operation may complete before stop. Independent manual transfers retain their existing token checks. Regression added for mutex ownership and expired child scope. Native CI pending.
 
+## PR #93 — native video metadata transaction consistency
+
+Review writes and timeline mutations acquire an immediate SQLite transaction before checking the registered MP4 source and history. Review reads now also check any registered SHA-256 fingerprint, including empty review slots. Legacy media without attested fingerprints retain the existing compatibility policy. Native regressions verify first-write rejection for mismatched registered bytes without creating history. No schema or media mutation. New execution and complete native editor acceptance remain pending.
+
 ## PR #93 — native media source and range consistency
 
 Linux open-handle source stamps additionally compare inode change time (ctime seconds and nanoseconds), so a same-size rewrite with restored mtime can be detected when ctime changes. Metadata-only changes can conservatively invalidate reads. This is not a cryptographic snapshot or a Windows timestamp-preservation defense. Native MP4 playback rejects repeated Range headers instead of silently choosing one; the registered token remains usable for valid requests. Regression coverage added; new native execution and complete playback/editor acceptance remain open.
