@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — Windows marketing admission parity
+
+Reviewed the owner-required inventory, native capture helper, marketing verifier and unit fixtures, public README, branding documentation, current status, user guide and production acceptance. Tightened the release gate to 17 Windows states and corrected stale release/candidate identity in the documentation index. Updated changelog and acceptance documentation. No reference raster, public screenshot, native application code or historical release changed. Actual reviewed Windows captures, physical QA and full documentation reconciliation remain open.
+
 ## PR #93 — release native screenshot readiness
 
 Reviewed the failed Linux QA job 150795068777 in run 49024913788 and native logging implementation. Release-mode diagnostics are written to the isolated app-data log rather than stdout. Updated screenshot readiness and failure diagnostics without changing the product logging, screenshots or visual references. Exact-head capture and review remain pending.
