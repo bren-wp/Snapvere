@@ -36,7 +36,7 @@ window=""
 for attempt in $(seq 1 60); do
   kill -0 "$app_pid"
   if grep -Fq 'Native event loop ready' "$state/app.log"; then
-    candidates="$(xdotool search --onlyvisible --pid "$app_pid" --name '^Snapvere$' 2>/dev/null || true)"
+    candidates="$(xdotool search --all --onlyvisible --pid "$app_pid" --name '^Snapvere$' 2>/dev/null || true)"
     if [[ "$candidates" =~ ^[0-9]+$ ]]; then window="$candidates"; break; fi
   fi
   sleep 1
@@ -82,6 +82,9 @@ meta = {
     "physical_device": False,
     "installed_package": False,
     "commit": sha,
+    "desktop_tree": subprocess.check_output(["git", "rev-parse", "HEAD:apps/desktop"], text=True).strip(),
+    "branding_tree": subprocess.check_output(["git", "rev-parse", "HEAD:branding"], text=True).strip(),
+    "version": subprocess.check_output(["dpkg-deb", "-f", str(package), "Version"], text=True).strip(),
     "package_sha256": digest(package),
     "executable_sha256": digest(binary),
     "png": png.name,

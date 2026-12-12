@@ -2,12 +2,15 @@
 # Snapvere by Brendigo
 """Fail-closed marketing admission. Metadata is evidence, not proof of capture origin."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
 import struct
 import subprocess
 import zlib
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = "docs/screenshots/current"
@@ -18,6 +21,7 @@ SOURCES = {
 }
 HEX = re.compile(r"[0-9a-f]{40}")
 MAX_PNG = 32 * 1024 * 1024
+MAX_PIXELS = 40_000_000
 
 
 def git(root, *args):
@@ -46,11 +50,17 @@ def png_dimensions(data):
         if dimensions is None:
             require(kind == b"IHDR" and size == 13, "Missing PNG header")
             dimensions = struct.unpack_from(">II", payload)
-            require(all(40 <= n <= 12000 for n in dimensions), "Invalid PNG dimensions")
+            require(all(40 <= n <= 12000 for n in dimensions) and
+                    dimensions[0] * dimensions[1] <= MAX_PIXELS, "Invalid PNG dimensions")
         elif kind == b"IDAT" and size:
             image_data = True
         elif kind == b"IEND":
             require(size == 0 and end == len(data) and image_data, "Incomplete PNG")
+            # CRC and chunk boundaries alone do not prove the compressed
+            # raster is decodable. Load the complete bounded native image.
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+                require(image.size == dimensions, "Decoded PNG dimensions differ")
+                image.load()
             return list(dimensions)
         pos = end
     raise ValueError("Missing PNG end")

@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — native screenshot provenance and raster decode
+
+Reviewed capture script, release input and quality jobs, PNG admission and regression fixtures. Added exact combined window selection, native capture tree/version evidence and bounded full PNG decoding. No app dependency, public screenshot or reference changed. New execution and actual native images remain open.
+
 ## PR #93 — release marketing screenshot gate
 
 Added a fail-closed release input verifier and regression fixtures; reviewed release and quality workflow integration, README image inventory and production acceptance. The actual README, original visual references and historic screenshots are unchanged pending real reviewed capture bytes. No synthetic fixtures are shipped as images.

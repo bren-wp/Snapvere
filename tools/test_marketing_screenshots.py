@@ -88,6 +88,15 @@ class MarketingGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_invalid_compressed_raster_with_valid_crc_and_hash(self):
+        path = self.root / FOLDER / "home.png"
+        header = struct.pack(">IIBBBBB", 40, 40, 8, 2, 0, 0, 0)
+        data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", b"invalid") + chunk(b"IEND", b"")
+        path.write_bytes(data)
+        self.manifest["captures"]["home"]["sha256"] = hashlib.sha256(data).hexdigest()
+        with self.assertRaises((ValueError, OSError)):
+            self.check()
+
     def test_truncated_png_even_with_matching_hash(self):
         path = self.root / FOLDER / "home.png"
         data = path.read_bytes()[:-3]
