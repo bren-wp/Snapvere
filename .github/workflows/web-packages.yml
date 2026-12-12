@@ -48,7 +48,9 @@ jobs:
             tag="$EVENT_RELEASE_TAG"
             sha="$(git rev-parse HEAD)"
             [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$sha" ]]
-            python tools/verify_web_release_identity.py "$metadata" "$tag" "$sha" --release-id "$EVENT_RELEASE_ID"
+            latest_metadata="$RUNNER_TEMP/snapvere-latest.json"
+            gh api "repos/$repo/releases/latest" > "$latest_metadata"
+            python tools/verify_web_release_identity.py "$metadata" "$tag" "$sha" --release-id "$EVENT_RELEASE_ID" --latest-metadata "$latest_metadata"
           elif [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
             [[ "$(git rev-parse HEAD)" == "$EVENT_HEAD_SHA" ]]
             tag="v$(python -c 'import json; print(json.load(open("apps/desktop/package.json"))["version"])')"
@@ -61,7 +63,9 @@ jobs:
               exit 0
             fi
             [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$EVENT_HEAD_SHA" ]]
-            python tools/verify_web_release_identity.py "$metadata" "$tag" "$EVENT_HEAD_SHA"
+            latest_metadata="$RUNNER_TEMP/snapvere-latest.json"
+            gh api "repos/$repo/releases/latest" > "$latest_metadata"
+            python tools/verify_web_release_identity.py "$metadata" "$tag" "$EVENT_HEAD_SHA" --latest-metadata "$latest_metadata"
           else
             # PR/push checks exercise current sources against the last stable
             # asset inventory. Their outputs are not production deployments.

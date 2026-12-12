@@ -1,5 +1,69 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — recording thumbnail retention
+
+Reviewed recording worker and session handoff, gallery thumbnail write and recovery, existing resize algorithm, functional matrix, performance audit and changelog. Share the existing 480 px limit and retain the resized first accepted frame. Added exact RGBA regression. No new dependency, data migration, recording format or visual reference change. New native execution and measured memory acceptance remain open.
+
+## PR #93 — native video metadata transactions
+
+Reviewed video review and timeline storage, registered media fingerprint checks, current status, functional matrix and changelog. Reserve the SQLite writer before source and history checks for mutations; reject mismatched registered digest on review loads. Extend existing native regression fixtures. No migration or public UI change; new native execution and full acceptance remain open.
+
+## PR #93 — capture revision validation
+
+Reviewed the marketing admission verifier, unit fixtures, release checkout, production acceptance, status and changelog. Require actual ancestor commit and exact source trees; add three negative Git-history regression cases. No application source, user-facing README, visual reference or capture changed. Native Windows capture and independent review remain open.
+
+## PR #93 — native media source consistency
+
+Reviewed native source stamp, MP4 range responder, functional option matrix, current status, production acceptance, changelog and CI logs. Added Linux ctime validation and repeated Range rejection with native regression cases. Windows stamp behavior, IPC contracts, visual references, public README and user guide remain unchanged; malformed requests and changed source reads use existing error behavior. New native execution, performance measurement and full documentation reconciliation remain open.
+
+## PR #93 — Windows marketing admission parity
+
+Reviewed the owner-required inventory, native capture helper, marketing verifier and unit fixtures, public README, branding documentation, current status, user guide and production acceptance. Tightened the release gate to 17 Windows states and corrected stale release/candidate identity in the documentation index. Updated changelog and acceptance documentation. No reference raster, public screenshot, native application code or historical release changed. Actual reviewed Windows captures, physical QA and full documentation reconciliation remain open.
+
+## PR #93 — release native screenshot readiness
+
+Reviewed the failed Linux QA job 150795068777 in run 49024913788 and native logging implementation. Release-mode diagnostics are written to the isolated app-data log rather than stdout. Updated screenshot readiness and failure diagnostics without changing the product logging, screenshots or visual references. Exact-head capture and review remain pending.
+
+## PR #93 — shared seekable GIF/WebP import
+
+Reviewed media import, existing clipboard preview decoding, pinned directory implementation, functional matrix, user guide and status. Reused the existing bounded still-image snapshot and journal path, kept original format limits, added native regressions and updated affected documents. No new dependency or branding change. Current native marketing screenshots must be recaptured against the changed desktop tree. Native execution and full functional acceptance remain open.
+
+## PR #93 — native screenshot provenance and raster decode
+
+Reviewed capture script, release input and quality jobs, PNG admission and regression fixtures. Added exact combined window selection, native capture tree/version evidence and bounded full PNG decoding. No app dependency, public screenshot or reference changed. New execution and actual native images remain open.
+
+## PR #93 — release marketing screenshot gate
+
+Added a fail-closed release input verifier and regression fixtures; reviewed release and quality workflow integration, README image inventory and production acceptance. The actual README, original visual references and historic screenshots are unchanged pending real reviewed capture bytes. No synthetic fixtures are shipped as images.
+
+## PR #93 — native marketing screenshot collection
+
+Reviewed AGENTS.md, README.md, existing browser screenshot workflow, native Windows capture helper, current-product visual acceptance, production acceptance, and Linux QA build workflow. Added isolated packaged Linux capture and separate provenance; updated current status, changelog, production and visual acceptance. No reference PNG, historical screenshot or public README image was replaced with unverified evidence. Native execution, manual review and README embedding remain open.
+
+## PR #93 — staged transaction handle lifetime
+
+Reviewed native wrapper, receipt helpers, process regressions and Rust startup reconciliation. Updated changelog, current status, update-server and release-verification guides. Reused the existing bounded exact-file reader and directory-chain helper; no user-facing behavior or branding redesign. New native acceptance and full documentation review remain open.
+
+## PR #93 — extracted payload directory lifetime
+
+Reviewed native wrapper, receipt helpers, process tests and affected release documentation. Added pinned directory-chain lifetime and conservative failed-extraction cleanup; build script and branding unchanged. Native tests and physical acceptance remain open.
+
+## PR #93 — native embedded payload admission
+
+Reviewed AGENTS.md, the native Windows wrapper, receipt helpers, native process regressions and build script. Updated affected changelog, current status, update-server and release-verification records. Build script and original visual references remain unchanged. Full documentation and physical acceptance remain open.
+
+## PR #93 — production web packaging discovery reconciliation
+
+Reviewed the web packaging workflow, release identity verifier and inventory regressions. Updated the affected three-domain, update-server, release-verification, changelog and current-status documents. PR/push QA packaging and approved visual references remain unchanged. Full documentation and live deployment acceptance remain open.
+
+## PR #93 — latest discovery preflight reconciliation
+
+Reviewed AGENTS.md, release workflow, preflight regression, update-server guide, release-verification guide, changelog, current status and this register. Updated the affected release documentation; no visual reference, legal text or user-facing control changed. Full documentation review and native acceptance remain open.
+
+## PR #93 — first reconciliation, 2026-12-12
+
+Reviewed AGENTS.md, README, current status, functional matrix, roadmap, changelog, user guide, localization, update server, release verification, production acceptance, three-domain contract and this register. Updated active release identity in the affected files; removed obsolete frontend screenshots from the marketing README without deleting historical files. Updated native marker and release discovery documentation. AGENTS.md and three-domain contract remain consistent and unchanged. Full nested-document, source, visual and translation review remains open. See [current status](CURRENT-STATUS.md) for precise evidence.
+
 Source inventory: `999f0ab75438a2f4f98b179b62d7a35b7fd27450`, 2026-12-09. Enumerated all tracked Markdown/text documentation and root license paths using the recursive Git tree (not truncated). This is a coverage register, not a declaration that all documents were read end to end. Active HTML/PHP website/help copy, JSON metadata, source comments, release assets, native screenshots and external services need separate cross-checks. Keep legal, historical and approved visual evidence immutable unless an authorized correction is explicitly documented.
 
 ## PR #92 — MSI retirement documentation scope

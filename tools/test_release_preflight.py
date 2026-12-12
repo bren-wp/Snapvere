@@ -17,11 +17,25 @@ TAG = [{"ref": "refs/tags/v0.2.33"}]
 
 
 def release(draft=True, target=SHA, preview=True):
-    return dict(tag_name="v0.2.33", draft=draft, target_commitish=target,
+    return dict(id=123, tag_name="v0.2.33", draft=draft, target_commitish=target,
                 prerelease=preview)
 
 
 class ReleasePreflightTest(unittest.TestCase):
+    def test_publication_requires_latest_discovery(self):
+        # Static contract regression; the Windows release job executes PowerShell.
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = workflow.index("-F draft=false -F prerelease=false -f make_latest=true")
+        check = workflow.index('gh api "repos/$repo/releases/latest"', publish)
+        guard = workflow.index("if (-not $latestVerified)", check)
+        success = workflow.index("Published verified Snapvere stable-channel packages", guard)
+        self.assertLess(publish, check)
+        self.assertLess(check, guard)
+        self.assertLess(guard, success)
+        self.assertIn("$latest.id -eq $releaseId", workflow[check:guard])
+        self.assertIn("$latest.tag_name -eq $tag", workflow[check:guard])
+        self.assertIn("throw", workflow[guard:success])
+
     def test_release_decisions(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         match = re.search(r"        id: plan\n[\s\S]*?        run: \|\n((?:          [^\n]*\n)+)", workflow)
@@ -38,6 +52,11 @@ class ReleasePreflightTest(unittest.TestCase):
             ("wrong tagged draft", [[release()]], TAG, SHA, OTHER, None),
             ("duplicate releases", [[release()], [release()]], [], SHA, SHA, None),
             ("published stable", [[release(False, SHA, False)]], TAG, SHA, SHA, "build=false"),
+            ("stale latest tag", [[release(False, SHA, False)]], TAG, SHA, SHA, None),
+            ("wrong latest identity", [[release(False, SHA, False)]], TAG, SHA, SHA, None),
+            ("latest is draft", [[release(False, SHA, False)]], TAG, SHA, SHA, None),
+            ("latest is prerelease", [[release(False, SHA, False)]], TAG, SHA, SHA, None),
+            ("latest lookup failed", [[release(False, SHA, False)]], TAG, SHA, SHA, None),
             ("incorrect draft label", [[release(True, SHA, False)]], [], SHA, SHA, None),
             ("stale main", [], [], OTHER, SHA, "build=false"),
             ("published tag mismatch", [[release(False, OTHER)]], TAG, SHA, SHA, None),
@@ -57,6 +76,7 @@ class ReleasePreflightTest(unittest.TestCase):
 case "$*" in
  *git/ref/heads/main*) echo "$MOCK_MAIN";;
  *releases?per_page=100*) echo "$MOCK_RELEASES";;
+ *releases/latest*) [ "$MOCK_LATEST" != FAIL ] || exit 89; echo "$MOCK_LATEST";;
  *git/matching-refs/tags/*) echo "$MOCK_REFS";;
  *commits/v0.2.33*) echo "$MOCK_TAG_SHA";;
  *) exit 88;;
@@ -71,7 +91,15 @@ esac
             for name, releases, refs, main, tag_sha, expected in cases:
                 with self.subTest(name=name):
                     out.write_text("")
+                    latest = release(False, SHA, False)
+                    latest.update({
+                        "stale latest tag": {"tag_name": "v0.2.32"},
+                        "wrong latest identity": {"id": 124},
+                        "latest is draft": {"draft": True},
+                        "latest is prerelease": {"prerelease": True},
+                    }.get(name, {}))
                     env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
+                               MOCK_LATEST="FAIL" if name == "latest lookup failed" else json.dumps(latest),
                                GITHUB_REF="refs/heads/main", GITHUB_SHA=SHA,
                                GITHUB_REPOSITORY="bren-wp/Snapvere", GITHUB_OUTPUT=str(out),
                                MOCK_MAIN=main, MOCK_RELEASES=json.dumps(releases),

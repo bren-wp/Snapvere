@@ -1,6 +1,6 @@
 # Snapvere by Brendigo — user guide
 
-This guide covers the Windows/Linux Tauri/Rust repository edition. The latest published version at this revision is [v1.0.16](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.16). See [current status](CURRENT-STATUS.md) for development and platform limitations.
+This guide covers the Windows/Linux Tauri/Rust repository edition. The newest published tag in the release collection is [v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17). Use that explicit release page for downloads; the latest-release endpoint may still show v1.0.16. See [current status](CURRENT-STATUS.md) for development and platform limitations.
 
 ## Install and start
 
@@ -19,7 +19,7 @@ Choose the available recording format, region/monitor, frame rate, cursor, micro
 
 ## Media library and OCR
 
-Use the local gallery to browse captures and recordings, filter/search names and tags, organize collections, preview and export. Verify the destination before copying or moving; confirm destructive actions only when intended. Local OCR depends on available native implementation and installed models. Do not interpret indexing as Cloud upload. Preserve the local media folder together with the gallery data. If a file or thumbnail is missing, do not delete recovery evidence or force reimport until the original is located.
+Use the local gallery to import supported PNG, JPEG, WebP and GIF files without re-encoding their originals. Preview generation does not replace the source file. Format and size limits apply; video support varies by platform. Use the local gallery to browse captures and recordings, filter/search names and tags, organize collections, preview and export. Verify the destination before copying or moving; confirm destructive actions only when intended. Local OCR depends on available native implementation and installed models. Do not interpret indexing as Cloud upload. Preserve the local media folder together with the gallery data. If a file or thumbnail is missing, do not delete recovery evidence or force reimport until the original is located.
 
 ## Preferences and accessibility
 

@@ -174,12 +174,19 @@ impl Db {
         digest: &str,
         action: TimelineAction,
     ) -> anyhow::Result<Option<TimelineSnapshot>> {
+        // Read-only loads retain a deferred snapshot; edits reserve the
+        // writer before checking source identity and optimistic revision.
+        let behavior = if matches!(&action, TimelineAction::Load) {
+            rusqlite::TransactionBehavior::Deferred
+        } else {
+            rusqlite::TransactionBehavior::Immediate
+        };
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, behavior)?;
         anyhow::ensure!(
             self.get(id)?.is_some_and(|shot| shot.format == "mp4"),
             "Registered MP4 required"
         );
         self.check_media_digest(id, digest)?;
-        let tx = self.conn.unchecked_transaction()?;
         let existing = read_history(&tx, id, digest)?;
         let history = match action {
             TimelineAction::Load => return Ok(existing.map(|h| h.snapshot())),
@@ -323,6 +330,24 @@ mod tests {
             )
         };
         let first = timeline();
+        db.conn.execute(
+            "INSERT INTO media_integrity(screenshot_id,digest) VALUES (?1,?2)",
+            params!["video", digest],
+        )?;
+        assert!(db
+            .edit_video_timeline(
+                "video",
+                &"b".repeat(64),
+                TimelineAction::Save {
+                    expected_revision: 0,
+                    timeline: first.clone(),
+                },
+            )
+            .is_err());
+        assert_eq!(
+            db.edit_video_timeline("video", &digest, TimelineAction::Load)?,
+            None
+        );
         let initial = save(&db, 0, first.clone())?.unwrap();
         assert_eq!(initial.revision, 1);
         let mut second = first.clone();

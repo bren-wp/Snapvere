@@ -19,8 +19,12 @@
 static wchar_t installed[PATH_CAP], executable[PATH_CAP];
 static wchar_t temp_dir[PATH_CAP], payload[PATH_CAP], command[PATH_CAP];
 static wchar_t receipt_folder[PATH_CAP];
+static struct snapvere_directory_chain payload_chain={0};
+static BOOL payload_verified=FALSE;
 static char receipt_digest[65];
 static HANDLE receipt_intent = INVALID_HANDLE_VALUE;
+static HANDLE receipt_attempt = INVALID_HANDLE_VALUE;
+static struct snapvere_directory_chain receipt_chain={0};
 static BOOL staged_invocation = FALSE;
 
 static BOOL read_reg(const wchar_t *key, const wchar_t *name, wchar_t *value, DWORD count) {
@@ -135,7 +139,7 @@ static BOOL app_running(void) {
         Process32NextW, GetLastError, CloseHandle);
 }
 
-static BOOL extract_payload(void) {
+static BOOL extract_payload(HANDLE *verified) {
     wchar_t base[PATH_CAP], id[48];
     DWORD length = GetTempPathW(PATH_CAP,base), bytes, written;
     GUID guid;
@@ -144,10 +148,16 @@ static BOOL extract_payload(void) {
     const void *address;
     HANDLE out;
     BOOL ok;
+    *verified=INVALID_HANDLE_VALUE;
     if (!length || length >= PATH_CAP || CoCreateGuid(&guid)!=S_OK ||
         !StringFromGUID2(&guid,id,48)) return FALSE;
     if (swprintf_s(temp_dir,PATH_CAP,L"%lsSnapvere-Update-%ls",base,id)<0 ||
         !CreateDirectoryW(temp_dir,NULL)) { temp_dir[0]=0; return FALSE; }
+    if (!local_directory(temp_dir) || !snapvere_pin_directories(temp_dir,&payload_chain)) {
+        /* Do not remove a directory whose identity was never pinned. */
+        temp_dir[0]=0;
+        return FALSE;
+    }
     if (!local_directory(temp_dir) ||
         swprintf_s(payload,PATH_CAP,L"%ls\\Snapvere-Setup.exe",temp_dir)<0) return FALSE;
     res = FindResourceW(NULL,MAKEINTRESOURCEW(PAYLOAD_ID),RT_RCDATA);
@@ -159,13 +169,19 @@ static BOOL extract_payload(void) {
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,NULL);
     if (out==INVALID_HANDLE_VALUE) return FALSE;
     ok = WriteFile(out,address,bytes,&written,NULL) && written==bytes && FlushFileBuffers(out);
-    CloseHandle(out);
-    return ok;
+    if (!CloseHandle(out) || !ok) return FALSE;
+    *verified=snapvere_pin_exact_file(payload,address,bytes);
+    payload_verified=*verified!=INVALID_HANDLE_VALUE;
+    return payload_verified;
 }
 
 static void cleanup(void) {
-    if (*payload) DeleteFileW(payload);
-    if (*temp_dir) RemoveDirectoryW(temp_dir);
+    /* Never delete an unverified payload (including a failed CREATE_NEW).
+     * Keep ancestors pinned during leaf cleanup. A failed extraction may
+     * leave a private staging directory for later manual inspection. */
+    if (payload_verified && *payload) DeleteFileW(payload);
+    snapvere_unpin_directories(&payload_chain);
+    if (*temp_dir && payload_verified) RemoveDirectoryW(temp_dir);
 }
 
 /* Capture the exact immutable intent before any installation mutation.
@@ -182,7 +198,9 @@ static void prepare_receipt(void) {
     name=wcsrchr(receipt_folder,L'\\');
     if (!name || wcsncmp(name+1,L"snapvere-update-",16)) return;
     staged_invocation=TRUE;
-    if (wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder)) return;
+    if (wcslen(name+1)<=16 || wcslen(name+1)>80 || !local_directory(receipt_folder) ||
+        !snapvere_pin_directories(receipt_folder,&receipt_chain) ||
+        !local_directory(receipt_folder)) return;
     if (swprintf_s(intent,PATH_CAP,L"%ls\\handoff.json",receipt_folder)<0) return;
     receipt_intent=CreateFileW(intent,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT,NULL);
@@ -199,7 +217,8 @@ static BOOL record_result(DWORD code) {
     wchar_t partial[PATH_CAP], result[PATH_CAP];
     char json[256];
     int count;
-    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder)) return FALSE;
+    if (receipt_intent==INVALID_HANDLE_VALUE || receipt_attempt==INVALID_HANDLE_VALUE ||
+        !receipt_chain.count || !local_directory(receipt_folder)) return FALSE;
     if (swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
         swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
     count=_snprintf_s(json,sizeof(json),_TRUNCATE,
@@ -215,7 +234,8 @@ static BOOL claim_attempt(void) {
         swprintf_s(attempt,PATH_CAP,L"%ls\\installer-attempt.sha256",receipt_folder)<0 ||
         swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
         swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
-    return snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+    receipt_attempt=snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+    return receipt_attempt!=INVALID_HANDLE_VALUE;
 }
 
 static int finish_result(int mode, DWORD code) {
@@ -231,6 +251,7 @@ static int run_update(int mode) {
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     DWORD code=1;
+    HANDLE verified_payload=INVALID_HANDLE_VALUE;
     const wchar_t *caption=L"Snapvere by Brendigo - Update";
     if (mode==2 && (!staged_invocation || receipt_intent==INVALID_HANDLE_VALUE)) {
         MessageBoxW(NULL,L"The update transaction record is unavailable. No installation was attempted.",caption,MB_ICONERROR|MB_OK);
@@ -259,9 +280,10 @@ static int run_update(int mode) {
         return finish_result(mode,13);
     }
     if (!installation(&now,&again) || now!=old || again!=target ||
-        _wcsicmp(installed,original_install) || !extract_payload() ||
+        _wcsicmp(installed,original_install) || !extract_payload(&verified_payload) ||
         swprintf_s(command,PATH_CAP,L"\"%ls\" /UPDATE /P%ls /D=%ls",
             payload,staged_invocation ? L"" : L" /R",installed)<0) {
+        if (verified_payload!=INVALID_HANDLE_VALUE) CloseHandle(verified_payload);
         cleanup();
         MessageBoxW(NULL,L"The installation changed or the embedded update could not be prepared.",caption,MB_ICONERROR|MB_OK);
         return finish_result(mode,14);
@@ -276,6 +298,7 @@ static int run_update(int mode) {
         }
         CloseHandle(process.hProcess);
     }
+    CloseHandle(verified_payload);
     cleanup();
     if (code==0 && (!installation(&now,&again) || now!=target || again!=target ||
         _wcsicmp(installed,original_install))) code=15;
@@ -330,7 +353,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     }
     if (mode==2) prepare_receipt();
     result=run_update(mode);
+    if (receipt_attempt!=INVALID_HANDLE_VALUE) CloseHandle(receipt_attempt);
     if (receipt_intent!=INVALID_HANDLE_VALUE) CloseHandle(receipt_intent);
+    snapvere_unpin_directories(&receipt_chain);
     CloseHandle(guard);
     return result;
 }

@@ -61,6 +61,13 @@ jobs:
               if [[ "$(jq -r '.[0].draft' <<< "$matches")" == false ]]; then
               [[ "$tag_count" == 1 ]] || { echo "::error::Published release is missing its tag"; exit 1; }
               [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')" == "$target" ]] || { echo "::error::Published release tag/target mismatch"; exit 1; }
+              if [[ "$(jq -r '.[0].prerelease' <<< "$matches")" == false ]]; then
+                release_id="$(jq -er '.[0].id | select(type == "number" and . > 0)' <<< "$matches")"
+                latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+                jq -e --arg tag "$tag" --argjson id "$release_id" '
+                  .id == $id and .tag_name == $tag and .draft == false and .prerelease == false
+                ' <<< "$latest" >/dev/null || { echo "::error::Published $tag is not discoverable as the latest stable release; do not deploy its update catalog"; exit 1; }
+              fi
               echo "$tag is already published; leaving all existing assets untouched."
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -87,7 +94,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Capture provenance requires ancestor commits, not a shallow checkout.
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Require current reviewed native README screenshots before publication
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          python tools/verify_marketing_screenshots.py
       - name: Require owner web sources
         run: python tools/build_owner_web.py
       - name: Validate optional update catalog signing configuration
@@ -619,7 +635,7 @@ jobs:
           # created release with the same name or an unverified asset set.
           $mainSha = gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0 -or $mainSha -ne $env:GITHUB_SHA) { throw 'Main changed before publication; leaving verified draft private' }
-          $published = gh api --method PATCH "repos/$repo/releases/$releaseId" -F draft=false -F prerelease=false | ConvertFrom-Json
+          $published = gh api --method PATCH "repos/$repo/releases/$releaseId" -F draft=false -F prerelease=false -f make_latest=true | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw "Unable to publish verified release $tag" }
           if ($published.id -ne $releaseId -or $published.tag_name -ne $tag -or
               $published.draft -or $published.prerelease) {
@@ -633,5 +649,20 @@ jobs:
           $tagCommit = gh api "repos/$repo/commits/$tag" --jq '.sha'
           if ($LASTEXITCODE -ne 0 -or $tagCommit -ne '${{ github.sha }}') {
             throw "Published tag $tag does not resolve to the tested commit"
+          }
+          # Both native update origin adapters use /releases/latest. A tag
+          # that is public but undiscoverable there must not pass this gate.
+          $latestVerified = $false
+          for ($attempt = 0; $attempt -lt 5; $attempt++) {
+            $latest = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
+            if ($LASTEXITCODE -eq 0 -and $latest.id -eq $releaseId -and
+                $latest.tag_name -eq $tag -and -not $latest.draft -and -not $latest.prerelease) {
+              $latestVerified = $true
+              break
+            }
+            if ($attempt -lt 4) { Start-Sleep -Seconds 3 }
+          }
+          if (-not $latestVerified) {
+            throw "Published $tag is not discoverable as the latest stable release; do not deploy its update catalog"
           }
           Write-Host "Published verified Snapvere stable-channel packages: $tag (id=$releaseId)"

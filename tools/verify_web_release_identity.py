@@ -21,13 +21,34 @@ def verify_identity(release, tag, sha, release_id=None):
     return release["id"]
 
 
+def verify_latest_identity(release, latest, tag, sha, release_id=None):
+    """Require independent latest discovery to agree with the publication."""
+    identity = verify_identity(release, tag, sha, release_id)
+    verify_identity(latest, tag, sha, identity)
+
+    def inventory(metadata):
+        return {
+            asset["name"]: (asset["size"], asset["digest"], asset["browser_download_url"])
+            for asset in metadata["assets"]
+        }
+
+    if inventory(release) != inventory(latest):
+        raise ValueError("Latest release asset inventory differs from publication")
+    return identity
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("metadata", type=Path)
     parser.add_argument("tag")
     parser.add_argument("sha")
     parser.add_argument("--release-id", type=int)
+    parser.add_argument("--latest-metadata", type=Path)
     args = parser.parse_args()
-    identity = verify_identity(json.loads(args.metadata.read_text(encoding="utf-8")),
-                               args.tag, args.sha, args.release_id)
+    release = json.loads(args.metadata.read_text(encoding="utf-8"))
+    if args.latest_metadata is None:
+        identity = verify_identity(release, args.tag, args.sha, args.release_id)
+    else:
+        latest = json.loads(args.latest_metadata.read_text(encoding="utf-8"))
+        identity = verify_latest_identity(release, latest, args.tag, args.sha, args.release_id)
     print(f"Published release {identity}: {args.tag} at {args.sha}")

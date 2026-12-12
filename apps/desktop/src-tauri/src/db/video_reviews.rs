@@ -62,6 +62,7 @@ impl Db {
         source_digest: &str,
         previous: bool,
     ) -> anyhow::Result<Option<VideoReview>> {
+        self.check_media_digest(id, source_digest)?;
         let query = if previous {
             "SELECT source_digest,payload,digest FROM video_review_previous WHERE media_id=?1"
         } else {
@@ -93,11 +94,17 @@ impl Db {
         review: VideoReview,
     ) -> anyhow::Result<()> {
         review.validate()?;
+        // Reserve the writer before checking registration and reading history.
+        // Another connection cannot change the source identity between checks
+        // and publication of the new review.
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         anyhow::ensure!(
             self.get(id)?.is_some_and(|shot| shot.format == "mp4"),
             "Registered MP4 required"
         );
-        let tx = self.conn.unchecked_transaction()?;
         // Never overwrite a record bound to changed bytes or a damaged record.
         let current = self.load_video_review(id, source_digest)?;
         if current == Some(review) {
@@ -158,7 +165,15 @@ mod tests {
                 tags: Vec::new(),
             };
             db.insert(&shot)?;
+            db.conn.execute(
+                "INSERT INTO media_integrity(screenshot_id,digest) VALUES (?1,?2)",
+                params!["video", digest],
+            )?;
+            let wrong = "b".repeat(64);
+            assert!(db.load_video_review("video", &wrong).is_err());
+            assert!(db.store_video_review("video", &wrong, review).is_err());
             assert_eq!(db.load_video_review("video", &digest)?, None);
+            assert_eq!(db.load_video_review_revision("video", &digest, true)?, None);
             db.store_video_review("video", &digest, review)?;
         }
         let db = Db::open(&path)?;

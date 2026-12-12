@@ -1539,7 +1539,7 @@ pub(crate) fn register_media(
 fn write_thumbnail(app: &AppHandle, id: &str, img: &image::RgbaImage) -> Option<String> {
     let tdir = thumbs_dir(app).ok()?;
     fs::create_dir_all(&tdir).ok()?;
-    let thumb = capture::thumbnail(img, 480);
+    let thumb = capture::thumbnail(img, capture::GALLERY_THUMBNAIL_MAX_DIM);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).ok()?;
     let path = tdir.join(format!("{id}.webp"));
     // Minijatura je izvedeni sadržaj. Ne prepisuj postojeću datoteku,

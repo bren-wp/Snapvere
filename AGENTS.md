@@ -9,7 +9,7 @@
 - Do not duplicate UI controls, workflows, preferences stores, export engines or backend implementations. Use one shared native dispatcher for tray, hotkey and region capture.
 - Preserve all existing user data and functional compatibility. Use versioned, transactional, verified migrations; never reset a user database to ease development.
 - Every visible feature must be fully functional on the supported platform. Do not fake capture, authentication, media output, statistics, security or benchmark results.
-- Generated mockups and owner reference images must never be presented as real application screenshots. Marketing screenshots must be real, current, English and dark.
+- Generated mockups and owner reference images must never be presented as real application screenshots. Marketing screenshots must be real, current, English and dark. The public README must permanently embed reviewed, actual native desktop screenshots from the current product, using tracked relative PNG paths and separate provenance records. Browser fixtures, generated images, owner references and expiring CI links do not satisfy this requirement. All existing supported options must be completed and exercised before stable publication; disabling an option or replacing it with a stub is not completion.
 - Visual acceptance tests must pass before merging UI changes. Document any necessary functional exception and require owner approval for changes to official references. No unapproved visual deviations.
 - A release must never be marked stable without verified functional, security and visual acceptance.
 

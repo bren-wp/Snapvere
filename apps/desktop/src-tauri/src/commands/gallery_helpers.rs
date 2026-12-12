@@ -410,7 +410,7 @@ fn preview_from_bytes(source: &[u8], size: u64) -> Result<Vec<u8>, String> {
 }
 
 fn encode_preview(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
-    let thumb = capture::thumbnail(image, 480);
+    let thumb = capture::thumbnail(image, capture::GALLERY_THUMBNAIL_MAX_DIM);
     let bytes = capture::encode(&thumb, ImageFormat::Webp, 80).map_err(estr)?;
     if !valid_preview(&bytes) {
         return Err("Invalid recovered preview".into());

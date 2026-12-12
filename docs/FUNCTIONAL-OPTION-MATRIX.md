@@ -2,7 +2,9 @@
 
 **Current owner-directed change (2026-12-07, PR #89):** all account registration, sign-in, Cloud storage, synchronization, account recovery and payment functionality is retired. The account-related rows below describe historical versions only; they are not current product requirements. Local captures, recording, editing, local recovery, explicit direct sharing and independently verified updates remain in scope. Current exact-head native acceptance is pending.
 
-Latest published desktop release: **v1.0.16** (2026-12-10 01:42 UTC, nine assets, source `f2066712053b25b20aaa4ed76c48ada50f3573a8`). [PR #91](https://github.com/bren-wp/Snapvere/pull/91) is merged. [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is the active stabilization branch; it is not a new release. Automated CI and release inventory do not certify physical-device or full production acceptance. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
+Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) is the only active stabilization PR. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
+
+Current PR #93 import candidate: existing GIF and WebP now share the original-byte-preserving seekable snapshot and transactional registration path used by PNG/JPEG. Their encoded limit remains unchanged (200 MiB); only the decoded preview is held in memory by the common importer, subject to decoder allocation and pixel limits. Animated GIF originals are not flattened. Native regressions compare the previous preview with the new preview and check exact original bytes, digest and oversized-input rejection. Physical import and native execution remain pending.
 
 Current candidate: active-window capture rechecks native focus after acquisition, while explicitly selected windows may remain unfocused. Both retain identity and dimension validation. Regression execution and physical focus-transition acceptance are pending. Native monitor capture checks geometry and the existing 256 MiB RGBA budget before requesting pixels; frozen PNG rejects zero-sized input. Native regression execution and physical acceptance are pending. New MSI distribution is retired by owner direction; remaining release, catalog and legacy-installation migration work is pending. The initial baseline and subsequent revision-specific rows below are retained as historical evidence.
 
@@ -74,6 +76,18 @@ Hosted playback security: signed cookie binds player selector, original capabili
 Critical native destination repair: Cloud copy duplicates the approved live directory handle instead of reopening its internal Linux /proc/self/fd path. Existing copies are verified through the pinned handle. Cloud and update sinks retain the pinned destination throughout verification and no-clobber publication; Linux directory entries are synchronized. Native regression covers renamed destination and replacement directory. Windows power-loss and real installer activation remain unverified. CI pending.
 
 Native copy authorization race remediation: child read/write/finish runs under the same session mutex as expiry checks, session replacement and revocation. Once stop returns, old child handles are closed; a previously authorized in-flight operation may complete before stop. Independent manual transfers retain their existing token checks. Regression added for mutex ownership and expired child scope. Native CI pending.
+
+## PR #93 — bounded recording thumbnail retention
+
+The first encoder-accepted recording frame supplies the gallery thumbnail. Its RGBA derivative is resized immediately with the existing gallery algorithm and shared 480 px maximum dimension, instead of retaining a full-size RGBA frame until stop. Recording output pixels and gallery thumbnail encoding are unchanged by design. Exact RGBA equivalence regression added; new native execution, physical recording and measured memory acceptance remain open.
+
+## PR #93 — native video metadata transaction consistency
+
+Review writes and timeline mutations acquire an immediate SQLite transaction before checking the registered MP4 source and history. Review reads now also check any registered SHA-256 fingerprint, including empty review slots. Legacy media without attested fingerprints retain the existing compatibility policy. Native regressions verify first-write rejection for mismatched registered bytes without creating history. No schema or media mutation. New execution and complete native editor acceptance remain pending.
+
+## PR #93 — native media source and range consistency
+
+Linux open-handle source stamps additionally compare inode change time (ctime seconds and nanoseconds), so a same-size rewrite with restored mtime can be detected when ctime changes. Metadata-only changes can conservatively invalidate reads. This is not a cryptographic snapshot or a Windows timestamp-preservation defense. Native MP4 playback rejects repeated Range headers instead of silently choosing one; the registered token remains usable for valid requests. Regression coverage added; new native execution and complete playback/editor acceptance remain open.
 
 ## v1.0.8 candidate — media integrity and indexing
 

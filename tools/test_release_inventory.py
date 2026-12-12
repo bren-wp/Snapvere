@@ -193,6 +193,26 @@ class ReleaseInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_identity(dict(release, **changes), "v1.0.14", sha)
 
+    def test_production_web_requires_matching_latest_identity_and_assets(self):
+        from copy import deepcopy
+        from verify_web_release_identity import verify_latest_identity
+        names = set(package_names_for_version("1.0.17")) | EXTRA
+        names.add("Snapvere-build-provenance.json")
+        sha = "a" * 40
+        release = dict(fixture("1.0.17", names), id=123, target_commitish=sha)
+        self.assertEqual(verify_latest_identity(release, deepcopy(release),
+                                                "v1.0.17", sha, 123), 123)
+        for changes in ({"id": 124}, {"tag_name": "v1.0.16"},
+                        {"target_commitish": "b" * 40}, {"draft": True},
+                        {"prerelease": True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                verify_latest_identity(release, dict(release, **changes), "v1.0.17", sha)
+        for field, value in (("size", 2000001), ("digest", "sha256:" + "b" * 64)):
+            latest = deepcopy(release)
+            latest["assets"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_latest_identity(release, latest, "v1.0.17", sha)
+
     def test_reject_duplicate_and_unverified_asset(self):
         release = fixture("1.0.2", set(PACKAGE_NAMES) | EXTRA)
         release["assets"].append(release["assets"][0])

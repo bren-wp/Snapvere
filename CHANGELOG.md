@@ -1,6 +1,46 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.17 — Unreleased stabilization candidate (PR #92)
+## v1.0.18 — Unreleased stabilization (PR #93)
+
+- Retain only the gallery-sized RGBA derivative of the first encoder-accepted recording frame; reuse the existing resize and shared 480 px bound. Add exact thumbnail equivalence coverage. Native execution and measured memory acceptance pending.
+
+- Reserve the native SQLite writer before validating video review and timeline mutations; check registered SHA-256 even for empty review slots and reject mismatched first-write attempts without creating history. Preserve legacy fingerprint compatibility. Extended native regression execution pending.
+
+- Verify marketing capture source commits against actual release ancestry and desktop/branding Git trees. Fetch full history for release inputs. Reject missing, unrelated and stale-source commits in regression fixtures; new execution pending.
+
+- Detect Linux open-handle media changes using inode change time in addition to size and mtime, including same-size rewrites with restored mtime when ctime changes. Reject ambiguous repeated MP4 Range headers without invalidating the stream token. Add regression coverage; new native execution pending.
+
+- Require all 17 owner-requested native Windows marketing screen states in the release screenshot gate. Linux native screenshots remain separate QA evidence. Add regression cases for Linux provenance and incomplete inventories; reconcile documentation. New exact-head execution pending.
+
+- Correct packaged native Linux screenshot readiness to use the isolated production diagnostic log rather than debug-only stdout. Retain actual window identity checks and bounded failure diagnostics. New execution pending.
+
+- Route existing GIF and WebP imports through the common verified seekable snapshot and transactional original-byte registration used by PNG/JPEG. Keep the existing encoded and decoded limits; create the anonymous snapshot using the pinned directory path. Add native preview-equivalence, animated GIF preservation and oversized-input regressions. Execution pending.
+
+- Bind native capture candidates to the captured desktop and branding Git trees and DEB version, require combined window PID/title matching, and reject corrupt compressed PNG rasters before marketing admission. Execution pending.
+
+- Require a current, reviewed native Home, Editor and Settings screenshot set permanently embedded in the README before new release publication. Verify source tree/version binding, distinct PNG hashes and dimensions, native provenance and explicit review flags. Regression execution pending.
+
+- Collect a native Linux Home screenshot candidate from the real DEB payload in isolated virtual X11, with fresh local state and package/executable/PNG provenance. Keep native evidence separate from browser fixtures; require manual review before permanent README inclusion. Execution pending.
+
+- Pin the staged NSIS transaction directory chain and verified single-use attempt digest through result publication and restart initiation. Reuse the exact-byte reader; preserve existing records on failure and allow concurrent read-only reconciliation. Native regression execution pending.
+
+- Hold a native non-reparse directory handle chain across NSIS payload extraction, verification and execution; reject missing/redirected components and retain unverified staging rather than deleting an unowned payload. Native directory rename/delete regression pending.
+
+- Revalidate the extracted embedded NSIS Setup byte-for-byte using a bounded pinned read handle before child execution, reject redirected or multiply linked payloads, and keep the verified file handle through installer completion. Native regression execution pending.
+
+- Production three-domain packaging triggered by a publication event or completed release workflow now requires the independently retrieved latest release to match the event release identity, source SHA and exact asset inventory before downloading packages. PR/push checks remain non-production. Regression execution pending.
+
+- Reject an already-published stable release in release preflight when the independently retrieved latest release has a different ID or tag, is not stable, or cannot be retrieved. Do not modify historical assets or release metadata. Regression execution pending.
+
+- Synchronize desktop package versions and lockfiles for the next release without changing the dependency graph.
+
+- Harden native installation-marker admission using bounded reads from the same verified file handle; regression tests added, execution pending.
+- Explicitly designate and verify the latest release during future publication. Independent update discovery remains blocked until the public endpoint agrees with the published tag.
+- Reconcile active documentation and remove obsolete marketing preview images. Real native screenshots remain required.
+
+## v1.0.17 — Published 2026-12-12 (PR #92)
+
+The notes below record development-time evidence; pending physical acceptance is not resolved by publication.
 
 - Restrict NSIS startup reconciliation to the existing native installed-distribution classifier. Portable, historical MSI and unregistered processes sharing the same application data or version cannot create NSIS observations or startup acknowledgements. Reject malformed registry strings in the independent Windows update launcher. Add regression for skipped non-NSIS reconciliation and preserved transaction evidence. Physical installation acceptance remains pending.
 
