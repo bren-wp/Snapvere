@@ -34,3 +34,7 @@ A local isolated Node 22.16.0 / ICU 77.1 UTC microbenchmark of the proposed equi
 ## Current candidate reconciliation — 2026-12-09
 
 PR #91 documentation reconciliation: no new representative native benchmark was obtained. Measure actual Windows/Linux startup, CPU/GPU, RAM, disk throughput, long-duration recording, mixed-DPI capture, 10k+ media navigation and backup/update resource lifecycle on matching workloads. Source dependency changes are not measured speedups.
+
+## PR #93 — recording thumbnail retained-buffer bound
+
+The worker previously retained a full-size RGBA first frame until finalization. It now retains only the existing gallery resize of the first accepted frame. At 7680 x 4320, the logical retained RGBA payload falls from 132710400 bytes to 518400 bytes (480 x 270); the global derivative ceiling is 921600 bytes (480 x 480). These are calculated pixel-buffer sizes, not measured RSS, allocator capacity, peak memory or GPU savings. Full-size conversion and resize still occur transiently. The exact-pixel regression compares landscape, portrait and small frames with the existing gallery algorithm. Native CI and physical memory benchmarks remain pending.

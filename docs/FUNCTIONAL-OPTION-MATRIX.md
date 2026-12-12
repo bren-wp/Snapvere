@@ -77,6 +77,10 @@ Critical native destination repair: Cloud copy duplicates the approved live dire
 
 Native copy authorization race remediation: child read/write/finish runs under the same session mutex as expiry checks, session replacement and revocation. Once stop returns, old child handles are closed; a previously authorized in-flight operation may complete before stop. Independent manual transfers retain their existing token checks. Regression added for mutex ownership and expired child scope. Native CI pending.
 
+## PR #93 — bounded recording thumbnail retention
+
+The first encoder-accepted recording frame supplies the gallery thumbnail. Its RGBA derivative is resized immediately with the existing gallery algorithm and shared 480 px maximum dimension, instead of retaining a full-size RGBA frame until stop. Recording output pixels and gallery thumbnail encoding are unchanged by design. Exact RGBA equivalence regression added; new native execution, physical recording and measured memory acceptance remain open.
+
 ## PR #93 — native video metadata transaction consistency
 
 Review writes and timeline mutations acquire an immediate SQLite transaction before checking the registered MP4 source and history. Review reads now also check any registered SHA-256 fingerprint, including empty review slots. Legacy media without attested fingerprints retain the existing compatibility policy. Native regressions verify first-write rejection for mismatched registered bytes without creating history. No schema or media mutation. New execution and complete native editor acceptance remain pending.

@@ -292,6 +292,8 @@ pub fn encode(img: &RgbaImage, format: ImageFormat, quality: u8) -> Result<Vec<u
     }
 }
 
+pub(crate) const GALLERY_THUMBNAIL_MAX_DIM: u32 = 480;
+
 /// Smanji sliku zadržavajući omjer (za thumbnaile galerije).
 pub fn thumbnail(img: &RgbaImage, max_dim: u32) -> RgbaImage {
     let (w, h) = (img.width(), img.height());

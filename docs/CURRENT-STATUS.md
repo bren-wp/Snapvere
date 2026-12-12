@@ -12,6 +12,9 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- At `af52e99a4a7dcd74ff7c60e517bf711eb9f93e2f`, all seven workflows and all six jobs of [Unified CI #1966](https://github.com/bren-wp/Snapvere/actions/runs/49035561403) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Both native logs confirm the video review and timeline transactional regressions. Physical editor acceptance remains outstanding.
+- The recording worker now retains only the gallery-sized thumbnail of the first encoder-accepted frame, using the existing triangle resize and shared 480 px limit. Full-size conversion still occurs transiently; retained thumbnail bytes are bounded by 921600, not the recording frame size. Added landscape, portrait and small-image exact RGBA equivalence regression. New native execution and measured runtime memory acceptance remain pending.
+
 - At `0dbb56dd8524de3a32dc97b7ece1b57eb0bc2261`, all seven retrieved workflows and all six jobs of [Unified CI #1965](https://github.com/bren-wp/Snapvere/actions/runs/49033676785) passed. The frontend log confirms 15 marketing verifier tests, including actual Git-history fixtures; npm audit reported zero vulnerabilities, but Node DEP0169 warnings remain. The tests do not establish native Windows capture origin.
 - Native video review writes and timeline mutations now reserve a SQLite writer before reading media registration and revision history. Review loads also reject a digest differing from registered media integrity, even before the first saved range. Existing legacy rows without a fingerprint retain their compatibility policy. Extended native regressions verify rejection without creating review or timeline history. No schema migration, source media mutation, new dependency or UI change. New native execution pending.
 

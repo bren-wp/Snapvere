@@ -809,7 +809,7 @@ struct Recorded {
     stopped_for_disk: bool,
     width: u32,
     height: u32,
-    /// Prvi frame (RGBA) — izvor za thumbnail u galeriji.
+    /// Gallery-sized RGBA derivative of the first encoder-accepted frame.
     thumb: Option<image::RgbaImage>,
 }
 

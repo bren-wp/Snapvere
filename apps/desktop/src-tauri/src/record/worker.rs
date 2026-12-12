@@ -7,6 +7,12 @@ use super::*;
 
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Keep only the gallery-sized derivative for the lifetime of a recording.
+fn recording_thumbnail(frame: &[u8], width: u32, height: u32) -> image::RgbaImage {
+    let image = bgra_to_rgba_image(frame, width, height);
+    crate::capture::thumbnail(&image, crate::capture::GALLERY_THUMBNAIL_MAX_DIM)
+}
+
 fn missed_slots(lateness: Duration, interval: Duration) -> u64 {
     u64::try_from(lateness.as_nanos() / interval.as_nanos()).unwrap_or(u64::MAX)
 }
@@ -425,10 +431,6 @@ pub(super) fn run(
             }
         }
 
-        if thumb.is_none() {
-            thumb = Some(bgra_to_rgba_image(&frame_buf, ow, oh));
-        }
-
         // ── zapis ──
         let media = now.duration_since(started).saturating_sub(paused_total);
         let mut time_100ns = (media.as_nanos() / 100) as i64;
@@ -448,6 +450,12 @@ pub(super) fn run(
         ctl.acknowledge_encoded_masks(mask_revision);
         ctl.count_accepted_source(freshness);
         let frames = ctl.frames.fetch_add(1, Ordering::Relaxed) + 1;
+
+        // Only an encoder-accepted frame can supply the gallery thumbnail.
+        // Release the full-size RGBA conversion immediately after resizing.
+        if thumb.is_none() {
+            thumb = Some(recording_thumbnail(&frame_buf, ow, oh));
+        }
 
         if let Some(preview) = &ctl.preview {
             let id = frames;
@@ -647,6 +655,24 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_recording_thumbnail_matches_gallery_resize() {
+        for (width, height) in [(960, 540), (540, 960), (100, 80)] {
+            let frame: Vec<u8> = (0..width * height * 4)
+                .map(|index| (index % 251) as u8)
+                .collect();
+            let original = bgra_to_rgba_image(&frame, width, height);
+            let expected =
+                crate::capture::thumbnail(&original, crate::capture::GALLERY_THUMBNAIL_MAX_DIM);
+            let actual = recording_thumbnail(&frame, width, height);
+            assert_eq!(actual, expected);
+            assert!(
+                actual.width().max(actual.height()) <= crate::capture::GALLERY_THUMBNAIL_MAX_DIM
+            );
+            assert!(actual.pixels().all(|pixel| pixel[3] == 255));
+        }
+    }
 
     #[test]
     fn late_capture_counts_missed_slots_without_a_catchup_burst() {

@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Retain only the gallery-sized RGBA derivative of the first encoder-accepted recording frame; reuse the existing resize and shared 480 px bound. Add exact thumbnail equivalence coverage. Native execution and measured memory acceptance pending.
+
 - Reserve the native SQLite writer before validating video review and timeline mutations; check registered SHA-256 even for empty review slots and reject mismatched first-write attempts without creating history. Preserve legacy fingerprint compatibility. Extended native regression execution pending.
 
 - Verify marketing capture source commits against actual release ancestry and desktop/branding Git trees. Fetch full history for release inputs. Reject missing, unrelated and stale-source commits in regression fixtures; new execution pending.

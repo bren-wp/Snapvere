@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — recording thumbnail retention
+
+Reviewed recording worker and session handoff, gallery thumbnail write and recovery, existing resize algorithm, functional matrix, performance audit and changelog. Share the existing 480 px limit and retain the resized first accepted frame. Added exact RGBA regression. No new dependency, data migration, recording format or visual reference change. New native execution and measured memory acceptance remain open.
+
 ## PR #93 — native video metadata transactions
 
 Reviewed video review and timeline storage, registered media fingerprint checks, current status, functional matrix and changelog. Reserve the SQLite writer before source and history checks for mutations; reject mismatched registered digest on review loads. Extend existing native regression fixtures. No migration or public UI change; new native execution and full acceptance remain open.
