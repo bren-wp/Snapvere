@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — release native screenshot readiness
+
+Reviewed the failed Linux QA job 150795068777 in run 49024913788 and native logging implementation. Release-mode diagnostics are written to the isolated app-data log rather than stdout. Updated screenshot readiness and failure diagnostics without changing the product logging, screenshots or visual references. Exact-head capture and review remain pending.
+
 ## PR #93 — shared seekable GIF/WebP import
 
 Reviewed media import, existing clipboard preview decoding, pinned directory implementation, functional matrix, user guide and status. Reused the existing bounded still-image snapshot and journal path, kept original format limits, added native regressions and updated affected documents. No new dependency or branding change. Current native marketing screenshots must be recaptured against the changed desktop tree. Native execution and full functional acceptance remain open.

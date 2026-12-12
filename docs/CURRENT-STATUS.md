@@ -12,6 +12,8 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- Earlier Linux QA [job 150795068777](https://github.com/bren-wp/Snapvere/actions/runs/49024913788/job/150795068777) built all three Linux packages and passed checksum staging but timed out in native screenshot collection. Source review confirms that release-mode native readiness is written to app-data diagnostics, not stdout (debug-only). The capture helper now waits for the isolated native log and exact PID/title and prints bounded diagnostics on failure. New execution pending; no actual screenshot is claimed.
+
 - The existing GIF/WebP import now uses the common seekable private snapshot, bounded encoded-file streaming and journal registration already used by PNG/JPEG. Snapshot creation uses the pinned directory path; the existing encoded ceilings are unchanged. Added original-byte, animated GIF, preview equivalence and oversize regression coverage. Native execution and physical import acceptance pending; this is not a measured total-memory or video streaming claim.
 - At `373ebb854ae37bd7834d7157473443f5a3683a88`, six of seven retrieved workflows passed; [Unified CI 49025216028](https://github.com/bren-wp/Snapvere/actions/runs/49025216028) had five successful jobs with Linux package build in progress at inspection. The frontend job explicitly passed all ten marketing screenshot gate regressions. The actual native screenshot artifact had not appeared. Earlier latest API queries matched the v1.0.17 tag (release ID 479111119); this is not live update server or installer verification.
 

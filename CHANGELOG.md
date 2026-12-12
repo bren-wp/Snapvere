@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Correct packaged native Linux screenshot readiness to use the isolated production diagnostic log rather than debug-only stdout. Retain actual window identity checks and bounded failure diagnostics. New execution pending.
+
 - Route existing GIF and WebP imports through the common verified seekable snapshot and transactional original-byte registration used by PNG/JPEG. Keep the existing encoded and decoded limits; create the anonymous snapshot using the pinned directory path. Add native preview-equivalence, animated GIF preservation and oversized-input regressions. Execution pending.
 
 - Bind native capture candidates to the captured desktop and branding Git trees and DEB version, require combined window PID/title matching, and reject corrupt compressed PNG rasters before marketing admission. Execution pending.
