@@ -33,4 +33,19 @@ static BOOL snapvere_handoff_digest(HANDLE file, char hex[65]) {
     return TRUE;
 }
 
+/* Publish one durable result without overwriting existing evidence. */
+static BOOL snapvere_publish_receipt(const wchar_t *partial, const wchar_t *result,
+    const char *json, DWORD length) {
+    DWORD written;
+    HANDLE out;
+    BOOL ok;
+    if (!length || length>4096) return FALSE;
+    out=CreateFileW(partial,GENERIC_WRITE,0,NULL,CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_WRITE_THROUGH,NULL);
+    if (out==INVALID_HANDLE_VALUE) return FALSE;
+    ok=WriteFile(out,json,length,&written,NULL) && written==length && FlushFileBuffers(out);
+    if (!CloseHandle(out)) ok=FALSE;
+    return ok && MoveFileExW(partial,result,MOVEFILE_WRITE_THROUGH);
+}
+
 #endif

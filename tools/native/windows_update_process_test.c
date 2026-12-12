@@ -109,6 +109,28 @@ int main(void) {
         if (!CloseHandle(file) || !ok || snapvere_handoff_digest(INVALID_HANDLE_VALUE,digest))
             return 1;
     }
+    {
+        wchar_t base[MAX_PATH], partial[MAX_PATH], result[MAX_PATH];
+        char buffer[8]={0};
+        DWORD count;
+        HANDLE file;
+        BOOL ok;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        if (!length || length>=MAX_PATH ||
+            !GetTempFileNameW(base,L"svp",0,partial) ||
+            !GetTempFileNameW(base,L"svr",0,result)) return 1;
+        if (!DeleteFileW(partial) || !DeleteFileW(result)) return 1;
+        if (!snapvere_publish_receipt(partial,result,"first",5)) return 1;
+        if (snapvere_publish_receipt(partial,result,"second",6)) return 1;
+        if (snapvere_publish_receipt(partial,result,"third",5)) return 1;
+        file=CreateFileW(result,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE) return 1;
+        ok=ReadFile(file,buffer,(DWORD)sizeof(buffer),&count,NULL) &&
+            count==5 && memcmp(buffer,"first",5)==0;
+        if (!CloseHandle(file) || !DeleteFileW(result) || !DeleteFileW(partial) || !ok) return 1;
+    }
+    puts("Windows updater receipt publication: durable result and no overwrite passed");
     puts("Windows updater receipt digest: native SHA-256 known-answer and invalid handle passed");
     puts("Windows updater process inventory: 7/7 cases passed");
     puts("Windows updater exclusive claim: duplicate, release/reacquire and type collision passed");
