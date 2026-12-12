@@ -54,9 +54,9 @@ RewriteCond %{THE_REQUEST} "\s/+(?:contact|privacy|license)/index\.(?:html|php)(
 RewriteRule ^(contact|privacy|license)/index\.(?:html|php)$ /$1/ [R=301,L,NE]
 RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
 RewriteCond %{THE_REQUEST} "\s/+download/request\.php(?:[?\s])" [NC]
-RewriteCond %{QUERY_STRING} ^package=(windows-exe|windows-msi|linux-deb|linux-appimage)$
+RewriteCond %{QUERY_STRING} ^package=(windows-exe|windows-portable|linux-deb|linux-appimage)$
 RewriteRule ^download/request\.php$ /download/%1 [R=301,L,NE,QSD]
-RewriteRule ^download/(windows-exe|windows-msi|linux-deb|linux-appimage)/?$ download/request.php?package=$1 [END]
+RewriteRule ^download/(windows-exe|windows-portable|linux-deb|linux-appimage)/?$ download/request.php?package=$1 [END]
 RewriteRule ^download/request/?$ download/request.php [END]
 RewriteRule ^stats/?$ stats.php [END]
 RewriteRule ^(?:features|use-cases)/?$ /#features [R=301,NE,L]

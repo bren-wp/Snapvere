@@ -107,6 +107,10 @@ def main(directory):
             assert {"index.html", ".htaccess", "early-access/index.php", "assets/css/cloud/plans.css"} <= names
             assert not any(n.lower().startswith(("cloud/", "core/cloud/", "assets/js/cloud/")) for n in names)
             assert all("files/current/" + name in names for name in MARKETING_PACKAGES.values())
+            assert "files/current/Snapvere-Setup.msi" not in names
+            gate = z.read("core/gate-core.php").decode("utf-8")
+            assert "windows-msi" not in gate
+            assert "{{SHA_" not in gate
             page = z.read("index.html").decode("utf-8")
             assert "Personal" in page and "250" in page and "Studio" in page
             assert "{{SNAPVERE_VERSION}}" not in page
@@ -114,6 +118,7 @@ def main(directory):
             for line in z.read("files/current/SHA256SUMS.txt").decode("ascii").splitlines():
                 digest, name = line.split("  ", 1)
                 assert hashlib.sha256(z.read("files/current/" + name)).hexdigest() == digest
+                assert f"\x27current/{name}\x27=>\x27{digest}\x27" in gate
     if design_ready():
         from build_web_packages import FULL_FORMATS
         with zipfile.ZipFile(directory / "update.snapvere.com-English.zip") as z:

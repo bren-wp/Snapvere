@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Replace the current MSI marketing download with the existing Windows Portable EXE and bind the PHP download gate hashes to the verified release bytes when generating the root-ready site. Preserve historical GitHub releases and existing stored download records. Added archive regression assertions; live deployment and native MSI retirement remain pending.
+
 - Revalidate focus on the freshly enumerated window after native active-window capture, rejecting a changed or unavailable target instead of returning pixels. Explicit selected-window capture still supports unfocused windows. Added deterministic focus, identity and dimension regression coverage; native execution and physical focus-transition acceptance remain pending.
 
 - Validate individual monitor geometry and the existing 256 MiB RGBA composition budget before invoking native screenshot allocation; reject empty frozen PNG input and add geometry and lossless PNG regressions. Native tests and physical acceptance remain pending. The owner-directed MSI retirement policy now replaces the previous five-distribution requirement; packaging and website implementation are still pending.

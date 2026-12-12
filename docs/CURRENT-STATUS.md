@@ -12,6 +12,8 @@
 
 ## Current candidate changes — PR #92
 
+All seven predecessor workflows passed at `54947f4cfa88e30fb670baae2af9b7abb6555425`, including [Unified CI](https://github.com/bren-wp/Snapvere/actions/runs/48895197285). Current marketing deployment replaces MSI with the existing portable EXE and substitutes verified current package hashes into the PHP gate. No production deployment or new release is claimed. Native/build MSI retirement and exact-head CI remain pending.
+
 All seven PR workflows passed at `2eedb84280feb3a2b391383a9e167365ae6a8fc2`, including [Unified CI](https://github.com/bren-wp/Snapvere/actions/runs/48892496289). The Windows Rust library suite reported 342 passed, zero failed, three ignored; the Linux native and frontend/brand jobs succeeded. This is predecessor evidence, not certification of subsequent changes or physical acceptance.
 
 Active-window screenshot capture now rechecks focus using the freshly enumerated native window after pixel acquisition. Explicit selected-window captures do not require focus; identity and dimensions remain mandatory for both routes. A deterministic regression covers focus loss and target replacement. Real Windows/X11 focus transitions and exact-head native tests remain pending.
