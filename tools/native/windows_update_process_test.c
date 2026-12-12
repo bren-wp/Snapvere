@@ -130,6 +130,34 @@ int main(void) {
             count==5 && memcmp(buffer,"first",5)==0;
         if (!CloseHandle(file) || !DeleteFileW(result) || !DeleteFileW(partial) || !ok) return 1;
     }
+    {
+        wchar_t base[MAX_PATH], attempt[MAX_PATH], partial[MAX_PATH], result[MAX_PATH];
+        char digest[65], bytes[65]={0};
+        DWORD count;
+        HANDLE file;
+        BOOL ok;
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        memset(digest,'a',64);
+        digest[64]=0;
+        if (!length || length>=MAX_PATH ||
+            !GetTempFileNameW(base,L"sva",0,attempt) ||
+            !GetTempFileNameW(base,L"svp",0,partial) ||
+            !GetTempFileNameW(base,L"svr",0,result)) return 1;
+        if (!DeleteFileW(attempt)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (!DeleteFileW(partial)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (!DeleteFileW(result)) return 1;
+        if (!snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        if (snapvere_claim_attempt(attempt,partial,result,digest)) return 1;
+        file=CreateFileW(attempt,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE) return 1;
+        ok=ReadFile(file,bytes,(DWORD)sizeof(bytes),&count,NULL) &&
+            count==64 && memcmp(bytes,digest,64)==0;
+        if (!CloseHandle(file) || !DeleteFileW(attempt) || !ok) return 1;
+    }
+    puts("Windows updater attempt claim: prior result, partial result and replay rejected");
     puts("Windows updater receipt publication: durable result and no overwrite passed");
     puts("Windows updater receipt digest: native SHA-256 known-answer and invalid handle passed");
     puts("Windows updater process inventory: 7/7 cases passed");

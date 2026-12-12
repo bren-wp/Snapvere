@@ -168,8 +168,8 @@ static void cleanup(void) {
 
 /* Capture the exact immutable intent before any installation mutation.
  * Hold the read handle without write/delete sharing through result publication.
- * Legacy/manual invocations without a staging record remain compatible but
- * cannot produce a transaction-bound receipt. */
+ * Manual invocations use the separate interactive path. The noninteractive
+ * apply mode requires this record and a fresh single-use attempt. */
 static void prepare_receipt(void) {
     wchar_t intent[PATH_CAP], *leaf, *name;
     DWORD length = GetModuleFileNameW(NULL,receipt_folder,PATH_CAP);
@@ -207,6 +207,15 @@ static BOOL record_result(DWORD code) {
     return snapvere_publish_receipt(partial,result,json,(DWORD)count);
 }
 
+static BOOL claim_attempt(void) {
+    wchar_t attempt[PATH_CAP], partial[PATH_CAP], result[PATH_CAP];
+    if (receipt_intent==INVALID_HANDLE_VALUE || !local_directory(receipt_folder) ||
+        swprintf_s(attempt,PATH_CAP,L"%ls\\installer-attempt.sha256",receipt_folder)<0 ||
+        swprintf_s(partial,PATH_CAP,L"%ls\\installer-result.partial",receipt_folder)<0 ||
+        swprintf_s(result,PATH_CAP,L"%ls\\installer-result.json",receipt_folder)<0) return FALSE;
+    return snapvere_claim_attempt(attempt,partial,result,receipt_digest);
+}
+
 static int finish_result(int mode, DWORD code) {
     if (mode==2) (void)record_result(code);
     return (int)code;
@@ -221,9 +230,13 @@ static int run_update(int mode) {
     PROCESS_INFORMATION process = {0};
     DWORD code=1;
     const wchar_t *caption=L"Snapvere by Brendigo - Update";
-    if (staged_invocation && receipt_intent==INVALID_HANDLE_VALUE) {
+    if (mode==2 && (!staged_invocation || receipt_intent==INVALID_HANDLE_VALUE)) {
         MessageBoxW(NULL,L"The update transaction record is unavailable. No installation was attempted.",caption,MB_ICONERROR|MB_OK);
         return 17;
+    }
+    if (mode==2 && !claim_attempt()) {
+        MessageBoxW(NULL,L"This update transaction has already been attempted or cannot be recorded. Check the existing installation before starting a new update.",caption,MB_ICONWARNING|MB_OK);
+        return 19;
     }
     if (!installation(&old,&target)) {
         MessageBoxW(NULL,L"No supported current-user Snapvere NSIS installation was found. Use the original installation type.",caption,MB_ICONWARNING|MB_OK);

@@ -2,6 +2,8 @@
 
 ## v1.0.17 — Unreleased stabilization candidate (PR #92)
 
+- Require a staged intent for noninteractive NSIS apply and exclusively persist a single-use attempt claim bound to the exact intent digest before installation. Existing attempts, completed or partial results and inaccessible receipt paths fail closed without modifying the installation. The manual interactive path remains available; no automatic replay or rollback is authorized. Native regression execution remains pending.
+
 - Serialize the staged NSIS restart after durable transaction receipt publication. Fail closed on missing staged intent, changed installation directory or failed receipt publication. Preserve manual installer restart behavior and distinguish installation success from restart failure. Add native no-overwrite receipt regression; physical upgrade/restart/rollback verification remains pending.
 
 - Classify Linux full-release checks conservatively: require exact executable ownership in bounded dpkg package file lists for DEB, or coherent AppImage runtime paths and an existing image file. Reject incomplete or unsupported installations before requesting release metadata; reuse DEB classification for installed-update eligibility. This is read-only distribution classification, not update authorization. Regression tests and physical distribution acceptance remain pending.
