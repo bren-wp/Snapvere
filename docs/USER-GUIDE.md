@@ -19,7 +19,7 @@ Choose the available recording format, region/monitor, frame rate, cursor, micro
 
 ## Media library and OCR
 
-Use the local gallery to browse captures and recordings, filter/search names and tags, organize collections, preview and export. Verify the destination before copying or moving; confirm destructive actions only when intended. Local OCR depends on available native implementation and installed models. Do not interpret indexing as Cloud upload. Preserve the local media folder together with the gallery data. If a file or thumbnail is missing, do not delete recovery evidence or force reimport until the original is located.
+Use the local gallery to import supported PNG, JPEG, WebP and GIF files without re-encoding their originals. Preview generation does not replace the source file. Format and size limits apply; video support varies by platform. Use the local gallery to browse captures and recordings, filter/search names and tags, organize collections, preview and export. Verify the destination before copying or moving; confirm destructive actions only when intended. Local OCR depends on available native implementation and installed models. Do not interpret indexing as Cloud upload. Preserve the local media folder together with the gallery data. If a file or thumbnail is missing, do not delete recovery evidence or force reimport until the original is located.
 
 ## Preferences and accessibility
 

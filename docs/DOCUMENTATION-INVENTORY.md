@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — shared seekable GIF/WebP import
+
+Reviewed media import, existing clipboard preview decoding, pinned directory implementation, functional matrix, user guide and status. Reused the existing bounded still-image snapshot and journal path, kept original format limits, added native regressions and updated affected documents. No new dependency or branding change. Current native marketing screenshots must be recaptured against the changed desktop tree. Native execution and full functional acceptance remain open.
+
 ## PR #93 — native screenshot provenance and raster decode
 
 Reviewed capture script, release input and quality jobs, PNG admission and regression fixtures. Added exact combined window selection, native capture tree/version evidence and bounded full PNG decoding. No app dependency, public screenshot or reference changed. New execution and actual native images remain open.

@@ -5,7 +5,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use tauri_plugin_dialog::DialogExt;
 
 // Encoded-file budget is separate from the decoded pixel/allocation budget.
-// JPEG remains at its existing ceiling until the codec's peak memory is verified.
+// JPEG, WebP and GIF retain their existing encoded-byte ceiling until codec peak memory is verified.
 const MAX_PNG_IMPORT_BYTES: u64 = 1024 * 1024 * 1024;
 const IMPORT_DISK_RESERVE: u64 = 64 * 1024 * 1024;
 
@@ -62,15 +62,20 @@ pub(super) fn import_path(app: &AppHandle, path: &Path) -> Result<Screenshot, St
     let format = probe_format(&mut file, size)?;
     if matches!(
         format,
-        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)
+        Some(
+            image::ImageFormat::Png
+                | image::ImageFormat::Jpeg
+                | image::ImageFormat::WebP
+                | image::ImageFormat::Gif
+        )
     ) {
         let dir = gallery_dir(app)?;
         fs::create_dir_all(&dir).map_err(estr)?;
         let prepared = prepare_still(file, size, &dir)?;
         return register_still(app, &dir, prepared, size);
     }
-    // Preserve the existing GIF/WebP/MP4 decoder contracts and their
-    // encoded-byte limits until separate native acceptance is available.
+    // Preserve the existing MP4 decoder contract and encoded-byte limit
+    // until separate streaming native video acceptance is available.
     if size > gallery_helpers::MAX_CLIPBOARD_FILE_BYTES {
         return Err("Media exceeds this format's import limit".into());
     }
@@ -100,6 +105,8 @@ fn prepare_still(mut source: fs::File, size: u64, dir: &Path) -> Result<Prepared
     let (ext, limit) = match format {
         image::ImageFormat::Png => ("png", MAX_PNG_IMPORT_BYTES),
         image::ImageFormat::Jpeg => ("jpg", gallery_helpers::MAX_CLIPBOARD_FILE_BYTES),
+        image::ImageFormat::WebP => ("webp", gallery_helpers::MAX_CLIPBOARD_FILE_BYTES),
+        image::ImageFormat::Gif => ("gif", gallery_helpers::MAX_CLIPBOARD_FILE_BYTES),
         _ => return Err("Unsupported seekable image format".into()),
     };
     if size == 0 || size > limit {
@@ -118,7 +125,7 @@ fn prepare_still(mut source: fs::File, size: u64, dir: &Path) -> Result<Prepared
     source.seek(SeekFrom::Start(0)).map_err(estr)?;
     // An anonymous private file is the only decoder input. The original
     // may change, but cannot change the bytes subsequently registered.
-    let mut snapshot = tempfile::tempfile_in(dir).map_err(estr)?;
+    let mut snapshot = tempfile::tempfile_in(&directory.path).map_err(estr)?;
     crate::streaming::copy_exact(&mut source, &mut snapshot, size, &digest).map_err(estr)?;
     stamp.verify(&source).map_err(estr)?;
     drop(source);
@@ -273,6 +280,54 @@ mod tests {
             assert_eq!(actual, bytes);
             assert_eq!(fs::read(path).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn seekable_import_preserves_webp_and_animated_gif_original_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = image::RgbaImage::from_pixel(32, 24, image::Rgba([48, 96, 144, 255]));
+        let webp = capture::encode(&image, ImageFormat::Webp, 90).unwrap();
+        let mut gif = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder
+                .encode_frame(image::Frame::new(image.clone()))
+                .unwrap();
+            let second = image::RgbaImage::from_pixel(32, 24, image::Rgba([144, 96, 48, 255]));
+            encoder.encode_frame(image::Frame::new(second)).unwrap();
+        }
+        for (bytes, expected_extension) in [(webp, "webp"), (gif, "gif")] {
+            let path = folder
+                .path()
+                .join(format!("original-{expected_extension}.bin"));
+            fs::write(&path, &bytes).unwrap();
+            let (file, size) =
+                crate::pinned_directory::open_bounded_source(&path, MAX_PNG_IMPORT_BYTES).unwrap();
+            let mut prepared = prepare_still(file, size, folder.path()).unwrap();
+            let (_, previous_preview) = decode_media(&bytes, size).unwrap();
+            assert_eq!(prepared.extension, expected_extension);
+            assert_eq!(prepared.preview, previous_preview);
+            assert_eq!(prepared.digest, crate::media_journal::digest_bytes(&bytes));
+            let mut actual = Vec::new();
+            prepared.snapshot.read_to_end(&mut actual).unwrap();
+            assert_eq!(actual, bytes);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn seekable_import_rejects_oversized_gif_before_snapshot() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("oversized.gif");
+        fs::write(&path, b"GIF89a").unwrap();
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let size = gallery_helpers::MAX_CLIPBOARD_FILE_BYTES + 1;
+        file.set_len(size).unwrap();
+        assert!(prepare_still(file, size, folder.path()).is_err());
     }
 
     #[test]
