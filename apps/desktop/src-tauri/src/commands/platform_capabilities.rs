@@ -43,6 +43,7 @@ pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
     if !cfg!(any(windows, target_os = "linux")) {
         return false;
     }
+    #[cfg(windows)]
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
@@ -55,17 +56,9 @@ pub(super) fn installed_update_eligible(app: &AppHandle) -> bool {
         return false;
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some()
-        || std::env::var_os("APPDIR").is_some()
-        || !matches!(
-            exe.to_str(),
-            Some("/usr/bin/snapvere" | "/usr/bin/snapvere-pro")
-        )
-    {
+    if crate::update_download::linux_full_distribution() != Some("linux-deb-amd64") {
         return false;
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let _ = exe;
     #[cfg(windows)]
     if !current_user_nsis() {
         return false;

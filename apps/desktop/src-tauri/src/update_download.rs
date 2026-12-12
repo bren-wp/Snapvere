@@ -196,6 +196,74 @@ fn validate_full_installer(
     })
 }
 
+// Linux distribution classification is intentionally conservative. A resource
+// marker or environment variable alone does not establish package ownership.
+#[cfg(target_os = "linux")]
+fn linux_deb_owner(exe: &Path, info: &Path) -> bool {
+    let package = match exe.to_str() {
+        Some("/usr/bin/snapvere") => "snapvere",
+        Some("/usr/bin/snapvere-pro") => "snapvere-pro",
+        _ => return false,
+    };
+    for name in [format!("{package}.list"), format!("{package}:amd64.list")] {
+        let path = info.join(name);
+        let Ok((file, size)) = crate::pinned_directory::open_bounded_source(&path, 256 * 1024)
+        else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.take(size + 1).read_to_end(&mut bytes).is_ok()
+            && bytes.len() as u64 == size
+            && std::str::from_utf8(&bytes).is_ok_and(|text| {
+                text.lines().any(|line| Some(line) == exe.to_str())
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn linux_distribution(
+    exe: &Path,
+    image: Option<&Path>,
+    appdir: Option<&Path>,
+    dpkg_info: &Path,
+) -> Option<&'static str> {
+    match (image, appdir) {
+        (Some(image), Some(appdir)) => {
+            if image.is_absolute()
+                && appdir.is_absolute()
+                && appdir != Path::new("/")
+                && exe.starts_with(appdir)
+                && exe != appdir
+                && std::fs::metadata(image).is_ok_and(|metadata| metadata.is_file())
+            {
+                Some("linux-appimage-x86_64")
+            } else {
+                None
+            }
+        }
+        (None, None) if linux_deb_owner(exe, dpkg_info) => Some("linux-deb-amd64"),
+        _ => None,
+    }
+}
+
+/// Read-only classification, not authentication or authorization to install.
+#[cfg(target_os = "linux")]
+pub(crate) fn linux_full_distribution() -> Option<&'static str> {
+    let exe = std::env::current_exe().ok()?;
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    linux_distribution(
+        &exe,
+        image.as_deref(),
+        appdir.as_deref(),
+        Path::new("/var/lib/dpkg/info"),
+    )
+}
+
 /// Linux uses a fixed native HTTPS origin for each of the independent inputs.
 /// No bytes, URL, version or destination are supplied by the renderer.
 #[cfg(target_os = "linux")]
@@ -219,14 +287,11 @@ pub(crate) fn check_linux_full_update() -> Result<Option<String>, String> {
         bytes.truncate(length);
         Ok(bytes)
     }
+    // Do not contact the release origins for an unsupported installation.
+    let distribution = linux_full_distribution().ok_or("Unsupported Linux installation")?;
     let web = fetch(0, 8192)?;
     let official = fetch(1, 131072)?;
     // Read-only candidate selection, never an activation authorization.
-    let distribution = if std::env::var_os("APPIMAGE").is_some() {
-        "linux-appimage-x86_64"
-    } else {
-        "linux-deb-amd64"
-    };
     snapvere_native_update_auth::verify_full_release_status(
         &web,
         &official,
@@ -618,6 +683,39 @@ fn abort_in(active: &Mutex<Option<Download>>, token: &str) -> Result<(), String>
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_distribution_rejects_unknown_and_incomplete_installations() -> Result<(), String> {
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let info = root.path();
+        let deb = Path::new("/usr/bin/snapvere");
+        let classify = |exe, image, appdir| linux_distribution(exe, image, appdir, info);
+        assert_eq!(classify(deb, None, None), None);
+        let list = info.join("snapvere:amd64.list");
+        std::fs::write(&list, "/usr/bin/snapvere-other\n").map_err(|e| e.to_string())?;
+        assert_eq!(classify(deb, None, None), None);
+        std::fs::write(&list, "/usr/bin/snapvere\n/usr/share/snapvere\n")
+            .map_err(|e| e.to_string())?;
+        assert_eq!(classify(deb, None, None), Some("linux-deb-amd64"));
+        assert_eq!(classify(Path::new("/tmp/snapvere"), None, None), None);
+        let image = info.join("Snapvere.AppImage");
+        std::fs::write(&image, b"fixture").map_err(|e| e.to_string())?;
+        let appdir = info.join("mount");
+        let mounted_exe = appdir.join("usr/bin/snapvere");
+        assert_eq!(
+            classify(&mounted_exe, Some(&image), Some(&appdir)),
+            Some("linux-appimage-x86_64")
+        );
+        assert_eq!(classify(deb, Some(&image), None), None);
+        assert_eq!(classify(deb, None, Some(&appdir)), None);
+        assert_eq!(classify(deb, Some(&image), Some(&appdir)), None);
+        assert_eq!(
+            classify(&mounted_exe, Some(&image), Some(Path::new("/"))),
+            None
+        );
+        Ok(())
+    }
 
     #[test]
     fn download_sink_verifies_before_publication() -> Result<(), String> {
