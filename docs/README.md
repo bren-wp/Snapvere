@@ -1,6 +1,6 @@
 # Snapvere documentation
 
-Latest published desktop release: **v1.0.15** (2026-12-09 16:43 UTC, nine assets, source `2793685743df72c5aae4e5b3644a92cabecfe164`). Current development candidate: **v1.0.16** ([PR #91](https://github.com/bren-wp/Snapvere/pull/91)), not published. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
+Latest published desktop release recorded in the [current status](CURRENT-STATUS.md): **v1.0.17** (2026-12-12, nine listed assets). Current development candidate: **v1.0.18** ([PR #93](https://github.com/bren-wp/Snapvere/pull/93)), not certified for publication. See [current release and capability status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 The published release and development candidate are different. See [official Releases](https://github.com/bren-wp/Snapvere/releases) and [Changelog](../CHANGELOG.md). Historical audit results are evidence for their own revisions, not current certification.
 
