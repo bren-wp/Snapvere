@@ -19,6 +19,8 @@
 static wchar_t installed[PATH_CAP], executable[PATH_CAP];
 static wchar_t temp_dir[PATH_CAP], payload[PATH_CAP], command[PATH_CAP];
 static wchar_t receipt_folder[PATH_CAP];
+static struct snapvere_directory_chain payload_chain={0};
+static BOOL payload_verified=FALSE;
 static char receipt_digest[65];
 static HANDLE receipt_intent = INVALID_HANDLE_VALUE;
 static BOOL staged_invocation = FALSE;
@@ -149,6 +151,11 @@ static BOOL extract_payload(HANDLE *verified) {
         !StringFromGUID2(&guid,id,48)) return FALSE;
     if (swprintf_s(temp_dir,PATH_CAP,L"%lsSnapvere-Update-%ls",base,id)<0 ||
         !CreateDirectoryW(temp_dir,NULL)) { temp_dir[0]=0; return FALSE; }
+    if (!local_directory(temp_dir) || !snapvere_pin_directories(temp_dir,&payload_chain)) {
+        /* Do not remove a directory whose identity was never pinned. */
+        temp_dir[0]=0;
+        return FALSE;
+    }
     if (!local_directory(temp_dir) ||
         swprintf_s(payload,PATH_CAP,L"%ls\\Snapvere-Setup.exe",temp_dir)<0) return FALSE;
     res = FindResourceW(NULL,MAKEINTRESOURCEW(PAYLOAD_ID),RT_RCDATA);
@@ -162,12 +169,17 @@ static BOOL extract_payload(HANDLE *verified) {
     ok = WriteFile(out,address,bytes,&written,NULL) && written==bytes && FlushFileBuffers(out);
     if (!CloseHandle(out) || !ok) return FALSE;
     *verified=snapvere_pin_payload(payload,address,bytes);
-    return *verified!=INVALID_HANDLE_VALUE;
+    payload_verified=*verified!=INVALID_HANDLE_VALUE;
+    return payload_verified;
 }
 
 static void cleanup(void) {
-    if (*payload) DeleteFileW(payload);
-    if (*temp_dir) RemoveDirectoryW(temp_dir);
+    /* Never delete an unverified payload (including a failed CREATE_NEW).
+     * Keep ancestors pinned during leaf cleanup. A failed extraction may
+     * leave a private staging directory for later manual inspection. */
+    if (payload_verified && *payload) DeleteFileW(payload);
+    snapvere_unpin_directories(&payload_chain);
+    if (*temp_dir && payload_verified) RemoveDirectoryW(temp_dir);
 }
 
 /* Capture the exact immutable intent before any installation mutation.

@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — extracted payload directory lifetime
+
+Reviewed native wrapper, receipt helpers, process tests and affected release documentation. Added pinned directory-chain lifetime and conservative failed-extraction cleanup; build script and branding unchanged. Native tests and physical acceptance remain open.
+
 ## PR #93 — native embedded payload admission
 
 Reviewed AGENTS.md, the native Windows wrapper, receipt helpers, native process regressions and build script. Updated affected changelog, current status, update-server and release-verification records. Build script and original visual references remain unchanged. Full documentation and physical acceptance remain open.

@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <string.h>
+#include <wchar.h>
 
 /* The caller retains the original no-write/no-delete-sharing handle.
  * Reject reparse points, hard links and oversized or empty records. */
@@ -32,6 +33,50 @@ static BOOL snapvere_handoff_digest(HANDLE file, char hex[65]) {
     }
     hex[64]=0;
     return TRUE;
+}
+
+/* Pin each non-root directory component before using its child path.
+ * This prevents ordinary ancestor rename/delete while the chain is held;
+ * it is not a substitute for a privileged filesystem security boundary. */
+struct snapvere_directory_chain {
+    HANDLE *handles;
+    size_t count;
+};
+
+static void snapvere_unpin_directories(struct snapvere_directory_chain *chain) {
+    while (chain->count) CloseHandle(chain->handles[--chain->count]);
+    if (chain->handles) HeapFree(GetProcessHeap(),0,chain->handles);
+    chain->handles=NULL;
+}
+
+static BOOL snapvere_pin_directories(wchar_t *path, struct snapvere_directory_chain *chain) {
+    size_t length=wcslen(path), capacity=1;
+    wchar_t *part;
+    if (chain->handles || chain->count || length<4 || length>=32768 ||
+        path[1]!=L':' || path[2]!=L'\\' || path[length-1]==L'\\') return FALSE;
+    for (part=path+3; *part; ++part) if (*part==L'\\') ++capacity;
+    chain->handles=HeapAlloc(GetProcessHeap(),0,capacity*sizeof(HANDLE));
+    if (!chain->handles) return FALSE;
+    for (part=path+3;; ++part) {
+        if (*part==L'\\' || !*part) {
+            wchar_t old=*part;
+            HANDLE directory;
+            BY_HANDLE_FILE_INFORMATION info;
+            *part=0;
+            directory=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,
+                NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+            *part=old;
+            if (directory==INVALID_HANDLE_VALUE) goto fail;
+            chain->handles[chain->count++]=directory;
+            if (!GetFileInformationByHandle(directory,&info) ||
+                !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) goto fail;
+            if (!old) return TRUE;
+        }
+    }
+fail:
+    snapvere_unpin_directories(chain);
+    return FALSE;
 }
 
 /* Reopen the extracted child without write/delete sharing, reject redirected

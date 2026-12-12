@@ -181,6 +181,24 @@ int main(void) {
             snapvere_pin_payload(path,expected,(DWORD)sizeof(expected)+1)!=INVALID_HANDLE_VALUE ||
             snapvere_pin_payload(path,expected,0)!=INVALID_HANDLE_VALUE || !DeleteFileW(path)) return 1;
     }
+    {
+        wchar_t base[MAX_PATH], parent[MAX_PATH], child[MAX_PATH], moved[MAX_PATH];
+        struct snapvere_directory_chain chain={0};
+        DWORD length=GetTempPathW(MAX_PATH,base);
+        if (!length || length>=MAX_PATH ||
+            !GetTempFileNameW(base,L"svd",0,parent) ||
+            !GetTempFileNameW(base,L"svm",0,moved) ||
+            !DeleteFileW(parent) || !DeleteFileW(moved) || !CreateDirectoryW(parent,NULL) ||
+            swprintf_s(child,MAX_PATH,L"%ls\\child",parent)<0 ||
+            !CreateDirectoryW(child,NULL)) return 1;
+        if (!snapvere_pin_directories(child,&chain)) return 1;
+        if (MoveFileExW(parent,moved,0) || RemoveDirectoryW(child)) return 1;
+        snapvere_unpin_directories(&chain);
+        if (!RemoveDirectoryW(child) || !MoveFileExW(parent,moved,0) ||
+            !RemoveDirectoryW(moved)) return 1;
+        if (snapvere_pin_directories(moved,&chain) || chain.handles || chain.count) return 1;
+    }
+    puts("Windows updater directory chain: rename/delete denial and failed-open cleanup passed");
     puts("Windows updater extracted payload: exact bytes, size and exclusive read pin passed");
     puts("Windows updater attempt claim: prior result, partial result and replay rejected");
     puts("Windows updater receipt publication: durable result and no overwrite passed");
