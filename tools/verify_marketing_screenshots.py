@@ -14,11 +14,14 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = "docs/screenshots/current"
-STATES = ("home", "editor", "settings")
-SOURCES = {
-    "native_linux_deb_executable_x11_virtual_display",
-    "native_Windows_screen_region_of_Snapvere_HWND",
-}
+# Owner-required Windows marketing inventory; Linux captures remain QA evidence.
+STATES = (
+    "home", "capture", "capture-quick-options", "recording",
+    "recording-controls", "recording-profiles", "editor", "video-editor",
+    "timeline", "media-library", "grid-view", "list-view", "batch",
+    "settings", "keyboard-shortcuts", "privacy-settings", "update-center",
+)
+WINDOWS_SOURCE = "native_Windows_screen_region_of_Snapvere_HWND"
 HEX = re.compile(r"[0-9a-f]{40}")
 MAX_PNG = 32 * 1024 * 1024
 MAX_PIXELS = 40_000_000
@@ -76,15 +79,15 @@ def verify(root, *, revision, desktop_tree, branding_tree, version, tracked):
             manifest.get("branding_tree") == branding_tree, "Marketing screenshot source tree mismatch")
     readme = (root / "README.md").read_text(encoding="utf-8")
     captures = manifest.get("captures")
-    require(isinstance(captures, dict) and set(captures) == set(STATES), "Require Home, Editor and Settings captures")
+    require(isinstance(captures, dict) and set(captures) == set(STATES), "Require all 17 Windows marketing screen states")
     seen = set()
     for state in STATES:
         record = captures[state]
         relative = f"{FOLDER}/{state}.png"
         require(relative in tracked and record.get("path") == relative,
                 f"Missing tracked native {state} image")
-        require(record.get("source") in SOURCES and record.get("is_browser_preview") is False,
-                f"Non-native {state} provenance")
+        require(record.get("source") == WINDOWS_SOURCE and record.get("is_browser_preview") is False,
+                f"Non-Windows-native {state} provenance")
         source_commit = record.get("source_commit")
         require(isinstance(source_commit, str) and HEX.fullmatch(source_commit),
                 f"Missing {state} source commit")
