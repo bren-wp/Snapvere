@@ -381,7 +381,10 @@ mod tests {
         let directory = PinnedDirectory::open(&path)?;
         let token = uuid::Uuid::new_v4().to_string();
         record(&directory, &token, "1.0.13", "1.0.14", 42, &"a".repeat(64))?;
-        let digest = format!("{:x}", Sha256::digest(read_record_bytes(&directory, INTENT)?));
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(read_record_bytes(&directory, INTENT)?)
+        );
         std::fs::write(path.join(INSTALLER_ATTEMPT), digest.as_bytes())
             .map_err(|error| error.to_string())?;
         let result = InstallerResult {
