@@ -2,6 +2,8 @@
 
 ## v1.0.18 — Unreleased stabilization (PR #93)
 
+- Production three-domain packaging triggered by a publication event or completed release workflow now requires the independently retrieved latest release to match the event release identity, source SHA and exact asset inventory before downloading packages. PR/push checks remain non-production. Regression execution pending.
+
 - Reject an already-published stable release in release preflight when the independently retrieved latest release has a different ID or tag, is not stable, or cannot be retrieved. Do not modify historical assets or release metadata. Regression execution pending.
 
 - Synchronize desktop package versions and lockfiles for the next release without changing the dependency graph.

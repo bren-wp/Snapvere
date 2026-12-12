@@ -1,5 +1,7 @@
 # Owner-approved three-domain release contract
 
+Production archives triggered by release publication or successful release completion require independent latest-release metadata to agree with the event release ID, exact tag, source SHA and complete asset inventory before any downloads. Mismatches block archive generation; PR/push QA archives are not production deployment evidence. Regression execution and live reconciliation remain pending.
+
 - `deploy/web-design/snapvere.com/`: owner-supplied marketing baseline, without the account service. Keep the Cloud promotional section and planned capacities; early-access consent is independent of account registration.
 - `deploy/web-design/update.snapvere.com/`: owner-supplied presentation. The maintained, independently authenticated native catalog and download backend must be used at package time.
 - `deploy/web-design/snpv.re/`: owner-supplied short-link presentation, using current link/direct-transfer backend and browser protocol.

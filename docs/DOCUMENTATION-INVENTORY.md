@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## PR #93 — production web packaging discovery reconciliation
+
+Reviewed the web packaging workflow, release identity verifier and inventory regressions. Updated the affected three-domain, update-server, release-verification, changelog and current-status documents. PR/push QA packaging and approved visual references remain unchanged. Full documentation and live deployment acceptance remain open.
+
 ## PR #93 — latest discovery preflight reconciliation
 
 Reviewed AGENTS.md, release workflow, preflight regression, update-server guide, release-verification guide, changelog, current status and this register. Updated the affected release documentation; no visual reference, legal text or user-facing control changed. Full documentation review and native acceptance remain open.

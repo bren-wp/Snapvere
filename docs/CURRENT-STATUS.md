@@ -12,6 +12,8 @@ Newest published tag in the release collection: **[v1.0.17](https://github.com/b
 
 ## PR #93 candidate evidence
 
+- Production web packaging now verifies independent latest release identity and every asset name, size, digest and official URL against the publication response before downloading packages. Both release-event and release-completion paths fail closed; non-production PR/push checks remain unchanged. Regression execution and live deployment acceptance pending.
+
 - At `a392237d4f67ca7bcf2655cd94def59c8209cecd`, all seven retrieved pull-request workflows completed successfully, including all six jobs of [Unified CI 49010465997](https://github.com/bren-wp/Snapvere/actions/runs/49010465997). Candidate package versions and lockfiles are 1.0.18; this is not a published release. A fresh API lookup still returned v1.0.16 as latest and v1.0.17 by tag (release ID 479111119).
 - Release preflight now checks latest stable identity even on an already-published version before allowing a successful no-build result. It rejects mismatched ID/tag, draft/prerelease status and lookup failures. Regression execution and exact-head CI pending; the live latest mismatch remains unresolved. No release metadata or assets changed.
 
