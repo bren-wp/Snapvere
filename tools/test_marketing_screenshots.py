@@ -66,6 +66,16 @@ class MarketingGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_linux_native_source_rejected_for_windows_marketing(self):
+        self.manifest["captures"]["home"]["source"] = "native_linux_deb_executable_x11_virtual_display"
+        with self.assertRaisesRegex(ValueError, "Non-Windows-native"):
+            self.check()
+
+    def test_missing_required_state(self):
+        del self.manifest["captures"]["update-center"]
+        with self.assertRaisesRegex(ValueError, "17 Windows"):
+            self.check()
+
     def test_unreviewed(self):
         self.manifest["captures"]["editor"]["privacy_reviewed"] = False
         with self.assertRaises(ValueError):
