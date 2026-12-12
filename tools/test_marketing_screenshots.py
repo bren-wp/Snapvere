@@ -10,7 +10,8 @@ import tempfile
 import unittest
 import zlib
 
-from verify_marketing_screenshots import FOLDER, STATES, git, verify
+from prepare_marketing_screenshots import prepare
+from verify_marketing_screenshots import FOLDER, STATES, WINDOWS_SOURCE, git, verify
 
 def chunk(kind, payload):
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
@@ -158,6 +159,82 @@ class MarketingGateTest(unittest.TestCase):
         self.manifest["captures"]["home"]["sha256"] = hashlib.sha256(data).hexdigest()
         with self.assertRaises(ValueError):
             self.check()
+
+
+class MarketingImportTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for folder in ("apps/desktop", "branding", "raw"):
+            (self.root / folder).mkdir(parents=True)
+        (self.root / "apps/desktop/package.json").write_text('{"version":"1.0.18"}')
+        (self.root / "branding/fixture.txt").write_text("branding")
+        for args in (("init", "--quiet"), ("config", "user.name", "Test"),
+                     ("config", "user.email", "test@example.invalid"),
+                     ("add", "apps", "branding"), ("commit", "--quiet", "-m", "Source")):
+            subprocess.run(["git", "-C", str(self.root), *args], check=True)
+        self.revision = git(self.root, "rev-parse", "HEAD")
+        self.raw = self.root / "raw"
+        self.reviews = self.root / "reviews.json"
+        self.approvals = {}
+        for i, state in enumerate(STATES):
+            data = fixture_png(i + 1)
+            digest = hashlib.sha256(data).hexdigest()
+            (self.raw / f"{state}.png").write_bytes(data)
+            metadata = dict(artifact=f"{state}.png", source=WINDOWS_SOURCE,
+                            is_browser_preview=False, process="snapvere.exe",
+                            screen_state_operator_confirmed=state,
+                            theme_operator_confirmed="dark", locale_operator_confirmed="en",
+                            capture_commit_operator_confirmed=self.revision,
+                            sha256=digest, captured_pixel_dimensions=[40, 40])
+            (self.raw / f"{state}.metadata.json").write_text(json.dumps(metadata))
+            self.approvals[state] = dict(sha256=digest, human_reviewed=True, privacy_reviewed=True)
+        self.save_reviews()
+        (self.root / "README.md").write_text("\n".join(f"![{s}]({FOLDER}/{s}.png)" for s in STATES))
+
+    def save_reviews(self):
+        self.reviews.write_text(json.dumps(self.approvals))
+
+    def test_import_passes_existing_gate(self):
+        prepare(self.root, self.raw, self.reviews)
+        tracked = {f"{FOLDER}/manifest.json", *(f"{FOLDER}/{s}.png" for s in STATES)}
+        verify(self.root, revision=self.revision,
+               desktop_tree=git(self.root, "rev-parse", "HEAD:apps/desktop"),
+               branding_tree=git(self.root, "rev-parse", "HEAD:branding"),
+               version="1.0.18", tracked=tracked)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            prepare(self.root, self.raw, self.reviews)
+
+    def test_unreviewed_capture_leaves_no_current_directory(self):
+        self.approvals["update-center"]["privacy_reviewed"] = False
+        self.save_reviews()
+        with self.assertRaisesRegex(ValueError, "human/privacy approval"):
+            prepare(self.root, self.raw, self.reviews)
+        self.assertFalse((self.root / FOLDER).exists())
+
+    def test_review_digest_mismatch(self):
+        self.approvals["home"]["sha256"] = "0" * 64
+        self.save_reviews()
+        with self.assertRaisesRegex(ValueError, "human/privacy approval"):
+            prepare(self.root, self.raw, self.reviews)
+        self.assertFalse((self.root / FOLDER).exists())
+
+    def test_missing_capture(self):
+        (self.raw / "home.metadata.json").unlink()
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            prepare(self.root, self.raw, self.reviews)
+        self.assertFalse((self.root / FOLDER).exists())
+
+    def test_browser_capture_rejected(self):
+        path = self.raw / "home.metadata.json"
+        record = json.loads(path.read_text())
+        record["is_browser_preview"] = True
+        path.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "Invalid Windows capture"):
+            prepare(self.root, self.raw, self.reviews)
+        self.assertFalse((self.root / FOLDER).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

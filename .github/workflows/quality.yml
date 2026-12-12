@@ -25,6 +25,35 @@ env:
   SNAPVERE_UPDATE_KEY_PIN: ${{ vars.SNAPVERE_UPDATE_KEY_PIN }}
   VITE_SNAPVERE_UPDATE_PUBLIC_KEY: ${{ vars.SNAPVERE_UPDATE_PUBLIC_KEY_HEX }}
 jobs:
+  marketing-release-readiness:
+    name: Native Windows marketing release readiness
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install PNG verification dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Require actual reviewed native marketing evidence before merging an unpublished version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version' apps/desktop/package.json)"
+          tag="v$version"
+          releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          if jq -e --arg tag "$tag" 'any(.[][]; .tag_name == $tag and .draft == false)' <<< "$releases" >/dev/null; then
+            echo "$tag is already published; release inputs are unchanged."
+          else
+            python tools/verify_marketing_screenshots.py
+          fi
   frontend:
     name: Frontend and brand verification
     runs-on: ubuntu-latest
