@@ -93,3 +93,10 @@ Reference recovery, indexing and recording workspace expansion: `tools/localizat
 ## Current candidate reconciliation — 2026-12-09
 
 Current source registry (`apps/desktop/src/lib/i18n.ts`) exposes 12 languages: en, hr, de, es, fr, it, pt, nl, pl, cs, sk, sl. The other 12 remain target candidates; all 24 require complete native UI, tray/dialogs, accessibility, layout and linguistic verification. English is authoritative. Do not count draft translation files or date-format tests as production locale activation.
+
+
+## v1.0.19 import and OCR localization increment
+
+Clipboard and local media import copy now normalize runtime language identifiers through the existing allowlist before table lookup, preventing undefined or inherited object properties from replacing valid English copy. Added regression cases for unknown and inherited identifiers. Added 120 draft translations (10 live import/OCR strings x 12 target locales), with source-bound checks for ordering, nonempty translations, file formats, MP4 64 MiB limit, OCR and inactive language status. Drafts remain disabled pending linguistic and full-domain native acceptance. No native permissions, format support, branding or data changes.
+
+Candidate file: `tools/localization-import-ocr-candidates.json`. Tests: `apps/desktop/tests/clipboardImport.test.mjs`. Twelve active languages remain; independent professional proofreading and native layout checks are outstanding.

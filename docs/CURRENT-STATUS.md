@@ -24,6 +24,12 @@ Existing MP4 suffix reads now preserve the actual file tail when a request excee
 
 Unified CI #1976 stopped after all 215 frontend tests and the frontend build passed: the source backdoor guard still expected one recovery test self-launch. The guard now requires exactly the two reviewed test-only self-launches, fixed current-executable filters, expected environment names and abrupt-exit assertions; production subprocess/network restrictions and all native regressions remain intact. Exact-head security and native CI remain pending.
 
+At `610d55edc0eef8fba7325fdebaf79661fb02ee05`, all seven workflows and all six jobs of [Unified CI #1977](https://github.com/bren-wp/Snapvere/actions/runs/49417638497) passed. Windows library suite: 350 passed, zero failed, three ignored; Linux: 332 passed, zero failed, two ignored. Both [Windows](https://github.com/bren-wp/Snapvere/actions/runs/49417638497/job/152112580993) and [Linux](https://github.com/bren-wp/Snapvere/actions/runs/49417638497/job/152112581171) logs explicitly confirm MP4 range and process-exit lock regressions. Frontend 215 tests, npm audit zero vulnerabilities, 12 active locales; DEP0169 persists. This is predecessor CI, not physical acceptance.
+
+Clipboard and local media import copy now normalize runtime language identifiers through the existing allowlist before table lookup, preventing undefined or inherited object properties from replacing valid English copy. Added regression cases for unknown and inherited identifiers. Added 120 draft translations (10 live import/OCR strings x 12 target locales), with source-bound checks for ordering, nonempty translations, file formats, MP4 64 MiB limit, OCR and inactive language status. Drafts remain disabled pending linguistic and full-domain native acceptance. No native permissions, format support, branding or data changes.
+
+New exact-head CI remains pending.
+
 ## Historical PR #93 candidate evidence
 
 - At `af52e99a4a7dcd74ff7c60e517bf711eb9f93e2f`, all seven workflows and all six jobs of [Unified CI #1966](https://github.com/bren-wp/Snapvere/actions/runs/49035561403) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Both native logs confirm the video review and timeline transactional regressions. Physical editor acceptance remains outstanding.
