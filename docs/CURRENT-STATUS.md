@@ -1,18 +1,24 @@
 # Snapvere — current release, feature and acceptance register
 
-**Documentation snapshot:** 2026-12-13, main release-gate remediation after merged [PR #94](https://github.com/bren-wp/Snapvere/pull/94). Historical entries below retain their individual revision scope.
+**Documentation snapshot:** 2026-12-14, v1.0.19 stabilization branch from verified v1.0.18 main. Historical entries retain their individual revision scope.
 
-**Current owner decision:** README marketing screenshots and the associated manifest are optional. Both the pre-merge marketing readiness job and release-inputs marketing gate are removed. Native visual QA, package verification, security, update authentication, and exact-revision CI remain required. Release workflow #80 failed on the missing marketing manifest; the corrective revision still requires execution.
+**Current owner decision:** README marketing screenshots and the associated manifest are optional. Both the pre-merge marketing readiness job and release-inputs marketing gate are removed. Native visual QA, package verification, security, update authentication, and exact-revision CI remain required. Historical release workflow #80 failed on the missing marketing manifest; subsequent release workflow #81 completed successfully.
 
 ## Release identity
 
-Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) and [PR #94](https://github.com/bren-wp/Snapvere/pull/94) are merged. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
+GitHub `releases/latest` returned [v1.0.18](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.18), release ID 479942647, published 2026-12-12 23:56:25 UTC, with nine nonempty assets and SHA-256 metadata. Main baseline `2b835d4d6e6ea6ba38a5fd46407c906082af6902` passed [Unified CI #1973](https://github.com/bren-wp/Snapvere/actions/runs/49039450837) and [release workflow #81](https://github.com/bren-wp/Snapvere/actions/runs/49039450848). PRs #93 and #94 are merged. The earlier latest-channel discrepancy is historical, not reproduced at this inspection. This does not certify independently downloaded bytes, live domain deployment or physical acceptance.
 
 - Nine listed assets: Snapvere-Portable.exe, Snapvere-Setup.exe, Snapvere-Update.exe, Snapvere-Linux-amd64.deb, Snapvere-Linux-x86_64.AppImage, Snapvere-SBOM.cdx.json, SHA256SUMS.txt, Snapvere-update-stable.json, Snapvere-build-provenance.json. All listed sizes are nonzero and GitHub provides SHA-256 metadata; independent byte verification is outstanding.
-- Main Unified CI [48920050096](https://github.com/bren-wp/Snapvere/actions/runs/48920050096): all six jobs successful. Release workflow [48920050011](https://github.com/bren-wp/Snapvere/actions/runs/48920050011): successful for the tag SHA. These are historical results for main, not PR #93 acceptance.
+- Historical main Unified CI [48920050096](https://github.com/bren-wp/Snapvere/actions/runs/48920050096): all six jobs successful. Release workflow [48920050011](https://github.com/bren-wp/Snapvere/actions/runs/48920050011): successful for the tag SHA. These are historical results for main, not current candidate acceptance.
 - Four supported distributions; unsigned executables; legacy MSI detection preserved. No new release or host deployment authorized.
 
-## PR #93 candidate evidence
+## v1.0.19 stabilization candidate
+
+Linux recovery lock admission now rechecks the live locked inode against the named pinned-directory entry after acquiring the OS lock, including type, empty length, permissions, single-link count and device/inode identity. A native regression exercises permission changes and replacement by a distinct empty inode. No file removal, truncation, migration, new dependency or change to Windows behavior. This is a cooperative admission check, not protection against later external unlink. New native execution and physical recovery acceptance remain pending.
+
+The source version is not bumped in this change. New exact-head CI is pending; full production acceptance remains blocked.
+
+## Historical PR #93 candidate evidence
 
 - At `af52e99a4a7dcd74ff7c60e517bf711eb9f93e2f`, all seven workflows and all six jobs of [Unified CI #1966](https://github.com/bren-wp/Snapvere/actions/runs/49035561403) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Both native logs confirm the video review and timeline transactional regressions. Physical editor acceptance remains outstanding.
 - The recording worker now retains only the gallery-sized thumbnail of the first encoder-accepted frame, using the existing triangle resize and shared 480 px limit. Full-size conversion still occurs transiently; retained thumbnail bytes are bounded by 921600, not the recording frame size. Added landscape, portrait and small-image exact RGBA equivalence regression. New native execution and measured runtime memory acceptance remain pending.

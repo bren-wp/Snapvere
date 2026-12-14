@@ -1,5 +1,11 @@
 # Snapvere — documentation inventory and maintenance register
 
+## v1.0.19 stabilization — recovery lock admission and baseline reconciliation
+
+Linux recovery lock admission now rechecks the live locked inode against the named pinned-directory entry after acquiring the OS lock, including type, empty length, permissions, single-link count and device/inode identity. A native regression exercises permission changes and replacement by a distinct empty inode. No file removal, truncation, migration, new dependency or change to Windows behavior. This is a cooperative admission check, not protection against later external unlink. New native execution and physical recovery acceptance remain pending.
+
+Updated current status, production acceptance, functional matrix, documentation index and changelog. Reviewed AGENTS.md and the pinned-directory implementation; no change to public UI, design, translation or package contracts. Other documentation and full repository audit remain outstanding.
+
 ## PR #93 — recording thumbnail retention
 
 Reviewed recording worker and session handoff, gallery thumbnail write and recovery, existing resize algorithm, functional matrix, performance audit and changelog. Share the existing 480 px limit and retain the resized first accepted frame. Added exact RGBA regression. No new dependency, data migration, recording format or visual reference change. New native execution and measured memory acceptance remain open.

@@ -1,6 +1,11 @@
 # Snapvere by Brendigo — Release history
 
-## v1.0.18 — Unreleased stabilization (PR #93)
+## Unreleased — v1.0.19 stabilization candidate
+
+- Linux recovery lock admission now rechecks the live locked inode against the named pinned-directory entry after acquiring the OS lock, including type, empty length, permissions, single-link count and device/inode identity. A native regression exercises permission changes and replacement by a distinct empty inode. No file removal, truncation, migration, new dependency or change to Windows behavior. This is a cooperative admission check, not protection against later external unlink. New native execution and physical recovery acceptance remain pending.
+- Reconcile active acceptance documents with the published v1.0.18 release and successful main CI #1973. No new release or version bump.
+
+## v1.0.18 — Published 2026-12-12 (UTC); historical stabilization evidence (PR #93)
 
 - Retain only the gallery-sized RGBA derivative of the first encoder-accepted recording frame; reuse the existing resize and shared 480 px bound. Add exact thumbnail equivalence coverage. Native execution and measured memory acceptance pending.
 
