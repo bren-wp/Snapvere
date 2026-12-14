@@ -16,7 +16,7 @@ GitHub `releases/latest` returned [v1.0.18](https://github.com/bren-wp/Snapvere/
 
 Linux recovery lock admission now rechecks the live locked inode against the named pinned-directory entry after acquiring the OS lock, including type, empty length, permissions, single-link count and device/inode identity. A native regression exercises permission changes and replacement by a distinct empty inode. No file removal, truncation, migration, new dependency or change to Windows behavior. This is a cooperative admission check, not protection against later external unlink. New native execution and physical recovery acceptance remain pending.
 
-The source version is not bumped in this change. New exact-head CI is pending; full production acceptance remains blocked.
+Unified CI #1974 rejected the already-published v1.0.18 tag after 215 frontend tests passed. The candidate npm, Tauri and Cargo versions and lockfiles are now synchronized to v1.0.19 without changing the dependency graph. New exact-head CI is pending; full production acceptance remains blocked.
 
 ## Historical PR #93 candidate evidence
 
