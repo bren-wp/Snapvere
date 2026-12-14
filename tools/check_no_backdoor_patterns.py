@@ -144,8 +144,27 @@ for path in CODE:
             assert source.count(boundary) == 1
             production, tests = source.split(boundary)
             assert not SUSPICIOUS_NATIVE.search(production)
-            assert len(SUSPICIOUS_NATIVE.findall(tests)) == 1
-            assert '"recovery_lock::tests::exclusive_lock_survives_process_contention"' in tests
+            # Exactly two reviewed self-launches, with fixed test filters,
+            # temporary roots and no caller-selected program or arguments.
+            assert len(SUSPICIOUS_NATIVE.findall(tests)) == 2
+            assert tests.count("Command::new(std::env::current_exe().unwrap())") == 2
+            compact = re.sub(r"\s+", "", tests)
+            for invocation in (
+                'letresult=Command::new(std::env::current_exe().unwrap())'
+                '.args(["--exact","recovery_lock::tests::exclusive_lock_survives_process_contention",'
+                '"--nocapture",]).env(ROOT,root).env(BUSY,busy).output().unwrap();',
+                'letresult=Command::new(std::env::current_exe().unwrap())'
+                '.args(["--exact","recovery_lock::tests::process_exit_releases_lock_without_unlinking",'
+                '"--nocapture",]).env(ROOT,root).output().unwrap();',
+            ):
+                assert compact.count(invocation) == 1
+            assert 'const ROOT: &str = "SNAPVERE_TEST_RECOVERY_LOCK_ROOT";' in tests
+            assert 'const ROOT: &str = "SNAPVERE_TEST_ABRUPT_RECOVERY_ROOT";' in tests
+            assert 'const BUSY: &str = "SNAPVERE_TEST_RECOVERY_LOCK_BUSY";' in tests
+            assert tests.count("let workspace = tempfile::tempdir().unwrap();") >= 2
+            assert tests.count("let root = workspace.path();") == 2
+            assert "std::process::exit(73);" in tests
+            assert "assert_eq!(result.status.code(), Some(73));" in tests
         # The preference crash fixture can only spawn the current test executable
         # with a fixed test filter and a temporary database path. No production
         # command, external executable or arbitrary caller arguments are allowed.

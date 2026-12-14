@@ -22,6 +22,8 @@ At `fe5e667493a0dfd010af5c95f9bfba8cdc1e28b5`, all seven retrieved workflows pas
 
 Existing MP4 suffix reads now preserve the actual file tail when a request exceeds the 2 MiB response budget, with exact Content-Range and native byte regression coverage. The recovery lock gains a cross-platform subprocess regression for exit without destructor execution, reacquisition and retention of the lock file. No source media writes, schema changes, new dependencies, capability changes or branding changes. New native CI, actual WebView playback and physical recovery acceptance remain pending.
 
+Unified CI #1976 stopped after all 215 frontend tests and the frontend build passed: the source backdoor guard still expected one recovery test self-launch. The guard now requires exactly the two reviewed test-only self-launches, fixed current-executable filters, expected environment names and abrupt-exit assertions; production subprocess/network restrictions and all native regressions remain intact. Exact-head security and native CI remain pending.
+
 ## Historical PR #93 candidate evidence
 
 - At `af52e99a4a7dcd74ff7c60e517bf711eb9f93e2f`, all seven workflows and all six jobs of [Unified CI #1966](https://github.com/bren-wp/Snapvere/actions/runs/49035561403) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Both native logs confirm the video review and timeline transactional regressions. Physical editor acceptance remains outstanding.

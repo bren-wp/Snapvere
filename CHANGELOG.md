@@ -2,6 +2,8 @@
 
 ## Unreleased — v1.0.19 stabilization candidate
 
+- Unified CI #1976 stopped after all 215 frontend tests and the frontend build passed: the source backdoor guard still expected one recovery test self-launch. The guard now requires exactly the two reviewed test-only self-launches, fixed current-executable filters, expected environment names and abrupt-exit assertions; production subprocess/network restrictions and all native regressions remain intact. Exact-head security and native CI remain pending.
+
 - Existing MP4 suffix reads now preserve the actual file tail when a request exceeds the 2 MiB response budget, with exact Content-Range and native byte regression coverage. The recovery lock gains a cross-platform subprocess regression for exit without destructor execution, reacquisition and retention of the lock file. No source media writes, schema changes, new dependencies, capability changes or branding changes. New native CI, actual WebView playback and physical recovery acceptance remain pending.
 
 - Linux recovery lock admission now rechecks the live locked inode against the named pinned-directory entry after acquiring the OS lock, including type, empty length, permissions, single-link count and device/inode identity. A native regression exercises permission changes and replacement by a distinct empty inode. No file removal, truncation, migration, new dependency or change to Windows behavior. This is a cooperative admission check, not protection against later external unlink. Linux admission regression passed in CI #1975; physical recovery acceptance remains pending.
