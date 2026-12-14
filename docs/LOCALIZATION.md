@@ -100,3 +100,6 @@ Current source registry (`apps/desktop/src/lib/i18n.ts`) exposes 12 languages: e
 Clipboard and local media import copy now normalize runtime language identifiers through the existing allowlist before table lookup, preventing undefined or inherited object properties from replacing valid English copy. Added regression cases for unknown and inherited identifiers. Added 120 draft translations (10 live import/OCR strings x 12 target locales), with source-bound checks for ordering, nonempty translations, file formats, MP4 64 MiB limit, OCR and inactive language status. Drafts remain disabled pending linguistic and full-domain native acceptance. No native permissions, format support, branding or data changes.
 
 Candidate file: `tools/localization-import-ocr-candidates.json`. Tests: `apps/desktop/tests/clipboardImport.test.mjs`. Twelve active languages remain; independent professional proofreading and native layout checks are outstanding.
+
+
+Unified CI #1978 passed the import/OCR source-bound structural regression at `2f6b79f` (see [frontend job](https://github.com/bren-wp/Snapvere/actions/runs/49421158274/job/152121632436)). Twelve active languages remain. No independent professional proofreading or native acceptance is implied.

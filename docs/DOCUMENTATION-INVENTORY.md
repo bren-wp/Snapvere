@@ -1,5 +1,11 @@
 # Snapvere — documentation inventory and maintenance register
 
+## v1.0.19 stabilization — cancellable gallery preview recovery
+
+Gallery thumbnail recovery now rejects cancelled active requests immediately without releasing the native serialization slot prematurely. Requests cancelled before their first microtask skip decoding; an already-running IPC retains its slot until settlement, and late errors cannot strand pending work. Added three deterministic regressions covering pre-start cancellation, active cancellation with queue saturation and late native rejection. Existing 16-pending-request default, native capability and media data are unchanged. Exact-head CI and actual WebView acceptance remain pending.
+
+Reviewed gallery card lifecycle, preview queue and gallery paging regressions, current status, functional matrix and changelog. No visual reference, native API or distribution contract changes. Full audit and measured resource impact remain open.
+
 ## v1.0.19 stabilization — import and OCR localization
 
 Clipboard and local media import copy now normalize runtime language identifiers through the existing allowlist before table lookup, preventing undefined or inherited object properties from replacing valid English copy. Added regression cases for unknown and inherited identifiers. Added 120 draft translations (10 live import/OCR strings x 12 target locales), with source-bound checks for ordering, nonempty translations, file formats, MP4 64 MiB limit, OCR and inactive language status. Drafts remain disabled pending linguistic and full-domain native acceptance. No native permissions, format support, branding or data changes.

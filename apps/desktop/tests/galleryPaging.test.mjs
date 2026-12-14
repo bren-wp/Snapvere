@@ -248,6 +248,53 @@ test("preview recovery continues after native rejection", async () => {
   assert.equal(await next, 42);
 });
 
+
+test("preview cancellation before the first microtask skips native decoding", async () => {
+  const queue = createPreviewRecoveryQueue();
+  const controller = new AbortController();
+  const calls = [];
+  const first = queue.run(async () => { calls.push("cancelled"); }, controller.signal);
+  const next = queue.run(async () => { calls.push("next"); return 42; }, new AbortController().signal);
+  controller.abort();
+  await assert.rejects(first, /cancelled/);
+  assert.equal(await next, 42);
+  assert.deepEqual(calls, ["next"]);
+});
+
+test("active preview cancellation rejects the caller without overlapping native work", async () => {
+  const queue = createPreviewRecoveryQueue(1);
+  const controller = new AbortController();
+  const calls = [];
+  let release;
+  const first = queue.run(() => new Promise(resolve => {
+    calls.push("first");
+    release = resolve;
+  }), controller.signal);
+  await Promise.resolve();
+  assert.deepEqual(calls, ["first"]);
+  const next = queue.run(async () => { calls.push("next"); return "ok"; }, new AbortController().signal);
+  controller.abort();
+  await assert.rejects(first, /cancelled/);
+  assert.deepEqual(calls, ["first"]);
+  await assert.rejects(queue.run(async () => "overflow", new AbortController().signal), /full/);
+  release("late preview");
+  assert.equal(await next, "ok");
+  assert.deepEqual(calls, ["first", "next"]);
+});
+
+test("cancelled native preview failures do not strand the next request", async () => {
+  const queue = createPreviewRecoveryQueue();
+  const controller = new AbortController();
+  let fail;
+  const first = queue.run(() => new Promise((_, reject) => { fail = reject; }), controller.signal);
+  await Promise.resolve();
+  controller.abort();
+  await assert.rejects(first, /cancelled/);
+  const next = queue.run(async () => 7, new AbortController().signal);
+  fail(new Error("native decode failed after cancellation"));
+  assert.equal(await next, 7);
+});
+
 test("favorite marker is separate from user-facing tags and favorite filter persists in selection", () => {
   const tags = ["work", "snapvere:favorite"];
   assert.equal(isFavoriteMedia(tags), true);

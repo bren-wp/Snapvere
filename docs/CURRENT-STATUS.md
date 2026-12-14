@@ -30,6 +30,10 @@ Clipboard and local media import copy now normalize runtime language identifiers
 
 New exact-head CI remains pending.
 
+At `2f6b79fa650c13f4f90d60478b161ff2929d04b1`, all seven workflows and all six jobs of [Unified CI #1978](https://github.com/bren-wp/Snapvere/actions/runs/49421158274) passed. [Frontend](https://github.com/bren-wp/Snapvere/actions/runs/49421158274/job/152121632436) explicitly confirmed both import-locale and import/OCR candidate regressions: 217 tests and npm audit zero vulnerabilities; 12 active locales and DEP0169 warnings remain. Windows library suite: 350 passed, zero failed, three ignored; Linux: 332 passed, zero failed, two ignored. The 120 draft translations passed structural tests but are not linguistically or natively accepted. This evidence applies to the predecessor revision only.
+
+Gallery thumbnail recovery now rejects cancelled active requests immediately without releasing the native serialization slot prematurely. Requests cancelled before their first microtask skip decoding; an already-running IPC retains its slot until settlement, and late errors cannot strand pending work. Added three deterministic regressions covering pre-start cancellation, active cancellation with queue saturation and late native rejection. Existing 16-pending-request default, native capability and media data are unchanged. Exact-head CI and actual WebView acceptance remain pending.
+
 ## Historical PR #93 candidate evidence
 
 - At `af52e99a4a7dcd74ff7c60e517bf711eb9f93e2f`, all seven workflows and all six jobs of [Unified CI #1966](https://github.com/bren-wp/Snapvere/actions/runs/49035561403) passed. Linux library tests: 329 passed, zero failed, two ignored; Windows: 348 passed, zero failed, three ignored. Both native logs confirm the video review and timeline transactional regressions. Physical editor acceptance remains outstanding.
