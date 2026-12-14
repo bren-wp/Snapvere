@@ -151,6 +151,36 @@ mod tests {
     }
 
     #[test]
+    fn process_exit_releases_lock_without_unlinking() {
+        const ROOT: &str = "SNAPVERE_TEST_ABRUPT_RECOVERY_ROOT";
+        if let Some(root) = std::env::var_os(ROOT) {
+            let _lock = RecoveryLock::acquire(Path::new(&root)).unwrap();
+            // Exit without unwinding or running the lock's destructor.
+            std::process::exit(73);
+        }
+
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "recovery_lock::tests::process_exit_releases_lock_without_unlinking",
+                "--nocapture",
+            ])
+            .env(ROOT, root)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(73));
+        let path = root.join(LOCK_NAME);
+        assert!(path.is_file());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        let reopened = RecoveryLock::acquire(root).unwrap();
+        assert!(RecoveryLock::acquire(root).is_err());
+        drop(reopened);
+        assert!(path.is_file());
+    }
+
+    #[test]
     fn existing_lock_content_is_never_truncated() {
         let workspace = tempfile::tempdir().unwrap();
         let path = workspace.path().join(LOCK_NAME);
