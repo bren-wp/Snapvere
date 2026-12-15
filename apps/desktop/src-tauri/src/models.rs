@@ -19,6 +19,25 @@ pub struct BatchExportReport {
     pub items: Vec<BatchExportItem>,
 }
 
+/// Durable batch history, without filesystem paths or authority to replay.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBatchHistoryItem {
+    pub operation_id: String,
+    pub media_id: String,
+    pub ordinal: u32,
+    pub kind: String,
+    pub status: String,
+    pub result_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBatchHistoryPage {
+    pub items: Vec<FileBatchHistoryItem>,
+    pub next_after: Option<String>,
+}
+
 /// Saved full-library filter, independent of the loaded gallery page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -1,6 +1,20 @@
 // Snapvere by Brendigo
 // TS ogledalo Rust modela (serde camelCase). Vidi src-tauri/src/models.rs.
 
+export interface FileBatchHistoryItem {
+  operationId: string;
+  mediaId: string;
+  ordinal: number;
+  kind: "duplicate" | "move" | "delete";
+  status: "pending" | "running" | "succeeded" | "uncertain" | "skipped";
+  resultId: string | null;
+}
+
+export interface FileBatchHistoryPage {
+  items: FileBatchHistoryItem[];
+  nextAfter: string | null;
+}
+
 export interface BatchExportReport {
   cancelled: boolean;
   items: { id: string; succeeded: boolean }[];

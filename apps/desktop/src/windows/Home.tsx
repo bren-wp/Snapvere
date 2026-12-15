@@ -72,6 +72,7 @@ import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
+import FileBatchHistoryPanel from "../components/home/FileBatchHistoryPanel";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -1174,6 +1175,7 @@ export default function Home() {
       </div>}
       {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "recovery"}>
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
+        <FileBatchHistoryPanel language={language} disabled={loading || proExportBusy} />
       </div>}
 
       <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={(workspace !== "studio" && workspace !== "library") || viewId !== null}>

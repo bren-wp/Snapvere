@@ -3700,6 +3700,23 @@ pub async fn delete_gallery_batch(
     .map_err(estr)?
 }
 
+/// Inspect durable batch evidence from previous sessions without replaying it.
+#[tauri::command]
+pub async fn list_file_batch_history(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    after: String,
+) -> Result<crate::models::FileBatchHistoryPage, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).file_batch_history(&after).map_err(estr)?;
+        Ok(result)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Request a stop between completed per-file transactions.
 #[tauri::command]
 pub fn cancel_gallery_batch(

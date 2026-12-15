@@ -53,6 +53,58 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
 }
 
 impl Db {
+    /// Read at most ten complete operations, using immutable UUID ordering.
+    /// No filesystem access or state transition is authorised by this query.
+    pub(crate) fn file_batch_history(
+        &self,
+        after: &str,
+    ) -> anyhow::Result<crate::models::FileBatchHistoryPage> {
+        anyhow::ensure!(
+            after.is_empty()
+                || uuid::Uuid::parse_str(after).is_ok_and(|id| id.to_string() == after),
+            "Invalid batch history cursor"
+        );
+        let mut stmt = self.conn.prepare(
+            "WITH page AS (
+                SELECT operation_id FROM file_batch_journal
+                WHERE operation_id > ?1 GROUP BY operation_id
+                ORDER BY operation_id LIMIT 11
+             )
+             SELECT j.operation_id, j.media_id, j.ordinal, j.kind, j.status, r.result_id
+             FROM page JOIN file_batch_journal j USING (operation_id)
+             LEFT JOIN file_batch_duplicate_results r USING (operation_id, media_id)
+             ORDER BY j.operation_id, j.ordinal",
+        )?;
+        let rows = stmt.query_map(params![after], |row| {
+            Ok(crate::models::FileBatchHistoryItem {
+                operation_id: row.get(0)?,
+                media_id: row.get(1)?,
+                ordinal: row.get(2)?,
+                kind: row.get(3)?,
+                status: row.get(4)?,
+                result_id: row.get(5)?,
+            })
+        })?;
+        let mut items: Vec<crate::models::FileBatchHistoryItem> = Vec::new();
+        let mut operations = 0;
+        let mut next_after = None;
+        for row in rows {
+            let item = row?;
+            if items
+                .last()
+                .is_none_or(|last| last.operation_id != item.operation_id)
+            {
+                operations += 1;
+                if operations > 10 {
+                    next_after = items.last().map(|last| last.operation_id.clone());
+                    break;
+                }
+            }
+            items.push(item);
+        }
+        Ok(crate::models::FileBatchHistoryPage { items, next_after })
+    }
+
     pub(super) fn link_batch_move(
         tx: &rusqlite::Transaction<'_>,
         job: &crate::media_journal::RenameIntent,
@@ -259,6 +311,42 @@ mod tests {
         assert_eq!(
             statuses(&db, &operation)?,
             ["succeeded", "uncertain", "running", "skipped"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn history_pages_preserve_complete_operations_and_never_mutate() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let source = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let ids = vec![source.clone(), other.clone()];
+        for n in 1..=12 {
+            let operation = uuid::Uuid::from_u128(n).to_string();
+            db.begin_file_batch(&operation, "duplicate", &ids)?;
+            db.start_file_batch_item(&operation, &source)?;
+            db.finish_file_batch_item(&operation, &source, true)?;
+        }
+        assert!(db.file_batch_history("invalid").is_err());
+        let first = db.file_batch_history("")?;
+        assert_eq!(first.items.len(), 20);
+        for pair in first.items.chunks_exact(2) {
+            assert_eq!(pair[0].operation_id, pair[1].operation_id);
+            assert_eq!(pair[0].ordinal, 0);
+            assert_eq!(pair[1].ordinal, 1);
+            assert_eq!(pair[0].status, "succeeded");
+            assert_eq!(pair[1].status, "pending");
+            assert!(pair[0].result_id.is_none());
+        }
+        let cursor = first.next_after.as_deref().unwrap();
+        assert_eq!(cursor, uuid::Uuid::from_u128(10).to_string());
+        let second = db.file_batch_history(cursor)?;
+        assert_eq!(second.items.len(), 4);
+        assert!(second.next_after.is_none());
+        assert_eq!(db.file_batch_history("")?.items.len(), 20);
+        assert_eq!(
+            statuses(&db, &uuid::Uuid::from_u128(1).to_string())?,
+            ["succeeded", "pending"]
         );
         Ok(())
     }

@@ -11,6 +11,7 @@ import type { SavedCollection } from "./proSavedWorkspaces";
 import type { GalleryFilter } from "./galleryPaging";
 import type {
   BatchExportReport,
+  FileBatchHistoryPage,
   CaptureAction,
   ImageFormat,
   LinuxAudioSnapshot,
@@ -225,6 +226,7 @@ export const ipc = {
   moveGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("move_gallery_batch", { ids, operationId }),
   deleteGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("delete_gallery_batch", { ids, operationId }),
   cancelGalleryBatch: (operationId: string) => invoke<boolean>("cancel_gallery_batch", { operationId }),
+  listFileBatchHistory: (after: string) => invoke<FileBatchHistoryPage>("list_file_batch_history", { after }),
   listScreenshots: (limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
   searchScreenshots: (query: string, limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>

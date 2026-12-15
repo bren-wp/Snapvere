@@ -1,5 +1,9 @@
 # Snapvere — current release, feature and acceptance register
 
+## v1.0.20 — read-only batch history
+
+Added read-only native batch history with bounded keyset pagination (ten complete operations per page, stable UUID ordering), operation and media references, durable status and linked duplicate reference; no filesystem paths or replay authority exposed. Home-only IPC caller validation and the authorization matrix are synchronized. The existing Recovery workspace now displays this history with manual refresh, pagination and explicit load errors, using draft translations for all twelve active languages. A native regression covers complete-operation pagination, invalid cursor and read-only state preservation. No new dependencies or automatic media mutations. Full native/visual acceptance, chronology, recovery actions, export/conversion integration and twelve additional languages remain open. Prior CI #1994 failed frontend authorization guard and Rustfmt; correction 839e975 is on the branch, CI #1995 not yet established.
+
 ## v1.0.20 — linked move and deletion reconciliation
 
 Predecessor `2c2ead44d1a20beb607902278eaf75450811567e`: [Unified CI #1993](https://github.com/bren-wp/Snapvere/actions/runs/49638482783) succeeded (8/8 jobs and seven retrieved workflows). Windows Rust 355 passed / 3 ignored, Linux Rust 337 passed / 2 ignored, frontend 228 passed; zero failures, npm audit zero vulnerabilities. The linked duplicate recovery regression passed on both native runners. Twelve active locales; no physical or independent acceptance established.
