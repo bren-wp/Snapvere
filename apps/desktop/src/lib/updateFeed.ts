@@ -149,6 +149,17 @@ export async function authenticateUpdateCatalog(raw: unknown, keyHex: string | u
   return JSON.parse(envelope.signed) as unknown;
 }
 
+/** The one-click installer cannot execute a delta package. Keep its signed
+ * evidence available, but still look for an independently verified full release. */
+export function needsFullInstallerInventory(
+  available: AvailableUpdate | null,
+  target: UpdateTarget | undefined,
+  allowFullInventory: boolean,
+): boolean {
+  return available !== null && allowFullInventory && target?.os === "windows" &&
+    !available.packages?.some(item => item.kind === "installer");
+}
+
 export async function checkForUpdates(
   currentVersion: string,
   cancelSignal?: AbortSignal,
@@ -182,10 +193,10 @@ export async function checkForUpdates(
     const text = await readManifestBounded(response);
     const raw: unknown = JSON.parse(text);
     const catalog = target ? await authenticateUpdateCatalog(raw, import.meta.env?.VITE_SNAPVERE_UPDATE_PUBLIC_KEY) : raw;
-    const available = parseUpdateManifest(catalog, currentVersion, target);
+    const parsed = parseUpdateManifest(catalog, currentVersion, target);
     // Pass the exact bounded envelope to the independent native admission gate.
-    if (available?.packages?.length) return {...available, signedCatalog:text};
-    if (!available || !allowFullInventory || target?.os !== "windows") return available;
+    const available = parsed?.packages?.length ? {...parsed, signedCatalog:text} : parsed;
+    if (!available || !needsFullInstallerInventory(available, target, allowFullInventory)) return available;
     // The site inventory is a candidate only. Native admission independently
     // fetches the official GitHub release before allowing any package bytes.
     const responseFull = await fetch(FULL_RELEASE_URL, {
@@ -208,7 +219,7 @@ export async function checkForUpdates(
         entry.path !== "/releases/v" + available.version + "/Snapvere-Update.exe" ||
         !Number.isSafeInteger(entry.size) || entry.size < 1000000 || entry.size > 536870912 ||
         typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error("Invalid full installer candidate");
-    return {...available, fullCatalog, packages:[{name:entry.name, size:entry.size,
+    return {version:available.version, notes:available.notes, fullCatalog, packages:[{name:entry.name, size:entry.size,
       sha256:entry.sha256, from:currentVersion, kind:"installer", fullRelease:true}]};
   } finally {
     controller.abort();
@@ -285,7 +296,11 @@ export async function downloadUpdatePackage(version:string, target:UpdateTarget,
     }
     signal.throwIfAborted();
     if(received!==entry.size)throw new Error("Incomplete update");
-    await sink.finish();committed=true;
+    await sink.finish();
+    // Cancellation may arrive while native SHA-256 verification is running.
+    // Revoke the prepared session rather than exposing it as installable.
+    signal.throwIfAborted();
+    committed=true;
   }finally{
     if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}
     if(!committed)await sink.abort().catch(()=>{});
