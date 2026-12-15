@@ -69,7 +69,128 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", windows))]
+struct ExportRecovery {
+    operation: String,
+    media: String,
+    result: String,
+    destination: String,
+    directory: String,
+    digest: String,
+    size: u64,
+    identity: String,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl ExportRecovery {
+    fn verify(&self) -> Result<(), String> {
+        use crate::pinned_directory::{file_identity, open_pinned_child, PinnedDirectory};
+        use std::path::{Component, Path};
+
+        const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+        let result = uuid::Uuid::parse_str(&self.result).map_err(|error| error.to_string())?;
+        let path = Path::new(&self.destination);
+        let extension = path.extension().and_then(|value| value.to_str());
+        if result.to_string() != self.result
+            || !path.is_absolute()
+            || path.components().any(|part| matches!(part, Component::ParentDir))
+            || self.size == 0
+            || self.size > MAX_EXPORT_BYTES
+            || !matches!(extension, Some("png" | "jpg" | "webp" | "gif" | "mp4"))
+        {
+            return Err("Invalid export recovery evidence".into());
+        }
+        let name = path.file_name().ok_or("Missing export filename")?;
+        let expected = format!("Snapvere-Pro-{}.{}", result.simple(), extension.unwrap_or(""));
+        if name != std::ffi::OsStr::new(&expected) {
+            return Err("Export result filename differs from journal".into());
+        }
+        let directory = PinnedDirectory::open(path.parent().ok_or("Missing export directory")?)?;
+        if directory.identity()? != self.directory {
+            return Err("Export directory identity differs from journal".into());
+        }
+        let (file, size) = open_pinned_child(&directory, name, MAX_EXPORT_BYTES, false)?;
+        if file_identity(&file)? != self.identity {
+            return Err("Export file identity differs from journal".into());
+        }
+        let (_file, digest) = crate::media_journal::digest_opened_file(file, size, self.size)?;
+        if digest != self.digest {
+            return Err("Export digest differs from journal".into());
+        }
+        directory.sync_entries()?;
+        Ok(())
+    }
+}
+
 impl Db {
+    /// Recover only already-published results with complete durable evidence.
+    /// Never replay exports, publish staging files, or delete unresolved data.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn recover_export_results(&self) -> anyhow::Result<()> {
+        let mut after = (String::new(), String::new());
+        loop {
+            let page = {
+                let mut stmt = self.conn.prepare(
+                    "SELECT operation_id, media_id, result_id, destination,
+                            directory_identity, digest, size_bytes, file_identity
+                     FROM file_batch_exports
+                     WHERE (operation_id, media_id) > (?1, ?2)
+                       AND status IN ('running', 'uncertain')
+                       AND result_id IS NOT NULL AND destination IS NOT NULL
+                       AND directory_identity IS NOT NULL AND digest IS NOT NULL
+                       AND size_bytes > 0 AND file_identity IS NOT NULL
+                     ORDER BY operation_id, media_id LIMIT 32",
+                )?;
+                let rows = stmt.query_map(params![after.0, after.1], |row| {
+                    Ok(ExportRecovery {
+                        operation: row.get(0)?,
+                        media: row.get(1)?,
+                        result: row.get(2)?,
+                        destination: row.get(3)?,
+                        directory: row.get(4)?,
+                        digest: row.get(5)?,
+                        size: row.get(6)?,
+                        identity: row.get(7)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            if page.is_empty() {
+                return Ok(());
+            }
+            for item in page {
+                after.0.clone_from(&item.operation);
+                after.1.clone_from(&item.media);
+                if let Err(error) = item.verify() {
+                    crate::logging::log(&format!(
+                        "Export intent {} retained: {error}",
+                        item.result
+                    ));
+                    continue;
+                }
+                self.conn.execute(
+                    "UPDATE file_batch_exports SET status = 'succeeded'
+                     WHERE operation_id = ?1 AND media_id = ?2
+                       AND status IN ('running', 'uncertain')
+                       AND result_id = ?3 AND destination = ?4
+                       AND directory_identity = ?5 AND digest = ?6
+                       AND size_bytes = ?7 AND file_identity = ?8",
+                    params![
+                        item.operation,
+                        item.media,
+                        item.result,
+                        item.destination,
+                        item.directory,
+                        item.digest,
+                        i64::try_from(item.size)?,
+                        item.identity
+                    ],
+                )?;
+            }
+        }
+    }
+
+
     /// Read at most ten complete operations, using immutable UUID ordering.
     /// No filesystem access or state transition is authorised by this query.
     pub(crate) fn file_batch_history(
@@ -424,6 +545,68 @@ mod tests {
         )?;
         let rows = stmt.query_map(params![operation], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn published_exports_recover_only_matching_durable_evidence() -> anyhow::Result<()> {
+        use crate::pinned_directory::{file_identity, PinnedDirectory};
+
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let database = root.join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let ids: Vec<_> = (0..4).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let mut paths = Vec::new();
+        {
+            let db = Db::open(&database)?;
+            let directory = PinnedDirectory::open(&root).map_err(anyhow::Error::msg)?;
+            let directory_id = directory.identity().map_err(anyhow::Error::msg)?;
+            db.begin_export_batch(&operation, "original", &ids)?;
+            for (index, id) in ids.iter().enumerate() {
+                db.start_export_item(&operation, id)?;
+                let result = uuid::Uuid::new_v4();
+                let path = root.join(format!("Snapvere-Pro-{}.png", result.simple()));
+                db.reserve_export_result(
+                    &operation,
+                    id,
+                    &result.to_string(),
+                    path.to_str().unwrap(),
+                    &directory_id,
+                )?;
+                std::fs::write(&path, b"complete")?;
+                if index != 3 {
+                    let file = std::fs::File::open(&path)?;
+                    let identity = file_identity(&file).map_err(anyhow::Error::msg)?;
+                    db.record_export_stage(
+                        &operation,
+                        id,
+                        &crate::media_journal::digest_bytes(b"complete"),
+                        8,
+                        &identity,
+                    )?;
+                }
+                if index == 1 {
+                    std::fs::write(&path, b"modified")?;
+                }
+                if index == 2 {
+                    db.finish_export_item(&operation, id, false)?;
+                }
+                paths.push(path);
+            }
+        }
+        let db = Db::open(&database)?;
+        db.recover_export_results()?;
+        let history = db.file_batch_history("")?;
+        let statuses: Vec<_> = history.items.iter().map(|item| item.status.as_str()).collect();
+        assert_eq!(statuses, ["succeeded", "running", "succeeded", "running"]);
+        assert_eq!(std::fs::read(&paths[0])?, b"complete");
+        assert_eq!(std::fs::read(&paths[1])?, b"modified");
+        assert_eq!(std::fs::read(&paths[2])?, b"complete");
+        assert_eq!(std::fs::read(&paths[3])?, b"complete");
+        db.recover_export_results()?;
+        assert_eq!(db.file_batch_history("")?.items.len(), 4);
+        Ok(())
     }
 
     #[test]
