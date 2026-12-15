@@ -890,10 +890,7 @@ mod tests {
         assert!(db.get(&shot.id)?.is_some());
         assert!(db.pending_deletions()?.is_empty());
         assert_eq!(fs::read(&shot.file_path)?, b"modified");
-        assert_eq!(
-            fs::read(shot.thumb_path.as_deref().unwrap())?,
-            b"thumbnail"
-        );
+        assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
         // A restored registered original is still eligible for deletion.
         fs::write(&shot.file_path, b"original")?;
         delete(&mut db, &shot.id)?;
