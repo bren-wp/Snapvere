@@ -298,3 +298,33 @@ test("cancel during native verification revokes the prepared update session",asy
   await assert.rejects(downloadUpdatePackage("1.0.20",target,entry,"1.0.19",active.signal,sink,()=>{}),{name:"AbortError"});
   assert.deepEqual(events,[["write",0,3],"finish","abort"]);
 });
+
+test("full installer discovery accepts post-MSI release inventory and rejects retired MSI", async t => {
+  const {PATCH_PRODUCT,updateTarget}=await import('../src/lib/updateFeed.ts');
+  const target=updateTarget("windows",true);
+  const version="1.0.20";
+  const formats=[
+    ["windows-nsis","Snapvere-Setup.exe"],
+    ["windows-portable","Snapvere-Portable.exe"],
+    ["linux-deb-amd64","Snapvere-Linux-amd64.deb"],
+    ["linux-appimage-x86_64","Snapvere-Linux-x86_64.AppImage"],
+    ["windows-nsis-upgrade","Snapvere-Update.exe"],
+  ];
+  const packages=formats.map(([distribution,name])=>({
+    distribution,name,path:"/releases/v"+version+"/"+name,size:2000000,sha256:"a".repeat(64)
+  }));
+  const inventory={product:"snapvere-full-release-v1",channel:"stable",version,
+    release_id:123,source_sha:"b".repeat(40),packages};
+  t.mock.method(globalThis,"fetch",async url=>Response.json(url===UPDATE_FEED_URL
+    ?{product:PATCH_PRODUCT,channel:"stable",version,packages:[]}:inventory));
+  const result=await checkForUpdates("1.0.19",undefined,target,true);
+  assert.equal(result.packages.length,1);
+  assert.equal(result.packages[0].name,"Snapvere-Update.exe");
+  assert.equal(result.packages[0].fullRelease,true);
+  packages.push({distribution:"windows-msi",name:"Snapvere-Setup.msi",
+    path:"/releases/v"+version+"/Snapvere-Setup.msi",size:2000000,sha256:"a".repeat(64)});
+  await assert.rejects(checkForUpdates("1.0.19",undefined,target,true),/Invalid full release inventory/);
+  packages.pop();
+  packages.shift();
+  await assert.rejects(checkForUpdates("1.0.19",undefined,target,true),/Invalid full release inventory/);
+});

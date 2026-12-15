@@ -212,7 +212,7 @@ export async function checkForUpdates(
         inventory.channel !== "stable" || inventory.version !== available.version ||
         !Number.isSafeInteger(inventory.release_id) || Number(inventory.release_id) <= 0 ||
         typeof inventory.source_sha !== "string" || !/^[a-f0-9]{40}$/.test(inventory.source_sha) ||
-        !Array.isArray(inventory.packages) || inventory.packages.length !== 6) throw new Error("Invalid full release inventory");
+        !Array.isArray(inventory.packages) || inventory.packages.length !== (isNewerVersion(available.version, "1.0.16") ? 5 : 6)) throw new Error("Invalid full release inventory");
     const matches = inventory.packages.filter(item => item && item.distribution === "windows-nsis-upgrade");
     const entry = matches[0];
     if (matches.length !== 1 || entry.name !== "Snapvere-Update.exe" ||
