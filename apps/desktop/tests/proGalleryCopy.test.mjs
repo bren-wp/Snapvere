@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { proGalleryCopy } from "../src/lib/proGalleryCopy.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
-import { PRO_BATCH_LIMIT, PRO_LARGE_FILE_BYTES, PRO_MAX_IMAGE_BYTES, PRO_MAX_IMAGE_PIXELS, isProExportPreset, readProExportPreset, writeProExportPreset, incompatibleProImageIds, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection } from "../src/lib/proSelection.ts";
+import { BatchStopGate, PRO_BATCH_LIMIT, PRO_LARGE_FILE_BYTES, PRO_MAX_IMAGE_BYTES, PRO_MAX_IMAGE_PIXELS, isProExportPreset, readProExportPreset, writeProExportPreset, incompatibleProImageIds, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection } from "../src/lib/proSelection.ts";
 import { summarizeProGallery } from "../src/lib/proInsights.ts";
 
 test("Pro gallery selection/exports have complete translations", () => {
@@ -154,4 +154,56 @@ test("Expanded Pro presets are valid and persist independently", () => {
     writeProExportPreset(preset, store);
     assert.equal(readProExportPreset(store), preset);
   }
+});
+
+test("batch stop admission rejects duplicate requests and retries a refused stop", () => {
+  const gate = new BatchStopGate();
+  assert.equal(gate.claim(), null);
+  const token = gate.begin();
+  assert.equal(gate.claim(), token);
+  assert.equal(gate.claim(), null);
+  assert.equal(gate.settle(token, false), true);
+  assert.equal(gate.claim(), token);
+  assert.equal(gate.settle(token, true), true);
+  assert.equal(gate.claim(), null);
+  gate.finish(token);
+  assert.equal(gate.claim(), null);
+});
+
+test("late batch stop acknowledgements cannot change a subsequent operation", () => {
+  const gate = new BatchStopGate();
+  const first = gate.begin();
+  assert.equal(gate.claim(), first);
+  gate.finish(first);
+  const second = gate.begin();
+  assert.equal(gate.claim(), second);
+  assert.equal(gate.settle(first, true), false);
+  assert.equal(gate.settle(first, false), false);
+  gate.finish(first);
+  assert.equal(gate.claim(), null);
+  assert.equal(gate.settle(second, false), true);
+  assert.equal(gate.claim(), second);
+  gate.finish(second);
+  assert.equal(gate.settle(second, true), false);
+});
+
+test("Gallery insights and smart selection agree on user tags independently of favorites", () => {
+  const items = [
+    {id:"favorite", tags:["snapvere:favorite"]},
+    {id:"blank", tags:["snapvere:favorite","  "]},
+    {id:"mixed", tags:["snapvere:favorite","project"]},
+    {id:"tagged", tags:["team"]},
+    {id:"empty", tags:[]},
+    {id:"missing", tags:null},
+    {id:"malformed", tags:[42,{},null]},
+    {id:"invalid", tags:"project"},
+    {id:"valid-among-invalid", tags:[42,"work"]},
+  ];
+  const tagged = selectProBatch(new Set(), items, "tagged");
+  const untagged = selectProBatch(new Set(), items, "untagged");
+  assert.deepEqual([...tagged], ["mixed","tagged","valid-among-invalid"]);
+  assert.deepEqual([...untagged], ["favorite","blank","empty","missing","malformed","invalid"]);
+  assert.equal(summarizeProGallery(items).tagged, tagged.size);
+  assert.equal(tagged.size + untagged.size, items.length);
+  assert.deepEqual(items[0].tags, ["snapvere:favorite"]);
 });

@@ -68,12 +68,39 @@ impl RecoveryLock {
             TryLockError::WouldBlock => "Another Snapvere process owns the gallery".into(),
             TryLockError::Error(error) => error.to_string(),
         })?;
+        #[cfg(target_os = "linux")]
+        verify_locked_path(&file, &directory.path.join(LOCK_NAME))?;
         // Closing the live handle releases the OS lock, even after a crash.
         Ok(Self {
             _file: file,
             _directory: directory,
         })
     }
+}
+
+// A successful flock alone does not establish that the named entry still
+// refers to the locked inode. Reject replacements detected during admission.
+// This is a cooperative lock, not protection against later external unlink.
+#[cfg(target_os = "linux")]
+fn verify_locked_path(file: &File, path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let held = file.metadata().map_err(|error| error.to_string())?;
+    let named = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    if !held.is_file()
+        || !named.is_file()
+        || held.len() != 0
+        || named.len() != 0
+        || held.nlink() != 1
+        || named.nlink() != 1
+        || held.mode() & 0o077 != 0
+        || named.mode() & 0o077 != 0
+        || held.dev() != named.dev()
+        || held.ino() != named.ino()
+    {
+        return Err("Recovery lock changed during admission".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -124,12 +151,71 @@ mod tests {
     }
 
     #[test]
+    fn process_exit_releases_lock_without_unlinking() {
+        const ROOT: &str = "SNAPVERE_TEST_ABRUPT_RECOVERY_ROOT";
+        if let Some(root) = std::env::var_os(ROOT) {
+            let _lock = RecoveryLock::acquire(Path::new(&root)).unwrap();
+            // Exit without unwinding or running the lock's destructor.
+            std::process::exit(73);
+        }
+
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "recovery_lock::tests::process_exit_releases_lock_without_unlinking",
+                "--nocapture",
+            ])
+            .env(ROOT, root)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(73));
+        let path = root.join(LOCK_NAME);
+        assert!(path.is_file());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        let reopened = RecoveryLock::acquire(root).unwrap();
+        assert!(RecoveryLock::acquire(root).is_err());
+        drop(reopened);
+        assert!(path.is_file());
+    }
+
+    #[test]
     fn existing_lock_content_is_never_truncated() {
         let workspace = tempfile::tempdir().unwrap();
         let path = workspace.path().join(LOCK_NAME);
         std::fs::write(&path, b"preserve").unwrap();
         assert!(RecoveryLock::acquire(workspace.path()).is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"preserve");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn locked_path_rejects_replaced_inode_and_changed_permissions() {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join(LOCK_NAME);
+        let lock = RecoveryLock::acquire(workspace.path()).unwrap();
+        assert!(verify_locked_path(&lock._file, &path).is_ok());
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(verify_locked_path(&lock._file, &path).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(verify_locked_path(&lock._file, &path).is_ok());
+
+        // The old handle stays locked and the replacement remains untouched.
+        let displaced = workspace.path().join("displaced.lock");
+        std::fs::rename(&path, &displaced).unwrap();
+        let replacement = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        assert!(verify_locked_path(&lock._file, &path).is_err());
+        assert_eq!(replacement.metadata().unwrap().len(), 0);
+        assert!(verify_locked_path(&lock._file, &displaced).is_ok());
     }
 
     #[cfg(target_os = "linux")]

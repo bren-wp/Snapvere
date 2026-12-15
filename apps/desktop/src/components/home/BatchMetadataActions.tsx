@@ -4,6 +4,7 @@ import type { Language } from "../../lib/i18n";
 import type { BatchExportReport } from "../../lib/types";
 import { galleryStatusCopy } from "../../lib/galleryStatusCopy";
 import { mediaActionsCopy } from "../../lib/mediaActionsCopy";
+import { BatchStopGate } from "../../lib/proSelection";
 
 const labels: Record<Language, readonly [string, string, string, string, string]> = {
   en: ["Batch metadata","Tag","Add tag","Remove tag","Selection updated."],
@@ -48,6 +49,8 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
   const [busy, setBusy] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
+  const stopGate = useRef(new BatchStopGate());
   const [fileReport, setFileReport] = useState<{ label: string; report: BatchExportReport } | null>(null);
   const actions = mediaActionsCopy(language);
   const lock = useRef(false);
@@ -68,12 +71,38 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
     setFileReport(null);
     setFileBusy(true);
     setStopRequested(false);
+    setStopPending(false);
+    const token = stopGate.current.begin();
     try {
       const report = await operation();
       if (report.items.length || !report.cancelled) setFileReport({ label, report });
     }
     catch { setStatus("error"); }
-    finally { lock.current = false; setBusy(false); setFileBusy(false); setStopRequested(false); }
+    finally {
+      stopGate.current.finish(token);
+      lock.current = false;
+      setBusy(false);
+      setFileBusy(false);
+      setStopRequested(false);
+      setStopPending(false);
+    }
+  };
+  const requestStop = async () => {
+    const token = stopGate.current.claim();
+    if (!token) return;
+    setStopPending(true);
+    try {
+      const accepted = await onCancel();
+      if (stopGate.current.settle(token, accepted)) {
+        setStopRequested(accepted);
+        setStopPending(false);
+      }
+    } catch {
+      if (stopGate.current.settle(token, false)) {
+        setStopPending(false);
+        setStatus("error");
+      }
+    }
   };
   const button = "snapvere-btn-secondary rounded-full px-3 py-2 text-xs disabled:opacity-50";
   return <details className="basis-full rounded-lg border border-border px-3 py-2 text-sm">
@@ -97,8 +126,8 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
       title={actions.sameVolume} onClick={() => void runFileOperation(actions.move, onMove)}>{actions.move}</button>}
     <button type="button" className={button + " mt-2 ml-2 text-danger"} disabled={disabled || busy}
       onClick={() => void runFileOperation(deleteSelection, onDelete)}>{deleteSelection}</button>
-    {fileBusy && <button type="button" className={button + " mt-2 ml-2"} disabled={stopRequested}
-      onClick={() => { void onCancel().then(accepted => { if (accepted) setStopRequested(true); }).catch(() => setStatus("error")); }}>
+    {fileBusy && <button type="button" className={button + " mt-2 ml-2"} disabled={stopPending || stopRequested}
+      onClick={() => void requestStop()}>
       {stopRequested ? stopping : stop}
     </button>}
     {onMove && <p className="mt-1 text-xs text-muted">{actions.sameVolume}</p>}

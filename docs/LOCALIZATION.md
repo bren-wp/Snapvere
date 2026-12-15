@@ -93,3 +93,18 @@ Reference recovery, indexing and recording workspace expansion: `tools/localizat
 ## Current candidate reconciliation — 2026-12-09
 
 Current source registry (`apps/desktop/src/lib/i18n.ts`) exposes 12 languages: en, hr, de, es, fr, it, pt, nl, pl, cs, sk, sl. The other 12 remain target candidates; all 24 require complete native UI, tray/dialogs, accessibility, layout and linguistic verification. English is authoritative. Do not count draft translation files or date-format tests as production locale activation.
+
+
+## v1.0.19 import and OCR localization increment
+
+Clipboard and local media import copy now normalize runtime language identifiers through the existing allowlist before table lookup, preventing undefined or inherited object properties from replacing valid English copy. Added regression cases for unknown and inherited identifiers. Added 120 draft translations (10 live import/OCR strings x 12 target locales), with source-bound checks for ordering, nonempty translations, file formats, MP4 64 MiB limit, OCR and inactive language status. Drafts remain disabled pending linguistic and full-domain native acceptance. No native permissions, format support, branding or data changes.
+
+Candidate file: `tools/localization-import-ocr-candidates.json`. Tests: `apps/desktop/tests/clipboardImport.test.mjs`. Twelve active languages remain; independent professional proofreading and native layout checks are outstanding.
+
+
+Unified CI #1978 passed the import/OCR source-bound structural regression at `2f6b79f` (see [frontend job](https://github.com/bren-wp/Snapvere/actions/runs/49421158274/job/152121632436)). Twelve active languages remain. No independent professional proofreading or native acceptance is implied.
+
+
+## v1.0.19 batch metadata and cancellation expansion
+
+Added 108 draft translations (nine existing batch metadata/cancellation strings across twelve target locales) in `tools/localization-batch-actions-candidates.json` with an exact English source-bound structural regression. All 108 entries checked for nonempty values, ordering and nonidentity with English. No candidate activation, native linguistic verification or independent proofreading; 12 active locales remain.

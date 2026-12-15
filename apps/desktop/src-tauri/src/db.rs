@@ -1511,6 +1511,62 @@ mod gallery_tests {
     }
 
     #[test]
+    fn batch_metadata_respects_journal_ownership_and_writer_contention() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("gallery.sqlite");
+        let db = Db::open(&path)?;
+        db.conn.busy_timeout(Duration::ZERO)?;
+        db.insert(&shot("a", 100))?;
+        db.insert(&shot("b", 200))?;
+        let ids = vec!["a".to_owned(), "b".to_owned()];
+        db.change_batch_tag(&ids, "work", true)?;
+
+        let other = Connection::open(&path)?;
+        other.execute_batch("BEGIN IMMEDIATE")?;
+        assert!(db.change_batch_tag(&ids, "work", false).is_err());
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        other.execute_batch("ROLLBACK")?;
+
+        db.conn.execute(
+            "INSERT INTO pending_deletions(id, file_path, staged_file_path)
+             SELECT id, file_path, 'staged-b' FROM screenshots WHERE id = 'b'",
+            [],
+        )?;
+        let revision = db.gallery_revision()?;
+        assert!(db.change_batch_tag(&ids, "new", true).is_err());
+        assert!(db.change_batch_tag(&ids, "work", false).is_err());
+        assert_eq!(db.gallery_revision()?, revision);
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
+        db.conn
+            .execute("DELETE FROM pending_deletions WHERE id = 'b'", [])?;
+        db.conn.execute(
+            "INSERT INTO pending_renames(id, source, destination, name, digest, identity)
+             SELECT id, file_path, 'renamed-b', 'renamed', ?1, 'fixture'
+             FROM screenshots WHERE id = 'b'",
+            params!["a".repeat(64)],
+        )?;
+        let revision = db.gallery_revision()?;
+        assert!(db.change_batch_tag(&ids, "new", true).is_err());
+        assert!(db.change_batch_tag(&ids, "work", false).is_err());
+        assert_eq!(db.gallery_revision()?, revision);
+        assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
+        assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
+        let count: i64 =
+            db.conn
+                .query_row("SELECT count(*) FROM tags WHERE name = 'new'", [], |row| {
+                    row.get(0)
+                })?;
+        assert_eq!(count, 0);
+        db.conn
+            .execute("DELETE FROM pending_renames WHERE id = 'b'", [])?;
+        db.change_batch_tag(&ids, "work", false)?;
+        assert!(db.get("a")?.unwrap().tags.is_empty());
+        assert!(db.get("b")?.unwrap().tags.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn gallery_revision_tracks_commits_and_ignores_rollbacks() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let initial = db.gallery_revision()?;

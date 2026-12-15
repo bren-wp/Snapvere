@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-import type { Language } from "./i18n";
+import { normalizeLanguage, type Language } from "./i18n.ts";
 
 type ClipboardCopy = Readonly<{ action: string; saved: string; failed: string }>;
 const words: Record<Language, ClipboardCopy> = {
@@ -17,7 +17,7 @@ const words: Record<Language, ClipboardCopy> = {
   sl: { action: "Uvozi iz odložišča", saved: "Posnetek iz odložišča je shranjen v galerijo.", failed: "Uvoz ni uspel. Kopirajte PNG iz urejevalnika brskalnika in poskusite znova." },
 };
 export function clipboardImportCopy(language: Language): ClipboardCopy {
-  return words[language] ?? words.en;
+  return words[normalizeLanguage(language)];
 }
 
 const fileWords: Record<Language, ClipboardCopy> = {
@@ -35,7 +35,8 @@ const fileWords: Record<Language, ClipboardCopy> = {
   sl: { action: "Uvozi sliko", saved: "Slika je uvožena v galerijo.", failed: "Uvoz ni uspel. Izberite berljivo datoteko PNG, JPEG, WebP ali GIF podprte velikosti." },
 };
 export function localImportCopy(language: Language, mp4 = false): ClipboardCopy {
-  return mp4 ? videoWords[language] : fileWords[language];
+  const code = normalizeLanguage(language);
+  return mp4 ? videoWords[code] : fileWords[code];
 }
 
 const videoWords: Record<Language, ClipboardCopy> = {

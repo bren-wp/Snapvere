@@ -151,8 +151,10 @@ fn range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
         if suffix == 0 {
             return None;
         }
-        let start = size.saturating_sub(suffix);
-        return Some((start, (size - 1).min(start.saturating_add(CHUNK - 1))));
+        // A suffix request targets the end of the representation. If the
+        // requested suffix exceeds the response budget, retain the actual tail.
+        let start = size.saturating_sub(suffix.min(CHUNK));
+        return Some((start, size - 1));
     }
     let start = range_number(a)?;
     if start >= size {
@@ -302,6 +304,11 @@ mod tests {
             Some((4294967296, 4294967296 + CHUNK - 1))
         );
         assert_eq!(range(Some("bytes=-32"), size), Some((size - 32, size - 1)));
+        assert_eq!(
+            range(Some("bytes=-18446744073709551615"), size),
+            Some((size - CHUNK, size - 1))
+        );
+        assert_eq!(range(Some("bytes=-32"), 4), Some((0, 3)));
         assert_eq!(range(Some("bytes=0-0"), size), Some((0, 0)));
         assert!(range(Some("bytes=0-1,4-5"), size).is_none());
         assert!(range(Some("bytes=5-3"), size).is_none());
@@ -411,6 +418,19 @@ mod tests {
         let response = respond(true, &request);
         assert_eq!(response.status(), 206);
         assert_eq!(response.body(), b"TEST");
+        let oversized = Request::builder()
+            .uri(format!("/{token}"))
+            .header("Range", format!("bytes=-{}", CHUNK + 4096))
+            .body(Vec::new())
+            .unwrap();
+        let response = respond(true, &oversized);
+        assert_eq!(response.status(), 206);
+        assert_eq!(
+            response.headers()["Content-Range"].to_str().unwrap(),
+            format!("bytes {}-{}/{size}", size - CHUNK, size - 1)
+        );
+        assert_eq!(response.body().len(), CHUNK as usize);
+        assert!(response.body().ends_with(b"TEST"));
         let mut ambiguous = Request::builder()
             .uri(format!("/{token}"))
             .header("Range", "bytes=0-0")

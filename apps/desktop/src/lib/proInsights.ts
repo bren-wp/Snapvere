@@ -1,6 +1,7 @@
 // Snapvere by Brendigo
 // Read-only summary of the currently loaded gallery page. Never scan disk or upload data.
 import { isVideo, type Screenshot } from "./types.ts";
+import { hasUserMediaTags } from "./galleryPaging.ts";
 
 export interface ProGalleryInsights {
   count: number;
@@ -18,8 +19,7 @@ export function summarizeProGallery(items: readonly Screenshot[]): ProGalleryIns
   for (const item of items) {
     if (isVideo(item)) recordings++;
     else images++;
-    if (Array.isArray(item.tags) &&
-        item.tags.some(tag => typeof tag === "string" && tag.trim().length > 0)) tagged++;
+    if (hasUserMediaTags(item.tags)) tagged++;
     if (Number.isSafeInteger(item.sizeBytes) && item.sizeBytes >= 0) {
       sizeBytes = Math.min(Number.MAX_SAFE_INTEGER, sizeBytes + item.sizeBytes);
     }

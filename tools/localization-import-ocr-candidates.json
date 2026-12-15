@@ -1,0 +1,170 @@
+{
+  "status": "draft-not-enabled",
+  "review": "AI-assisted; native-speaker review pending",
+  "groups": {
+    "clipboard": [
+      "Import from clipboard",
+      "Clipboard screenshot saved in your gallery.",
+      "Clipboard import failed. Copy a PNG image from the browser editor and try again."
+    ],
+    "image": [
+      "Import image",
+      "Image imported into your gallery.",
+      "Image import failed. Choose a readable PNG, JPEG, WebP or GIF within the supported size."
+    ],
+    "media": [
+      "Import media",
+      "Media imported into your gallery.",
+      "Import failed. Choose a readable PNG, JPEG, WebP, GIF or MP4 (MP4 up to 64 MiB)."
+    ],
+    "ocr": [
+      "Engine mean confidence (not measured accuracy)"
+    ]
+  },
+  "locales": {
+    "sv": [
+      "Importera från urklipp",
+      "Skärmbilden från urklipp sparades i ditt galleri.",
+      "Import från urklipp misslyckades. Kopiera en PNG-bild från webbläsarredigeraren och försök igen.",
+      "Importera bild",
+      "Bilden importerades till ditt galleri.",
+      "Bildimporten misslyckades. Välj en läsbar PNG-, JPEG-, WebP- eller GIF-fil med en storlek som stöds.",
+      "Importera media",
+      "Mediefilen importerades till ditt galleri.",
+      "Importen misslyckades. Välj en läsbar PNG-, JPEG-, WebP-, GIF- eller MP4-fil (MP4 upp till 64 MiB).",
+      "OCR-motorns genomsnittliga konfidens (inte uppmätt noggrannhet)"
+    ],
+    "da": [
+      "Importér fra udklipsholder",
+      "Skærmbilledet fra udklipsholderen er gemt i dit galleri.",
+      "Import fra udklipsholderen mislykkedes. Kopiér et PNG-billede fra browsereditoren, og prøv igen.",
+      "Importér billede",
+      "Billedet er importeret til dit galleri.",
+      "Billedimport mislykkedes. Vælg en læsbar PNG-, JPEG-, WebP- eller GIF-fil i en understøttet størrelse.",
+      "Importér medier",
+      "Mediefilen er importeret til dit galleri.",
+      "Import mislykkedes. Vælg en læsbar PNG-, JPEG-, WebP-, GIF- eller MP4-fil (MP4 op til 64 MiB).",
+      "OCR-motorens gennemsnitlige konfidens (ikke målt nøjagtighed)"
+    ],
+    "nb": [
+      "Importer fra utklippstavlen",
+      "Skjermbildet fra utklippstavlen er lagret i galleriet ditt.",
+      "Import fra utklippstavlen mislyktes. Kopier et PNG-bilde fra nettleserredigeringen og prøv igjen.",
+      "Importer bilde",
+      "Bildet er importert til galleriet ditt.",
+      "Bildeimporten mislyktes. Velg en lesbar PNG-, JPEG-, WebP- eller GIF-fil med støttet størrelse.",
+      "Importer medier",
+      "Mediefilen er importert til galleriet ditt.",
+      "Importen mislyktes. Velg en lesbar PNG-, JPEG-, WebP-, GIF- eller MP4-fil (MP4 opptil 64 MiB).",
+      "OCR-motorens gjennomsnittlige konfidens (ikke målt nøyaktighet)"
+    ],
+    "fi": [
+      "Tuo leikepöydältä",
+      "Leikepöydän kuvakaappaus tallennettiin galleriaasi.",
+      "Tuonti leikepöydältä epäonnistui. Kopioi PNG-kuva selaineditorista ja yritä uudelleen.",
+      "Tuo kuva",
+      "Kuva tuotiin galleriaasi.",
+      "Kuvan tuonti epäonnistui. Valitse luettavissa oleva PNG-, JPEG-, WebP- tai GIF-tiedosto, jonka koko on tuettu.",
+      "Tuo mediaa",
+      "Mediatiedosto tuotiin galleriaasi.",
+      "Tuonti epäonnistui. Valitse luettavissa oleva PNG-, JPEG-, WebP-, GIF- tai MP4-tiedosto (MP4 enintään 64 MiB).",
+      "OCR-moottorin keskimääräinen varmuus (ei mitattu tarkkuus)"
+    ],
+    "et": [
+      "Impordi lõikelaualt",
+      "Lõikelaual olnud kuvatõmmis salvestati sinu galeriisse.",
+      "Lõikelaualt importimine ebaõnnestus. Kopeeri brauseriredaktorist PNG-pilt ja proovi uuesti.",
+      "Impordi pilt",
+      "Pilt imporditi sinu galeriisse.",
+      "Pildi importimine ebaõnnestus. Vali loetav PNG-, JPEG-, WebP- või GIF-fail, mille suurus on toetatud.",
+      "Impordi meedia",
+      "Meediafail imporditi sinu galeriisse.",
+      "Importimine ebaõnnestus. Vali loetav PNG-, JPEG-, WebP-, GIF- või MP4-fail (MP4 kuni 64 MiB).",
+      "OCR-mootori keskmine kindlus (mitte mõõdetud täpsus)"
+    ],
+    "lv": [
+      "Importēt no starpliktuves",
+      "Ekrānuzņēmums no starpliktuves saglabāts jūsu galerijā.",
+      "Importēšana no starpliktuves neizdevās. Kopējiet PNG attēlu no pārlūka redaktora un mēģiniet vēlreiz.",
+      "Importēt attēlu",
+      "Attēls importēts jūsu galerijā.",
+      "Attēla importēšana neizdevās. Izvēlieties lasāmu PNG, JPEG, WebP vai GIF failu ar atbalstītu izmēru.",
+      "Importēt multividi",
+      "Multivides fails importēts jūsu galerijā.",
+      "Importēšana neizdevās. Izvēlieties lasāmu PNG, JPEG, WebP, GIF vai MP4 failu (MP4 līdz 64 MiB).",
+      "OCR dzinēja vidējā pārliecība (nevis izmērītā precizitāte)"
+    ],
+    "lt": [
+      "Importuoti iš iškarpinės",
+      "Ekrano kopija iš iškarpinės išsaugota jūsų galerijoje.",
+      "Nepavyko importuoti iš iškarpinės. Nukopijuokite PNG vaizdą iš naršyklės redaktoriaus ir bandykite dar kartą.",
+      "Importuoti vaizdą",
+      "Vaizdas importuotas į jūsų galeriją.",
+      "Nepavyko importuoti vaizdo. Pasirinkite nuskaitomą palaikomo dydžio PNG, JPEG, WebP arba GIF failą.",
+      "Importuoti mediją",
+      "Medijos failas importuotas į jūsų galeriją.",
+      "Nepavyko importuoti. Pasirinkite nuskaitomą PNG, JPEG, WebP, GIF arba MP4 failą (MP4 iki 64 MiB).",
+      "Vidutinis OCR modulio patikimumo įvertis (ne išmatuotas tikslumas)"
+    ],
+    "hu": [
+      "Importálás a vágólapról",
+      "A vágólapon lévő képernyőkép a galériába mentve.",
+      "Nem sikerült importálni a vágólapról. Másoljon egy PNG-képet a böngészőszerkesztőből, és próbálja újra.",
+      "Kép importálása",
+      "A kép importálva a galériába.",
+      "Nem sikerült importálni a képet. Válasszon olvasható, támogatott méretű PNG-, JPEG-, WebP- vagy GIF-fájlt.",
+      "Média importálása",
+      "A médiafájl importálva a galériába.",
+      "Az importálás sikertelen. Válasszon olvasható PNG-, JPEG-, WebP-, GIF- vagy MP4-fájlt (MP4 legfeljebb 64 MiB).",
+      "Az OCR-motor átlagos bizonyossága (nem mért pontosság)"
+    ],
+    "ro": [
+      "Importă din clipboard",
+      "Captura de ecran din clipboard a fost salvată în galerie.",
+      "Importul din clipboard a eșuat. Copiați o imagine PNG din editorul din browser și încercați din nou.",
+      "Importă imagine",
+      "Imaginea a fost importată în galerie.",
+      "Importul imaginii a eșuat. Alegeți un fișier PNG, JPEG, WebP sau GIF lizibil, cu o dimensiune acceptată.",
+      "Importă fișiere media",
+      "Fișierul media a fost importat în galerie.",
+      "Importul a eșuat. Alegeți un fișier PNG, JPEG, WebP, GIF sau MP4 lizibil (MP4 de cel mult 64 MiB).",
+      "Nivelul mediu de încredere al motorului OCR (nu acuratețea măsurată)"
+    ],
+    "bg": [
+      "Импортиране от клипборда",
+      "Екранната снимка от клипборда е запазена в галерията ви.",
+      "Импортирането от клипборда е неуспешно. Копирайте PNG изображение от редактора в браузъра и опитайте отново.",
+      "Импортиране на изображение",
+      "Изображението е импортирано в галерията ви.",
+      "Импортирането на изображението е неуспешно. Изберете четим PNG, JPEG, WebP или GIF файл с поддържан размер.",
+      "Импортиране на медия",
+      "Медийният файл е импортиран в галерията ви.",
+      "Импортирането е неуспешно. Изберете четим PNG, JPEG, WebP, GIF или MP4 файл (MP4 до 64 MiB).",
+      "Средна увереност на OCR модула (не измерена точност)"
+    ],
+    "el": [
+      "Εισαγωγή από το πρόχειρο",
+      "Το στιγμιότυπο οθόνης από το πρόχειρο αποθηκεύτηκε στη συλλογή σας.",
+      "Η εισαγωγή από το πρόχειρο απέτυχε. Αντιγράψτε μια εικόνα PNG από το πρόγραμμα επεξεργασίας του προγράμματος περιήγησης και δοκιμάστε ξανά.",
+      "Εισαγωγή εικόνας",
+      "Η εικόνα εισήχθη στη συλλογή σας.",
+      "Η εισαγωγή εικόνας απέτυχε. Επιλέξτε ένα αναγνώσιμο αρχείο PNG, JPEG, WebP ή GIF με υποστηριζόμενο μέγεθος.",
+      "Εισαγωγή πολυμέσων",
+      "Το αρχείο πολυμέσων εισήχθη στη συλλογή σας.",
+      "Η εισαγωγή απέτυχε. Επιλέξτε ένα αναγνώσιμο αρχείο PNG, JPEG, WebP, GIF ή MP4 (MP4 έως 64 MiB).",
+      "Μέση βεβαιότητα της μηχανής OCR (όχι μετρημένη ακρίβεια)"
+    ],
+    "uk": [
+      "Імпортувати з буфера обміну",
+      "Знімок екрана з буфера обміну збережено у вашій галереї.",
+      "Не вдалося імпортувати з буфера обміну. Скопіюйте PNG-зображення з редактора у браузері та спробуйте ще раз.",
+      "Імпортувати зображення",
+      "Зображення імпортовано у вашу галерею.",
+      "Не вдалося імпортувати зображення. Виберіть доступний для читання файл PNG, JPEG, WebP або GIF підтримуваного розміру.",
+      "Імпортувати медіафайл",
+      "Медіафайл імпортовано у вашу галерею.",
+      "Не вдалося імпортувати. Виберіть доступний для читання файл PNG, JPEG, WebP, GIF або MP4 (MP4 до 64 MiB).",
+      "Середня впевненість рушія OCR (не виміряна точність)"
+    ]
+  }
+}

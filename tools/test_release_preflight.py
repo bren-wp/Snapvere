@@ -22,6 +22,39 @@ def release(draft=True, target=SHA, preview=True):
 
 
 class ReleasePreflightTest(unittest.TestCase):
+    def test_artifact_runtime_is_pinned_and_download_digest_is_strict(self):
+        workflows = ROOT / ".github/workflows"
+        upload = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        download = "9000827ccba6bdab643e8b6fd33ac0654aef8333"
+        counts = {"upload": 0, "download": 0}
+        strict_downloads = 0
+        for path in sorted(workflows.glob("*.yml")):
+            content = path.read_text(encoding="utf-8")
+            for kind, ref in re.findall(
+                r"actions/(upload|download)-artifact@([^\s#]+)", content
+            ):
+                with self.subTest(path=path.name, kind=kind):
+                    self.assertEqual(ref, upload if kind == "upload" else download)
+                    counts[kind] += 1
+            for block in re.findall(
+                r"(?m)^        uses: actions/download-artifact@[^\n]+\n"
+                r"        with:\n((?:          [^\n]*\n)+)",
+                content,
+            ):
+                self.assertEqual(
+                    re.findall(r"(?m)^          digest-mismatch: (.+)$", block),
+                    ["error"],
+                )
+                strict_downloads += 1
+        self.assertGreaterEqual(counts["upload"], 18)
+        self.assertEqual(counts["download"], 2)
+        self.assertEqual(strict_downloads, counts["download"])
+        release = (workflows / "release.yml").read_text(encoding="utf-8")
+        quality = (workflows / "quality.yml").read_text(encoding="utf-8")
+        self.assertIn("digest-mismatch: error", release)
+        self.assertIn("needs: artifact-transport-upload", quality)
+        self.assertIn("digest-mismatch: error", quality)
+
     def test_marketing_evidence_is_not_a_release_prerequisite(self):
         release_workflow = (ROOT / ".github/workflows/release.yml").read_text()
         quality = (ROOT / ".github/workflows/quality.yml").read_text()

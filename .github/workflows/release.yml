@@ -218,7 +218,7 @@ jobs:
           chmod 755 dist-linux/*.AppImage
           (cd dist-linux && sha256sum Snapvere-Linux-amd64.deb Snapvere-Linux-x86_64.AppImage > SHA256SUMS-Linux.txt)
           (cd dist-linux && sha256sum --check SHA256SUMS-Linux.txt)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Snapvere-Linux-release-${{ github.sha }}
           path: dist-linux/*
@@ -388,10 +388,11 @@ jobs:
           python tools/signed_installer_catalog.py --artifact dist-installers/Snapvere-Update.exe --version "${{ steps.version.outputs.value }}" --out "$env:RUNNER_TEMP/snapvere-installer-catalog.json"
           if ($LASTEXITCODE -ne 0) { throw 'Native update catalog signing failed' }
       - name: Download already verified Linux preview packages from this commit
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Snapvere-Linux-release-${{ github.sha }}
           path: dist-linux
+          digest-mismatch: error
       - name: Collect and verify Windows and Linux release packages
         shell: pwsh
         run: |
@@ -483,7 +484,7 @@ jobs:
           }
           Get-ChildItem $dist | Format-Table Name,Length
       - name: Upload verified installers as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Snapvere-v${{ steps.version.outputs.value }}-Windows-and-Linux
           path: dist-installers/*

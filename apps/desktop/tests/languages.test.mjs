@@ -494,3 +494,23 @@ test("native tray candidate catalog preserves exact English source",()=>{
     assert.ok(values.every(value=>typeof value==="string"&&value.trim()));
   }
 });
+
+test("batch metadata and cancellation candidate copy matches the live source", () => {
+  const draft = JSON.parse(readFileSync(new URL("../../../tools/localization-batch-actions-candidates.json", import.meta.url), "utf8"));
+  const source = readFileSync(new URL("../src/components/home/BatchMetadataActions.tsx", import.meta.url), "utf8");
+  const groups = [...source.matchAll(/^  en: (\[[^\n]+\]),$/gm)].map(match => JSON.parse(match[1]));
+  assert.equal(groups.length, 2);
+  assert.equal(draft.status, "draft-not-enabled");
+  assert.deepEqual(draft.groups, {metadata:groups[0], fileOperations:groups[1]});
+  const keys = groups.flat();
+  assert.deepEqual(Object.keys(draft.locales), ["sv","da","nb","fi","et","lv","lt","hu","ro","bg","el","uk"]);
+  for (const [code, values] of Object.entries(draft.locales)) {
+    assert.equal(normalizeLanguage(code), "en");
+    assert.equal(values.length, keys.length);
+    for (const [index, value] of values.entries()) {
+      assert.equal(typeof value, "string");
+      assert.ok(value.trim(), code + ": " + keys[index]);
+      assert.notEqual(value, keys[index], code + ": untranslated " + keys[index]);
+    }
+  }
+});

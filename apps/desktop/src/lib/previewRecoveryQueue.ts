@@ -1,5 +1,5 @@
 // Snapvere by Brendigo
-/** Ograniči native obradu na jednu minijaturu i najviše 16 čekajućih zahtjeva. */
+/** Bound native work to one thumbnail and at most 16 pending requests by default. */
 export function createPreviewRecoveryQueue(maxPending = 16) {
   let active = false;
   const waiting: Array<() => void> = [];
@@ -15,8 +15,18 @@ export function createPreviewRecoveryQueue(maxPending = 16) {
           signal.removeEventListener("abort", cancelWaiting);
           if (signal.aborted) { reject(new Error("Preview cancelled")); advance(); return; }
           active = true;
-          // Sinkrone greške i odbijeni IPC pozivi ne smiju zaustaviti red.
-          void Promise.resolve().then(task).then(resolve, reject).finally(advance);
+          // Cancellation settles the caller immediately, but the native slot
+          // remains reserved until the invocation actually finishes.
+          const cancelActive = () => reject(new Error("Preview cancelled"));
+          signal.addEventListener("abort", cancelActive, { once: true });
+          void Promise.resolve().then(() => {
+            // A card can disappear between admission and the first microtask.
+            if (signal.aborted) throw new Error("Preview cancelled");
+            return task();
+          }).then(resolve, reject).finally(() => {
+            signal.removeEventListener("abort", cancelActive);
+            advance();
+          });
         };
         const cancelWaiting = () => {
           const index = waiting.indexOf(start);
