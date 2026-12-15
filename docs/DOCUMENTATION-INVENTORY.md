@@ -1,5 +1,7 @@
 # Snapvere — documentation inventory and maintenance register
 
+The artifact policy regression additionally counts matched download configuration blocks, requiring exactly one explicit `digest-mismatch: error` for every download reference. A source-level JavaScript mirror of the corrected matcher accepted both actual workflow files and rejected missing, weakened and duplicated digest policy mutations (eight assertions); Python CI execution remains pending.
+
 ## v1.0.19 — artifact runtime migration
 
 At `b357341aad9fbb4897ec9e4de6ba1626fc3f3529`, all seven workflows and all six jobs of [Unified CI #1983](https://github.com/bren-wp/Snapvere/actions/runs/49436136671) passed. Windows library suite: 351 passed, zero failed, three ignored; Linux: 333 passed, zero failed, two ignored; frontend: 223 passed, zero failed, on Linux, Windows and the frontend runner. The new user-tag cross-consumer regression passed on all three runners. npm audit reported zero vulnerabilities. The prior isolated Node v22.16.0 claim could not be independently substantiated; rely on the actual CI evidence.
