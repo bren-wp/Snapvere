@@ -4274,9 +4274,10 @@ pub async fn pro_export_batch(
     window: tauri::WebviewWindow,
     ids: Vec<String>,
     preset: String,
+    operation_id: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    pro_batch::export(app, window, ids, preset).await
+    pro_batch::export(app, window, ids, preset, operation_id).await
 }
 
 /// Otvori glavni prozor / galeriju (tray, hotkey, single-instance).

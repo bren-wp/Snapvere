@@ -272,8 +272,8 @@ export const ipc = {
   unprotectVaultPassphrase: (scope: "history" | "transfer", wrapped: string) =>
     invoke<string>("unprotect_vault_passphrase", { scope, wrapped }),
   /** Pro native builds only: bounded, ID-based, user-approved local folder export. */
-  proExportBatch: (ids: string[], preset: ProExportPreset) =>
-    invoke<BatchExportReport>("pro_export_batch", { ids, preset }),
+  proExportBatch: (ids: string[], preset: ProExportPreset, operationId: string) =>
+    invoke<BatchExportReport>("pro_export_batch", { ids, preset, operationId }),
 
   // ── sustav ──
   updateHotkey: (accelerator: string) =>

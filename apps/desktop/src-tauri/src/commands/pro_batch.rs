@@ -104,15 +104,29 @@ fn copy_bounded(
 
 fn export_results<T>(
     items: impl IntoIterator<Item = (String, T)>,
+    mut should_stop: impl FnMut() -> bool,
+    mut skip_pending: impl FnMut() -> Result<(), String>,
     mut export_one: impl FnMut(&str, T) -> Result<bool, String>,
-) -> Result<Vec<crate::models::BatchExportItem>, String> {
-    items
-        .into_iter()
-        .map(|(id, item)| {
-            let succeeded = export_one(&id, item)?;
-            Ok(crate::models::BatchExportItem { id, succeeded })
-        })
-        .collect()
+) -> Result<crate::models::BatchExportReport, String> {
+    let mut report = crate::models::BatchExportReport {
+        cancelled: false,
+        items: Vec::new(),
+    };
+    for (id, item) in items {
+        let succeeded = if report.cancelled || should_stop() {
+            if !report.cancelled {
+                skip_pending()?;
+                report.cancelled = true;
+            }
+            false
+        } else {
+            export_one(&id, item)?
+        };
+        report
+            .items
+            .push(crate::models::BatchExportItem { id, succeeded });
+    }
+    Ok(report)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,12 +385,14 @@ pub(super) async fn export(
     window: tauri::WebviewWindow,
     ids: Vec<String>,
     preset: String,
+    operation: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     validate_ids(&ids)?;
     let preset_name = preset;
     let preset = BatchPreset::parse(&preset_name)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
+        let ticket = batch_control::begin(&operation)?;
         let state = app.state::<AppState>();
         let items = {
             let db = lock(&state.db);
@@ -402,105 +418,109 @@ pub(super) async fn export(
         let selected_path = folder.into_path().map_err(estr)?;
         // Native picker decides the directory; don't accept a renderer path.
         let destination = PinnedDirectory::open(&selected_path)?;
-        let operation = uuid::Uuid::new_v4().to_string();
-        let _ticket = batch_control::begin(&operation)?;
         let ids: Vec<_> = items.iter().map(|(id, _)| id.clone()).collect();
         lock(&state.db)
             .begin_export_batch(&operation, &preset_name, &ids)
             .map_err(estr)?;
         let directory_identity = destination.identity()?;
         let mut scratch = BatchImageScratch::default();
-        let report = export_results(items, |id, shot| {
-            lock(&state.db)
-                .start_export_item(&operation, id)
-                .map_err(estr)?;
-            let outcome = (|| -> Result<(), String> {
-                let shot = shot.ok_or_else(|| "Gallery item no longer exists".to_string())?;
-                if preset != BatchPreset::Original && shot.source == "recording" {
-                    return Err("Image presets do not convert recordings".into());
-                }
-                let ext = preset.extension(&shot.format)?;
-                let result = uuid::Uuid::new_v4();
-                let file = destination
-                    .path
-                    .join(format!("Snapvere-Pro-{}.{ext}", result.simple()));
+        export_results(
+            items,
+            || ticket.stopped(),
+            || {
                 lock(&state.db)
-                    .reserve_export_result(
-                        &operation,
-                        id,
-                        &result.to_string(),
-                        selected_path
-                            .join(file.file_name().ok_or("Missing export filename")?)
-                            .to_str()
-                            .ok_or("Invalid export path")?,
-                        &directory_identity,
-                    )
+                    .skip_pending_file_batch_items(&operation)
                     .map_err(estr)?;
-                let mut evidence = None;
-                let record = |staged: &mut File| {
-                    let proof = export_evidence(staged)?;
-                    lock(&state.db)
-                        .record_export_stage(&operation, id, &proof.1, proof.0, &proof.2)
-                        .map_err(estr)?;
-                    evidence = Some(proof);
-                    Ok(())
-                };
-                if preset == BatchPreset::Original {
-                    let (_, reader) = media_path(&app, &shot.id)?;
-                    copy_verified_exclusively(
-                        reader,
-                        shot.size_bytes,
-                        &file,
-                        |digest| {
-                            lock(&state.db)
-                                .check_media_digest(&shot.id, digest)
-                                .map_err(estr)
-                        },
-                        record,
-                    )?;
-                } else {
-                    let (_, reader) = media_path(&app, &shot.id)?;
-                    transform_with_scratch(
-                        (reader, shot.size_bytes),
-                        &file,
-                        still_format(&shot.format)?,
-                        preset,
-                        &mut scratch,
-                        |digest| {
-                            lock(&state.db)
-                                .check_media_digest(&shot.id, digest)
-                                .map_err(estr)
-                        },
-                        record,
-                    )?;
-                }
-                let (size, digest, identity) = evidence.ok_or("Missing export evidence")?;
-                let (file, actual) = crate::pinned_directory::open_pinned_child(
-                    &destination,
-                    file.file_name().ok_or("Missing export filename")?,
-                    MAX_FILE_BYTES,
-                    false,
-                )?;
-                let (file, actual_digest) =
-                    crate::media_journal::digest_opened_file(file, actual, size)?;
-                if actual_digest != digest
-                    || crate::pinned_directory::file_identity(&file)? != identity
-                {
-                    return Err("Published export identity differs from journal".into());
-                }
-                destination.sync_entries()?;
                 Ok(())
-            })();
-            let succeeded = outcome.is_ok();
-            lock(&state.db)
-                .finish_export_item(&operation, id, succeeded)
-                .map_err(estr)?;
-            Ok(succeeded)
-        })?;
-        Ok(crate::models::BatchExportReport {
-            cancelled: false,
-            items: report,
-        })
+            },
+            |id, shot| {
+                lock(&state.db)
+                    .start_export_item(&operation, id)
+                    .map_err(estr)?;
+                let outcome = (|| -> Result<(), String> {
+                    let shot = shot.ok_or_else(|| "Gallery item no longer exists".to_string())?;
+                    if preset != BatchPreset::Original && shot.source == "recording" {
+                        return Err("Image presets do not convert recordings".into());
+                    }
+                    let ext = preset.extension(&shot.format)?;
+                    let result = uuid::Uuid::new_v4();
+                    let file = destination
+                        .path
+                        .join(format!("Snapvere-Pro-{}.{ext}", result.simple()));
+                    lock(&state.db)
+                        .reserve_export_result(
+                            &operation,
+                            id,
+                            &result.to_string(),
+                            selected_path
+                                .join(file.file_name().ok_or("Missing export filename")?)
+                                .to_str()
+                                .ok_or("Invalid export path")?,
+                            &directory_identity,
+                        )
+                        .map_err(estr)?;
+                    let mut evidence = None;
+                    let record = |staged: &mut File| {
+                        let proof = export_evidence(staged)?;
+                        lock(&state.db)
+                            .record_export_stage(&operation, id, &proof.1, proof.0, &proof.2)
+                            .map_err(estr)?;
+                        evidence = Some(proof);
+                        Ok(())
+                    };
+                    if preset == BatchPreset::Original {
+                        let (_, reader) = media_path(&app, &shot.id)?;
+                        copy_verified_exclusively(
+                            reader,
+                            shot.size_bytes,
+                            &file,
+                            |digest| {
+                                lock(&state.db)
+                                    .check_media_digest(&shot.id, digest)
+                                    .map_err(estr)
+                            },
+                            record,
+                        )?;
+                    } else {
+                        let (_, reader) = media_path(&app, &shot.id)?;
+                        transform_with_scratch(
+                            (reader, shot.size_bytes),
+                            &file,
+                            still_format(&shot.format)?,
+                            preset,
+                            &mut scratch,
+                            |digest| {
+                                lock(&state.db)
+                                    .check_media_digest(&shot.id, digest)
+                                    .map_err(estr)
+                            },
+                            record,
+                        )?;
+                    }
+                    let (size, digest, identity) = evidence.ok_or("Missing export evidence")?;
+                    let (file, actual) = crate::pinned_directory::open_pinned_child(
+                        &destination,
+                        file.file_name().ok_or("Missing export filename")?,
+                        MAX_FILE_BYTES,
+                        false,
+                    )?;
+                    let (file, actual_digest) =
+                        crate::media_journal::digest_opened_file(file, actual, size)?;
+                    if actual_digest != digest
+                        || crate::pinned_directory::file_identity(&file)? != identity
+                    {
+                        return Err("Published export identity differs from journal".into());
+                    }
+                    destination.sync_entries()?;
+                    Ok(())
+                })();
+                let succeeded = outcome.is_ok();
+                lock(&state.db)
+                    .finish_export_item(&operation, id, succeeded)
+                    .map_err(estr)?;
+                Ok(succeeded)
+            },
+        )
     })
     .await
     .map_err(|error| format!("Local export task failed: {error}"))?
@@ -518,14 +538,17 @@ mod tests {
                 ("second".into(), false),
                 ("third".into(), true),
             ],
+            || false,
+            || panic!("Unexpected cancellation"),
             |_, success| Ok(success),
         )
         .unwrap();
-        assert_eq!(report.len(), 3);
-        assert_eq!(report[1].id, "second");
-        assert!(report[0].succeeded);
-        assert!(!report[1].succeeded);
-        assert!(report[2].succeeded);
+        assert!(!report.cancelled);
+        assert_eq!(report.items.len(), 3);
+        assert_eq!(report.items[1].id, "second");
+        assert!(report.items[0].succeeded);
+        assert!(!report.items[1].succeeded);
+        assert!(report.items[2].succeeded);
     }
 
     #[test]
@@ -537,6 +560,8 @@ mod tests {
                 ("second".into(), 2),
                 ("third".into(), 3),
             ],
+            || false,
+            || panic!("Unexpected cancellation"),
             |_, item| {
                 visited.push(item);
                 if item == 2 {
@@ -548,6 +573,35 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(visited, [1, 2]);
+    }
+
+    #[test]
+    fn cancellation_skips_only_unstarted_exports_and_retains_order() {
+        let stop = std::cell::Cell::new(false);
+        let mut skipped = 0;
+        let mut visited = Vec::new();
+        let report = export_results(
+            [("first".into(), 1), ("second".into(), 2), ("third".into(), 3)],
+            || stop.get(),
+            || {
+                skipped += 1;
+                Ok(())
+            },
+            |_, item| {
+                visited.push(item);
+                stop.set(true);
+                Ok(true)
+            },
+        )
+        .unwrap();
+        assert!(report.cancelled);
+        assert_eq!(skipped, 1);
+        assert_eq!(visited, [1]);
+        assert_eq!(report.items.len(), 3);
+        assert!(report.items[0].succeeded);
+        assert!(!report.items[1].succeeded);
+        assert!(!report.items[2].succeeded);
+        assert_eq!(report.items[2].id, "third");
     }
 
     #[test]
