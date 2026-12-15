@@ -92,14 +92,14 @@ jobs:
         run: python tools/test_web_responsive.py
       - name: Upload responsive evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Snapvere-Web-Responsive-Audit
           path: docs/web-visual-audit/
           if-no-files-found: warn
       - name: Upload reference measurements and preview coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Snapvere-Reference-Measurements
           path: |
@@ -107,7 +107,7 @@ jobs:
             docs/visual-audit/ui-reference-report.json
           if-no-files-found: warn
       - name: Upload screenshot previews
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Snapvere-UI-Screenshots
           path: |
