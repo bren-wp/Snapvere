@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod batch_journal;
 mod batch_metadata;
 mod collections;
 mod cross_moves;
@@ -232,6 +233,7 @@ impl Db {
              );
              CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);",
         )?;
+        batch_journal::ensure(&tx)?;
         search::ensure(&tx, version)?;
         naming::ensure(&tx)?;
         collections::ensure(&tx)?;

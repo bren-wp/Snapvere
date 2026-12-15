@@ -1,7 +1,9 @@
 // Snapvere by Brendigo
 //! Single active batch ticket and cooperative cancellation at transaction boundaries.
 
+use crate::db::Db;
 use crate::models::{BatchExportItem, BatchExportReport};
+use crate::state::lock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -72,28 +74,45 @@ pub(super) fn cancelled() -> BatchExportReport {
 pub(super) fn run(
     ids: &[String],
     ticket: &Ticket,
+    db: &Mutex<Db>,
+    kind: &str,
     mut action: impl FnMut(&str) -> Result<(), String>,
-) -> BatchExportReport {
+) -> Result<BatchExportReport, String> {
+    lock(db)
+        .begin_file_batch(&ticket.id, kind, ids)
+        .map_err(|error| error.to_string())?;
+    let mut items = Vec::with_capacity(ids.len());
     let mut stopped = false;
-    let items = ids
-        .iter()
-        .map(|id| {
-            let succeeded = if stopped || ticket.stopped() {
+    for id in ids {
+        let succeeded = if stopped || ticket.stopped() {
+            if !stopped {
+                lock(db)
+                    .skip_pending_file_batch_items(&ticket.id)
+                    .map_err(|error| error.to_string())?;
                 stopped = true;
-                false
-            } else {
-                action(id).is_ok()
-            };
-            BatchExportItem {
-                id: id.clone(),
-                succeeded,
             }
-        })
-        .collect();
-    BatchExportReport {
+            false
+        } else {
+            // Commit admission before touching files. Never hold the database
+            // mutex while the existing per-media journal executes.
+            lock(db)
+                .start_file_batch_item(&ticket.id, id)
+                .map_err(|error| error.to_string())?;
+            let succeeded = action(id).is_ok();
+            lock(db)
+                .finish_file_batch_item(&ticket.id, id, succeeded)
+                .map_err(|error| error.to_string())?;
+            succeeded
+        };
+        items.push(BatchExportItem {
+            id: id.clone(),
+            succeeded,
+        });
+    }
+    Ok(BatchExportReport {
         cancelled: stopped,
         items,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -106,19 +125,23 @@ mod tests {
         let ticket = begin(&id).unwrap();
         assert!(begin(&uuid::Uuid::new_v4().to_string()).is_err());
         assert!(!cancel("unrelated").unwrap());
-        let ids = vec!["a".into(), "b".into(), "c".into()];
-        let report = run(&ids, &ticket, |value| {
-            assert_eq!(value, "a");
+        let dir = tempfile::tempdir().unwrap();
+        let db = Mutex::new(Db::open(&dir.path().join("gallery.sqlite")).unwrap());
+        let ids: Vec<_> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let report = run(&ids, &ticket, &db, "duplicate", |value| {
+            assert_eq!(value, ids[0]);
             assert!(cancel(&id).unwrap());
             Ok(())
-        });
+        })
+        .unwrap();
         assert!(report.cancelled);
         assert!(report.items[0].succeeded);
         assert!(!report.items[1].succeeded);
         assert!(!report.items[2].succeeded);
-        let report = run(&ids, &ticket, |_| panic!("cancelled before next file"));
-        assert!(report.cancelled);
-        assert!(report.items.iter().all(|item| !item.succeeded));
+        assert!(run(&ids, &ticket, &db, "duplicate", |_| {
+            panic!("recorded operation must not execute again")
+        })
+        .is_err());
         drop(ticket);
         assert!(!cancel(&id).unwrap());
         assert!(begin(&uuid::Uuid::new_v4().to_string()).is_ok());

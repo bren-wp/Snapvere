@@ -1,5 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
+## v1.0.20 — initial durable file batch evidence
+
+Published predecessor [v1.0.19](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.19), main `cbd775cdf5953a2fa75560947958202dcfaf5d0e`, [Unified CI #1990](https://github.com/bren-wp/Snapvere/actions/runs/49445206384): eight successful jobs, Windows library 352 passed / 3 ignored, Linux 334 passed / 2 ignored, frontend 228 passed. Release workflow #82 succeeded; GitHub latest returned v1.0.19 with nine assets. These are predecessor results only; physical and independent visual acceptance are not established.
+
+Native duplicate, move and delete batches now persist operation identity, item order and admission/outcome states in SQLite before and after each existing media transaction. Reused operation IDs are rejected, cancelled pending items are marked skipped, and errors or interrupted running items are retained as unresolved; no automatic replay is introduced. Additive schema-v12 table creation preserves existing rows and does not change media journal ownership. Native regression tests cover restart persistence, duplicate admission, invalid transition and atomic rollback. Durable destination/result identity, UI recovery, export/conversion and metadata integration, bounded retention policy, backup/rollback compatibility and native execution remain open. No dependency, IPC, branding or permission changes.
+
 ## v1.0.19 — registered deletion integrity and saved batch workspace preservation
 
 At predecessor `82a7cc88d59bccf442abd198d904623cb81e4aa9`, [Unified CI #1986](https://github.com/bren-wp/Snapvere/actions/runs/49439099789) had six successful jobs at inspection: frontend, locked RustSec, isolated Wayland and PipeWire, and the Linux upload/Windows download probe. The latter verified identical archive SHA-256 `7bf67ea538b1131cd2f8ab096fc23a1f12c5d84a5fa01ba562bdbd4d844d53d3` and all 4096 deterministic payload bytes. No DEP0169 occurred in the three retrieved completed frontend and artifact transport logs. Native build jobs were not yet complete at that inspection.

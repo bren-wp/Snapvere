@@ -1,0 +1,159 @@
+// Snapvere by Brendigo
+//! Durable admission and outcome evidence for native file batches.
+//! A running item after interruption is unresolved, never safe to replay.
+
+use super::*;
+
+pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS file_batch_journal (
+            operation_id TEXT NOT NULL,
+            media_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 0 AND 99),
+            kind TEXT NOT NULL CHECK (kind IN ('duplicate', 'move', 'delete')),
+            status TEXT NOT NULL CHECK (status IN
+                ('pending', 'running', 'succeeded', 'uncertain', 'skipped')),
+            PRIMARY KEY (operation_id, media_id),
+            UNIQUE (operation_id, ordinal)
+        );",
+    )?;
+    Ok(())
+}
+
+impl Db {
+    pub(crate) fn begin_file_batch(
+        &self,
+        operation: &str,
+        kind: &str,
+        ids: &[String],
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            uuid::Uuid::parse_str(operation).is_ok_and(|id| id.to_string() == operation),
+            "Invalid batch operation id"
+        );
+        anyhow::ensure!(!ids.is_empty() && ids.len() <= 100, "Invalid batch size");
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM file_batch_journal WHERE operation_id = ?1)",
+            params![operation],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(!exists, "Batch operation already recorded");
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO file_batch_journal
+                 (operation_id, media_id, ordinal, kind, status)
+                 VALUES (?1, ?2, ?3, ?4, 'pending')",
+            )?;
+            for (ordinal, id) in ids.iter().enumerate() {
+                anyhow::ensure!(
+                    uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == *id),
+                    "Invalid batch media id"
+                );
+                insert.execute(params![operation, id, ordinal as i64, kind])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn start_file_batch_item(&self, operation: &str, id: &str) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE file_batch_journal SET status = 'running'
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'pending'",
+            params![operation, id],
+        )?;
+        anyhow::ensure!(changed == 1, "Batch item cannot be started");
+        Ok(())
+    }
+
+    pub(crate) fn finish_file_batch_item(
+        &self,
+        operation: &str,
+        id: &str,
+        succeeded: bool,
+    ) -> anyhow::Result<()> {
+        // An error may have occurred after a media journal committed. Do not
+        // mistake it for proof that the operation had no side effects.
+        let status = if succeeded { "succeeded" } else { "uncertain" };
+        let changed = self.conn.execute(
+            "UPDATE file_batch_journal SET status = ?3
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'",
+            params![operation, id, status],
+        )?;
+        anyhow::ensure!(changed == 1, "Batch item outcome cannot be recorded");
+        Ok(())
+    }
+
+    pub(crate) fn skip_pending_file_batch_items(&self, operation: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE file_batch_journal SET status = 'skipped'
+             WHERE operation_id = ?1 AND status = 'pending'",
+            params![operation],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn statuses(db: &Db, operation: &str) -> anyhow::Result<Vec<String>> {
+        let mut stmt = db.conn.prepare(
+            "SELECT status FROM file_batch_journal
+             WHERE operation_id = ?1 ORDER BY ordinal",
+        )?;
+        let rows = stmt.query_map(params![operation], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    #[test]
+    fn file_batch_admission_and_interruption_survive_reopen() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let ids: Vec<_> = (0..4).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        {
+            let db = Db::open(&path)?;
+            db.begin_file_batch(&operation, "duplicate", &ids)?;
+            assert!(db.begin_file_batch(&operation, "delete", &ids).is_err());
+            assert!(db.finish_file_batch_item(&operation, &ids[0], true).is_err());
+            db.start_file_batch_item(&operation, &ids[0])?;
+            db.finish_file_batch_item(&operation, &ids[0], true)?;
+            assert!(db.start_file_batch_item(&operation, &ids[0]).is_err());
+            db.start_file_batch_item(&operation, &ids[1])?;
+            db.finish_file_batch_item(&operation, &ids[1], false)?;
+            db.start_file_batch_item(&operation, &ids[2])?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(
+            statuses(&db, &operation)?,
+            ["succeeded", "uncertain", "running", "pending"]
+        );
+        assert!(db.begin_file_batch(&operation, "duplicate", &ids).is_err());
+        assert!(db.start_file_batch_item(&operation, &ids[2]).is_err());
+        db.skip_pending_file_batch_items(&operation)?;
+        assert_eq!(
+            statuses(&db, &operation)?,
+            ["succeeded", "uncertain", "running", "skipped"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_batch_admission_rolls_back_every_row() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let operation = uuid::Uuid::new_v4().to_string();
+        let id = uuid::Uuid::new_v4().to_string();
+        let ids = vec![id.clone(), id.clone()];
+        assert!(db.begin_file_batch(&operation, "delete", &ids).is_err());
+        assert!(statuses(&db, &operation)?.is_empty());
+        db.begin_file_batch(&operation, "delete", &[id])?;
+        assert_eq!(statuses(&db, &operation)?, ["pending"]);
+        Ok(())
+    }
+}
