@@ -65,6 +65,8 @@ impl Db {
         crate::media_journal::recover(&db)?;
         #[cfg(any(windows, target_os = "linux"))]
         crate::media_journal::recover_renames(&db)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        db.recover_export_results()?;
         Ok(db)
     }
 
