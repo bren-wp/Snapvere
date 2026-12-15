@@ -319,6 +319,7 @@ impl Db {
     pub(crate) fn begin_rename(
         &self,
         job: &crate::media_journal::RenameIntent,
+        operation: Option<&str>,
     ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         anyhow::ensure!(
@@ -345,6 +346,9 @@ impl Db {
                 job.identity
             ],
         )?;
+        if let Some(operation) = operation {
+            Self::link_batch_move(&tx, job, operation)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -389,6 +393,7 @@ impl Db {
             )?;
             anyhow::ensure!(changed == 1, "Media identity changed");
         }
+        Self::reconcile_batch_move(&tx, job, moved)?;
         let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
         anyhow::ensure!(removed == 1, "Rename intent missing");
         tx.commit()?;
@@ -1296,7 +1301,7 @@ mod gallery_tests {
             digest,
             identity,
         };
-        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes)?;
+        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes, None)?;
         assert!(!path.exists());
         assert_eq!(std::fs::read(&destination)?, bytes);
         assert_eq!(db.get("cross")?.unwrap().file_path, job.destination);
@@ -1347,7 +1352,7 @@ mod gallery_tests {
                 identity,
             };
             let token = uuid::Uuid::new_v4().to_string();
-            db.begin_cross_move(&job, &token)?;
+            db.begin_cross_move(&job, &token, None)?;
             let stage = target_root.join(format!(".snapvere-move-{token}.pending"));
             let staged = if complete { &bytes[..] } else { &bytes[..32] };
             std::fs::write(&stage, staged)?;

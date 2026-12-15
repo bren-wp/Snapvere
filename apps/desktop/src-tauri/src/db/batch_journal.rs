@@ -30,12 +30,70 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
             operation_id TEXT NOT NULL,
             FOREIGN KEY (operation_id, media_id)
                 REFERENCES file_batch_journal(operation_id, media_id)
+        );
+        CREATE TABLE IF NOT EXISTS file_batch_move_results (
+            operation_id TEXT NOT NULL,
+            media_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            digest TEXT NOT NULL CHECK (length(digest) = 64),
+            PRIMARY KEY (operation_id, media_id),
+            FOREIGN KEY (operation_id, media_id)
+                REFERENCES file_batch_journal(operation_id, media_id)
+        );
+        CREATE TABLE IF NOT EXISTS file_batch_move_links (
+            media_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES pending_renames(id) ON DELETE CASCADE,
+            operation_id TEXT NOT NULL,
+            FOREIGN KEY (operation_id, media_id)
+                REFERENCES file_batch_move_results(operation_id, media_id)
         );",
     )?;
     Ok(())
 }
 
 impl Db {
+    pub(super) fn link_batch_move(
+        tx: &rusqlite::Transaction<'_>,
+        job: &crate::media_journal::RenameIntent,
+        operation: &str,
+    ) -> anyhow::Result<()> {
+        let linked = tx.execute(
+            "INSERT INTO file_batch_move_results
+                 (operation_id, media_id, source, destination, digest)
+             SELECT operation_id, media_id, ?3, ?4, ?5 FROM file_batch_journal
+             WHERE operation_id = ?1 AND media_id = ?2
+               AND kind = 'move' AND status = 'running'",
+            params![operation, job.id, job.source, job.destination, job.digest],
+        )?;
+        anyhow::ensure!(linked == 1, "Move batch item is not running");
+        tx.execute(
+            "INSERT INTO file_batch_move_links(media_id, operation_id) VALUES (?1, ?2)",
+            params![job.id, operation],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn reconcile_batch_move(
+        tx: &rusqlite::Transaction<'_>,
+        job: &crate::media_journal::RenameIntent,
+        moved: bool,
+    ) -> anyhow::Result<()> {
+        let status = if moved { "succeeded" } else { "uncertain" };
+        tx.execute(
+            "UPDATE file_batch_journal SET status = ?5
+             WHERE kind = 'move' AND status IN ('running', 'uncertain')
+               AND (operation_id, media_id) IN (
+                   SELECT l.operation_id, l.media_id FROM file_batch_move_links l
+                   JOIN file_batch_move_results r USING (operation_id, media_id)
+                   WHERE l.media_id = ?1 AND r.source = ?2
+                     AND r.destination = ?3 AND r.digest = ?4
+               )",
+            params![job.id, job.source, job.destination, job.digest, status],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn begin_file_batch(
         &self,
         operation: &str,

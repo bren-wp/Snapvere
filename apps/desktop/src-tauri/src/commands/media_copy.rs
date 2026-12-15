@@ -124,8 +124,13 @@ pub(super) fn move_batch(
         let folder = selected.into_path().map_err(estr)?;
         let state = app.state::<AppState>();
         batch_control::run(ids, ticket, &state.db, "move", |id| {
-            let shot =
-                crate::media_journal::move_media(&lock(&state.db), id, &folder).map_err(estr)?;
+            let shot = crate::media_journal::move_media_with_batch(
+                &lock(&state.db),
+                id,
+                &folder,
+                Some(ticket.id()),
+            )
+            .map_err(estr)?;
             allow_media_dirs(app, std::slice::from_ref(&shot));
             Ok(())
         })
