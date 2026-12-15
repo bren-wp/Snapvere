@@ -265,3 +265,36 @@ test("unsigned full NSIS candidate is bounded, version-specific and never redire
     assert.deepEqual(portable.packages,[]);
   } finally {globalThis.fetch=old;}
 });
+
+test("one-click Windows updater seeks a full installer even when a delta matches", async () => {
+  const {needsFullInstallerInventory, updateTarget}=await import('../src/lib/updateFeed.ts');
+  const windows=updateTarget("windows",true);
+  const linux=updateTarget("linux",true);
+  const delta={name:"Snapvere-Update.exe",kind:"delta",size:2000000,sha256:"a".repeat(64),from:"1.0.19"};
+  const candidate={version:"1.0.20",notes:"",packages:[delta]};
+  assert.equal(needsFullInstallerInventory(candidate,windows,true),true);
+  assert.equal(needsFullInstallerInventory({...candidate,packages:[]},windows,true),true);
+  assert.equal(needsFullInstallerInventory({...candidate,packages:[{...delta,kind:"installer"}]},windows,true),false);
+  assert.equal(needsFullInstallerInventory(candidate,windows,false),false);
+  assert.equal(needsFullInstallerInventory(candidate,linux,true),false);
+  assert.equal(needsFullInstallerInventory(candidate,undefined,true),false);
+  assert.equal(needsFullInstallerInventory(null,windows,true),false);
+});
+
+test("cancel during native verification revokes the prepared update session",async t=>{
+  const {downloadUpdatePackage}=await import('../src/lib/updateFeed.ts');
+  const active=new AbortController();
+  const entry={name:"Snapvere-Update.exe",kind:"installer",size:3,sha256:"a".repeat(64),from:"1.0.19",fullRelease:true};
+  const target={os:"windows",edition:"free"};
+  const events=[];
+  t.mock.method(globalThis,"fetch",async()=>new Response(new Uint8Array([1,2,3]),{
+    headers:{"Content-Type":"application/octet-stream","Content-Length":"3"}
+  }));
+  const sink={
+    write:async(offset,encoded)=>{events.push(["write",offset,Buffer.from(encoded,"base64").length]);},
+    finish:async()=>{events.push("finish");active.abort();},
+    abort:async()=>{events.push("abort");}
+  };
+  await assert.rejects(downloadUpdatePackage("1.0.20",target,entry,"1.0.19",active.signal,sink,()=>{}),{name:"AbortError"});
+  assert.deepEqual(events,[["write",0,3],"finish","abort"]);
+});
