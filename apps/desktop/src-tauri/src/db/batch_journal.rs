@@ -715,6 +715,39 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_export_retains_evidence_across_restart() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let ids: Vec<_> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        {
+            let db = Db::open(&path)?;
+            db.begin_export_batch(&operation, "original", &ids)?;
+            db.begin_export_batch(&other, "original", &ids)?;
+            db.start_export_item(&operation, &ids[0])?;
+            db.finish_export_item(&operation, &ids[0], false)?;
+            assert_eq!(db.skip_pending_file_batch_items(&operation)?, 2);
+            assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
+        }
+        let db = Db::open(&path)?;
+        let read = |operation: &str| -> anyhow::Result<Vec<String>> {
+            let mut stmt = db.conn.prepare(
+                "SELECT status FROM file_batch_exports
+                 WHERE operation_id = ?1 ORDER BY ordinal",
+            )?;
+            let rows = stmt.query_map(params![operation], |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+        };
+        assert_eq!(read(&operation)?, ["uncertain", "skipped", "skipped"]);
+        assert_eq!(read(&other)?, ["pending"; 3]);
+        assert!(db.start_export_item(&operation, &ids[1]).is_err());
+        assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
+        assert!(db.begin_export_batch(&operation, "original", &ids).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn history_pages_preserve_complete_operations_and_never_mutate() -> anyhow::Result<()> {
         let db = Db::open_in_memory()?;
         let source = uuid::Uuid::new_v4().to_string();
