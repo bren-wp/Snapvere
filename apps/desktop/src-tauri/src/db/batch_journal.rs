@@ -121,7 +121,9 @@ mod tests {
             let db = Db::open(&path)?;
             db.begin_file_batch(&operation, "duplicate", &ids)?;
             assert!(db.begin_file_batch(&operation, "delete", &ids).is_err());
-            assert!(db.finish_file_batch_item(&operation, &ids[0], true).is_err());
+            assert!(db
+                .finish_file_batch_item(&operation, &ids[0], true)
+                .is_err());
             db.start_file_batch_item(&operation, &ids[0])?;
             db.finish_file_batch_item(&operation, &ids[0], true)?;
             assert!(db.start_file_batch_item(&operation, &ids[0]).is_err());
