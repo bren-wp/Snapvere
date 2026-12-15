@@ -312,10 +312,7 @@ mod tests {
         );
         std::fs::write(&path, []).unwrap();
         assert!(streaming_digest(std::fs::File::open(&path).unwrap()).is_err());
-        let file = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_len(32 * 1024 * 1024 + 1).unwrap();
         drop(file);
         assert!(streaming_digest(std::fs::File::open(&path).unwrap()).is_err());
