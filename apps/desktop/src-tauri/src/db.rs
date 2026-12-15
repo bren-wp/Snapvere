@@ -1558,7 +1558,8 @@ mod gallery_tests {
                     row.get(0)
                 })?;
         assert_eq!(count, 0);
-        db.conn.execute("DELETE FROM pending_renames WHERE id = 'b'", [])?;
+        db.conn
+            .execute("DELETE FROM pending_renames WHERE id = 'b'", [])?;
         db.change_batch_tag(&ids, "work", false)?;
         assert!(db.get("a")?.unwrap().tags.is_empty());
         assert!(db.get("b")?.unwrap().tags.is_empty());
