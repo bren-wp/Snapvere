@@ -739,6 +739,15 @@ pub fn delete(db: &mut Db, id: &str) -> Result<()> {
         .context("This capture is no longer in the gallery")?;
     let job = intent(&shot)?;
     validate_job(&job)?;
+    // Bind new deletion intents to the registered original before staging.
+    // Legacy rows without an attested digest retain their existing policy.
+    let digest = job
+        .file_identity
+        .as_deref()
+        .and_then(|identity| identity.rsplit_once(':'))
+        .map(|(_, digest)| digest)
+        .context("Missing deletion content digest")?;
+    db.check_media_digest(id, digest)?;
     db.prepare_delete(&job)?;
 
     if let Err(error) = stage_files(&job).and_then(|()| verify_staged_files(&job)) {
@@ -868,6 +877,31 @@ mod tests {
         fs::write(shot.thumb_path.as_deref().unwrap(), b"thumbnail")?;
         db.insert(&shot)?;
         Ok((folder, db, shot))
+    }
+
+    #[test]
+    fn registered_digest_mismatch_preserves_media_and_gallery() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let digest = crate::media_journal::digest_bytes(b"original");
+        db.begin_media_intent(&shot, &digest)?;
+        db.finish_media_intent(&shot)?;
+        fs::write(&shot.file_path, b"modified")?;
+        assert!(delete(&mut db, &shot.id).is_err());
+        assert!(db.get(&shot.id)?.is_some());
+        assert!(db.pending_deletions()?.is_empty());
+        assert_eq!(fs::read(&shot.file_path)?, b"modified");
+        assert_eq!(
+            fs::read(shot.thumb_path.as_deref().unwrap())?,
+            b"thumbnail"
+        );
+        // A restored registered original is still eligible for deletion.
+        fs::write(&shot.file_path, b"original")?;
+        delete(&mut db, &shot.id)?;
+        assert!(db.get(&shot.id)?.is_none());
+        assert!(!Path::new(&shot.file_path).exists());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
     }
 
     #[test]
