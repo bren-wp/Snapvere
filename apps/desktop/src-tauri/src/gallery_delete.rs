@@ -925,7 +925,9 @@ mod tests {
         let operation = Uuid::new_v4().to_string();
         db.begin_file_batch(&operation, "delete", std::slice::from_ref(&shot.id))?;
         let job = intent(&shot)?;
-        assert!(db.prepare_delete_with_batch(&job, Some(&operation)).is_err());
+        assert!(db
+            .prepare_delete_with_batch(&job, Some(&operation))
+            .is_err());
         assert!(db.pending_delete(&shot.id)?.is_none());
         db.start_file_batch_item(&operation, &shot.id)?;
         db.prepare_delete_with_batch(&job, Some(&operation))?;

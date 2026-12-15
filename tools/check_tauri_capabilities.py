@@ -239,8 +239,34 @@ delete_source = commands.split("pub async fn delete_screenshot(", 1)[1].split("#
 assert "crate::native_consent::confirm(" in delete_source and "if !confirmed" in delete_source
 assert delete_source.index("if !confirmed") < delete_source.index("crate::gallery_delete::delete(")
 batch_delete_source = (native_root / "commands" / "media_copy.rs").read_text(encoding="utf-8").split("pub(super) fn delete_batch(", 1)[1]
-assert "crate::native_consent::confirm(" in batch_delete_source and "if !confirmed" in batch_delete_source
-assert batch_delete_source.index("if !confirmed") < batch_delete_source.index("crate::gallery_delete::delete(")
+# Batch deletion must use its linked journal entry, after trusted native
+# consent and a fresh comparison against the confirmed media snapshot.
+batch_delete_checks = (
+    "crate::native_consent::confirm(",
+    "if !confirmed {",
+    "return Ok(batch_control::cancelled());",
+    'batch_control::run(ids, ticket, &state.db, "delete", |id|',
+    "let current = db.get(id)",
+    "current.file_path != snapshot.file_path",
+    "current.thumb_path != snapshot.thumb_path",
+    "current.size_bytes != snapshot.size_bytes",
+    "current.name != snapshot.name",
+    'return Err("Gallery item changed during confirmation".into());',
+    "crate::gallery_delete::delete_with_batch(&mut db, id, Some(ticket.id()))",
+)
+# The function also has an early cancellation before consent; search for
+# the refusal return specifically after the native confirmation guard.
+cursor = 0
+for check in batch_delete_checks:
+    position = batch_delete_source.find(check, cursor)
+    assert position >= 0, f"Missing or out-of-order batch deletion boundary: {check}"
+    cursor = position + len(check)
+assert batch_delete_source.count("crate::gallery_delete::delete_with_batch(") == 1
+assert "crate::gallery_delete::delete(" not in batch_delete_source
+assert re.search(r"if !confirmed\s*\{\s*return Ok\(batch_control::cancelled\(\)\);\s*\}", batch_delete_source)
+gallery_delete_source = (native_root / "gallery_delete.rs").read_text(encoding="utf-8")
+linked_delete = gallery_delete_source.split("pub(crate) fn delete_with_batch(", 1)[1].split("/// Explicit recovery", 1)[0]
+assert linked_delete.index("db.check_media_digest(id, digest)?;") < linked_delete.index("db.prepare_delete_with_batch(&job, operation)?;") < linked_delete.index("stage_files(&job)")
 assert "dialog:allow-ask" not in home["permissions"]
 
 # Sharing original gallery bytes also requires trusted native confirmation.
