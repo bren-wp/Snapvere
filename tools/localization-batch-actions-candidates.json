@@ -1,0 +1,153 @@
+{
+  "status": "draft-not-enabled",
+  "review": "AI-assisted; independent linguistic and native runtime review pending",
+  "groups": {
+    "metadata": [
+      "Batch metadata",
+      "Tag",
+      "Add tag",
+      "Remove tag",
+      "Selection updated."
+    ],
+    "fileOperations": [
+      "Delete selection",
+      "Stop after current file",
+      "Stop requested",
+      "Stopped"
+    ]
+  },
+  "locales": {
+    "sv": [
+      "Batchmetadata",
+      "Tagg",
+      "Lägg till tagg",
+      "Ta bort tagg",
+      "Urvalet har uppdaterats.",
+      "Ta bort markerade objekt",
+      "Stoppa efter aktuell fil",
+      "Stopp begärt",
+      "Stoppad"
+    ],
+    "da": [
+      "Batchmetadata",
+      "Mærke",
+      "Tilføj mærke",
+      "Fjern mærke",
+      "Udvalget er opdateret.",
+      "Slet valgte elementer",
+      "Stop efter den aktuelle fil",
+      "Stop anmodet",
+      "Stoppet"
+    ],
+    "nb": [
+      "Batchmetadata",
+      "Etikett",
+      "Legg til etikett",
+      "Fjern etikett",
+      "Utvalget er oppdatert.",
+      "Slett valgte elementer",
+      "Stopp etter gjeldende fil",
+      "Stopp forespurt",
+      "Stoppet"
+    ],
+    "fi": [
+      "Eräkäsittelyn metatiedot",
+      "Tunniste",
+      "Lisää tunniste",
+      "Poista tunniste",
+      "Valinta päivitetty.",
+      "Poista valitut kohteet",
+      "Pysäytä nykyisen tiedoston jälkeen",
+      "Pysäytystä pyydetty",
+      "Pysäytetty"
+    ],
+    "et": [
+      "Hulgitöötluse metaandmed",
+      "Silt",
+      "Lisa silt",
+      "Eemalda silt",
+      "Valik on uuendatud.",
+      "Kustuta valitud üksused",
+      "Peata pärast praegust faili",
+      "Peatamine taotletud",
+      "Peatatud"
+    ],
+    "lv": [
+      "Paketapstrādes metadati",
+      "Birka",
+      "Pievienot birku",
+      "Noņemt birku",
+      "Atlase atjaunināta.",
+      "Dzēst atlasītos vienumus",
+      "Apturēt pēc pašreizējā faila",
+      "Pieprasīta apturēšana",
+      "Apturēts"
+    ],
+    "lt": [
+      "Paketinio apdorojimo metaduomenys",
+      "Žyma",
+      "Pridėti žymą",
+      "Pašalinti žymą",
+      "Pasirinkimas atnaujintas.",
+      "Ištrinti pasirinktus elementus",
+      "Sustabdyti po dabartinio failo",
+      "Prašoma sustabdyti",
+      "Sustabdyta"
+    ],
+    "hu": [
+      "Kötegelt metaadatok",
+      "Címke",
+      "Címke hozzáadása",
+      "Címke eltávolítása",
+      "A kijelölés frissült.",
+      "Kijelölt elemek törlése",
+      "Leállítás az aktuális fájl után",
+      "Leállítás kérve",
+      "Leállítva"
+    ],
+    "ro": [
+      "Metadate în lot",
+      "Etichetă",
+      "Adaugă etichetă",
+      "Elimină eticheta",
+      "Selecția a fost actualizată.",
+      "Șterge elementele selectate",
+      "Oprește după fișierul curent",
+      "Oprire solicitată",
+      "Oprit"
+    ],
+    "bg": [
+      "Пакетни метаданни",
+      "Етикет",
+      "Добавяне на етикет",
+      "Премахване на етикет",
+      "Изборът е обновен.",
+      "Изтриване на избраните елементи",
+      "Спиране след текущия файл",
+      "Заявено спиране",
+      "Спряно"
+    ],
+    "el": [
+      "Μαζικά μεταδεδομένα",
+      "Ετικέτα",
+      "Προσθήκη ετικέτας",
+      "Αφαίρεση ετικέτας",
+      "Η επιλογή ενημερώθηκε.",
+      "Διαγραφή επιλεγμένων στοιχείων",
+      "Διακοπή μετά το τρέχον αρχείο",
+      "Ζητήθηκε διακοπή",
+      "Διακόπηκε"
+    ],
+    "uk": [
+      "Пакетні метадані",
+      "Мітка",
+      "Додати мітку",
+      "Видалити мітку",
+      "Вибір оновлено.",
+      "Видалити вибрані елементи",
+      "Зупинити після поточного файлу",
+      "Запитано зупинку",
+      "Зупинено"
+    ]
+  }
+}

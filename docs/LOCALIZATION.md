@@ -103,3 +103,8 @@ Candidate file: `tools/localization-import-ocr-candidates.json`. Tests: `apps/de
 
 
 Unified CI #1978 passed the import/OCR source-bound structural regression at `2f6b79f` (see [frontend job](https://github.com/bren-wp/Snapvere/actions/runs/49421158274/job/152121632436)). Twelve active languages remain. No independent professional proofreading or native acceptance is implied.
+
+
+## v1.0.19 batch metadata and cancellation expansion
+
+Added 108 draft translations (nine existing batch metadata/cancellation strings across twelve target locales) in `tools/localization-batch-actions-candidates.json` with an exact English source-bound structural regression. All 108 entries checked for nonempty values, ordering and nonidentity with English. No candidate activation, native linguistic verification or independent proofreading; 12 active locales remain.
