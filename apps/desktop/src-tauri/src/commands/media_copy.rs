@@ -192,6 +192,6 @@ pub(super) fn delete_batch(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        crate::gallery_delete::delete(&mut db, id).map_err(estr)
+        crate::gallery_delete::delete_with_batch(&mut db, id, Some(ticket.id())).map_err(estr)
     })
 }

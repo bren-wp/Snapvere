@@ -760,7 +760,19 @@ impl Db {
 
     /// Write durable intent before the filesystem is touched.
     pub fn prepare_delete(&self, job: &PendingDeletion) -> anyhow::Result<()> {
-        let changed = self.conn.execute(
+        self.prepare_delete_with_batch(job, None)
+    }
+
+    pub(crate) fn prepare_delete_with_batch(
+        &self,
+        job: &PendingDeletion,
+        operation: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let changed = tx.execute(
             "INSERT INTO pending_deletions
              (id, file_path, staged_file_path, thumb_path, staged_thumb_path, committed,
               file_identity, thumb_identity)
@@ -792,6 +804,17 @@ impl Db {
             changed == 1,
             "Gallery item disappeared or shares a recovery path"
         );
+        if let Some(operation) = operation {
+            let linked = tx.execute(
+                "INSERT INTO file_batch_delete_links(media_id, operation_id)
+                 SELECT media_id, operation_id FROM file_batch_journal
+                 WHERE operation_id = ?1 AND media_id = ?2
+                   AND kind = 'delete' AND status = 'running'",
+                params![operation, job.id],
+            )?;
+            anyhow::ensure!(linked == 1, "Deletion batch item is not running");
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -848,6 +871,15 @@ impl Db {
             params![id],
         )?;
         anyhow::ensure!(marked == 1, "Missing prepared gallery deletion");
+        tx.execute(
+            "UPDATE file_batch_journal SET status = 'succeeded'
+             WHERE kind = 'delete' AND status IN ('running', 'uncertain')
+               AND (operation_id, media_id) IN (
+                   SELECT operation_id, media_id FROM file_batch_delete_links
+                   WHERE media_id = ?1
+               )",
+            params![id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -956,8 +988,24 @@ impl Db {
     }
 
     pub fn forget_delete(&self, id: &str) -> anyhow::Result<()> {
-        self.conn
-            .execute("DELETE FROM pending_deletions WHERE id = ?1", params![id])?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        // An uncommitted deletion has been restored by the caller. Retain
+        // conservative batch evidence and retire only the active association.
+        tx.execute(
+            "UPDATE file_batch_journal SET status = 'uncertain'
+             WHERE kind = 'delete' AND status = 'running'
+               AND (operation_id, media_id) IN (
+                   SELECT l.operation_id, l.media_id FROM file_batch_delete_links l
+                   JOIN pending_deletions p ON p.id = l.media_id
+                   WHERE p.id = ?1 AND p.committed = 0
+               )",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM pending_deletions WHERE id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 

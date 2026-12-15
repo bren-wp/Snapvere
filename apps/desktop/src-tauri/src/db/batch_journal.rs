@@ -23,6 +23,13 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
             PRIMARY KEY (operation_id, media_id),
             FOREIGN KEY (operation_id, media_id)
                 REFERENCES file_batch_journal(operation_id, media_id)
+        );
+        CREATE TABLE IF NOT EXISTS file_batch_delete_links (
+            media_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES pending_deletions(id) ON DELETE CASCADE,
+            operation_id TEXT NOT NULL,
+            FOREIGN KEY (operation_id, media_id)
+                REFERENCES file_batch_journal(operation_id, media_id)
         );",
     )?;
     Ok(())
@@ -123,22 +130,21 @@ impl Db {
         operation: &str,
         id: &str,
         succeeded: bool,
-    ) -> anyhow::Result<()> {
-        // An error may have occurred after a media journal committed. Do not
-        // mistake it for proof that the operation had no side effects.
+    ) -> anyhow::Result<bool> {
+        // A native media transaction may commit before its caller reports an
+        // error. Never downgrade that durable success to an uncertain result.
         let status = if succeeded { "succeeded" } else { "uncertain" };
-        let changed = self.conn.execute(
-            "UPDATE file_batch_journal SET status = ?3
+        let actual: String = self.conn.query_row(
+            "UPDATE file_batch_journal
+             SET status = CASE WHEN status = 'succeeded' THEN status ELSE ?3 END
              WHERE operation_id = ?1 AND media_id = ?2
-                AND (status = 'running' OR
-                    (status = 'succeeded' AND ?3 = 'succeeded' AND EXISTS (
-                        SELECT 1 FROM file_batch_duplicate_results r
-                        WHERE r.operation_id = ?1 AND r.media_id = ?2
-                    )))",
+               AND (status IN ('running', 'succeeded')
+                    OR (status = 'uncertain' AND ?3 = 'uncertain'))
+             RETURNING status",
             params![operation, id, status],
+            |row| row.get(0),
         )?;
-        anyhow::ensure!(changed == 1, "Batch item outcome cannot be recorded");
-        Ok(())
+        Ok(actual == "succeeded")
     }
 
     pub(crate) fn skip_pending_file_batch_items(&self, operation: &str) -> anyhow::Result<()> {

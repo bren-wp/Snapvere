@@ -105,8 +105,7 @@ pub(super) fn run(
             let succeeded = action(id).is_ok();
             lock(db)
                 .finish_file_batch_item(&ticket.id, id, succeeded)
-                .map_err(|error| error.to_string())?;
-            succeeded
+                .map_err(|error| error.to_string())?
         };
         items.push(BatchExportItem {
             id: id.clone(),

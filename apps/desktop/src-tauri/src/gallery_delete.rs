@@ -730,6 +730,10 @@ fn cleanup_files(job: &PendingDeletion) -> Result<()> {
 }
 
 pub fn delete(db: &mut Db, id: &str) -> Result<()> {
+    delete_with_batch(db, id, None)
+}
+
+pub(crate) fn delete_with_batch(db: &mut Db, id: &str, operation: Option<&str>) -> Result<()> {
     ensure!(
         !db.has_pending_rename(id)?,
         "Media rename recovery is pending"
@@ -748,7 +752,11 @@ pub fn delete(db: &mut Db, id: &str) -> Result<()> {
         .map(|(_, digest)| digest)
         .context("Missing deletion content digest")?;
     db.check_media_digest(id, digest)?;
-    db.prepare_delete(&job)?;
+    if operation.is_some() {
+        db.prepare_delete_with_batch(&job, operation)?;
+    } else {
+        db.prepare_delete(&job)?;
+    }
 
     if let Err(error) = stage_files(&job).and_then(|()| verify_staged_files(&job)) {
         if let Err(restore_error) = restore_files(&job) {
@@ -877,6 +885,63 @@ mod tests {
         fs::write(shot.thumb_path.as_deref().unwrap(), b"thumbnail")?;
         db.insert(&shot)?;
         Ok((folder, db, shot))
+    }
+
+    fn batch_status(folder: &Path, operation: &str) -> Result<String> {
+        let conn = rusqlite::Connection::open(folder.join("gallery.sqlite"))?;
+        Ok(conn.query_row(
+            "SELECT status FROM file_batch_journal WHERE operation_id = ?1",
+            rusqlite::params![operation],
+            |row| row.get(0),
+        )?)
+    }
+
+    #[test]
+    fn batch_delete_commit_survives_restart_without_acknowledgement() -> Result<()> {
+        let (folder, mut db, shot) = fixture()?;
+        let operation = Uuid::new_v4().to_string();
+        db.begin_file_batch(&operation, "delete", std::slice::from_ref(&shot.id))?;
+        db.start_file_batch_item(&operation, &shot.id)?;
+        let job = intent(&shot)?;
+        db.prepare_delete_with_batch(&job, Some(&operation))?;
+        stage_files(&job)?;
+        verify_staged_files(&job)?;
+        db.commit_delete(&shot.id)?;
+        assert_eq!(batch_status(&folder, &operation)?, "succeeded");
+        drop(db);
+        let db = Db::open(&folder.join("gallery.sqlite"))?;
+        assert!(db.get(&shot.id)?.is_none());
+        assert_eq!(batch_status(&folder, &operation)?, "succeeded");
+        assert!(db.finish_file_batch_item(&operation, &shot.id, false)?);
+        assert!(db.start_file_batch_item(&operation, &shot.id).is_err());
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_batch_delete_restores_original_without_adopting_later_delete() -> Result<()> {
+        let (folder, db, shot) = fixture()?;
+        let operation = Uuid::new_v4().to_string();
+        db.begin_file_batch(&operation, "delete", std::slice::from_ref(&shot.id))?;
+        let job = intent(&shot)?;
+        assert!(db.prepare_delete_with_batch(&job, Some(&operation)).is_err());
+        assert!(db.pending_delete(&shot.id)?.is_none());
+        db.start_file_batch_item(&operation, &shot.id)?;
+        db.prepare_delete_with_batch(&job, Some(&operation))?;
+        stage_files(&job)?;
+        drop(db);
+        let mut db = Db::open(&folder.join("gallery.sqlite"))?;
+        assert!(db.get(&shot.id)?.is_some());
+        assert_eq!(fs::read(&shot.file_path)?, b"original");
+        assert_eq!(fs::read(shot.thumb_path.as_deref().unwrap())?, b"thumbnail");
+        assert_eq!(batch_status(&folder, &operation)?, "uncertain");
+        assert!(!db.finish_file_batch_item(&operation, &shot.id, false)?);
+        delete(&mut db, &shot.id)?;
+        assert_eq!(batch_status(&folder, &operation)?, "uncertain");
+        drop(db);
+        fs::remove_dir_all(folder)?;
+        Ok(())
     }
 
     #[test]
