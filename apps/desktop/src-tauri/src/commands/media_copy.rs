@@ -4,6 +4,14 @@
 use super::*;
 
 pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, String> {
+    duplicate_with_batch(app, id, None)
+}
+
+fn duplicate_with_batch(
+    app: &AppHandle,
+    id: &str,
+    operation: Option<&str>,
+) -> Result<Screenshot, String> {
     use std::io::{Seek, SeekFrom};
     let state = app.state::<AppState>();
     let original = {
@@ -50,9 +58,15 @@ pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, Str
     } else {
         crate::media_journal::capture_write_path(&copy)?
     };
-    lock(&state.db)
-        .begin_media_intent(&copy, &digest)
-        .map_err(estr)?;
+    {
+        let db = lock(&state.db);
+        if let Some(operation) = operation {
+            db.begin_batch_duplicate_intent(operation, id, &copy, &digest)
+                .map_err(estr)?;
+        } else {
+            db.begin_media_intent(&copy, &digest).map_err(estr)?;
+        }
+    }
     let mut writer = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -80,7 +94,7 @@ pub(super) fn duplicate_batch(
     let _guard = image_export::SaveAsGuard::acquire()?;
     let state = app.state::<AppState>();
     batch_control::run(ids, ticket, &state.db, "duplicate", |id| {
-        duplicate_one(app, id).map(|_| ())
+        duplicate_with_batch(app, id, Some(ticket.id())).map(|_| ())
     })
 }
 

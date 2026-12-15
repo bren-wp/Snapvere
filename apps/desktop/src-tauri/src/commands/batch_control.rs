@@ -16,6 +16,10 @@ pub(super) struct Ticket {
 }
 
 impl Ticket {
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub(super) fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }

@@ -511,6 +511,17 @@ impl Db {
                 params![shot.id, digest],
             )?;
             self.check_media_digest(&shot.id, &digest)?;
+            // A linked duplicate becomes successful only in the same commit
+            // as its verified gallery registration and journal retirement.
+            tx.execute(
+                "UPDATE file_batch_journal SET status = 'succeeded'
+                 WHERE kind = 'duplicate' AND status IN ('running', 'uncertain')
+                   AND (operation_id, media_id) IN (
+                       SELECT operation_id, media_id FROM file_batch_duplicate_results
+                       WHERE result_id = ?1
+                   )",
+                params![shot.id],
+            )?;
         }
         tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
         tx.execute(
@@ -1719,6 +1730,56 @@ mod gallery_tests {
     }
 
     #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn batch_duplicate_recovery_commits_linked_result_without_replay() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let result = uuid::Uuid::new_v4().to_string();
+        let mut media = shot(&result, 100);
+        media.file_path = root.join("duplicate.png").to_string_lossy().into_owned();
+        let bytes = b"staged duplicate regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_file_batch(&operation, "duplicate", std::slice::from_ref(&source))?;
+            db.start_file_batch_item(&operation, &source)?;
+            db.begin_batch_duplicate_intent(&operation, &source, &media, &digest)?;
+            let mut other = media.clone();
+            other.id = uuid::Uuid::new_v4().to_string();
+            assert!(db
+                .begin_batch_duplicate_intent(&operation, &source, &other, &digest)
+                .is_err());
+            assert!(db.pending_media_by_id(&other.id)?.is_none());
+            std::fs::write(&staged, bytes)?;
+            db.finish_file_batch_item(&operation, &source, false)?;
+        }
+        for _ in 0..2 {
+            let db = Db::open(&path)?;
+            assert_eq!(std::fs::read(&media.file_path)?, bytes);
+            assert!(db.get(&result)?.is_some());
+            assert!(db.pending_media_by_id(&result)?.is_none());
+            let (status, linked): (String, String) = db.conn.query_row(
+                "SELECT j.status, r.result_id FROM file_batch_journal j
+                 JOIN file_batch_duplicate_results r USING (operation_id, media_id)
+                 WHERE j.operation_id = ?1 AND j.media_id = ?2",
+                params![operation, source],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(status, "succeeded");
+            assert_eq!(linked, result);
+            db.finish_file_batch_item(&operation, &source, true)?;
+            assert!(db.start_file_batch_item(&operation, &source).is_err());
+            assert!(!staged.exists());
+        }
+        Ok(())
+    }
+
     #[test]
     fn recovery_publishes_verified_staged_capture() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;

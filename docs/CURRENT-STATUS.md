@@ -1,5 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
+## v1.0.20 — linked duplicate result recovery
+
+Predecessor `1ef9a91529ec36d3168d330a80758033143828a0`: [Unified CI #1992](https://github.com/bren-wp/Snapvere/actions/runs/49634030011) succeeded (8/8 jobs, all seven retrieved workflows successful); Windows library 354 passed / 3 ignored, Linux 336 passed / 2 ignored, frontend 228 passed, npm audit zero vulnerabilities. The three batch journal/control regressions explicitly passed on both native runners. Twelve active locales; no physical or independent acceptance. CI #1991 failed native formatting, corrected by the predecessor.
+
+Native batch duplication now binds the generated result UUID to its source item and existing pending-media intent in one immediate SQLite transaction before staging. Verified gallery registration, digest and batch success commit together, including existing media recovery after interruption. Repeated binding is rejected, and successful acknowledgement is idempotent for a linked result. No automatic replay, new dependencies or user-facing changes. Existing unlinked batch evidence is retained; move/delete reconciliation, export integration, recovery UI, retention and backup compatibility remain open. New native regression covers staged duplicate recovery, repeat reopen and conflicting result admission. Exact-head tests pending.
+
 ## v1.0.20 — initial durable file batch evidence
 
 Published predecessor [v1.0.19](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.19), main `cbd775cdf5953a2fa75560947958202dcfaf5d0e`, [Unified CI #1990](https://github.com/bren-wp/Snapvere/actions/runs/49445206384): eight successful jobs, Windows library 352 passed / 3 ignored, Linux 334 passed / 2 ignored, frontend 228 passed. Release workflow #82 succeeded; GitHub latest returned v1.0.19 with nine assets. These are predecessor results only; physical and independent visual acceptance are not established.

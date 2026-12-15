@@ -15,6 +15,14 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
                 ('pending', 'running', 'succeeded', 'uncertain', 'skipped')),
             PRIMARY KEY (operation_id, media_id),
             UNIQUE (operation_id, ordinal)
+        );
+        CREATE TABLE IF NOT EXISTS file_batch_duplicate_results (
+            operation_id TEXT NOT NULL,
+            media_id TEXT NOT NULL,
+            result_id TEXT NOT NULL UNIQUE,
+            PRIMARY KEY (operation_id, media_id),
+            FOREIGN KEY (operation_id, media_id)
+                REFERENCES file_batch_journal(operation_id, media_id)
         );",
     )?;
     Ok(())
@@ -60,6 +68,46 @@ impl Db {
         Ok(())
     }
 
+    /// Bind the native result identity and the existing publication intent
+    /// in one transaction, before creating any staging file.
+    pub(crate) fn begin_batch_duplicate_intent(
+        &self,
+        operation: &str,
+        source: &str,
+        shot: &Screenshot,
+        digest: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            uuid::Uuid::parse_str(&shot.id).is_ok_and(|id| id.to_string() == shot.id)
+                && shot.id != source,
+            "Invalid duplicate result identity"
+        );
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let running: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM file_batch_journal
+             WHERE operation_id = ?1 AND media_id = ?2
+                 AND kind = 'duplicate' AND status = 'running')",
+            params![operation, source],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(running, "Duplicate batch item is not running");
+        anyhow::ensure!(
+            self.get(&shot.id)?.is_none() && self.pending_media_by_id(&shot.id)?.is_none(),
+            "Duplicate result identity already exists"
+        );
+        tx.execute(
+            "INSERT INTO file_batch_duplicate_results(operation_id, media_id, result_id)
+             VALUES (?1, ?2, ?3)",
+            params![operation, source, shot.id],
+        )?;
+        self.begin_media_intent(shot, digest)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub(crate) fn start_file_batch_item(&self, operation: &str, id: &str) -> anyhow::Result<()> {
         let changed = self.conn.execute(
             "UPDATE file_batch_journal SET status = 'running'
@@ -81,7 +129,12 @@ impl Db {
         let status = if succeeded { "succeeded" } else { "uncertain" };
         let changed = self.conn.execute(
             "UPDATE file_batch_journal SET status = ?3
-             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'",
+             WHERE operation_id = ?1 AND media_id = ?2
+                AND (status = 'running' OR
+                    (status = 'succeeded' AND ?3 = 'succeeded' AND EXISTS (
+                        SELECT 1 FROM file_batch_duplicate_results r
+                        WHERE r.operation_id = ?1 AND r.media_id = ?2
+                    )))",
             params![operation, id, status],
         )?;
         anyhow::ensure!(changed == 1, "Batch item outcome cannot be recorded");

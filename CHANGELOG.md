@@ -2,6 +2,8 @@
 
 ## Unreleased — v1.0.20 stabilization candidate
 
+- Native batch duplication now binds the generated result UUID to its source item and existing pending-media intent in one immediate SQLite transaction before staging. Verified gallery registration, digest and batch success commit together, including existing media recovery after interruption. Repeated binding is rejected, and successful acknowledgement is idempotent for a linked result. No automatic replay, new dependencies or user-facing changes. Existing unlinked batch evidence is retained; move/delete reconciliation, export integration, recovery UI, retention and backup compatibility remain open. New native regression covers staged duplicate recovery, repeat reopen and conflicting result admission. Exact-head tests pending.
+
 - Native duplicate, move and delete batches now persist operation identity, item order and admission/outcome states in SQLite before and after each existing media transaction. Reused operation IDs are rejected, cancelled pending items are marked skipped, and errors or interrupted running items are retained as unresolved; no automatic replay is introduced. Additive schema-v12 table creation preserves existing rows and does not change media journal ownership. Native regression tests cover restart persistence, duplicate admission, invalid transition and atomic rollback. Durable destination/result identity, UI recovery, export/conversion and metadata integration, bounded retention policy, backup/rollback compatibility and native execution remain open. No dependency, IPC, branding or permission changes.
 
 ## Unreleased — v1.0.19 stabilization candidate
