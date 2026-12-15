@@ -1,5 +1,11 @@
 # Snapvere — documentation inventory and maintenance register
 
+## v1.0.19 stabilization — batch metadata and cancellation ownership
+
+Batch tag and favorite mutations now validate request IDs before reserving an immediate SQLite writer, then check deletion/rename journal ownership and reuse one prepared availability statement and one prepared mutation statement per batch. Added native regression for writer contention, journal ownership, unchanged gallery revision and atomic retry. File batch stop requests now use a per-operation token and suppress duplicate in-flight requests; late acknowledgements and failures cannot alter a subsequent batch. Two frontend gate regressions cover retry and stale completion. No schema migration, source media mutation, new capability, dependency or visual reference change. Exact-head and physical acceptance remain pending.
+
+Reviewed batch metadata, native gallery journal tests, batch controls and selection tests. No public design or distribution change; measured runtime resource impact and full audit remain open.
+
 ## v1.0.19 stabilization — cancellable gallery preview recovery
 
 Gallery thumbnail recovery now rejects cancelled active requests immediately without releasing the native serialization slot prematurely. Requests cancelled before their first microtask skip decoding; an already-running IPC retains its slot until settlement, and late errors cannot strand pending work. Added three deterministic regressions covering pre-start cancellation, active cancellation with queue saturation and late native rejection. Existing 16-pending-request default, native capability and media data are unchanged. Exact-head CI and actual WebView acceptance remain pending.

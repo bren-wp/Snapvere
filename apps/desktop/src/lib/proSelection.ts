@@ -110,3 +110,34 @@ export function removeIncompatibleProImages(selected: ReadonlySet<string>, visib
   const incompatible = incompatibleProImageIds(selected, visible);
   return new Set([...selected].filter(id => !incompatible.has(id)));
 }
+
+// A delayed stop acknowledgement belongs only to the batch that requested it.
+export class BatchStopGate {
+  private active: symbol | null = null;
+  private state: "idle" | "pending" | "accepted" = "idle";
+
+  begin(): symbol {
+    this.active = Symbol("batch");
+    this.state = "idle";
+    return this.active;
+  }
+
+  finish(token: symbol): void {
+    if (this.active === token) {
+      this.active = null;
+      this.state = "idle";
+    }
+  }
+
+  claim(): symbol | null {
+    if (!this.active || this.state !== "idle") return null;
+    this.state = "pending";
+    return this.active;
+  }
+
+  settle(token: symbol, accepted: boolean): boolean {
+    if (this.active !== token || this.state !== "pending") return false;
+    this.state = accepted ? "accepted" : "idle";
+    return true;
+  }
+}
