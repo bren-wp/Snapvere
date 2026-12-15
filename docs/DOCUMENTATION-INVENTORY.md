@@ -1,5 +1,11 @@
 # Snapvere — documentation inventory and maintenance register
 
+## v1.0.19 stabilization — shared gallery tag semantics
+
+At `47093554b91e233f5ab3edff8a9d6328b0a103e2`, all seven workflows and all six jobs of [Unified CI #1982](https://github.com/bren-wp/Snapvere/actions/runs/49433269112) passed. Windows library suite: 351 passed, zero failed, three ignored; Linux: 333 passed, zero failed, two ignored. Frontend: 222 passed, zero failed, npm audit reported zero vulnerabilities. The native batch journal ownership/contention regression passed on both platforms; both batch stop regressions passed in frontend CI. Node DEP0169 remains. This evidence applies only to the predecessor revision, not physical acceptance.
+
+Gallery insights and smart selection now share one allocation-free user-tag predicate. Favorite-only media is not counted as user-tagged; whitespace-only and malformed tag values do not qualify. Added a cross-consumer regression for favorite-only, mixed, missing and malformed tags. Nine isolated predicate cases passed locally on Node v22.16.0 using the copied exact predicate; full repository test execution and new exact-head CI remain pending. No data migration, media mutation, dependency, localization, capability or branding change.
+
 ## v1.0.19 stabilization — batch metadata and cancellation ownership
 
 Batch tag and favorite mutations now validate request IDs before reserving an immediate SQLite writer, then check deletion/rename journal ownership and reuse one prepared availability statement and one prepared mutation statement per batch. Added native regression for writer contention, journal ownership, unchanged gallery revision and atomic retry. File batch stop requests now use a per-operation token and suppress duplicate in-flight requests; late acknowledgements and failures cannot alter a subsequent batch. Two frontend gate regressions cover retry and stale completion. No schema migration, source media mutation, new capability, dependency or visual reference change. Exact-head and physical acceptance remain pending.

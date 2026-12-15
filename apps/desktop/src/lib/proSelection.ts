@@ -1,7 +1,7 @@
 // Snapvere by Brendigo
 // Pro-only gallery productivity actions. Never mutate a selection owned by React.
 import { isVideo, type Screenshot } from "./types.ts";
-import { userMediaTags } from "./galleryPaging.ts";
+import { hasUserMediaTags } from "./galleryPaging.ts";
 
 export const PRO_BATCH_LIMIT = 100;
 export const PRO_LARGE_FILE_BYTES = 10 * 1024 * 1024;
@@ -32,9 +32,6 @@ export function writeProExportPreset(value: ProExportPreset, store?: Pick<Storag
 export type ProSelectionAction = "all" | "images" | "videos" | "recent" | "tagged" | "invert" | "week" | "large" | "untagged";
 const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-function hasTags(item: Screenshot): boolean {
-  return Array.isArray(item.tags) && userMediaTags(item.tags).some(tag => typeof tag === "string" && tag.trim().length > 0);
-}
 function within(item: Screenshot, nowMs: number, duration: number): boolean {
   return Number.isFinite(nowMs) && Number.isFinite(item.createdAt) &&
     item.createdAt <= nowMs && item.createdAt > nowMs - duration;
@@ -65,8 +62,8 @@ export function selectProBatch(
       (action === "recent" && within(item, nowMs, RECENT_WINDOW_MS)) ||
       (action === "week" && within(item, nowMs, 7 * RECENT_WINDOW_MS)) ||
       (action === "large" && Number.isSafeInteger(item.sizeBytes) && item.sizeBytes >= PRO_LARGE_FILE_BYTES) ||
-      (action === "tagged" && hasTags(item)) ||
-      (action === "untagged" && !hasTags(item))
+      (action === "tagged" && hasUserMediaTags(item.tags)) ||
+      (action === "untagged" && !hasUserMediaTags(item.tags))
     ) next.add(item.id);
   }
   return next;

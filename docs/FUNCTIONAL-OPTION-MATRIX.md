@@ -1,5 +1,11 @@
 # Snapvere — functional option matrix
 
+## v1.0.19 latest verified predecessor and gallery correction
+
+At `47093554b91e233f5ab3edff8a9d6328b0a103e2`, all seven workflows and all six jobs of [Unified CI #1982](https://github.com/bren-wp/Snapvere/actions/runs/49433269112) passed. Windows library suite: 351 passed, zero failed, three ignored; Linux: 333 passed, zero failed, two ignored. Frontend: 222 passed, zero failed, npm audit reported zero vulnerabilities. The native batch journal ownership/contention regression passed on both platforms; both batch stop regressions passed in frontend CI. Node DEP0169 remains. This evidence applies only to the predecessor revision, not physical acceptance.
+
+Gallery insights and smart selection now share one allocation-free user-tag predicate. Favorite-only media is not counted as user-tagged; whitespace-only and malformed tag values do not qualify. Added a cross-consumer regression for favorite-only, mixed, missing and malformed tags. Nine isolated predicate cases passed locally on Node v22.16.0 using the copied exact predicate; full repository test execution and new exact-head CI remain pending. No data migration, media mutation, dependency, localization, capability or branding change.
+
 **Current owner-directed change (2026-12-07, PR #89):** all account registration, sign-in, Cloud storage, synchronization, account recovery and payment functionality is retired. The account-related rows below describe historical versions only; they are not current product requirements. Local captures, recording, editing, local recovery, explicit direct sharing and independently verified updates remain in scope. Current exact-head native acceptance is pending.
 
 GitHub `releases/latest` returned [v1.0.18](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.18), release ID 479942647, published 2026-12-12 23:56:25 UTC, with nine nonempty assets and SHA-256 metadata. Main baseline `2b835d4d6e6ea6ba38a5fd46407c906082af6902` passed [Unified CI #1973](https://github.com/bren-wp/Snapvere/actions/runs/49039450837) and [release workflow #81](https://github.com/bren-wp/Snapvere/actions/runs/49039450848). PRs #93 and #94 are merged. The earlier latest-channel discrepancy is historical, not reproduced at this inspection. This does not certify independently downloaded bytes, live domain deployment or physical acceptance.

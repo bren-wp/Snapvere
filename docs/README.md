@@ -1,5 +1,11 @@
 # Snapvere documentation
 
+## v1.0.19 latest verified predecessor and gallery correction
+
+At `47093554b91e233f5ab3edff8a9d6328b0a103e2`, all seven workflows and all six jobs of [Unified CI #1982](https://github.com/bren-wp/Snapvere/actions/runs/49433269112) passed. Windows library suite: 351 passed, zero failed, three ignored; Linux: 333 passed, zero failed, two ignored. Frontend: 222 passed, zero failed, npm audit reported zero vulnerabilities. The native batch journal ownership/contention regression passed on both platforms; both batch stop regressions passed in frontend CI. Node DEP0169 remains. This evidence applies only to the predecessor revision, not physical acceptance.
+
+Gallery insights and smart selection now share one allocation-free user-tag predicate. Favorite-only media is not counted as user-tagged; whitespace-only and malformed tag values do not qualify. Added a cross-consumer regression for favorite-only, mixed, missing and malformed tags. Nine isolated predicate cases passed locally on Node v22.16.0 using the copied exact predicate; full repository test execution and new exact-head CI remain pending. No data migration, media mutation, dependency, localization, capability or branding change.
+
 Latest published desktop release: **[v1.0.18](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.18)** (2026-12-12 UTC, nine listed assets). Next stabilization target: **v1.0.19**, source manifests and lockfiles synchronized to v1.0.19; not certified for publication. See [current status](CURRENT-STATUS.md). Historical CI is not current-head certification.
 
 The published release and development candidate are different. See [official Releases](https://github.com/bren-wp/Snapvere/releases) and [Changelog](../CHANGELOG.md). Historical audit results are evidence for their own revisions, not current certification.

@@ -8,6 +8,10 @@ export function isFavoriteMedia(tags: readonly string[]): boolean {
 export function userMediaTags(tags: readonly string[]): string[] {
   return tags.filter(tag => tag !== FAVORITE_TAG);
 }
+// Favorites are reserved metadata, not a user-defined tag.
+export function hasUserMediaTags(tags: unknown): boolean {
+  return Array.isArray(tags) && tags.some(tag => typeof tag === "string" && tag !== FAVORITE_TAG && tag.trim().length > 0);
+}
 export type GallerySelection = Readonly<{ query: string; filter: GalleryFilter }>;
 
 /**

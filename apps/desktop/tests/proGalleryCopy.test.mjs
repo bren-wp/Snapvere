@@ -186,3 +186,24 @@ test("late batch stop acknowledgements cannot change a subsequent operation", ()
   gate.finish(second);
   assert.equal(gate.settle(second, true), false);
 });
+
+test("Gallery insights and smart selection agree on user tags independently of favorites", () => {
+  const items = [
+    {id:"favorite", tags:["snapvere:favorite"]},
+    {id:"blank", tags:["snapvere:favorite","  "]},
+    {id:"mixed", tags:["snapvere:favorite","project"]},
+    {id:"tagged", tags:["team"]},
+    {id:"empty", tags:[]},
+    {id:"missing", tags:null},
+    {id:"malformed", tags:[42,{},null]},
+    {id:"invalid", tags:"project"},
+    {id:"valid-among-invalid", tags:[42,"work"]},
+  ];
+  const tagged = selectProBatch(new Set(), items, "tagged");
+  const untagged = selectProBatch(new Set(), items, "untagged");
+  assert.deepEqual([...tagged], ["mixed","tagged","valid-among-invalid"]);
+  assert.deepEqual([...untagged], ["favorite","blank","empty","missing","malformed","invalid"]);
+  assert.equal(summarizeProGallery(items).tagged, tagged.size);
+  assert.equal(tagged.size + untagged.size, items.length);
+  assert.deepEqual(items[0].tags, ["snapvere:favorite"]);
+});

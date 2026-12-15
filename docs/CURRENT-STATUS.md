@@ -1,6 +1,12 @@
 # Snapvere — current release, feature and acceptance register
 
-**Documentation snapshot:** 2026-12-14, v1.0.19 stabilization branch from verified v1.0.18 main. Historical entries retain their individual revision scope.
+## v1.0.19 latest verified predecessor and gallery correction
+
+At `47093554b91e233f5ab3edff8a9d6328b0a103e2`, all seven workflows and all six jobs of [Unified CI #1982](https://github.com/bren-wp/Snapvere/actions/runs/49433269112) passed. Windows library suite: 351 passed, zero failed, three ignored; Linux: 333 passed, zero failed, two ignored. Frontend: 222 passed, zero failed, npm audit reported zero vulnerabilities. The native batch journal ownership/contention regression passed on both platforms; both batch stop regressions passed in frontend CI. Node DEP0169 remains. This evidence applies only to the predecessor revision, not physical acceptance.
+
+Gallery insights and smart selection now share one allocation-free user-tag predicate. Favorite-only media is not counted as user-tagged; whitespace-only and malformed tag values do not qualify. Added a cross-consumer regression for favorite-only, mixed, missing and malformed tags. Nine isolated predicate cases passed locally on Node v22.16.0 using the copied exact predicate; full repository test execution and new exact-head CI remain pending. No data migration, media mutation, dependency, localization, capability or branding change.
+
+**Documentation snapshot:** 2026-12-15, v1.0.19 stabilization branch from verified v1.0.18 main. Historical entries retain their individual revision scope.
 
 **Current owner decision:** README marketing screenshots and the associated manifest are optional. Both the pre-merge marketing readiness job and release-inputs marketing gate are removed. Native visual QA, package verification, security, update authentication, and exact-revision CI remain required. Historical release workflow #80 failed on the missing marketing manifest; subsequent release workflow #81 completed successfully.
 
