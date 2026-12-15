@@ -1538,7 +1538,8 @@ mod gallery_tests {
         assert_eq!(db.gallery_revision()?, revision);
         assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
         assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
-        db.conn.execute("DELETE FROM pending_deletions WHERE id = 'b'", [])?;
+        db.conn
+            .execute("DELETE FROM pending_deletions WHERE id = 'b'", [])?;
         db.conn.execute(
             "INSERT INTO pending_renames(id, source, destination, name, digest, identity)
              SELECT id, file_path, 'renamed-b', 'renamed', ?1, 'fixture'
@@ -1551,11 +1552,11 @@ mod gallery_tests {
         assert_eq!(db.gallery_revision()?, revision);
         assert_eq!(db.get("a")?.unwrap().tags, vec!["work"]);
         assert_eq!(db.get("b")?.unwrap().tags, vec!["work"]);
-        let count: i64 = db.conn.query_row(
-            "SELECT count(*) FROM tags WHERE name = 'new'",
-            [],
-            |row| row.get(0),
-        )?;
+        let count: i64 =
+            db.conn
+                .query_row("SELECT count(*) FROM tags WHERE name = 'new'", [], |row| {
+                    row.get(0)
+                })?;
         assert_eq!(count, 0);
         db.conn.execute("DELETE FROM pending_renames WHERE id = 'b'", [])?;
         db.change_batch_tag(&ids, "work", false)?;
