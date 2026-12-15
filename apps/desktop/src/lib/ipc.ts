@@ -227,6 +227,7 @@ export const ipc = {
   deleteGalleryBatch: (ids: string[], operationId: string) => invoke<BatchExportReport>("delete_gallery_batch", { ids, operationId }),
   cancelGalleryBatch: (operationId: string) => invoke<boolean>("cancel_gallery_batch", { operationId }),
   listFileBatchHistory: (after: string) => invoke<FileBatchHistoryPage>("list_file_batch_history", { after }),
+  skipPendingFileBatch: (operationId: string) => invoke<number>("skip_pending_file_batch", { operationId }),
   listScreenshots: (limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>
     invoke<Screenshot[]>("list_screenshots", { limit, offset, kind, cursor, order }),
   searchScreenshots: (query: string, limit?: number, offset?: number, kind?: GalleryFilter, cursor?: { createdAt: number; id: string; sizeBytes?: number }, order?: "newest" | "oldest" | "largest" | "smallest") =>

@@ -171,6 +171,7 @@ protected_ipc = {
     "delete_gallery_batch": ["home"],
     "cancel_gallery_batch": ["home"],
     "list_file_batch_history": ["home"],
+    "skip_pending_file_batch": ["home"],
     "delete_screenshot": ["home"],
     "restore_latest_quarantined_capture": ["home"],
     "list_move_recovery": ["home"],

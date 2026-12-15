@@ -3717,6 +3717,28 @@ pub async fn list_file_batch_history(
     .map_err(estr)?
 }
 
+/// Close only never-started items of a saved batch. No media is touched.
+#[tauri::command]
+pub async fn skip_pending_file_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    operation_id: String,
+) -> Result<usize, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // The ticket rejects malformed IDs and serialises this action with
+        // live native batches. Hold it until the journal update commits.
+        let _ticket = batch_control::begin(&operation_id)?;
+        let state = app.state::<AppState>();
+        let changed = lock(&state.db)
+            .skip_pending_file_batch_items(&operation_id)
+            .map_err(estr)?;
+        Ok(changed)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Request a stop between completed per-file transactions.
 #[tauri::command]
 pub fn cancel_gallery_batch(

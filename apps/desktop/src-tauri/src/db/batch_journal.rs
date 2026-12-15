@@ -257,13 +257,12 @@ impl Db {
         Ok(actual == "succeeded")
     }
 
-    pub(crate) fn skip_pending_file_batch_items(&self, operation: &str) -> anyhow::Result<()> {
-        self.conn.execute(
+    pub(crate) fn skip_pending_file_batch_items(&self, operation: &str) -> anyhow::Result<usize> {
+        Ok(self.conn.execute(
             "UPDATE file_batch_journal SET status = 'skipped'
              WHERE operation_id = ?1 AND status = 'pending'",
             params![operation],
-        )?;
-        Ok(())
+        )?)
     }
 }
 
@@ -311,6 +310,42 @@ mod tests {
         assert_eq!(
             statuses(&db, &operation)?,
             ["succeeded", "uncertain", "running", "skipped"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn abandoned_pending_items_preserve_all_other_evidence() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let ids: Vec<_> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        {
+            let db = Db::open(&path)?;
+            db.begin_file_batch(&operation, "delete", &ids)?;
+            db.begin_file_batch(&other, "duplicate", &ids)?;
+            db.start_file_batch_item(&operation, &ids[0])?;
+            db.finish_file_batch_item(&operation, &ids[0], true)?;
+            db.start_file_batch_item(&operation, &ids[1])?;
+            db.finish_file_batch_item(&operation, &ids[1], false)?;
+            db.start_file_batch_item(&operation, &ids[2])?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.skip_pending_file_batch_items(&operation)?, 2);
+        assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
+        assert!(db.start_file_batch_item(&operation, &ids[3]).is_err());
+        assert_eq!(
+            statuses(&db, &operation)?,
+            ["succeeded", "uncertain", "running", "skipped", "skipped"]
+        );
+        assert_eq!(statuses(&db, &other)?, ["pending"; 5]);
+        drop(db);
+        let db = Db::open(&path)?;
+        assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
+        assert_eq!(
+            statuses(&db, &operation)?,
+            ["succeeded", "uncertain", "running", "skipped", "skipped"]
         );
         Ok(())
     }

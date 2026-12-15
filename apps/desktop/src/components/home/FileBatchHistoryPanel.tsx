@@ -21,25 +21,47 @@ const labels: Record<Language, Labels> = {
   sl: ["Zgodovina paketnih dejanj", "Preglejte shranjene rezultate. Nobeno dejanje se tu ne ponovi.", "Osveži", "Naslednja stran", "Ni shranjenih dejanj", "Zgodovine ni bilo mogoče naložiti.", "Podvajanje", "Premikanje", "Brisanje", "Ni začeto", "V teku ali prekinjeno", "Končano", "Nerazrešeno", "Preskočeno", "Oznaka kopije"],
 };
 
+const recoveryLabels: Record<Language, readonly [string, string, string]> = {
+  en: ["Skip unstarted items","Only items that have not started will be skipped. Files and unresolved results are retained.","Could not confirm the updated history. Refresh to check."],
+  hr: ["Preskoči nezapočete stavke","Preskaču se samo nezapočete stavke. Datoteke i nerazriješeni rezultati ostaju sačuvani.","Ažurirana povijest nije potvrđena. Osvježite popis."],
+  de: ["Nicht begonnene Elemente überspringen","Nur nicht begonnene Elemente werden übersprungen. Dateien und ungeklärte Ergebnisse bleiben erhalten.","Der aktualisierte Verlauf konnte nicht bestätigt werden. Bitte aktualisieren."],
+  es: ["Omitir elementos sin iniciar","Solo se omiten los elementos sin iniciar. Se conservan los archivos y los resultados sin resolver.","No se pudo confirmar el historial actualizado. Actualiza la lista."],
+  fr: ["Ignorer les éléments non démarrés","Seuls les éléments non démarrés seront ignorés. Les fichiers et les résultats non résolus sont conservés.","Impossible de confirmer l’historique actualisé. Actualisez la liste."],
+  it: ["Salta elementi non avviati","Vengono saltati solo gli elementi non avviati. File e risultati non risolti vengono conservati.","Impossibile confermare la cronologia aggiornata. Aggiorna l’elenco."],
+  pt: ["Ignorar itens não iniciados","Só serão ignorados os itens não iniciados. Os ficheiros e resultados por resolver são mantidos.","Não foi possível confirmar o histórico atualizado. Atualize a lista."],
+  nl: ["Niet gestarte items overslaan","Alleen niet gestarte items worden overgeslagen. Bestanden en onopgeloste resultaten blijven behouden.","De bijgewerkte geschiedenis kon niet worden bevestigd. Vernieuw de lijst."],
+  pl: ["Pomiń nierozpoczęte elementy","Pominięte zostaną tylko nierozpoczęte elementy. Pliki i nierozstrzygnięte wyniki zostaną zachowane.","Nie udało się potwierdzić zaktualizowanej historii. Odśwież listę."],
+  cs: ["Přeskočit nezahájené položky","Přeskočí se pouze nezahájené položky. Soubory a nevyřešené výsledky zůstanou zachovány.","Aktualizovanou historii se nepodařilo potvrdit. Obnovte seznam."],
+  sk: ["Preskočiť nezačaté položky","Preskočia sa len nezačaté položky. Súbory a nevyriešené výsledky zostanú zachované.","Aktualizovanú históriu sa nepodarilo potvrdiť. Obnovte zoznam."],
+  sl: ["Preskoči nezačete elemente","Preskočijo se samo nezačeti elementi. Datoteke in nerazrešeni rezultati ostanejo ohranjeni.","Posodobljene zgodovine ni bilo mogoče potrditi. Osvežite seznam."],
+};
+
 export default function FileBatchHistoryPanel({language, disabled}: {language: Language; disabled: boolean}) {
   const [title, hint, refresh, next, empty, failed, duplicate, move, remove, pending, running, succeeded, uncertain, skipped, result] = labels[language];
+  const [skipPending, skipHint, updateFailed] = recoveryLabels[language];
   const [page, setPage] = useState<FileBatchHistoryPage | null>(null);
+  const [pageAfter, setPageAfter] = useState("");
+  const [updateError, setUpdateError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const lock = useRef(false);
   const kinds = {duplicate, move, delete: remove};
   const statuses = {pending, running, succeeded, uncertain, skipped};
-  const load = async (after = "") => {
+  const load = async (after = "", skipOperation?: string) => {
     if (disabled || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError(false);
+    setUpdateError(false);
     try {
+      if (skipOperation) await ipc.skipPendingFileBatch(skipOperation);
       const loaded = await ipc.listFileBatchHistory(after);
       setPage(loaded);
+      setPageAfter(after);
     } catch {
       setPage(null);
-      setError(true);
+      if (skipOperation) setUpdateError(true);
+      else setError(true);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -63,6 +85,7 @@ export default function FileBatchHistoryPanel({language, disabled}: {language: L
     </div>
     <section className="snapvere-reference-results" aria-label={title} aria-busy={busy}>
       {error && <p role="alert" className="mt-2 text-sm">{failed}</p>}
+      {updateError && <p role="alert" className="mt-2 text-sm">{updateFailed}</p>}
       {!error && page && groups.size === 0 && <p role="status">{empty}</p>}
       {[...groups].map(([operation, items]) => <details key={operation} className="mt-2 rounded-lg border border-border p-2">
         <summary className="cursor-pointer text-sm">
@@ -70,6 +93,11 @@ export default function FileBatchHistoryPanel({language, disabled}: {language: L
             {kinds[items[0].kind]} · {items.filter(item => item.status === "succeeded").length}/{items.length} {succeeded}</span>
         </summary>
         <p className="break-all text-xs text-muted mt-2">{operation}</p>
+        {items.some(item => item.status === "pending") && <div className="mt-2">
+          <p className="text-xs text-muted">{skipHint}</p>
+          <button type="button" className={button + " mt-2"} disabled={disabled || busy}
+            onClick={() => void load(pageAfter, operation)}>{skipPending}</button>
+        </div>}
         <ul className="mt-2 space-y-2">
           {items.map(item => <li key={item.mediaId} className="border-t border-border pt-2">
             <p className="text-sm">{item.ordinal + 1}. {statuses[item.status]}</p>
