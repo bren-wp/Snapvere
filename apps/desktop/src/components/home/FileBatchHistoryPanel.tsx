@@ -36,6 +36,21 @@ const recoveryLabels: Record<Language, readonly [string, string, string]> = {
   sl: ["Preskoči nezačete elemente","Preskočijo se samo nezačeti elementi. Datoteke in nerazrešeni rezultati ostanejo ohranjeni.","Posodobljene zgodovine ni bilo mogoče potrditi. Osvežite seznam."],
 };
 
+const exportLabels: Record<Language, readonly [string, string, string]> = {
+  en: ["Export","Convert","Output reference"],
+  hr: ["Izvoz","Konverzija","Oznaka izlaza"],
+  de: ["Exportieren","Konvertieren","Ausgabereferenz"],
+  es: ["Exportar","Convertir","Referencia de salida"],
+  fr: ["Exporter","Convertir","Référence de sortie"],
+  it: ["Esporta","Converti","Riferimento output"],
+  pt: ["Exportar","Converter","Referência de saída"],
+  nl: ["Exporteren","Converteren","Uitvoerreferentie"],
+  pl: ["Eksportowanie","Konwersja","Identyfikator wyniku"],
+  cs: ["Export","Převod","Identifikátor výstupu"],
+  sk: ["Export","Konverzia","Identifikátor výstupu"],
+  sl: ["Izvoz","Pretvorba","Oznaka izhoda"],
+};
+
 export default function FileBatchHistoryPanel({language, disabled}: {language: Language; disabled: boolean}) {
   const [title, hint, refresh, next, empty, failed, duplicate, move, remove, pending, running, succeeded, uncertain, skipped, result] = labels[language];
   const [skipPending, skipHint, updateFailed] = recoveryLabels[language];
@@ -45,7 +60,8 @@ export default function FileBatchHistoryPanel({language, disabled}: {language: L
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const lock = useRef(false);
-  const kinds = {duplicate, move, delete: remove};
+  const [exportName, convert, outputReference] = exportLabels[language];
+  const kinds = {duplicate, move, delete: remove, export: exportName, convert};
   const statuses = {pending, running, succeeded, uncertain, skipped};
   const load = async (after = "", skipOperation?: string) => {
     if (disabled || lock.current) return;
@@ -102,7 +118,8 @@ export default function FileBatchHistoryPanel({language, disabled}: {language: L
           {items.map(item => <li key={item.mediaId} className="border-t border-border pt-2">
             <p className="text-sm">{item.ordinal + 1}. {statuses[item.status]}</p>
             <p className="break-all text-xs text-muted">{item.mediaId}</p>
-            {item.resultId && <p className="break-all text-xs text-muted">{result}: {item.resultId}</p>}
+            {item.resultId && <p className="break-all text-xs text-muted">{item.kind === "duplicate" ? result : outputReference}: {item.resultId}</p>}
+            {item.digest && <p className="break-all text-xs text-muted">SHA-256: {item.digest}</p>}
           </li>)}
         </ul>
       </details>)}

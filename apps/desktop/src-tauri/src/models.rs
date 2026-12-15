@@ -29,6 +29,7 @@ pub struct FileBatchHistoryItem {
     pub kind: String,
     pub status: String,
     pub result_id: Option<String>,
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

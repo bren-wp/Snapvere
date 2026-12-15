@@ -5,9 +5,10 @@ export interface FileBatchHistoryItem {
   operationId: string;
   mediaId: string;
   ordinal: number;
-  kind: "duplicate" | "move" | "delete";
+  kind: "duplicate" | "move" | "delete" | "export" | "convert";
   status: "pending" | "running" | "succeeded" | "uncertain" | "skipped";
   resultId: string | null;
+  digest: string | null;
 }
 
 export interface FileBatchHistoryPage {

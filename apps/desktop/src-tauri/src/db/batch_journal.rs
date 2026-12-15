@@ -47,6 +47,23 @@ pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
             operation_id TEXT NOT NULL,
             FOREIGN KEY (operation_id, media_id)
                 REFERENCES file_batch_move_results(operation_id, media_id)
+        );
+        CREATE TABLE IF NOT EXISTS file_batch_exports (
+            operation_id TEXT NOT NULL,
+            media_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 0 AND 99),
+            kind TEXT NOT NULL CHECK (kind IN ('export', 'convert')),
+            preset TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN
+                ('pending', 'running', 'succeeded', 'uncertain', 'skipped')),
+            result_id TEXT UNIQUE,
+            destination TEXT,
+            directory_identity TEXT,
+            digest TEXT CHECK (digest IS NULL OR length(digest) = 64),
+            size_bytes INTEGER CHECK (size_bytes > 0),
+            file_identity TEXT,
+            PRIMARY KEY (operation_id, media_id),
+            UNIQUE (operation_id, ordinal)
         );",
     )?;
     Ok(())
@@ -66,14 +83,20 @@ impl Db {
         );
         let mut stmt = self.conn.prepare(
             "WITH page AS (
-                SELECT operation_id FROM file_batch_journal
-                WHERE operation_id > ?1 GROUP BY operation_id
+                SELECT operation_id FROM file_batch_journal WHERE operation_id > ?1
+                UNION
+                SELECT operation_id FROM file_batch_exports WHERE operation_id > ?1
                 ORDER BY operation_id LIMIT 11
              )
-             SELECT j.operation_id, j.media_id, j.ordinal, j.kind, j.status, r.result_id
+             SELECT j.operation_id, j.media_id, j.ordinal, j.kind, j.status,
+                    r.result_id, NULL AS digest
              FROM page JOIN file_batch_journal j USING (operation_id)
              LEFT JOIN file_batch_duplicate_results r USING (operation_id, media_id)
-             ORDER BY j.operation_id, j.ordinal",
+             UNION ALL
+             SELECT e.operation_id, e.media_id, e.ordinal, e.kind, e.status,
+                    e.result_id, e.digest
+             FROM page JOIN file_batch_exports e USING (operation_id)
+             ORDER BY 1, 3",
         )?;
         let rows = stmt.query_map(params![after], |row| {
             Ok(crate::models::FileBatchHistoryItem {
@@ -83,6 +106,7 @@ impl Db {
                 kind: row.get(3)?,
                 status: row.get(4)?,
                 result_id: row.get(5)?,
+                digest: row.get(6)?,
             })
         })?;
         let mut items: Vec<crate::models::FileBatchHistoryItem> = Vec::new();
@@ -162,7 +186,8 @@ impl Db {
             rusqlite::TransactionBehavior::Immediate,
         )?;
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM file_batch_journal WHERE operation_id = ?1)",
+            "SELECT EXISTS(SELECT 1 FROM file_batch_journal WHERE operation_id = ?1
+                UNION ALL SELECT 1 FROM file_batch_exports WHERE operation_id = ?1)",
             params![operation],
             |row| row.get(0),
         )?;
@@ -258,11 +283,130 @@ impl Db {
     }
 
     pub(crate) fn skip_pending_file_batch_items(&self, operation: &str) -> anyhow::Result<usize> {
-        Ok(self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        let files = tx.execute(
             "UPDATE file_batch_journal SET status = 'skipped'
              WHERE operation_id = ?1 AND status = 'pending'",
             params![operation],
-        )?)
+        )?;
+        let exports = tx.execute(
+            "UPDATE file_batch_exports SET status = 'skipped'
+             WHERE operation_id = ?1 AND status = 'pending'",
+            params![operation],
+        )?;
+        tx.commit()?;
+        Ok(files + exports)
+    }
+
+    pub(crate) fn begin_export_batch(
+        &self,
+        operation: &str,
+        preset: &str,
+        ids: &[String],
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            uuid::Uuid::parse_str(operation).is_ok_and(|id| id.to_string() == operation)
+                && !ids.is_empty()
+                && ids.len() <= 100,
+            "Invalid export batch"
+        );
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM file_batch_journal WHERE operation_id = ?1
+                UNION ALL SELECT 1 FROM file_batch_exports WHERE operation_id = ?1)",
+            params![operation],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(!exists, "Batch operation already recorded");
+        let kind = if preset == "original" {
+            "export"
+        } else {
+            "convert"
+        };
+        for (ordinal, id) in ids.iter().enumerate() {
+            anyhow::ensure!(
+                uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == *id),
+                "Invalid export media id"
+            );
+            tx.execute(
+                "INSERT INTO file_batch_exports
+                 (operation_id, media_id, ordinal, kind, preset, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
+                params![operation, id, ordinal as i64, kind, preset],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn start_export_item(&self, operation: &str, id: &str) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE file_batch_exports SET status = 'running'
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'pending'",
+            params![operation, id],
+        )?;
+        anyhow::ensure!(changed == 1, "Export item cannot be started");
+        Ok(())
+    }
+
+    pub(crate) fn reserve_export_result(
+        &self,
+        operation: &str,
+        id: &str,
+        result: &str,
+        destination: &str,
+        directory_identity: &str,
+    ) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE file_batch_exports
+             SET result_id = ?3, destination = ?4, directory_identity = ?5
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'
+               AND result_id IS NULL",
+            params![operation, id, result, destination, directory_identity],
+        )?;
+        anyhow::ensure!(changed == 1, "Export result already reserved");
+        Ok(())
+    }
+
+    pub(crate) fn record_export_stage(
+        &self,
+        operation: &str,
+        id: &str,
+        digest: &str,
+        size: u64,
+        identity: &str,
+    ) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE file_batch_exports SET digest = ?3, size_bytes = ?4, file_identity = ?5
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'
+               AND result_id IS NOT NULL AND digest IS NULL",
+            params![operation, id, digest, size, identity],
+        )?;
+        anyhow::ensure!(changed == 1, "Export stage cannot be recorded");
+        Ok(())
+    }
+
+    pub(crate) fn finish_export_item(
+        &self,
+        operation: &str,
+        id: &str,
+        verified: bool,
+    ) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE file_batch_exports SET status = ?3
+             WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'
+               AND (?3 = 'uncertain' OR (digest IS NOT NULL AND file_identity IS NOT NULL))",
+            params![
+                operation,
+                id,
+                if verified { "succeeded" } else { "uncertain" }
+            ],
+        )?;
+        anyhow::ensure!(changed == 1, "Export outcome cannot be recorded");
+        Ok(())
     }
 }
 
@@ -385,6 +529,39 @@ mod tests {
             statuses(&db, &uuid::Uuid::from_u128(1).to_string())?,
             ["succeeded", "pending"]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn export_evidence_survives_reopen_without_implying_publication() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let id = uuid::Uuid::new_v4().to_string();
+        let result = uuid::Uuid::new_v4().to_string();
+        let digest = "a".repeat(64);
+        {
+            let db = Db::open(&path)?;
+            db.begin_export_batch(&operation, "webp", std::slice::from_ref(&id))?;
+            db.start_export_item(&operation, &id)?;
+            assert!(db.finish_export_item(&operation, &id, true).is_err());
+            db.reserve_export_result(&operation, &id, &result, "/output.webp", "directory")?;
+            db.record_export_stage(&operation, &id, &digest, 12, "file")?;
+        }
+        let db = Db::open(&path)?;
+        let history = db.file_batch_history("")?;
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].kind, "convert");
+        assert_eq!(history.items[0].status, "running");
+        assert_eq!(history.items[0].result_id.as_deref(), Some(result.as_str()));
+        assert_eq!(history.items[0].digest.as_deref(), Some(digest.as_str()));
+        assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
+        assert!(db.start_export_item(&operation, &id).is_err());
+        assert!(db
+            .begin_file_batch(&operation, "move", std::slice::from_ref(&id))
+            .is_err());
+        db.finish_export_item(&operation, &id, false)?;
+        assert_eq!(db.file_batch_history("")?.items[0].status, "uncertain");
         Ok(())
     }
 

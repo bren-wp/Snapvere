@@ -1,5 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
+## v1.0.20 — native export evidence
+
+Predecessor `fe5989f9121ecff4754b657840aa00e6f098b112`: [Unified CI #1998](https://github.com/bren-wp/Snapvere/actions/runs/49651685763) passed 8/8 jobs and all seven retrieved workflows. Windows Rust 360 passed / 3 ignored; Linux 342 passed / 2 ignored; frontend 228 passed; no failures, npm audit zero vulnerabilities. The pending-only abandonment regression passed on both native runners. Twelve active locales; no physical or independent acceptance established.
+
+Native original export and image conversion now reserve per-item output UUID and selected destination before staging, persist synced staged output SHA-256, byte count and file identity before publication, and confirm published bytes and identity before recording success. Export admission is atomic and bounded, with the existing exclusive native ticket; a journal failure stops later items. The existing Recovery history reads both file and export journals and supports skipping never-started export items. The durable path is the native picker path, not Linux's ephemeral descriptor path. Unresolved results retain evidence, with no automatic replay or deletion. Added regressions for durable evidence without implied publication, failed journal writes and staged output identity. Full restart reconciliation of published exports, Windows directory durability, native visual acceptance and additional locales remain open. New CI pending.
+
 ## v1.0.20 — explicit pending batch abandonment
 
 Predecessor `ee4dcc3536c9267af00aed3618d5b2c14efddcf7`: [Unified CI #1997](https://github.com/bren-wp/Snapvere/actions/runs/49648642826) passed 8/8 jobs and all seven retrieved workflows. Windows Rust 359 passed / 3 ignored; Linux 341 passed / 2 ignored; frontend 228 passed; zero failures, npm audit zero vulnerabilities. Linked move/delete recovery, cross-volume staged recovery and read-only batch history pagination regressions passed on both native runners. CI #1996 failed; fixed-size slice chunks in the history regression corrected by predecessor. No independent physical or visual acceptance established.
