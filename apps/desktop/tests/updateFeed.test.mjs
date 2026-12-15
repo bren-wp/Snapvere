@@ -241,7 +241,13 @@ test("unsigned full NSIS candidate is bounded, version-specific and never redire
   const old=globalThis.fetch;
   const entry={name:"Snapvere-Update.exe",distribution:"windows-nsis-upgrade",path:"/releases/v1.0.14/Snapvere-Update.exe",size:2000000,sha256:"a".repeat(64)};
   const catalog={product:"snapvere-full-release-v1",channel:"stable",version:"1.0.14",release_id:123,source_sha:"b".repeat(40),
-    packages:[entry,...Array.from({length:5},(_,i)=>({distribution:"other-"+i}))]};
+    packages:[entry,...[
+      ["windows-nsis","Snapvere-Setup.exe"],
+      ["windows-msi","Snapvere-Setup.msi"],
+      ["windows-portable","Snapvere-Portable.exe"],
+      ["linux-deb-amd64","Snapvere-Linux-amd64.deb"],
+      ["linux-appimage-x86_64","Snapvere-Linux-x86_64.AppImage"]
+    ].map(([distribution,name])=>({distribution,name,path:"/releases/v1.0.14/"+name,size:2000000,sha256:"a".repeat(64)}))]};
   const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
   try {
     let calls=0;
@@ -260,7 +266,7 @@ test("unsigned full NSIS candidate is bounded, version-specific and never redire
     assert.equal(JSON.parse(result.fullCatalog).release_id,123);
     assert.equal(updateDownloadUrl(result.version,entry.name,target,"1.0.13",true),"https://update.snapvere.com/releases/v1.0.14/Snapvere-Update.exe");
     entry.path="/evil.exe";
-    await assert.rejects(checkForUpdates("1.0.13",undefined,target,true),/Invalid full installer/);
+    await assert.rejects(checkForUpdates("1.0.13",undefined,target,true),/Invalid full release inventory package/);
     const portable=await checkForUpdates("1.0.13",undefined,target,false);
     assert.deepEqual(portable.packages,[]);
   } finally {globalThis.fetch=old;}
@@ -325,6 +331,19 @@ test("full installer discovery accepts post-MSI release inventory and rejects re
     path:"/releases/v"+version+"/Snapvere-Setup.msi",size:2000000,sha256:"a".repeat(64)});
   await assert.rejects(checkForUpdates("1.0.19",undefined,target,true),/Invalid full release inventory/);
   packages.pop();
+  const original=packages[0];
+  for (const invalid of [
+    {...packages[1]},
+    {...original,name:"Snapvere-Setup.msi",path:"/releases/v"+version+"/Snapvere-Setup.msi"},
+    {...original,path:"/evil.exe"},
+    {...original,sha256:"0".repeat(63)},
+    {...original,size:0},
+    {...original,unexpected:true},
+  ]) {
+    packages[0]=invalid;
+    await assert.rejects(checkForUpdates("1.0.19",undefined,target,true),/Invalid full release inventory package/);
+  }
+  packages[0]=original;
   packages.shift();
   await assert.rejects(checkForUpdates("1.0.19",undefined,target,true),/Invalid full release inventory/);
 });

@@ -321,8 +321,10 @@ export default function UpdateNotice({
         setAutoEnabled(enabledOnDisk);
         if (!enabledOnDisk) {
           controller.current?.abort();
-          setAvailable(null);
-          setState("idle");
+          if (!downloadController.current && !readyToken.current && !installing.current) {
+            setAvailable(null);
+            setState("idle");
+          }
         }
         // Enabling triggers one request through the effect, not two.
         return;
@@ -348,8 +350,10 @@ export default function UpdateNotice({
         setAutoEnabled(autoUpdateChecksEnabled(event.newValue));
         if (!autoUpdateChecksEnabled(event.newValue)) {
           controller.current?.abort();
-          setAvailable(null);
-          setState("idle");
+          if (!downloadController.current && !readyToken.current && !installing.current) {
+            setAvailable(null);
+            setState("idle");
+          }
         }
       }
       if (event.key === DISMISS_KEY) setDismissedVersion(event.newValue);
@@ -371,8 +375,10 @@ export default function UpdateNotice({
     catch { /* A blocked store must not break Settings. */ }
     if (!enabled) {
       controller.current?.abort();
-      setAvailable(null);
-      setState("idle");
+      if (!downloadController.current && !readyToken.current && !installing.current) {
+        setAvailable(null);
+        setState("idle");
+      }
     }
   };
 
@@ -382,6 +388,8 @@ export default function UpdateNotice({
     const chosen=available.packages?.find(item=>item.name===selectedPackage);
     if(!target||!chosen||chosen.kind!=="installer"||target.os!=="windows")return;
     const active=new AbortController();downloadController.current=active;
+    // Do not let a background check replace the explicitly selected release.
+    controller.current?.abort();
     setDownloadProgress(0);setDownloadState("saving");
     const timeout=setTimeout(()=>active.abort(),30*60_000);
     let token:string|null=null;
