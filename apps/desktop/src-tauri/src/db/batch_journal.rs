@@ -77,7 +77,7 @@ struct ExportRecovery {
     destination: String,
     directory: String,
     digest: String,
-    size: u64,
+    size: i64,
     identity: String,
 }
 
@@ -88,20 +88,27 @@ impl ExportRecovery {
         use std::path::{Component, Path};
 
         const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+        let expected_size = u64::try_from(self.size).map_err(|error| error.to_string())?;
         let result = uuid::Uuid::parse_str(&self.result).map_err(|error| error.to_string())?;
         let path = Path::new(&self.destination);
         let extension = path.extension().and_then(|value| value.to_str());
         if result.to_string() != self.result
             || !path.is_absolute()
-            || path.components().any(|part| matches!(part, Component::ParentDir))
-            || self.size == 0
-            || self.size > MAX_EXPORT_BYTES
+            || path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir))
+            || expected_size == 0
+            || expected_size > MAX_EXPORT_BYTES
             || !matches!(extension, Some("png" | "jpg" | "webp" | "gif" | "mp4"))
         {
             return Err("Invalid export recovery evidence".into());
         }
         let name = path.file_name().ok_or("Missing export filename")?;
-        let expected = format!("Snapvere-Pro-{}.{}", result.simple(), extension.unwrap_or(""));
+        let expected = format!(
+            "Snapvere-Pro-{}.{}",
+            result.simple(),
+            extension.unwrap_or("")
+        );
         if name != std::ffi::OsStr::new(&expected) {
             return Err("Export result filename differs from journal".into());
         }
@@ -113,7 +120,7 @@ impl ExportRecovery {
         if file_identity(&file)? != self.identity {
             return Err("Export file identity differs from journal".into());
         }
-        let (_file, digest) = crate::media_journal::digest_opened_file(file, size, self.size)?;
+        let (_file, digest) = crate::media_journal::digest_opened_file(file, size, expected_size)?;
         if digest != self.digest {
             return Err("Export digest differs from journal".into());
         }
@@ -138,6 +145,7 @@ impl Db {
                        AND status IN ('running', 'uncertain')
                        AND result_id IS NOT NULL AND destination IS NOT NULL
                        AND directory_identity IS NOT NULL AND digest IS NOT NULL
+                       AND typeof(size_bytes) = 'integer'
                        AND size_bytes > 0 AND file_identity IS NOT NULL
                      ORDER BY operation_id, media_id LIMIT 32",
                 )?;
@@ -182,14 +190,13 @@ impl Db {
                         item.destination,
                         item.directory,
                         item.digest,
-                        i64::try_from(item.size)?,
+                        item.size,
                         item.identity
                     ],
                 )?;
             }
         }
     }
-
 
     /// Read at most ten complete operations, using immutable UUID ordering.
     /// No filesystem access or state transition is authorised by this query.
@@ -556,7 +563,7 @@ mod tests {
         let root = folder.path().canonicalize()?;
         let database = root.join("gallery.sqlite");
         let operation = uuid::Uuid::new_v4().to_string();
-        let ids: Vec<_> = (0..4).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let ids: Vec<_> = (0..6).map(|_| uuid::Uuid::new_v4().to_string()).collect();
         let mut paths = Vec::new();
         {
             let db = Db::open(&database)?;
@@ -592,20 +599,47 @@ mod tests {
                 if index == 2 {
                     db.finish_export_item(&operation, id, false)?;
                 }
+                if index == 4 || index == 5 {
+                    let sql = if index == 4 {
+                        "UPDATE file_batch_exports SET size_bytes = 8.5"
+                    } else {
+                        "UPDATE file_batch_exports SET size_bytes = 17179869185"
+                    };
+                    db.conn.execute(
+                        &format!("{sql} WHERE operation_id = ?1 AND media_id = ?2"),
+                        params![operation, id],
+                    )?;
+                }
                 paths.push(path);
             }
         }
         let db = Db::open(&database)?;
         db.recover_export_results()?;
         let history = db.file_batch_history("")?;
-        let statuses: Vec<_> = history.items.iter().map(|item| item.status.as_str()).collect();
-        assert_eq!(statuses, ["succeeded", "running", "succeeded", "running"]);
+        let statuses: Vec<_> = history
+            .items
+            .iter()
+            .map(|item| item.status.as_str())
+            .collect();
+        assert_eq!(
+            statuses,
+            [
+                "succeeded",
+                "running",
+                "succeeded",
+                "running",
+                "running",
+                "running"
+            ]
+        );
         assert_eq!(std::fs::read(&paths[0])?, b"complete");
         assert_eq!(std::fs::read(&paths[1])?, b"modified");
         assert_eq!(std::fs::read(&paths[2])?, b"complete");
         assert_eq!(std::fs::read(&paths[3])?, b"complete");
+        assert_eq!(std::fs::read(&paths[4])?, b"complete");
+        assert_eq!(std::fs::read(&paths[5])?, b"complete");
         db.recover_export_results()?;
-        assert_eq!(db.file_batch_history("")?.items.len(), 4);
+        assert_eq!(db.file_batch_history("")?.items.len(), 6);
         Ok(())
     }
 
