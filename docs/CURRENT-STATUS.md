@@ -1,5 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
+## v1.0.20 — linked move and deletion reconciliation
+
+Predecessor `2c2ead44d1a20beb607902278eaf75450811567e`: [Unified CI #1993](https://github.com/bren-wp/Snapvere/actions/runs/49638482783) succeeded (8/8 jobs and seven retrieved workflows). Windows Rust 355 passed / 3 ignored, Linux Rust 337 passed / 2 ignored, frontend 228 passed; zero failures, npm audit zero vulnerabilities. The linked duplicate recovery regression passed on both native runners. Twelve active locales; no physical or independent acceptance established.
+
+Batch move and deletion now bind exact active native journal intents to their running batch items before filesystem mutation. Same-volume and cross-volume commits record batch success in the same SQLite transaction as the gallery relocation; move source, destination and digest remain durable history. Deletion commits record batch success atomically with gallery retirement. Rollback retains conservative unresolved evidence and retires only active links, preventing a later independent operation from being adopted. Acknowledgement cannot downgrade a committed success. New native regressions cover deletion before/after commit, same-volume move before/after filesystem relocation, invalid admission and independent later operations; existing cross-volume complete/partial staging regression now exercises linked batch recovery. No automatic replay, new dependencies or user-facing changes. Full UI, backup/rollback compatibility, export, storage-full and physical acceptance remain open. New exact-head CI pending.
+
 ## v1.0.20 — linked duplicate result recovery
 
 Predecessor `1ef9a91529ec36d3168d330a80758033143828a0`: [Unified CI #1992](https://github.com/bren-wp/Snapvere/actions/runs/49634030011) succeeded (8/8 jobs, all seven retrieved workflows successful); Windows library 354 passed / 3 ignored, Linux 336 passed / 2 ignored, frontend 228 passed, npm audit zero vulnerabilities. The three batch journal/control regressions explicitly passed on both native runners. Twelve active locales; no physical or independent acceptance. CI #1991 failed native formatting, corrected by the predecessor.
