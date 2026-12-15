@@ -421,7 +421,9 @@ pub(super) async fn export(
                 }
                 let ext = preset.extension(&shot.format)?;
                 let result = uuid::Uuid::new_v4();
-                let file = destination.path.join(format!("Snapvere-Pro-{}.{ext}", result.simple()));
+                let file = destination
+                    .path
+                    .join(format!("Snapvere-Pro-{}.{ext}", result.simple()));
                 lock(&state.db)
                     .reserve_export_result(
                         &operation,
@@ -530,7 +532,11 @@ mod tests {
     fn fatal_journal_failure_stops_later_exports() {
         let mut visited = Vec::new();
         let result = export_results(
-            [("first".into(), 1), ("second".into(), 2), ("third".into(), 3)],
+            [
+                ("first".into(), 1),
+                ("second".into(), 2),
+                ("third".into(), 3),
+            ],
             |_, item| {
                 visited.push(item);
                 if item == 2 {
@@ -614,9 +620,7 @@ mod tests {
                 Err("Registered original changed".into())
             }
         };
-        assert!(
-            copy_verified_exclusively(reader, size, &target, verify, |_| Ok(())).is_err()
-        );
+        assert!(copy_verified_exclusively(reader, size, &target, verify, |_| Ok(())).is_err());
         assert!(!target.exists());
         fs::write(&source, b"original").unwrap();
         let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();

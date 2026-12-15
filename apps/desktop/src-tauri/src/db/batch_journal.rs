@@ -379,6 +379,9 @@ impl Db {
         size: u64,
         identity: &str,
     ) -> anyhow::Result<()> {
+        // SQLite INTEGER is signed; reject unrepresentable evidence before writing.
+        let size = i64::try_from(size)?;
+        anyhow::ensure!(size > 0, "Export stage size must be positive");
         let changed = self.conn.execute(
             "UPDATE file_batch_exports SET digest = ?3, size_bytes = ?4, file_identity = ?5
              WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'
@@ -546,6 +549,18 @@ mod tests {
             db.start_export_item(&operation, &id)?;
             assert!(db.finish_export_item(&operation, &id, true).is_err());
             db.reserve_export_result(&operation, &id, &result, "/output.webp", "directory")?;
+            for invalid in [0, 1_u64 << 63, u64::MAX] {
+                assert!(db
+                    .record_export_stage(&operation, &id, &digest, invalid, "file")
+                    .is_err());
+                let empty: bool = db.conn.query_row(
+                    "SELECT digest IS NULL AND size_bytes IS NULL AND file_identity IS NULL
+                     FROM file_batch_exports WHERE operation_id = ?1 AND media_id = ?2",
+                    params![operation, id],
+                    |row| row.get(0),
+                )?;
+                assert!(empty);
+            }
             db.record_export_stage(&operation, &id, &digest, 12, "file")?;
         }
         let db = Db::open(&path)?;
@@ -555,6 +570,13 @@ mod tests {
         assert_eq!(history.items[0].status, "running");
         assert_eq!(history.items[0].result_id.as_deref(), Some(result.as_str()));
         assert_eq!(history.items[0].digest.as_deref(), Some(digest.as_str()));
+        let size: i64 = db.conn.query_row(
+            "SELECT size_bytes FROM file_batch_exports
+             WHERE operation_id = ?1 AND media_id = ?2",
+            params![operation, id],
+            |row| row.get(0),
+        )?;
+        assert_eq!(size, 12);
         assert_eq!(db.skip_pending_file_batch_items(&operation)?, 0);
         assert!(db.start_export_item(&operation, &id).is_err());
         assert!(db
