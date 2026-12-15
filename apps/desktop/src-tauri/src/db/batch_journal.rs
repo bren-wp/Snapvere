@@ -330,7 +330,9 @@ mod tests {
         assert!(db.file_batch_history("invalid").is_err());
         let first = db.file_batch_history("")?;
         assert_eq!(first.items.len(), 20);
-        for pair in first.items.chunks_exact(2) {
+        let (pairs, remainder) = first.items.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        for pair in pairs {
             assert_eq!(pair[0].operation_id, pair[1].operation_id);
             assert_eq!(pair[0].ordinal, 0);
             assert_eq!(pair[1].ordinal, 1);
