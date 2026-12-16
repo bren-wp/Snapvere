@@ -1,5 +1,11 @@
 # Snapvere — Production acceptance (in progress)
 
+## v1.0.21 — production completion candidate (16 December 2026)
+
+Published [v1.0.20](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.20) is the observed latest GitHub release (non-draft, non-prerelease), with all nine expected nonempty release asset names and SHA-256 metadata. Independent asset byte verification, installed execution, full physical and visual acceptance remain open. The predecessor `dca7958070bd0aa395bb56c0f7e9131a7f8f1cca` passed [Unified CI #2016](https://github.com/bren-wp/Snapvere/actions/runs/49685589831) (8/8 jobs), and the last PR #96 head passed #2015 (8/8). These are not new-candidate results. Twelve languages are active; all 24 target locales, 11 visual references, 30 phases and 30 production criteria remain mandatory. No stable publication or automatic merge is authorised.
+
+The five desktop version manifests and lockfiles now identify v1.0.21 without changing dependencies. Candidate exact-head CI remains pending. Documentation paths have been inventoried; historical audits and screenshot provenance remain unchanged. Review of affected functional guides continues with implementation changes.
+
 ## v1.0.19 — registered deletion integrity and saved batch workspace preservation
 
 At predecessor `82a7cc88d59bccf442abd198d904623cb81e4aa9`, [Unified CI #1986](https://github.com/bren-wp/Snapvere/actions/runs/49439099789) had six successful jobs at inspection: frontend, locked RustSec, isolated Wayland and PipeWire, and the Linux upload/Windows download probe. The latter verified identical archive SHA-256 `7bf67ea538b1131cd2f8ab096fc23a1f12c5d84a5fa01ba562bdbd4d844d53d3` and all 4096 deterministic payload bytes. No DEP0169 occurred in the three retrieved completed frontend and artifact transport logs. Native build jobs were not yet complete at that inspection.

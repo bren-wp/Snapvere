@@ -1,6 +1,10 @@
 # Snapvere by Brendigo — Release history
 
-## Unreleased — v1.0.20 stabilization candidate
+## Unreleased — v1.0.21 production completion candidate
+
+- Synchronised desktop version metadata for the next candidate after the published v1.0.20 release. No dependency changes. Full native acceptance and exact-head CI remain pending.
+
+## v1.0.20 — published baseline
 
 - Native original export and image conversion now reserve per-item output UUID and selected destination before staging, persist synced staged output SHA-256, byte count and file identity before publication, and confirm published bytes and identity before recording success. Export admission is atomic and bounded, with the existing exclusive native ticket; a journal failure stops later items. The existing Recovery history reads both file and export journals and supports skipping never-started export items. The durable path is the native picker path, not Linux's ephemeral descriptor path. Unresolved results retain evidence, with no automatic replay or deletion. Added regressions for durable evidence without implied publication, failed journal writes and staged output identity. Full restart reconciliation of published exports, Windows directory durability, native visual acceptance and additional locales remain open. New CI pending.
 
