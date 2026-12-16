@@ -348,16 +348,8 @@ mod tests {
         assert!(layout.intersects(&monitors[0])?);
         assert!(layout.intersects(&monitors[1])?);
         assert!(!layout.intersects(&monitors[2])?);
-        let oversized = [
-            display(1, 0, 0, 8192, 8193),
-            display(2, 8192, 0, 100, 100),
-        ];
-        assert!(Layout::region(
-            &oversized,
-            &[1, 2],
-            DesktopRegion { x: 8191, ..region },
-        )
-        .is_err());
+        let oversized = [display(1, 0, 0, 8192, 8193), display(2, 8192, 0, 100, 100)];
+        assert!(Layout::region(&oversized, &[1, 2], DesktopRegion { x: 8191, ..region },).is_err());
         Ok(())
     }
 
@@ -415,10 +407,8 @@ mod tests {
             &[original.clone(), second.clone()],
         )
         .is_err());
-        assert!(validate_topology(
-            &[original.clone(), second.clone()],
-            &[second, original],
-        )
-        .is_ok());
+        assert!(
+            validate_topology(&[original.clone(), second.clone()], &[second, original],).is_ok()
+        );
     }
 }
