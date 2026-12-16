@@ -4,6 +4,15 @@
 
 use super::*;
 
+const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+fn valid_export_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 pub(super) fn ensure(tx: &rusqlite::Transaction<'_>) -> anyhow::Result<()> {
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS file_batch_journal (
@@ -87,7 +96,6 @@ impl ExportRecovery {
         use crate::pinned_directory::{file_identity, open_pinned_child, PinnedDirectory};
         use std::path::{Component, Path};
 
-        const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
         let expected_size = u64::try_from(self.size).map_err(|error| error.to_string())?;
         let result = uuid::Uuid::parse_str(&self.result).map_err(|error| error.to_string())?;
         let path = Path::new(&self.destination);
@@ -97,6 +105,9 @@ impl ExportRecovery {
             || path
                 .components()
                 .any(|part| matches!(part, Component::ParentDir))
+            || !valid_export_digest(&self.digest)
+            || self.directory.is_empty()
+            || self.identity.is_empty()
             || expected_size == 0
             || expected_size > MAX_EXPORT_BYTES
             || !matches!(extension, Some("png" | "jpg" | "webp" | "gif" | "mp4"))
@@ -134,41 +145,56 @@ impl Db {
     /// Never replay exports, publish staging files, or delete unresolved data.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn recover_export_results(&self) -> anyhow::Result<()> {
-        let mut after = (String::new(), String::new());
+        // A corrupt evidence field must not prevent unrelated, valid exports
+        // from reconciling. Page by the SQLite-owned integer rowid so even a
+        // malformed operation or media identifier cannot strand the cursor.
+        let mut after = 0_i64;
         loop {
             let page = {
                 let mut stmt = self.conn.prepare(
-                    "SELECT operation_id, media_id, result_id, destination,
+                    "SELECT rowid, operation_id, media_id, result_id, destination,
                             directory_identity, digest, size_bytes, file_identity
                      FROM file_batch_exports
-                     WHERE (operation_id, media_id) > (?1, ?2)
+                     WHERE rowid > ?1
                        AND status IN ('running', 'uncertain')
                        AND result_id IS NOT NULL AND destination IS NOT NULL
                        AND directory_identity IS NOT NULL AND digest IS NOT NULL
                        AND typeof(size_bytes) = 'integer'
                        AND size_bytes > 0 AND file_identity IS NOT NULL
-                     ORDER BY operation_id, media_id LIMIT 32",
+                     ORDER BY rowid LIMIT 32",
                 )?;
-                let rows = stmt.query_map(params![after.0, after.1], |row| {
-                    Ok(ExportRecovery {
-                        operation: row.get(0)?,
-                        media: row.get(1)?,
-                        result: row.get(2)?,
-                        destination: row.get(3)?,
-                        directory: row.get(4)?,
-                        digest: row.get(5)?,
-                        size: row.get(6)?,
-                        identity: row.get(7)?,
-                    })
+                let rows = stmt.query_map(params![after], |row| {
+                    let rowid: i64 = row.get(0)?;
+                    let item = (|| -> rusqlite::Result<ExportRecovery> {
+                        Ok(ExportRecovery {
+                            operation: row.get(1)?,
+                            media: row.get(2)?,
+                            result: row.get(3)?,
+                            destination: row.get(4)?,
+                            directory: row.get(5)?,
+                            digest: row.get(6)?,
+                            size: row.get(7)?,
+                            identity: row.get(8)?,
+                        })
+                    })();
+                    Ok((rowid, item))
                 })?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             if page.is_empty() {
                 return Ok(());
             }
-            for item in page {
-                after.0.clone_from(&item.operation);
-                after.1.clone_from(&item.media);
+            for (rowid, candidate) in page {
+                after = rowid;
+                let item = match candidate {
+                    Ok(item) => item,
+                    Err(_) => {
+                        crate::logging::log(&format!(
+                            "Export intent row {rowid} retained: invalid evidence encoding"
+                        ));
+                        continue;
+                    }
+                };
                 if let Err(error) = item.verify() {
                     crate::logging::log(&format!(
                         "Export intent {} retained: {error}",
@@ -507,9 +533,14 @@ impl Db {
         size: u64,
         identity: &str,
     ) -> anyhow::Result<()> {
-        // SQLite INTEGER is signed; reject unrepresentable evidence before writing.
+        // Keep admission within the same limits used during restart recovery.
+        anyhow::ensure!(
+            (1..=MAX_EXPORT_BYTES).contains(&size)
+                && valid_export_digest(digest)
+                && !identity.is_empty(),
+            "Invalid export stage evidence"
+        );
         let size = i64::try_from(size)?;
-        anyhow::ensure!(size > 0, "Export stage size must be positive");
         let changed = self.conn.execute(
             "UPDATE file_batch_exports SET digest = ?3, size_bytes = ?4, file_identity = ?5
              WHERE operation_id = ?1 AND media_id = ?2 AND status = 'running'
@@ -640,6 +671,76 @@ mod tests {
         assert_eq!(std::fs::read(&paths[5])?, b"complete");
         db.recover_export_results()?;
         assert_eq!(db.file_batch_history("")?.items.len(), 6);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn malformed_export_evidence_does_not_block_later_recovery_pages() -> anyhow::Result<()> {
+        use crate::pinned_directory::{file_identity, PinnedDirectory};
+
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let database = root.join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let ids: Vec<_> = (0..34).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let mut paths = Vec::new();
+        {
+            let db = Db::open(&database)?;
+            let directory = PinnedDirectory::open(&root).map_err(anyhow::Error::msg)?;
+            let directory_id = directory.identity().map_err(anyhow::Error::msg)?;
+            db.begin_export_batch(&operation, "original", &ids)?;
+            for id in &ids {
+                db.start_export_item(&operation, id)?;
+                let result = uuid::Uuid::new_v4();
+                let path = root.join(format!("Snapvere-Pro-{}.png", result.simple()));
+                db.reserve_export_result(
+                    &operation,
+                    id,
+                    &result.to_string(),
+                    path.to_str().unwrap(),
+                    &directory_id,
+                )?;
+                std::fs::write(&path, b"complete")?;
+                let file = std::fs::File::open(&path)?;
+                let identity = file_identity(&file).map_err(anyhow::Error::msg)?;
+                db.record_export_stage(
+                    &operation,
+                    id,
+                    &crate::media_journal::digest_bytes(b"complete"),
+                    8,
+                    &identity,
+                )?;
+                paths.push(path);
+            }
+            db.conn.execute(
+                "UPDATE file_batch_exports SET destination = X'FF'
+                 WHERE operation_id = ?1 AND media_id = ?2",
+                params![operation, ids[0]],
+            )?;
+            db.conn.execute(
+                "UPDATE file_batch_exports SET directory_identity = CAST(X'FF' AS TEXT)
+                 WHERE operation_id = ?1 AND media_id = ?2",
+                params![operation, ids[32]],
+            )?;
+        }
+        let db = Db::open(&database)?;
+        db.recover_export_results()?;
+        let history = db.file_batch_history("")?;
+        assert_eq!(history.items.len(), 34);
+        for (index, item) in history.items.iter().enumerate() {
+            assert_eq!(
+                item.status,
+                if index == 0 || index == 32 {
+                    "running"
+                } else {
+                    "succeeded"
+                }
+            );
+            assert_eq!(std::fs::read(&paths[index])?, b"complete");
+        }
+        db.recover_export_results()?;
+        assert_eq!(db.file_batch_history("")?.items.len(), 34);
         Ok(())
     }
 
@@ -799,7 +900,7 @@ mod tests {
             db.start_export_item(&operation, &id)?;
             assert!(db.finish_export_item(&operation, &id, true).is_err());
             db.reserve_export_result(&operation, &id, &result, "/output.webp", "directory")?;
-            for invalid in [0, 1_u64 << 63, u64::MAX] {
+            for invalid in [0, MAX_EXPORT_BYTES + 1, 1_u64 << 63, u64::MAX] {
                 assert!(db
                     .record_export_stage(&operation, &id, &digest, invalid, "file")
                     .is_err());
@@ -811,6 +912,12 @@ mod tests {
                 )?;
                 assert!(empty);
             }
+            assert!(db
+                .record_export_stage(&operation, &id, &"x".repeat(64), 12, "file")
+                .is_err());
+            assert!(db
+                .record_export_stage(&operation, &id, &digest, 12, "")
+                .is_err());
             db.record_export_stage(&operation, &id, &digest, 12, "file")?;
         }
         let db = Db::open(&path)?;
