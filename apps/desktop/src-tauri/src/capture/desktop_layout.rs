@@ -68,6 +68,12 @@ pub(super) struct Layout {
 
 impl Layout {
     pub(super) fn new(monitors: &[MonitorInfo], expected_ids: &[u32]) -> Result<Self> {
+        Self::from_bounds(Self::desktop_bounds(monitors, expected_ids)?)
+    }
+
+    // Validate the entire topology without applying the output allocation
+    // budget to desktop space that a selected region will never allocate.
+    fn desktop_bounds(monitors: &[MonitorInfo], expected_ids: &[u32]) -> Result<Bounds> {
         ensure!(
             !monitors.is_empty() && monitors.len() <= MAX_DISPLAYS,
             "Unsupported display count"
@@ -97,7 +103,7 @@ impl Layout {
             bounds.right = bounds.right.max(rect.right);
             bounds.bottom = bounds.bottom.max(rect.bottom);
         }
-        Self::from_bounds(bounds)
+        Ok(bounds)
     }
 
     pub(super) fn region(
@@ -105,7 +111,7 @@ impl Layout {
         expected_ids: &[u32],
         region: DesktopRegion,
     ) -> Result<Self> {
-        let desktop = Self::new(monitors, expected_ids)?;
+        let desktop = Self::desktop_bounds(monitors, expected_ids)?;
         let left = i64::from(region.x);
         let top = i64::from(region.y);
         let bounds = Bounds {
@@ -117,15 +123,18 @@ impl Layout {
         ensure!(
             region.width > 0
                 && region.height > 0
-                && bounds.left >= desktop.bounds.left
-                && bounds.top >= desktop.bounds.top
-                && bounds.right <= desktop.bounds.right
-                && bounds.bottom <= desktop.bounds.bottom,
+                && bounds.left >= desktop.left
+                && bounds.top >= desktop.top
+                && bounds.right <= desktop.right
+                && bounds.bottom <= desktop.bottom,
             "Region is outside the selected desktop"
         );
         let mut intersecting = 0;
         for monitor in monitors {
             if bounds.overlaps(Bounds::from_monitor(monitor)?) {
+                // Capture still obtains one full native monitor frame at a
+                // time. Refuse oversized source frames before allocation.
+                validate_monitor_capture(monitor)?;
                 intersecting += 1;
             }
         }
@@ -219,6 +228,14 @@ pub(super) fn validate_monitor_capture(monitor: &MonitorInfo) -> Result<()> {
 
 pub(super) fn validate_topology(before: &[MonitorInfo], after: &[MonitorInfo]) -> Result<()> {
     ensure!(before.len() == after.len(), "Display topology changed");
+    let mut before_ids: Vec<_> = before.iter().map(|monitor| monitor.id).collect();
+    let mut after_ids: Vec<_> = after.iter().map(|monitor| monitor.id).collect();
+    before_ids.sort_unstable();
+    after_ids.sort_unstable();
+    ensure!(
+        before_ids == after_ids && !before_ids.windows(2).any(|pair| pair[0] == pair[1]),
+        "Display topology changed"
+    );
     for monitor in before {
         let current = after
             .iter()
@@ -312,6 +329,39 @@ mod tests {
     }
 
     #[test]
+    fn small_region_does_not_allocate_the_entire_large_desktop() -> Result<()> {
+        let monitors = [
+            display(1, 0, 0, 7680, 4320),
+            display(2, 7680, 0, 7680, 4320),
+            display(3, 15360, 0, 7680, 4320),
+        ];
+        let ids = [1, 2, 3];
+        assert!(Layout::new(&monitors, &ids).is_err());
+        let region = DesktopRegion {
+            x: 7678,
+            y: 20,
+            width: 4,
+            height: 3,
+        };
+        let layout = Layout::region(&monitors, &ids, region)?;
+        assert_eq!(layout.allocate()?.dimensions(), (4, 3));
+        assert!(layout.intersects(&monitors[0])?);
+        assert!(layout.intersects(&monitors[1])?);
+        assert!(!layout.intersects(&monitors[2])?);
+        let oversized = [
+            display(1, 0, 0, 8192, 8193),
+            display(2, 8192, 0, 100, 100),
+        ];
+        assert!(Layout::region(
+            &oversized,
+            &[1, 2],
+            DesktopRegion { x: 8191, ..region },
+        )
+        .is_err());
+        Ok(())
+    }
+
+    #[test]
     fn cross_display_region_rejects_invalid_and_single_display_selection() {
         let monitors = [display(1, -10, 0, 10, 10), display(2, 0, 0, 10, 10)];
         let valid = DesktopRegion {
@@ -358,6 +408,17 @@ mod tests {
         let mut changed = original.clone();
         changed.x = 0;
         assert!(validate_topology(std::slice::from_ref(&original), &[changed]).is_err());
-        assert!(validate_topology(&[original], &[]).is_err());
+        assert!(validate_topology(std::slice::from_ref(&original), &[]).is_err());
+        let second = display(2, 0, 0, 1920, 1080);
+        assert!(validate_topology(
+            &[original.clone(), original.clone()],
+            &[original.clone(), second.clone()],
+        )
+        .is_err());
+        assert!(validate_topology(
+            &[original.clone(), second.clone()],
+            &[second, original],
+        )
+        .is_ok());
     }
 }
