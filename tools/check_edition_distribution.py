@@ -31,8 +31,32 @@ lib = read("apps/desktop/src-tauri/src/lib.rs")
 assert 'mod pro_batch;' in commands
 assert '#[cfg(feature = "pro")]\nmod pro_batch;' not in commands
 assert 'Batch export is available in Snapvere Pro' not in commands
-assert 'pro_batch::export(app, window, ids, preset).await' in commands
-assert 'require_window_label(window.label(), &["home"])?' in commands
+# The unified export command must authorize the home window before forwarding
+# the persistent operation identity to the native picker and export journal.
+export_command = commands.split("pub async fn pro_export_batch(", 1)[1].split("\n}\n", 1)[0]
+assert re.search(r"operation_id:\s*String", export_command)
+assert re.search(
+    r'require_window_label\(window\.label\(\),\s*&\["home"\]\)\?;\s*'
+    r'pro_batch::export\(app,\s*window,\s*ids,\s*preset,\s*operation_id\)\.await',
+    export_command,
+), "Batch export must retain its home-window authorization and operation identity"
+export_native = native.split("pub(super) async fn export(", 1)[1].split("\n}\n", 1)[0]
+for guard in ("validate_ids(&ids)?", "batch_control::begin(&operation)?",
+              "blocking_pick_folder()", "PinnedDirectory::open(&selected_path)?",
+              ".begin_export_batch(&operation,", ".start_export_item(&operation,",
+              ".reserve_export_result(", ".record_export_stage(&operation,",
+              ".finish_export_item(&operation,", ".skip_pending_file_batch_items(&operation)"):
+    assert guard in export_native, f"Missing native export lifecycle guard: {guard}"
+for first, second in (
+    ("validate_ids(&ids)?", "blocking_pick_folder()"),
+    ("blocking_pick_folder()", "PinnedDirectory::open(&selected_path)?"),
+    ("PinnedDirectory::open(&selected_path)?", ".begin_export_batch(&operation,"),
+    (".begin_export_batch(&operation,", ".start_export_item(&operation,"),
+    (".start_export_item(&operation,", ".reserve_export_result("),
+    (".reserve_export_result(", ".record_export_stage(&operation,"),
+    (".record_export_stage(&operation,", ".finish_export_item(&operation,"),
+):
+    assert export_native.index(first) < export_native.index(second), f"Invalid native export ordering: {first}"
 assert 'commands::pro_export_batch' in lib
 for required in ("blocking_pick_folder()", "persist_noclobber(destination)", "sync_all()",
                  "validate_ids", "MAX_BATCH: usize = 100",
@@ -109,6 +133,8 @@ for feature in ("saveExportProfile", "deleteExportProfile"):
 assert "readCollections()" in pro_home
 smart_catalog = read("apps/desktop/src-tauri/src/db/collections.rs")
 ipc_source = read("apps/desktop/src/lib/ipc.ts")
+assert 'invoke<BatchExportReport>("pro_export_batch", { ids, preset, operationId })' in ipc_source
+assert "ipc.proExportBatch([...proSelected], proExportPreset, operationId)" in pro_home
 for frontend_call, command, db_method in (
     ("loadSmartCollections", "load_smart_collections", "import_smart_collections"),
     ("saveSmartCollection", "save_smart_collection", "save_smart_collection"),

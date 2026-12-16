@@ -581,7 +581,11 @@ mod tests {
         let mut skipped = 0;
         let mut visited = Vec::new();
         let report = export_results(
-            [("first".into(), 1), ("second".into(), 2), ("third".into(), 3)],
+            [
+                ("first".into(), 1),
+                ("second".into(), 2),
+                ("third".into(), 3),
+            ],
             || stop.get(),
             || {
                 skipped += 1;
