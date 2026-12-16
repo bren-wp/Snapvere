@@ -114,17 +114,31 @@ pub fn capture_primary(include_cursor: bool) -> Result<RgbaImage> {
     capture_checked(&primary, &monitor_info(&primary)?, include_cursor)
 }
 
+/// A selected native monitor ID must resolve to exactly one candidate.
+fn unique_monitor<T>(
+    monitors: impl IntoIterator<Item = T>,
+    id: u32,
+    mut monitor_id: impl FnMut(&T) -> Result<u32>,
+) -> Result<T> {
+    let mut selected = None;
+    for monitor in monitors {
+        if monitor_id(&monitor)? == id {
+            anyhow::ensure!(selected.is_none(), "Selected monitor identity is ambiguous");
+            selected = Some(monitor);
+        }
+    }
+    selected.ok_or_else(|| anyhow!("Selected monitor is no longer available"))
+}
+
 /// Resolve the exact user-selected monitor. Never substitute the primary display.
 pub fn capture_monitor(expected: &MonitorInfo, include_cursor: bool) -> Result<RgbaImage> {
     let monitors = Monitor::all().map_err(|e| anyhow!("xcap monitors: {e}"))?;
-    for monitor in monitors {
-        if monitor.id()? == expected.id {
-            let current = monitor_info(&monitor)?;
-            validate_capture_geometry(expected, &current, (current.width, current.height))?;
-            return capture_checked(&monitor, &current, include_cursor);
-        }
-    }
-    Err(anyhow!("Selected monitor is no longer available"))
+    let monitor = unique_monitor(monitors, expected.id, |monitor| {
+        monitor.id().map_err(Into::into)
+    })?;
+    let current = monitor_info(&monitor)?;
+    validate_capture_geometry(expected, &current, (current.width, current.height))?;
+    capture_checked(&monitor, &current, include_cursor)
 }
 
 /// Capture the explicitly selected set of all displays. Never include a
@@ -199,10 +213,7 @@ fn capture_checked(
         .capture_image()
         .map_err(|e| anyhow!("capture: {e}"))?;
     // Re-enumerate the platform; the original Monitor can cache geometry.
-    let after = list_monitors()?
-        .into_iter()
-        .find(|candidate| candidate.id == before.id)
-        .ok_or_else(|| anyhow!("Selected monitor disappeared during capture"))?;
+    let after = unique_monitor(list_monitors()?, before.id, |monitor| Ok(monitor.id))?;
     validate_capture_geometry(before, &after, image.dimensions())?;
     #[cfg(windows)]
     let image = if include_cursor {
@@ -356,6 +367,30 @@ mod crop_tests {
         let mut renamed = before.clone();
         renamed.name = "Replacement display".into();
         assert!(validate_capture_geometry(&before, &renamed, (1920, 1080)).is_err());
+    }
+
+    #[test]
+    fn selected_monitor_must_resolve_uniquely_before_and_after_capture() {
+        let monitor = |id, x| MonitorInfo {
+            id,
+            name: "Test display".into(),
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+            is_primary: false,
+        };
+        let expected = monitor(2, -1920);
+        let other = monitor(1, 0);
+        let by_id = |candidate: &MonitorInfo| Ok(candidate.id);
+        let actual = unique_monitor([other.clone(), expected.clone()], 2, by_id).unwrap();
+        assert_eq!(actual.x, -1920);
+        assert!(unique_monitor([other.clone()], 2, by_id).is_err());
+        assert!(unique_monitor([expected.clone(), monitor(2, 0)], 2, by_id).is_err());
+        assert!(unique_monitor([expected.clone(), expected], 2, by_id).is_err());
+        // Other native IDs cannot supply a substitute when the selection is lost.
+        assert!(unique_monitor([other.clone(), other], 2, by_id).is_err());
     }
 
     fn region(x: i32, y: i32, w: u32, h: u32) -> Region {

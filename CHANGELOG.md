@@ -2,6 +2,8 @@
 
 ## Unreleased — v1.0.21 production completion candidate
 
+- Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.
+
 - Synchronised desktop version metadata for the next candidate after the published v1.0.20 release. No dependency changes. Full native acceptance and exact-head CI remain pending.
 
 ## v1.0.20 — published baseline
