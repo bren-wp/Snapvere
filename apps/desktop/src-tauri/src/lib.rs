@@ -268,6 +268,8 @@ pub fn run() {
             commands::move_gallery_batch,
             commands::delete_gallery_batch,
             commands::cancel_gallery_batch,
+            commands::list_file_batch_history,
+            commands::skip_pending_file_batch,
             commands::delete_screenshot,
             commands::restore_latest_quarantined_capture,
             commands::list_move_recovery,

@@ -57,14 +57,19 @@ fn verify(path: &Path, size: u64, digest: &str, identity: &str) -> anyhow::Resul
     Ok(())
 }
 
-pub(crate) fn start(db: &Db, job: &RenameIntent, size: u64) -> anyhow::Result<()> {
+pub(crate) fn start(
+    db: &Db,
+    job: &RenameIntent,
+    size: u64,
+    operation: Option<&str>,
+) -> anyhow::Result<()> {
     let token = uuid::Uuid::new_v4().to_string();
     let (stage, backup) = paths(job, &token)?;
     anyhow::ensure!(
         !rename_exists(&stage)? && !rename_exists(&backup)?,
         "Staging collision"
     );
-    db.begin_cross_move(job, &token)?;
+    db.begin_cross_move(job, &token, operation)?;
     let (mut reader, digest) =
         digest_file(Path::new(&job.source), size).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(

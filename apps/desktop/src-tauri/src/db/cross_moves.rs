@@ -54,10 +54,15 @@ impl Db {
         )?)
     }
 
-    pub(crate) fn begin_cross_move(&self, job: &RenameIntent, token: &str) -> anyhow::Result<()> {
+    pub(crate) fn begin_cross_move(
+        &self,
+        job: &RenameIntent,
+        token: &str,
+        operation: Option<&str>,
+    ) -> anyhow::Result<()> {
         // No filesystem mutation until both durable records exist. A crash
         // between these inserts is recovered as an ordinary untouched rename.
-        self.begin_rename(job)?;
+        self.begin_rename(job, operation)?;
         self.conn.execute(
             "INSERT INTO cross_volume_moves(id, token) VALUES (?1, ?2)",
             params![job.id, token],
@@ -121,6 +126,7 @@ impl Db {
                 job.identity
             ],
         )?;
+        Self::reconcile_batch_move(&tx, job, true)?;
         let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
         anyhow::ensure!(removed == 1, "Move intent missing");
         tx.commit()?;

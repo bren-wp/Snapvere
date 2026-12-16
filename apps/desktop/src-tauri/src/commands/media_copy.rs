@@ -4,6 +4,14 @@
 use super::*;
 
 pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, String> {
+    duplicate_with_batch(app, id, None)
+}
+
+fn duplicate_with_batch(
+    app: &AppHandle,
+    id: &str,
+    operation: Option<&str>,
+) -> Result<Screenshot, String> {
     use std::io::{Seek, SeekFrom};
     let state = app.state::<AppState>();
     let original = {
@@ -50,9 +58,15 @@ pub(super) fn duplicate_one(app: &AppHandle, id: &str) -> Result<Screenshot, Str
     } else {
         crate::media_journal::capture_write_path(&copy)?
     };
-    lock(&state.db)
-        .begin_media_intent(&copy, &digest)
-        .map_err(estr)?;
+    {
+        let db = lock(&state.db);
+        if let Some(operation) = operation {
+            db.begin_batch_duplicate_intent(operation, id, &copy, &digest)
+                .map_err(estr)?;
+        } else {
+            db.begin_media_intent(&copy, &digest).map_err(estr)?;
+        }
+    }
     let mut writer = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -78,9 +92,10 @@ pub(super) fn duplicate_batch(
     ticket: &batch_control::Ticket,
 ) -> Result<crate::models::BatchExportReport, String> {
     let _guard = image_export::SaveAsGuard::acquire()?;
-    Ok(batch_control::run(ids, ticket, |id| {
-        duplicate_one(app, id).map(|_| ())
-    }))
+    let state = app.state::<AppState>();
+    batch_control::run(ids, ticket, &state.db, "duplicate", |id| {
+        duplicate_with_batch(app, id, Some(ticket.id())).map(|_| ())
+    })
 }
 
 pub(super) fn move_batch(
@@ -108,12 +123,17 @@ pub(super) fn move_batch(
         };
         let folder = selected.into_path().map_err(estr)?;
         let state = app.state::<AppState>();
-        Ok(batch_control::run(ids, ticket, |id| {
-            let shot =
-                crate::media_journal::move_media(&lock(&state.db), id, &folder).map_err(estr)?;
+        batch_control::run(ids, ticket, &state.db, "move", |id| {
+            let shot = crate::media_journal::move_media_with_batch(
+                &lock(&state.db),
+                id,
+                &folder,
+                Some(ticket.id()),
+            )
+            .map_err(estr)?;
             allow_media_dirs(app, std::slice::from_ref(&shot));
             Ok(())
-        }))
+        })
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -163,7 +183,7 @@ pub(super) fn delete_batch(
     if !confirmed {
         return Ok(batch_control::cancelled());
     }
-    Ok(batch_control::run(ids, ticket, |id| {
+    batch_control::run(ids, ticket, &state.db, "delete", |id| {
         let snapshot = snapshots
             .iter()
             .find(|shot| shot.id == id)
@@ -177,6 +197,6 @@ pub(super) fn delete_batch(
         {
             return Err("Gallery item changed during confirmation".into());
         }
-        crate::gallery_delete::delete(&mut db, id).map_err(estr)
-    }))
+        crate::gallery_delete::delete_with_batch(&mut db, id, Some(ticket.id())).map_err(estr)
+    })
 }

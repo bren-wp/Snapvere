@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::Screenshot;
 
+mod batch_journal;
 mod batch_metadata;
 mod collections;
 mod cross_moves;
@@ -64,6 +65,8 @@ impl Db {
         crate::media_journal::recover(&db)?;
         #[cfg(any(windows, target_os = "linux"))]
         crate::media_journal::recover_renames(&db)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        db.recover_export_results()?;
         Ok(db)
     }
 
@@ -232,6 +235,7 @@ impl Db {
              );
              CREATE INDEX IF NOT EXISTS idx_media_integrity_digest ON media_integrity(digest);",
         )?;
+        batch_journal::ensure(&tx)?;
         search::ensure(&tx, version)?;
         naming::ensure(&tx)?;
         collections::ensure(&tx)?;
@@ -317,6 +321,7 @@ impl Db {
     pub(crate) fn begin_rename(
         &self,
         job: &crate::media_journal::RenameIntent,
+        operation: Option<&str>,
     ) -> anyhow::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         anyhow::ensure!(
@@ -343,6 +348,9 @@ impl Db {
                 job.identity
             ],
         )?;
+        if let Some(operation) = operation {
+            Self::link_batch_move(&tx, job, operation)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -387,6 +395,7 @@ impl Db {
             )?;
             anyhow::ensure!(changed == 1, "Media identity changed");
         }
+        Self::reconcile_batch_move(&tx, job, moved)?;
         let removed = tx.execute("DELETE FROM pending_renames WHERE id = ?1", params![job.id])?;
         anyhow::ensure!(removed == 1, "Rename intent missing");
         tx.commit()?;
@@ -509,6 +518,17 @@ impl Db {
                 params![shot.id, digest],
             )?;
             self.check_media_digest(&shot.id, &digest)?;
+            // A linked duplicate becomes successful only in the same commit
+            // as its verified gallery registration and journal retirement.
+            tx.execute(
+                "UPDATE file_batch_journal SET status = 'succeeded'
+                 WHERE kind = 'duplicate' AND status IN ('running', 'uncertain')
+                   AND (operation_id, media_id) IN (
+                       SELECT operation_id, media_id FROM file_batch_duplicate_results
+                       WHERE result_id = ?1
+                   )",
+                params![shot.id],
+            )?;
         }
         tx.execute("DELETE FROM pending_media WHERE id = ?1", params![shot.id])?;
         tx.execute(
@@ -747,7 +767,19 @@ impl Db {
 
     /// Write durable intent before the filesystem is touched.
     pub fn prepare_delete(&self, job: &PendingDeletion) -> anyhow::Result<()> {
-        let changed = self.conn.execute(
+        self.prepare_delete_with_batch(job, None)
+    }
+
+    pub(crate) fn prepare_delete_with_batch(
+        &self,
+        job: &PendingDeletion,
+        operation: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let changed = tx.execute(
             "INSERT INTO pending_deletions
              (id, file_path, staged_file_path, thumb_path, staged_thumb_path, committed,
               file_identity, thumb_identity)
@@ -779,6 +811,17 @@ impl Db {
             changed == 1,
             "Gallery item disappeared or shares a recovery path"
         );
+        if let Some(operation) = operation {
+            let linked = tx.execute(
+                "INSERT INTO file_batch_delete_links(media_id, operation_id)
+                 SELECT media_id, operation_id FROM file_batch_journal
+                 WHERE operation_id = ?1 AND media_id = ?2
+                   AND kind = 'delete' AND status = 'running'",
+                params![operation, job.id],
+            )?;
+            anyhow::ensure!(linked == 1, "Deletion batch item is not running");
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -835,6 +878,15 @@ impl Db {
             params![id],
         )?;
         anyhow::ensure!(marked == 1, "Missing prepared gallery deletion");
+        tx.execute(
+            "UPDATE file_batch_journal SET status = 'succeeded'
+             WHERE kind = 'delete' AND status IN ('running', 'uncertain')
+               AND (operation_id, media_id) IN (
+                   SELECT operation_id, media_id FROM file_batch_delete_links
+                   WHERE media_id = ?1
+               )",
+            params![id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -943,8 +995,24 @@ impl Db {
     }
 
     pub fn forget_delete(&self, id: &str) -> anyhow::Result<()> {
-        self.conn
-            .execute("DELETE FROM pending_deletions WHERE id = ?1", params![id])?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        // An uncommitted deletion has been restored by the caller. Retain
+        // conservative batch evidence and retire only the active association.
+        tx.execute(
+            "UPDATE file_batch_journal SET status = 'uncertain'
+             WHERE kind = 'delete' AND status = 'running'
+               AND (operation_id, media_id) IN (
+                   SELECT l.operation_id, l.media_id FROM file_batch_delete_links l
+                   JOIN pending_deletions p ON p.id = l.media_id
+                   WHERE p.id = ?1 AND p.committed = 0
+               )",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM pending_deletions WHERE id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1235,7 +1303,7 @@ mod gallery_tests {
             digest,
             identity,
         };
-        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes)?;
+        crate::media_journal::cross_volume::start(&db, &job, item.size_bytes, None)?;
         assert!(!path.exists());
         assert_eq!(std::fs::read(&destination)?, bytes);
         assert_eq!(db.get("cross")?.unwrap().file_path, job.destination);
@@ -1268,7 +1336,7 @@ mod gallery_tests {
             std::fs::write(&path, &bytes)?;
             let db_path = source_root.join("gallery.sqlite");
             let db = Db::open(&db_path)?;
-            let mut item = shot("interrupted", 123);
+            let mut item = shot(&uuid::Uuid::new_v4().to_string(), 123);
             item.file_path = path.to_str().unwrap().to_owned();
             item.size_bytes = bytes.len() as u64;
             db.insert(&item)?;
@@ -1286,12 +1354,24 @@ mod gallery_tests {
                 identity,
             };
             let token = uuid::Uuid::new_v4().to_string();
-            db.begin_cross_move(&job, &token)?;
+            let operation = uuid::Uuid::new_v4().to_string();
+            db.begin_file_batch(&operation, "move", std::slice::from_ref(&item.id))?;
+            db.start_file_batch_item(&operation, &item.id)?;
+            db.begin_cross_move(&job, &token, Some(&operation))?;
             let stage = target_root.join(format!(".snapvere-move-{token}.pending"));
             let staged = if complete { &bytes[..] } else { &bytes[..32] };
             std::fs::write(&stage, staged)?;
             drop(db);
             let db = Db::open(&db_path)?;
+            let (status, recorded): (String, String) = db.conn.query_row(
+                "SELECT j.status, r.destination FROM file_batch_journal j
+                 JOIN file_batch_move_results r USING (operation_id, media_id)
+                 WHERE j.operation_id = ?1",
+                params![operation],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(recorded, job.destination);
+            assert_eq!(status, if complete { "succeeded" } else { "running" });
             if complete {
                 assert!(!db.has_pending_rename(&item.id)?);
                 assert!(!path.exists());
@@ -1306,6 +1386,85 @@ mod gallery_tests {
                 assert_eq!(std::fs::read(&stage)?, staged);
                 assert!(!destination.exists());
                 assert_eq!(db.get(&item.id)?.unwrap().file_path, job.source);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn batch_move_recovery_distinguishes_committed_and_untouched_intents() -> anyhow::Result<()> {
+        for moved in [true, false] {
+            let folder = tempfile::tempdir()?;
+            let root = folder.path().canonicalize()?;
+            let destination_dir = root.join("destination");
+            std::fs::create_dir(&destination_dir)?;
+            let source = root.join("capture.png");
+            let destination = destination_dir.join("capture.png");
+            let bytes = b"batch relocation fixture";
+            std::fs::write(&source, bytes)?;
+            let path = root.join("gallery.sqlite");
+            let db = Db::open(&path)?;
+            let mut item = shot(&uuid::Uuid::new_v4().to_string(), 100);
+            item.file_path = source.to_string_lossy().into_owned();
+            item.size_bytes = bytes.len() as u64;
+            db.insert(&item)?;
+            let (file, digest) = crate::media_journal::digest_file(&source, item.size_bytes)
+                .map_err(anyhow::Error::msg)?;
+            let identity =
+                crate::pinned_directory::file_identity(&file).map_err(anyhow::Error::msg)?;
+            drop(file);
+            let job = crate::media_journal::RenameIntent {
+                id: item.id.clone(),
+                source: item.file_path.clone(),
+                destination: destination.to_string_lossy().into_owned(),
+                name: item.name.clone(),
+                digest,
+                identity,
+            };
+            let operation = uuid::Uuid::new_v4().to_string();
+            db.begin_file_batch(&operation, "move", std::slice::from_ref(&item.id))?;
+            assert!(db.begin_rename(&job, Some(&operation)).is_err());
+            assert!(!db.has_pending_rename(&item.id)?);
+            db.start_file_batch_item(&operation, &item.id)?;
+            db.begin_rename(&job, Some(&operation))?;
+            if moved {
+                crate::gallery_delete::relocate_verified(
+                    &source,
+                    &destination,
+                    &job.digest,
+                    &job.identity,
+                )?;
+            }
+            drop(db);
+            let db = Db::open(&path)?;
+            assert!(!db.has_pending_rename(&item.id)?);
+            let (status, recorded): (String, String) = db.conn.query_row(
+                "SELECT j.status, r.destination FROM file_batch_journal j
+                 JOIN file_batch_move_results r USING (operation_id, media_id)
+                 WHERE j.operation_id = ?1",
+                params![operation],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(recorded, job.destination);
+            assert_eq!(status, if moved { "succeeded" } else { "uncertain" });
+            let expected = if moved { &destination } else { &source };
+            assert_eq!(std::fs::read(expected)?, bytes);
+            assert_eq!(
+                db.get(&item.id)?.unwrap().file_path,
+                expected.to_string_lossy()
+            );
+            assert_eq!(
+                db.finish_file_batch_item(&operation, &item.id, false)?,
+                moved
+            );
+            if !moved {
+                crate::media_journal::move_media(&db, &item.id, &destination_dir)?;
+                let status: String = db.conn.query_row(
+                    "SELECT status FROM file_batch_journal WHERE operation_id = ?1",
+                    params![operation],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(status, "uncertain");
             }
         }
         Ok(())
@@ -1717,6 +1876,56 @@ mod gallery_tests {
     }
 
     #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn batch_duplicate_recovery_commits_linked_result_without_replay() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().canonicalize()?;
+        let path = root.join("gallery.sqlite");
+        let operation = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let result = uuid::Uuid::new_v4().to_string();
+        let mut media = shot(&result, 100);
+        media.file_path = root.join("duplicate.png").to_string_lossy().into_owned();
+        let bytes = b"staged duplicate regression fixture";
+        media.size_bytes = bytes.len() as u64;
+        let digest = crate::media_journal::digest_bytes(bytes);
+        let staged =
+            crate::media_journal::capture_write_path(&media).map_err(anyhow::Error::msg)?;
+        {
+            let db = Db::open(&path)?;
+            db.begin_file_batch(&operation, "duplicate", std::slice::from_ref(&source))?;
+            db.start_file_batch_item(&operation, &source)?;
+            db.begin_batch_duplicate_intent(&operation, &source, &media, &digest)?;
+            let mut other = media.clone();
+            other.id = uuid::Uuid::new_v4().to_string();
+            assert!(db
+                .begin_batch_duplicate_intent(&operation, &source, &other, &digest)
+                .is_err());
+            assert!(db.pending_media_by_id(&other.id)?.is_none());
+            std::fs::write(&staged, bytes)?;
+            db.finish_file_batch_item(&operation, &source, false)?;
+        }
+        for _ in 0..2 {
+            let db = Db::open(&path)?;
+            assert_eq!(std::fs::read(&media.file_path)?, bytes);
+            assert!(db.get(&result)?.is_some());
+            assert!(db.pending_media_by_id(&result)?.is_none());
+            let (status, linked): (String, String) = db.conn.query_row(
+                "SELECT j.status, r.result_id FROM file_batch_journal j
+                 JOIN file_batch_duplicate_results r USING (operation_id, media_id)
+                 WHERE j.operation_id = ?1 AND j.media_id = ?2",
+                params![operation, source],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(status, "succeeded");
+            assert_eq!(linked, result);
+            db.finish_file_batch_item(&operation, &source, true)?;
+            assert!(db.start_file_batch_item(&operation, &source).is_err());
+            assert!(!staged.exists());
+        }
+        Ok(())
+    }
+
     #[test]
     fn recovery_publishes_verified_staged_capture() -> anyhow::Result<()> {
         let folder = tempfile::tempdir()?;

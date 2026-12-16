@@ -292,11 +292,20 @@ pub(crate) fn rename_media(db: &Db, id: &str, name: &str) -> anyhow::Result<Scre
         "Unsupported media extension"
     );
     let destination = source.with_file_name(format!("{name}.{extension}"));
-    relocate_media(db, &shot, name, &destination)
+    relocate_media(db, &shot, name, &destination, None)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn move_media(db: &Db, id: &str, folder: &Path) -> anyhow::Result<Screenshot> {
+    move_media_with_batch(db, id, folder, None)
+}
+
+pub(crate) fn move_media_with_batch(
+    db: &Db,
+    id: &str,
+    folder: &Path,
+    operation: Option<&str>,
+) -> anyhow::Result<Screenshot> {
     let shot = db
         .get(id)?
         .ok_or_else(|| anyhow::anyhow!("Media unavailable"))?;
@@ -306,7 +315,7 @@ pub(crate) fn move_media(db: &Db, id: &str, folder: &Path) -> anyhow::Result<Scr
         .file_name()
         .ok_or_else(|| anyhow::anyhow!("Missing filename"))?;
     let destination = folder.join(filename);
-    relocate_media(db, &shot, &shot.name, &destination)
+    relocate_media(db, &shot, &shot.name, &destination, operation)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -315,6 +324,7 @@ fn relocate_media(
     shot: &Screenshot,
     name: &str,
     destination: &Path,
+    operation: Option<&str>,
 ) -> anyhow::Result<Screenshot> {
     let id = &shot.id;
     let source = Path::new(&shot.file_path);
@@ -342,12 +352,12 @@ fn relocate_media(
         identity,
     };
     if cross_volume::different_volume(source, destination, &job.identity)? {
-        cross_volume::start(db, &job, shot.size_bytes)?;
+        cross_volume::start(db, &job, shot.size_bytes, operation)?;
         return db
             .get(id)?
             .ok_or_else(|| anyhow::anyhow!("Moved media unavailable"));
     }
-    db.begin_rename(&job)?;
+    db.begin_rename(&job, operation)?;
     if let Err(error) =
         crate::gallery_delete::relocate_verified(source, destination, &job.digest, &job.identity)
     {

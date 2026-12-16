@@ -21,7 +21,7 @@ const labels: Record<Language, readonly [string, string, string, string, string]
   sl: ["Paketni metapodatki","Oznaka","Dodaj oznako","Odstrani oznako","Izbor posodobljen."],
 };
 
-const fileLabels: Record<Language, readonly [string, string, string, string]> = {
+export const batchFileLabels: Record<Language, readonly [string, string, string, string]> = {
   en: ["Delete selection","Stop after current file","Stop requested","Stopped"],
   hr: ["Izbriši odabir","Zaustavi nakon trenutačne datoteke","Zaustavljanje zatraženo","Zaustavljeno"],
   de: ["Auswahl löschen","Nach aktueller Datei stoppen","Stopp angefordert","Gestoppt"],
@@ -42,7 +42,7 @@ export default function BatchMetadataActions({ language, disabled, onChange, onD
   onDelete: () => Promise<BatchExportReport>; onCancel: () => Promise<boolean>;
 }) {
   const [title, label, add, remove, success] = labels[language];
-  const [deleteSelection, stop, stopping, stopped] = fileLabels[language];
+  const [deleteSelection, stop, stopping, stopped] = batchFileLabels[language];
   const favorites = galleryStatusCopy(language);
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState<"success" | "error" | null>(null);

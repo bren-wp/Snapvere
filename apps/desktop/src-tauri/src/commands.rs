@@ -3700,6 +3700,45 @@ pub async fn delete_gallery_batch(
     .map_err(estr)?
 }
 
+/// Inspect durable batch evidence from previous sessions without replaying it.
+#[tauri::command]
+pub async fn list_file_batch_history(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    after: String,
+) -> Result<crate::models::FileBatchHistoryPage, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let result = lock(&state.db).file_batch_history(&after).map_err(estr)?;
+        Ok(result)
+    })
+    .await
+    .map_err(estr)?
+}
+
+/// Close only never-started items of a saved batch. No media is touched.
+#[tauri::command]
+pub async fn skip_pending_file_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    operation_id: String,
+) -> Result<usize, String> {
+    require_window_label(window.label(), &["home"])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // The ticket rejects malformed IDs and serialises this action with
+        // live native batches. Hold it until the journal update commits.
+        let _ticket = batch_control::begin(&operation_id)?;
+        let state = app.state::<AppState>();
+        let changed = lock(&state.db)
+            .skip_pending_file_batch_items(&operation_id)
+            .map_err(estr)?;
+        Ok(changed)
+    })
+    .await
+    .map_err(estr)?
+}
+
 /// Request a stop between completed per-file transactions.
 #[tauri::command]
 pub fn cancel_gallery_batch(
@@ -4235,9 +4274,10 @@ pub async fn pro_export_batch(
     window: tauri::WebviewWindow,
     ids: Vec<String>,
     preset: String,
+    operation_id: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     require_window_label(window.label(), &["home"])?;
-    pro_batch::export(app, window, ids, preset).await
+    pro_batch::export(app, window, ids, preset, operation_id).await
 }
 
 /// Otvori glavni prozor / galeriju (tray, hotkey, single-instance).

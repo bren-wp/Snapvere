@@ -321,8 +321,10 @@ export default function UpdateNotice({
         setAutoEnabled(enabledOnDisk);
         if (!enabledOnDisk) {
           controller.current?.abort();
-          setAvailable(null);
-          setState("idle");
+          if (!downloadController.current && !readyToken.current && !installing.current) {
+            setAvailable(null);
+            setState("idle");
+          }
         }
         // Enabling triggers one request through the effect, not two.
         return;
@@ -348,8 +350,10 @@ export default function UpdateNotice({
         setAutoEnabled(autoUpdateChecksEnabled(event.newValue));
         if (!autoUpdateChecksEnabled(event.newValue)) {
           controller.current?.abort();
-          setAvailable(null);
-          setState("idle");
+          if (!downloadController.current && !readyToken.current && !installing.current) {
+            setAvailable(null);
+            setState("idle");
+          }
         }
       }
       if (event.key === DISMISS_KEY) setDismissedVersion(event.newValue);
@@ -371,8 +375,10 @@ export default function UpdateNotice({
     catch { /* A blocked store must not break Settings. */ }
     if (!enabled) {
       controller.current?.abort();
-      setAvailable(null);
-      setState("idle");
+      if (!downloadController.current && !readyToken.current && !installing.current) {
+        setAvailable(null);
+        setState("idle");
+      }
     }
   };
 
@@ -382,6 +388,8 @@ export default function UpdateNotice({
     const chosen=available.packages?.find(item=>item.name===selectedPackage);
     if(!target||!chosen||chosen.kind!=="installer"||target.os!=="windows")return;
     const active=new AbortController();downloadController.current=active;
+    // Do not let a background check replace the explicitly selected release.
+    controller.current?.abort();
     setDownloadProgress(0);setDownloadState("saving");
     const timeout=setTimeout(()=>active.abort(),30*60_000);
     let token:string|null=null;
@@ -432,7 +440,10 @@ export default function UpdateNotice({
 
   // Only an explicitly supported native platform may use the release catalog.
   if (!updateTarget(platformOs, true)) return null;
-  if (mode === "home" && !shouldShowReleaseNotice(available, dismissedVersion)) return null;
+  const updateBusy = downloadState === "saving" || downloadState === "installing";
+  const canInstall = Boolean(selectedPackage);
+  // Keep the initiating window alive as a progress/cancellation surface.
+  if (mode === "home" && downloadState === "idle" && !shouldShowReleaseNotice(available, dismissedVersion)) return null;
   return (
     <section
       role="status"
@@ -456,14 +467,14 @@ export default function UpdateNotice({
             </select>
           )}
           {(mode==="home"||Boolean(selectedPackage))&&<button type="button" disabled={downloadState==="saving"||downloadState==="installing"} onClick={() => {
-              if (mode === "home") void onAction?.();
-              else if(downloadState==="ready")void install();
-              else void download();
+              if (downloadState === "ready") void install();
+              else if (canInstall) void download();
+              else if (mode === "home") void onAction?.();
             }}
             className="rounded-lg bg-accent px-3 py-2 font-semibold text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50">
-            {mode === "home" ? w.settings : downloadState==="installing"?installingLabel:installLabel}
+            {downloadState === "installing" ? installingLabel : canInstall || downloadState === "ready" ? installLabel : w.settings}
           </button>}
-          <button type="button" onClick={dismiss}
+          <button type="button" disabled={updateBusy || downloadState === "ready"} onClick={() => { setDownloadState("idle"); dismiss(); }}
             className="rounded-lg px-2 py-2 text-muted hover:text-text"
             aria-label={w.close}>{w.close}</button>
         </div>
@@ -471,7 +482,7 @@ export default function UpdateNotice({
         <p className="text-muted">{state === "checking" ? w.checking : state === "error" ? w.unreachable : state === "idle" ? w.disabled : w.upToDate}</p>
       )}
       {mode === "settings" && available&&!selectedPackage&&<p className="mt-2 text-xs text-muted">{noPackage}</p>}
-      {mode === "settings" && downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="ready"?readyLabel:downloadState==="installing"?installingLabel:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}{downloadState==="ready"&&<button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={cancelReady}>{w.close}</button>}</div>}
+      {downloadState!=="idle"&&<div className="mt-3 space-y-2"><BrandNotice severity={downloadState==="failed"?"error":"info"}>{downloadState==="saving"?saving:downloadState==="ready"?readyLabel:downloadState==="installing"?installingLabel:failed}</BrandNotice>{downloadState==="saving"&&<><progress aria-label={saving} className="w-full" max={1} value={downloadProgress}/><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={()=>downloadController.current?.abort()}>{cancelDownload}</button></>}{downloadState==="ready"&&<button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={cancelReady}>{w.close}</button>}</div>}
       {mode === "settings" && (
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <button type="button" disabled={state === "checking"||downloadState==="saving"||downloadState==="ready"||downloadState==="installing"} onClick={() => void check()}

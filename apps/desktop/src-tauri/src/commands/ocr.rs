@@ -94,21 +94,48 @@ fn valid_region(region: Option<OcrRegion>, width: u32, height: u32) -> Result<Oc
 }
 
 #[cfg(target_os = "linux")]
-fn source(app: &AppHandle, id: &str) -> Result<(Vec<u8>, String), String> {
-    let (_, file) = gallery_helpers::media_path(app, id)?;
+fn source_size(file: &std::fs::File) -> Result<u64, String> {
     let size = file.metadata().map_err(estr)?.len();
     if size == 0 || size > 32 * 1024 * 1024 {
         return Err("OCR supports local images up to 32 MiB".into());
     }
-    let bytes = gallery_helpers::read_image_source(file, size)?;
-    let digest = crate::media_journal::digest_bytes(&bytes);
+    Ok(size)
+}
+
+#[cfg(target_os = "linux")]
+fn verify_digest(app: &AppHandle, id: &str, digest: &str) -> Result<(), String> {
     let state = app.state::<AppState>();
     let db = lock(&state.db);
-    if db.check_media_digest(id, &digest).is_err() {
+    if db.check_media_digest(id, digest).is_err() {
         db.clear_ocr(id).map_err(estr)?;
         return Err("Media differs from its registered fingerprint".into());
     }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn source(app: &AppHandle, id: &str) -> Result<(Vec<u8>, String), String> {
+    let (_, file) = gallery_helpers::media_path(app, id)?;
+    let size = source_size(&file)?;
+    let bytes = gallery_helpers::read_image_source(file, size)?;
+    let digest = crate::media_journal::digest_bytes(&bytes);
+    verify_digest(app, id, &digest)?;
     Ok((bytes, digest))
+}
+
+#[cfg(target_os = "linux")]
+fn streaming_digest(file: std::fs::File) -> Result<String, String> {
+    let size = source_size(&file)?;
+    let (_, digest) = crate::media_journal::digest_opened_file(file, size, size)?;
+    Ok(digest)
+}
+
+#[cfg(target_os = "linux")]
+fn source_digest(app: &AppHandle, id: &str) -> Result<String, String> {
+    let (_, file) = gallery_helpers::media_path(app, id)?;
+    let digest = streaming_digest(file)?;
+    verify_digest(app, id, &digest)?;
+    Ok(digest)
 }
 
 pub(super) fn recognize(
@@ -142,6 +169,9 @@ pub(super) fn recognize(
         }
         if persist && region.is_some() {
             return Err("Only full-image text can be indexed".into());
+        }
+        if ticket.stopped() {
+            return Err("OCR cancelled".into());
         }
         let (bytes, digest) = source(app, id)?;
         let mut header = image::ImageReader::new(std::io::Cursor::new(&bytes))
@@ -198,6 +228,7 @@ pub(super) fn recognize(
                 &mut confidence,
             )
         };
+        drop(gray);
         if ticket.stopped() || status == 3 {
             return Err("OCR cancelled or recognition deadline reached".into());
         }
@@ -222,8 +253,11 @@ pub(super) fn recognize(
             mean_confidence,
         };
         if persist {
-            // Re-read current bytes before publishing the local derived index.
-            let (_, current) = source(app, id)?;
+            // Verify current bytes without allocating a second image buffer.
+            if ticket.stopped() {
+                return Err("OCR cancelled".into());
+            }
+            let current = source_digest(app, id)?;
             if current != digest {
                 let state = app.state::<AppState>();
                 lock(&state.db).clear_ocr(id).map_err(estr)?;
@@ -250,7 +284,7 @@ pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<OcrResult>, Strin
     #[cfg(target_os = "linux")]
     {
         let _guard = image_export::SaveAsGuard::acquire()?;
-        let (_, digest) = source(app, id)?;
+        let digest = source_digest(app, id)?;
         let state = app.state::<AppState>();
         let db = lock(&state.db);
         let result = db.read_ocr(id, &digest).map_err(estr)?;
@@ -264,6 +298,25 @@ pub(super) fn read(app: &AppHandle, id: &str) -> Result<Option<OcrResult>, Strin
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaming_source_digest_matches_snapshot_and_enforces_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ocr-source");
+        let bytes = vec![37_u8; 2 * 64 * 1024 + 17];
+        std::fs::write(&path, &bytes).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        assert_eq!(
+            streaming_digest(file).unwrap(),
+            crate::media_journal::digest_bytes(&bytes)
+        );
+        std::fs::write(&path, []).unwrap();
+        assert!(streaming_digest(std::fs::File::open(&path).unwrap()).is_err());
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(32 * 1024 * 1024 + 1).unwrap();
+        drop(file);
+        assert!(streaming_digest(std::fs::File::open(&path).unwrap()).is_err());
+    }
 
     #[test]
     fn region_rejects_empty_overflow_and_outside() {

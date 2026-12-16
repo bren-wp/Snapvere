@@ -59,7 +59,7 @@ import { allDisplaysCopy } from "../lib/allDisplaysCopy";
 import { captureScheduleCopy, isCaptureSchedule, runCaptureSchedule, isQuickCaptureFormat, resolveQuickCaptureFormat, quickCaptureCopy, QUICK_IMAGE_FORMATS, type QuickCaptureFormat, type CaptureSchedule } from "../lib/captureSchedule";
 import { APP_NAME, STUDIO_ENABLED } from "../lib/edition";
 import { proGalleryCopy } from "../lib/proGalleryCopy";
-import { PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
+import { BatchStopGate, PRO_BATCH_LIMIT, incompatibleProImageIds, isProExportPreset, readProExportPreset, writeProExportPreset, removeIncompatibleProImages, retainLoadedProSelection, selectProBatch, summarizeProSelection, type ProExportPreset } from "../lib/proSelection";
 import { summarizeProGallery } from "../lib/proInsights";
 import ProSavedWorkspace, { smartCollectionsTitle } from "../components/ProSavedWorkspace";
 import { readCollections, readExportProfiles, saveExportProfile, deleteExportProfile, type SavedCollection } from "../lib/proSavedWorkspaces";
@@ -67,11 +67,12 @@ import { formatMediaSize } from "../lib/mediaFormatting";
 import Viewer from "../components/Viewer";
 import CaptureCard from "../components/home/CaptureCard";
 import MediaActionsDialog from "../components/home/MediaActionsDialog";
-import BatchMetadataActions from "../components/home/BatchMetadataActions";
+import BatchMetadataActions, { batchFileLabels } from "../components/home/BatchMetadataActions";
 import { profileBatchWorkspaceCopy } from "../lib/profileBatchWorkspaceCopy";
 import ManualCollections, { manualCollectionsTitle } from "../components/home/ManualCollections";
 import LibraryIndexPanel, { libraryIndexTitle } from "../components/home/LibraryIndexPanel";
 import MoveRecoveryPanel, { moveRecoveryTitle } from "../components/home/MoveRecoveryPanel";
+import FileBatchHistoryPanel from "../components/home/FileBatchHistoryPanel";
 import ShareCaptureDialog from "../components/ShareCaptureDialog";
 import EmptyGallery from "../components/home/EmptyGallery";
 import UpdateNotice from "../components/UpdateNotice";
@@ -140,6 +141,9 @@ export default function Home() {
   const [proExportPreset, setProExportPreset] = useState<ProExportPreset>(() => STUDIO_ENABLED ? readProExportPreset() : "original");
   const proExportLock = useRef(false);
   const activeFileBatch = useRef<string | null>(null);
+  const exportStopGate = useRef(new BatchStopGate());
+  const [exportStopState, setExportStopState] = useState<"idle" | "running" | "pending" | "accepted">("idle");
+  const [, stopExportLabel, stoppingExportLabel, stoppedExportLabel] = batchFileLabels[language];
   const [collections, setCollections] = useState<SavedCollection[]>(() => STUDIO_ENABLED ? readCollections() : []);
   const [collectionsReady, setCollectionsReady] = useState(false);
   const [collectionsError, setCollectionsError] = useState(false);
@@ -589,22 +593,49 @@ export default function Home() {
 
   const exportProSelection = async () => {
     if (!STUDIO_ENABLED || proExportLock.current || !proSelected.size || incompatibleCount > 0) return;
+    const operationId = crypto.randomUUID();
+    const stopToken = exportStopGate.current.begin();
+    activeFileBatch.current = operationId;
     proExportLock.current = true;
     setProExportBusy(true);
+    setExportStopState("running");
+    setProExportReport(null);
     try {
-      const report = await ipc.proExportBatch([...proSelected], proExportPreset);
-      if (report.cancelled) return;
+      const report = await ipc.proExportBatch([...proSelected], proExportPreset, operationId);
+      if (report.cancelled && !report.items.length) return;
       const failed = report.items.filter(item => !item.succeeded);
       const count = report.items.length - failed.length;
       setProExportReport(report);
       setProSelected(new Set(failed.map(item => item.id)));
-      setToast(failed.length ? `${proText.exported(count)} (${count}/${report.items.length}). ${proText.failed}` : proText.exported(count));
+      setToast(report.cancelled
+        ? `${proText.exported(count)} (${count}/${report.items.length}) · ${stoppedExportLabel}`
+        : failed.length ? `${proText.exported(count)} (${count}/${report.items.length}). ${proText.failed}` : proText.exported(count));
     } catch (error) {
       console.error("Local Pro batch export failed", error);
       setToast(proText.failed);
     } finally {
+      exportStopGate.current.finish(stopToken);
+      activeFileBatch.current = null;
+      setExportStopState("idle");
       proExportLock.current = false;
       setProExportBusy(false);
+    }
+  };
+
+  const requestExportStop = async () => {
+    const token = exportStopGate.current.claim();
+    if (!token) return;
+    setExportStopState("pending");
+    try {
+      const accepted = await cancelFileBatch();
+      if (exportStopGate.current.settle(token, accepted)) {
+        setExportStopState(accepted ? "accepted" : "running");
+      }
+    } catch {
+      if (exportStopGate.current.settle(token, false)) {
+        setExportStopState("running");
+        setToast(proText.failed);
+      }
     }
   };
 
@@ -1174,6 +1205,7 @@ export default function Home() {
       </div>}
       {STUDIO_ENABLED && <div className="snapvere-home-panel" hidden={workspace !== "recovery"}>
         <MoveRecoveryPanel expanded={workspace === "recovery"} language={language} disabled={loading || proExportBusy} />
+        <FileBatchHistoryPanel language={language} disabled={loading || proExportBusy} />
       </div>}
 
       <div className="snapvere-home-gallery" data-library={workspace === "library"} data-dedicated-batch={workspace === "library" && proBatchMode && dedicatedBatchWorkspace} hidden={(workspace !== "studio" && workspace !== "library") || viewId !== null}>
@@ -1458,7 +1490,7 @@ export default function Home() {
               <summary className="cursor-pointer">
                 {proText.exported(proExportReport.items.filter(item => item.succeeded).length)}
                 {" · "}{proExportReport.items.filter(item => item.succeeded).length}/{proExportReport.items.length}
-                {proExportReport.items.some(item => !item.succeeded) && ` · ${proText.failed}`}
+                {proExportReport.cancelled ? ` · ${stoppedExportLabel}` : proExportReport.items.some(item => !item.succeeded) && ` · ${proText.failed}`}
               </summary>
               <ul className="mt-2 max-h-32 overflow-y-auto text-xs">
                 {proExportReport.items.map(item => (
@@ -1475,6 +1507,10 @@ export default function Home() {
             onClick={() => void exportProSelection()}>
             {proExportBusy ? proText.exporting : proText.export}
           </button>
+          {exportStopState !== "idle" && <button type="button" className="snapvere-btn-secondary rounded-full px-3 py-2 text-sm"
+            disabled={exportStopState !== "running"} onClick={() => void requestExportStop()}>
+            {exportStopState === "accepted" ? stoppingExportLabel : stopExportLabel}
+          </button>}
           </section>
           </div>
         </section>

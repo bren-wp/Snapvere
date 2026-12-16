@@ -8,7 +8,7 @@ use crate::pinned_directory::PinnedDirectory;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, BufWriter, Cursor, Read};
+use std::io::{self, BufWriter, Cursor, Read, Seek, SeekFrom};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_BATCH: usize = 100;
@@ -102,17 +102,31 @@ fn copy_bounded(
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-pub(super) fn export_results<T>(
+fn export_results<T>(
     items: impl IntoIterator<Item = (String, T)>,
-    mut export_one: impl FnMut(T) -> Result<(), String>,
-) -> Vec<crate::models::BatchExportItem> {
-    items
-        .into_iter()
-        .map(|(id, item)| crate::models::BatchExportItem {
-            id,
-            succeeded: export_one(item).is_ok(),
-        })
-        .collect()
+    mut should_stop: impl FnMut() -> bool,
+    mut skip_pending: impl FnMut() -> Result<(), String>,
+    mut export_one: impl FnMut(&str, T) -> Result<bool, String>,
+) -> Result<crate::models::BatchExportReport, String> {
+    let mut report = crate::models::BatchExportReport {
+        cancelled: false,
+        items: Vec::new(),
+    };
+    for (id, item) in items {
+        let succeeded = if report.cancelled || should_stop() {
+            if !report.cancelled {
+                skip_pending()?;
+                report.cancelled = true;
+            }
+            false
+        } else {
+            export_one(&id, item)?
+        };
+        report
+            .items
+            .push(crate::models::BatchExportItem { id, succeeded });
+    }
+    Ok(report)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +275,7 @@ fn transform_exclusively(
         preset,
         &mut BatchImageScratch::default(),
         |_| Ok(()),
+        |_| Ok(()),
     )
 }
 
@@ -271,6 +286,7 @@ fn transform_with_scratch(
     preset: BatchPreset,
     scratch: &mut BatchImageScratch,
     verify: impl FnOnce(&str) -> Result<(), String>,
+    record: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut decoded = scratch.decode_verified(source, source_format, verify)?;
     if let Some(edge) = preset
@@ -294,9 +310,11 @@ fn transform_with_scratch(
         decoded = image::DynamicImage::ImageRgba8(decoded.into_rgba8());
     }
     publish_exclusively(destination, |file| {
-        let mut writer = BufWriter::new(file);
+        let mut writer = BufWriter::new(&mut *file);
         decoded.write_to(&mut writer, format).map_err(estr)?;
-        writer.flush().map_err(estr)
+        writer.flush().map_err(estr)?;
+        drop(writer);
+        record(file)
     })
 }
 
@@ -330,6 +348,7 @@ fn copy_verified_exclusively(
     expected: u64,
     destination: &Path,
     verify: impl FnOnce(&str) -> Result<(), String>,
+    record: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<(), String> {
     if expected == 0 || expected > MAX_FILE_BYTES {
         return Err("Source exceeds batch export size limit".into());
@@ -338,14 +357,27 @@ fn copy_verified_exclusively(
     publish_exclusively(destination, |writer| {
         let digest = copy_bounded(&mut reader, writer, expected).map_err(estr)?;
         stamp.verify(&reader).map_err(estr)?;
-        verify(&digest)
+        verify(&digest)?;
+        record(writer)
     })
+}
+
+fn export_evidence(file: &mut File) -> Result<(u64, String, String), String> {
+    file.sync_all().map_err(estr)?;
+    let size = file.metadata().map_err(estr)?.len();
+    if size == 0 || size > MAX_FILE_BYTES {
+        return Err("Invalid export output size".into());
+    }
+    file.seek(SeekFrom::Start(0)).map_err(estr)?;
+    let digest = copy_bounded(file, &mut io::sink(), size).map_err(estr)?;
+    let identity = crate::pinned_directory::file_identity(file)?;
+    Ok((size, digest, identity))
 }
 
 #[cfg(test)]
 fn copy_exclusively(source: &Path, destination: &Path) -> Result<(), String> {
     let (reader, expected) = open_bounded_source(source, MAX_FILE_BYTES)?;
-    copy_verified_exclusively(reader, expected, destination, |_| Ok(()))
+    copy_verified_exclusively(reader, expected, destination, |_| Ok(()), |_| Ok(()))
 }
 
 pub(super) async fn export(
@@ -353,11 +385,14 @@ pub(super) async fn export(
     window: tauri::WebviewWindow,
     ids: Vec<String>,
     preset: String,
+    operation: String,
 ) -> Result<crate::models::BatchExportReport, String> {
     validate_ids(&ids)?;
-    let preset = BatchPreset::parse(&preset)?;
+    let preset_name = preset;
+    let preset = BatchPreset::parse(&preset_name)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = image_export::SaveAsGuard::acquire()?;
+        let ticket = batch_control::begin(&operation)?;
         let state = app.state::<AppState>();
         let items = {
             let db = lock(&state.db);
@@ -380,48 +415,112 @@ pub(super) async fn export(
                 items: Vec::new(),
             });
         };
-        let destination = folder.into_path().map_err(estr)?;
+        let selected_path = folder.into_path().map_err(estr)?;
         // Native picker decides the directory; don't accept a renderer path.
-        let destination = PinnedDirectory::open(&destination)?;
+        let destination = PinnedDirectory::open(&selected_path)?;
+        let ids: Vec<_> = items.iter().map(|(id, _)| id.clone()).collect();
+        lock(&state.db)
+            .begin_export_batch(&operation, &preset_name, &ids)
+            .map_err(estr)?;
+        let directory_identity = destination.identity()?;
         let mut scratch = BatchImageScratch::default();
-        let items = export_results(items, |shot| {
-            let shot = shot.ok_or_else(|| "Gallery item no longer exists".to_string())?;
-            if preset != BatchPreset::Original && shot.source == "recording" {
-                return Err("Image presets do not convert recordings".into());
-            }
-            let ext = preset.extension(&shot.format)?;
-            let file = destination.path.join(format!(
-                "Snapvere-Pro-{}.{}",
-                uuid::Uuid::new_v4().simple(),
-                ext
-            ));
-            if preset == BatchPreset::Original {
-                let (_, reader) = media_path(&app, &shot.id)?;
-                copy_verified_exclusively(reader, shot.size_bytes, &file, |digest| {
-                    lock(&state.db)
-                        .check_media_digest(&shot.id, digest)
-                        .map_err(estr)
-                })
-            } else {
-                let (_, reader) = media_path(&app, &shot.id)?;
-                transform_with_scratch(
-                    (reader, shot.size_bytes),
-                    &file,
-                    still_format(&shot.format)?,
-                    preset,
-                    &mut scratch,
-                    |digest| {
-                        lock(&state.db)
-                            .check_media_digest(&shot.id, digest)
-                            .map_err(estr)
-                    },
-                )
-            }
-        });
-        Ok(crate::models::BatchExportReport {
-            cancelled: false,
+        export_results(
             items,
-        })
+            || ticket.stopped(),
+            || {
+                lock(&state.db)
+                    .skip_pending_file_batch_items(&operation)
+                    .map_err(estr)?;
+                Ok(())
+            },
+            |id, shot| {
+                lock(&state.db)
+                    .start_export_item(&operation, id)
+                    .map_err(estr)?;
+                let outcome = (|| -> Result<(), String> {
+                    let shot = shot.ok_or_else(|| "Gallery item no longer exists".to_string())?;
+                    if preset != BatchPreset::Original && shot.source == "recording" {
+                        return Err("Image presets do not convert recordings".into());
+                    }
+                    let ext = preset.extension(&shot.format)?;
+                    let result = uuid::Uuid::new_v4();
+                    let file = destination
+                        .path
+                        .join(format!("Snapvere-Pro-{}.{ext}", result.simple()));
+                    lock(&state.db)
+                        .reserve_export_result(
+                            &operation,
+                            id,
+                            &result.to_string(),
+                            selected_path
+                                .join(file.file_name().ok_or("Missing export filename")?)
+                                .to_str()
+                                .ok_or("Invalid export path")?,
+                            &directory_identity,
+                        )
+                        .map_err(estr)?;
+                    let mut evidence = None;
+                    let record = |staged: &mut File| {
+                        let proof = export_evidence(staged)?;
+                        lock(&state.db)
+                            .record_export_stage(&operation, id, &proof.1, proof.0, &proof.2)
+                            .map_err(estr)?;
+                        evidence = Some(proof);
+                        Ok(())
+                    };
+                    if preset == BatchPreset::Original {
+                        let (_, reader) = media_path(&app, &shot.id)?;
+                        copy_verified_exclusively(
+                            reader,
+                            shot.size_bytes,
+                            &file,
+                            |digest| {
+                                lock(&state.db)
+                                    .check_media_digest(&shot.id, digest)
+                                    .map_err(estr)
+                            },
+                            record,
+                        )?;
+                    } else {
+                        let (_, reader) = media_path(&app, &shot.id)?;
+                        transform_with_scratch(
+                            (reader, shot.size_bytes),
+                            &file,
+                            still_format(&shot.format)?,
+                            preset,
+                            &mut scratch,
+                            |digest| {
+                                lock(&state.db)
+                                    .check_media_digest(&shot.id, digest)
+                                    .map_err(estr)
+                            },
+                            record,
+                        )?;
+                    }
+                    let (size, digest, identity) = evidence.ok_or("Missing export evidence")?;
+                    let (file, actual) = crate::pinned_directory::open_pinned_child(
+                        &destination,
+                        file.file_name().ok_or("Missing export filename")?,
+                        MAX_FILE_BYTES,
+                        false,
+                    )?;
+                    let (file, actual_digest) =
+                        crate::media_journal::digest_opened_file(file, actual, size)?;
+                    if actual_digest != digest
+                        || crate::pinned_directory::file_identity(&file)? != identity
+                    {
+                        return Err("Published export identity differs from journal".into());
+                    }
+                    destination.sync_entries()?;
+                    Ok(())
+                })();
+                let succeeded = outcome.is_ok();
+                lock(&state.db)
+                    .finish_export_item(&operation, id, succeeded)
+                    .map_err(estr)?;
+                Ok(succeeded)
+            },
+        )
     })
     .await
     .map_err(|error| format!("Local export task failed: {error}"))?
@@ -439,19 +538,115 @@ mod tests {
                 ("second".into(), false),
                 ("third".into(), true),
             ],
-            |success| {
-                if success {
-                    Ok(())
+            || false,
+            || panic!("Unexpected cancellation"),
+            |_, success| Ok(success),
+        )
+        .unwrap();
+        assert!(!report.cancelled);
+        assert_eq!(report.items.len(), 3);
+        assert_eq!(report.items[1].id, "second");
+        assert!(report.items[0].succeeded);
+        assert!(!report.items[1].succeeded);
+        assert!(report.items[2].succeeded);
+    }
+
+    #[test]
+    fn fatal_journal_failure_stops_later_exports() {
+        let mut visited = Vec::new();
+        let result = export_results(
+            [
+                ("first".into(), 1),
+                ("second".into(), 2),
+                ("third".into(), 3),
+            ],
+            || false,
+            || panic!("Unexpected cancellation"),
+            |_, item| {
+                visited.push(item);
+                if item == 2 {
+                    Err("Journal write failed".into())
                 } else {
-                    Err("write failed".into())
+                    Ok(true)
                 }
             },
         );
-        assert_eq!(report.len(), 3);
-        assert_eq!(report[1].id, "second");
-        assert!(report[0].succeeded);
-        assert!(!report[1].succeeded);
-        assert!(report[2].succeeded);
+        assert!(result.is_err());
+        assert_eq!(visited, [1, 2]);
+    }
+
+    #[test]
+    fn cancellation_skips_only_unstarted_exports_and_retains_order() {
+        let stop = std::cell::Cell::new(false);
+        let mut skipped = 0;
+        let mut visited = Vec::new();
+        let report = export_results(
+            [
+                ("first".into(), 1),
+                ("second".into(), 2),
+                ("third".into(), 3),
+            ],
+            || stop.get(),
+            || {
+                skipped += 1;
+                Ok(())
+            },
+            |_, item| {
+                visited.push(item);
+                stop.set(true);
+                Ok(true)
+            },
+        )
+        .unwrap();
+        assert!(report.cancelled);
+        assert_eq!(skipped, 1);
+        assert_eq!(visited, [1]);
+        assert_eq!(report.items.len(), 3);
+        assert!(report.items[0].succeeded);
+        assert!(!report.items[1].succeeded);
+        assert!(!report.items[2].succeeded);
+        assert_eq!(report.items[2].id, "third");
+    }
+
+    #[test]
+    fn staged_output_evidence_precedes_publication_and_matches_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        let target = dir.path().join("output.png");
+        fs::write(&source, b"original").unwrap();
+        let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();
+        let mut evidence = None;
+        copy_verified_exclusively(
+            reader,
+            size,
+            &target,
+            |_| Ok(()),
+            |staged| {
+                assert!(!target.exists());
+                evidence = Some(export_evidence(staged)?);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let (size, digest, identity) = evidence.unwrap();
+        let (published, actual) = crate::media_journal::digest_file(&target, size).unwrap();
+        assert_eq!(actual, digest);
+        assert_eq!(
+            crate::pinned_directory::file_identity(&published).unwrap(),
+            identity
+        );
+        assert_eq!(fs::read(&source).unwrap(), b"original");
+        let rejected = dir.path().join("rejected.png");
+        let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();
+        assert!(copy_verified_exclusively(
+            reader,
+            size,
+            &rejected,
+            |_| Ok(()),
+            |_| Err("Journal write failed".into()),
+        )
+        .is_err());
+        assert!(!rejected.exists());
     }
 
     #[test]
@@ -483,11 +678,11 @@ mod tests {
                 Err("Registered original changed".into())
             }
         };
-        assert!(copy_verified_exclusively(reader, size, &target, verify).is_err());
+        assert!(copy_verified_exclusively(reader, size, &target, verify, |_| Ok(())).is_err());
         assert!(!target.exists());
         fs::write(&source, b"original").unwrap();
         let (reader, size) = open_bounded_source(&source, MAX_FILE_BYTES).unwrap();
-        copy_verified_exclusively(reader, size, &target, verify).unwrap();
+        copy_verified_exclusively(reader, size, &target, verify, |_| Ok(())).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"original");
         assert_eq!(fs::read(&source).unwrap(), b"original");
     }
@@ -519,6 +714,7 @@ mod tests {
             BatchPreset::Webp,
             &mut scratch,
             verify,
+            |_| Ok(()),
         )
         .is_err());
         assert!(!target.exists());
@@ -531,6 +727,7 @@ mod tests {
             BatchPreset::Webp,
             &mut scratch,
             verify,
+            |_| Ok(()),
         )
         .unwrap();
         assert_eq!(
