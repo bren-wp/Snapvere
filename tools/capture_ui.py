@@ -32,6 +32,13 @@ TAURI_PREVIEW = r"""
       };
       return Promise.resolve(new Response(JSON.stringify(catalog), { status: 200, headers: { "content-type": "application/json" } }));
     }
+    if (resource === "https://update.snapvere.com/release-assets.json") {
+      // The preview catalog describes a future delta only; no matching full
+      // release exists. Keep this request local and exercise the real 404
+      // fallback without depending on the live service or bypassing validation.
+      window.__SNAPVERE_TEST_FULL_UPDATE_REQUESTS = (window.__SNAPVERE_TEST_FULL_UPDATE_REQUESTS || 0) + 1;
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }
     return realFetch(resource, options);
   };
   let nextCallback = 1;
@@ -802,6 +809,9 @@ with sync_playwright() as p:
     )
     update_preview.goto("http://127.0.0.1:1420/?previewUpdate=1", wait_until="networkidle")
     update_preview.get_by_text("New Snapvere version available", exact=False).wait_for(timeout=10000)
+    assert update_preview.evaluate("() => (window.__SNAPVERE_TEST_FULL_UPDATE_REQUESTS || 0) >= 1"), (
+        "Installed Windows preview must exercise the full-inventory fallback"
+    )
     update_preview.get_by_role("button", name="View update in Settings").wait_for(timeout=10000)
     update_preview.screenshot(path=str(OUTPUT / "home-update-available.png"))
     update_preview.close()

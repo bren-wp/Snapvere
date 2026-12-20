@@ -1,5 +1,17 @@
 # Snapvere — current release, feature and acceptance register
 
+## Active stabilization — v1.0.22 candidate
+
+The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
+
+Preview workflow #1215 passed at `95964778725f1371597d80e647f15e1d1154a076`. Earlier Unified CI #2020 remained in the native Linux screenshot step and delayed later runs; its precise blocking call has not been confirmed. The isolated capture now bounds X11 commands, session duration and child cleanup, and a regression exercises a child ignoring TERM. Local Bash syntax and cleanup regression passed; actual native capture and exact-head CI remain pending. A timeout is a failure, not visual acceptance.
+
+Preview workflow #1214 timed out waiting for the update notice. Its Windows signed-delta preview also attempted to fetch the live full-release inventory; the fixture now returns an explicit local 404 for that endpoint and asserts that the fallback was exercised. A local isolated Node fixture check passed; the complete Playwright workflow and the exact-head CI must confirm whether this resolves the failure. Production update validation and network handling are unchanged.
+
+Selection resizing now clamps the dragged edge to the viewport while preserving the opposite edge. The focused Node geometry suite passes 8/8 locally, including an out-of-bounds resize regression; actual native overlay and mixed-DPI acceptance remain pending. No user media or settings are modified. Exact-head CI is required.
+
+GitHub release metadata observed on 20 December 2026 lists v1.0.21 with nine assets; their presence alone is not independent package, installation or physical acceptance. The v1.0.21 entry below records its earlier candidate-time status.
+
 ## v1.0.21 — production completion candidate (16 December 2026)
 
 Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.

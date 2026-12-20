@@ -29,16 +29,18 @@ export function pointerSelection(start: {x:number;y:number}, end: {x:number;y:nu
 }
 
 export function applyResize(dir: ResizeDirection, s: Rect, dx: number, dy: number, viewport: Viewport): Rect {
-  let { x, y, w, h } = s;
-  if (dir.includes("w")) { x = s.x + dx; w = s.w - dx; }
-  if (dir.includes("e")) w = s.w + dx;
-  if (dir.includes("n")) { y = s.y + dy; h = s.h - dy; }
-  if (dir.includes("s")) h = s.h + dy;
-  const minW = Math.min(MIN_SIZE, Math.max(1, viewport.width));
-  const minH = Math.min(MIN_SIZE, Math.max(1, viewport.height));
-  if (w < minW) { if (dir.includes("w")) x = s.x + s.w - minW; w = minW; }
-  if (h < minH) { if (dir.includes("n")) y = s.y + s.h - minH; h = minH; }
-  return clampRect({ x, y, w, h }, viewport);
+  const rect = clampRect(s, viewport);
+  const W = Number.isFinite(viewport.width) ? Math.max(1, viewport.width) : 1;
+  const H = Number.isFinite(viewport.height) ? Math.max(1, viewport.height) : 1;
+  const minW = Math.min(MIN_SIZE, W), minH = Math.min(MIN_SIZE, H);
+  const deltaX = Number.isFinite(dx) ? dx : 0, deltaY = Number.isFinite(dy) ? dy : 0;
+  let left = rect.x, right = rect.x + rect.w;
+  let top = rect.y, bottom = rect.y + rect.h;
+  if (dir.includes("w")) left = Math.max(0, Math.min(right - minW, rect.x + deltaX));
+  if (dir.includes("e")) right = Math.min(W, Math.max(left + minW, right + deltaX));
+  if (dir.includes("n")) top = Math.max(0, Math.min(bottom - minH, rect.y + deltaY));
+  if (dir.includes("s")) bottom = Math.min(H, Math.max(top + minH, bottom + deltaY));
+  return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
 /** Map CSS selection edges to an integer, half-open physical pixel rectangle.

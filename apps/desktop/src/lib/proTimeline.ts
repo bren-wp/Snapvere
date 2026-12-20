@@ -5,8 +5,10 @@ export const MIN_REVIEW_SECONDS = 0.1;
 export function validReviewRange(range: ReviewRange | null, duration: number): range is ReviewRange {
   return range !== null && Number.isFinite(duration) && duration > 0
     && Number.isFinite(range.start) && Number.isFinite(range.end)
-    && range.start >= 0 && range.end <= duration
-    && range.end - range.start >= MIN_REVIEW_SECONDS;
+    && range.start >= 0 && range.end <= duration && range.end > range.start
+    // Decimal timecodes can subtract to just below 100 ms. Allow only
+    // floating-point representation error, not a shorter practical range.
+    && range.end - range.start + Math.min(1e-9, Number.EPSILON * Math.max(1, range.end)) >= MIN_REVIEW_SECONDS;
 }
 
 export function setReviewBoundary(

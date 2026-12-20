@@ -60,3 +60,13 @@ test("pointer selection uses final endpoints, clips all edges and preserves zero
   assert.equal(pointerSelection({x:NaN,y:1},{x:2,y:3},viewport),null);
   assert.equal(pointerSelection({x:0,y:0},{x:1,y:1},{width:0,height:80}),null);
 });
+
+test("resizing beyond each viewport edge keeps the opposite edge fixed", () => {
+  const viewport = {width: 400, height: 300};
+  const source = {x: 100, y: 80, w: 100, h: 70};
+  assert.deepEqual(applyResize("nw", source, -200, -200, viewport), {x: 0, y: 0, w: 200, h: 150});
+  assert.deepEqual(applyResize("se", source, 500, 500, viewport), {x: 100, y: 80, w: 300, h: 220});
+  assert.deepEqual(applyResize("w", source, 500, 0, viewport), {x: 188, y: 80, w: 12, h: 70});
+  assert.deepEqual(applyResize("n", source, 0, 500, viewport), {x: 100, y: 138, w: 100, h: 12});
+  assert.deepEqual(applyResize("nw", source, NaN, Infinity, viewport), source);
+});

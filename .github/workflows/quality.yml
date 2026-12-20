@@ -96,6 +96,7 @@ jobs:
           python -m pip install "Pillow>=10,<13"
           python tools/test_marketing_screenshots.py
           bash -n tools/native/capture_packaged_linux.sh
+          python tools/native/test_capture_cleanup.py
       - name: Test private sharing service
         run: node --test services/sharing/server.test.mjs services/sharing/direct.test.mjs
       - name: Verify update website and all edition download routes
@@ -635,7 +636,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp -noreset' \
+          timeout --signal=TERM --kill-after=15s 180s dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp -noreset' \
             bash tools/native/capture_packaged_linux.sh dist-linux/Snapvere-Linux-amd64.deb "$RUNNER_TEMP/snapvere-native-marketing"
       - name: Preserve native screenshot candidates for manual marketing review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
