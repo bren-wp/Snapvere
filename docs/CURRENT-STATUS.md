@@ -1,5 +1,11 @@
 # Snapvere — current release, feature and acceptance register
 
+## Active stabilization — post-v1.0.21
+
+Selection resizing now clamps the dragged edge to the viewport while preserving the opposite edge. The focused Node geometry suite passes 8/8 locally, including an out-of-bounds resize regression; actual native overlay and mixed-DPI acceptance remain pending. No user media or settings are modified. Exact-head CI is required.
+
+GitHub release metadata observed on 20 December 2026 lists v1.0.21 with nine assets; their presence alone is not independent package, installation or physical acceptance. The v1.0.21 entry below records its earlier candidate-time status.
+
 ## v1.0.21 — production completion candidate (16 December 2026)
 
 Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.
