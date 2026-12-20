@@ -124,3 +124,19 @@ test("timeline controls have localized labels and use the active native source t
   assert.ok(stage.includes("ipc.editVideoTimeline(shot.id, streamToken, request)"));
   for (const action of ["load", "append", "undo", "redo"]) assert.ok(stage.includes('editTimeline("' + action + '")'));
 });
+
+test("minimum 100 ms clips survive floating-point timecodes and timeline round trips", async () => {
+  const { appendTimelineRange, timelineClipRange } = await import("../src/lib/proTimeline.ts");
+  for (const range of [{ start: 0.2, end: 0.3 }, { start: 604799.8, end: 604799.9 }]) {
+    const duration = 604800;
+    assert.equal(validReviewRange(range, duration), true);
+    assert.deepEqual(setReviewBoundary({ start: range.start, end: duration }, "end", range.end, duration), range);
+    assert.equal(reviewLoopTarget(range, true, range.end, duration), range.start);
+    const timeline = appendTimelineRange(null, range, duration);
+    assert.equal(timeline.clips[0].endMs - timeline.clips[0].startMs, 100);
+    assert.deepEqual(timelineClipRange(timeline, 0, duration), range);
+  }
+  assert.equal(validReviewRange({ start: 0.2, end: 0.299999 }, 1), false);
+  assert.equal(validReviewRange({ start: 0.3, end: 0.3 }, 1), false);
+  assert.equal(validReviewRange({ start: 0.2, end: 0.3 }, 0.299999), false);
+});

@@ -1,6 +1,12 @@
 # Snapvere by Brendigo — Release history
 
-## Unreleased — v1.0.21 production completion candidate
+## Unreleased — v1.0.22 production completion candidate
+
+- The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
+
+- Preserve the opposite edge when resizing capture selections beyond the viewport; isolate the frontend update preview from the live full-release inventory; bound the isolated Linux screenshot session and child cleanup. Actual native visual acceptance remains pending.
+
+## v1.0.21 — published baseline (candidate-time evidence follows)
 
 - Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.
 

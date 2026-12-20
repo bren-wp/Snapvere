@@ -1,6 +1,8 @@
 # Snapvere — current release, feature and acceptance register
 
-## Active stabilization — post-v1.0.21
+## Active stabilization — v1.0.22 candidate
+
+The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
 
 Preview workflow #1215 passed at `95964778725f1371597d80e647f15e1d1154a076`. Earlier Unified CI #2020 remained in the native Linux screenshot step and delayed later runs; its precise blocking call has not been confirmed. The isolated capture now bounds X11 commands, session duration and child cleanup, and a regression exercises a child ignoring TERM. Local Bash syntax and cleanup regression passed; actual native capture and exact-head CI remain pending. A timeout is a failure, not visual acceptance.
 
