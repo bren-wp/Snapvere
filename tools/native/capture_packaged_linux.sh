@@ -17,11 +17,24 @@ cleanup() {
       if [[ -f "$log" ]]; then printf '\n--- %s ---\n' "$log" >&2; tail -n 100 "$log" >&2; fi
     done
     if [[ -n "$app_pid" ]]; then
-      xdotool search --all --onlyvisible --pid "$app_pid" --name '^Snapvere$' >&2 || true
+      timeout 5s xdotool search --all --onlyvisible --pid "$app_pid" --name '^Snapvere$' >&2 || true
     fi
   fi
-  if [[ -n "$app_pid" ]]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; fi
-  if [[ -n "$wm_pid" ]]; then kill "$wm_pid" 2>/dev/null || true; wait "$wm_pid" 2>/dev/null || true; fi
+  # Both processes belong to this isolated capture session. A GUI process may
+  # intercept TERM, so bound cleanup before force-stopping only those children.
+  stop_child() {
+    local pid="$1"
+    [[ -n "$pid" ]] || return 0
+    kill "$pid" 2>/dev/null || true
+    for _ in {1..50}; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
+    wait "$pid" 2>/dev/null || true
+  }
+  stop_child "$app_pid"
+  stop_child "$wm_pid"
   rm -rf -- "$state"
   exit "$status"
 }
@@ -47,7 +60,7 @@ native_log="$XDG_DATA_HOME/com.brendigo.snapvere/logs/snapvere.log"
 for attempt in $(seq 1 60); do
   kill -0 "$app_pid"
   if [[ -f "$native_log" ]] && grep -Fq 'Native event loop ready' "$native_log"; then
-    candidates="$(xdotool search --all --onlyvisible --pid "$app_pid" --name '^Snapvere$' 2>/dev/null || true)"
+    candidates="$(timeout 5s xdotool search --all --onlyvisible --pid "$app_pid" --name '^Snapvere$' 2>/dev/null || true)"
     if [[ "$candidates" =~ ^[0-9]+$ ]]; then window="$candidates"; break; fi
   fi
   sleep 1
@@ -57,12 +70,12 @@ if [[ -z "$window" ]]; then
   exit 1
 fi
 # Capture only the actual client window; never the host desktop.
-xdotool windowactivate --sync "$window"
+timeout 15s xdotool windowactivate --sync "$window"
 xdotool mousemove 0 0
 sleep 5
 kill -0 "$app_pid"
 test "$(xdotool getwindowpid "$window")" = "$app_pid"
-import -window "$window" "$out/home.png"
+timeout 30s import -window "$window" "$out/home.png"
 kill -0 "$app_pid"
 python - "$package" "$binary" "$out" <<'PY'
 import hashlib
