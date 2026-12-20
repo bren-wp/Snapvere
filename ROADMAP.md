@@ -1,6 +1,8 @@
 # Snapvere — product roadmap and release acceptance
 
-Newest published tag in the release collection: **[v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)** (2026-12-12 03:04:42 UTC; nine listed assets; tag commit `6bc638bba9dfb0fb52b126ad9f03d85fd6683e3b`). [PR #92](https://github.com/bren-wp/Snapvere/pull/92) is merged. [PR #93](https://github.com/bren-wp/Snapvere/pull/93) is the only active stabilization PR. On 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. Both native origin adapters use that endpoint. Treat this disagreement as an update-channel blocker; never bypass independent release verification. Full binary, physical and production acceptance remains pending.
+As of 2026-12-20, the newest published release observed in the GitHub release collection is **[v1.0.21](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.21)** (published 2026-12-16 22:20:17 UTC; nine listed assets; target commit `b1bb4b7cd84d4463496a4a848a0f318b8955c6eb`). [PR #96](https://github.com/bren-wp/Snapvere/pull/96) and [PR #97](https://github.com/bren-wp/Snapvere/pull/97) are merged. Asset presence does not establish independent integrity, installation, physical or production acceptance; these remain to be verified. Do not bypass independent update verification.
+
+Historical observation: on 2026-12-12 the GitHub `releases/latest` response returned v1.0.16 despite the public v1.0.17 tag. This historical discrepancy is not a statement about the current endpoint.
 
 Historical baseline: v1.0.5 was published on 2026-12-03 04:28 UTC with eight assets; PR #76 merged at `6c4f34583cb3753517d8ec93746e0454ce439121`. Its seven successful post-merge workflows are not evidence for later revisions.
 
