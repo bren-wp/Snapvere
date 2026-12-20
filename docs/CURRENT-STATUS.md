@@ -2,6 +2,8 @@
 
 ## Active stabilization — post-v1.0.21
 
+Preview workflow #1214 timed out waiting for the update notice. Its Windows signed-delta preview also attempted to fetch the live full-release inventory; the fixture now returns an explicit local 404 for that endpoint and asserts that the fallback was exercised. A local isolated Node fixture check passed; the complete Playwright workflow and the exact-head CI must confirm whether this resolves the failure. Production update validation and network handling are unchanged.
+
 Selection resizing now clamps the dragged edge to the viewport while preserving the opposite edge. The focused Node geometry suite passes 8/8 locally, including an out-of-bounds resize regression; actual native overlay and mixed-DPI acceptance remain pending. No user media or settings are modified. Exact-head CI is required.
 
 GitHub release metadata observed on 20 December 2026 lists v1.0.21 with nine assets; their presence alone is not independent package, installation or physical acceptance. The v1.0.21 entry below records its earlier candidate-time status.
