@@ -1,5 +1,9 @@
 # Snapvere — documentation inventory and maintenance register
 
+## 27 December 2026 — v1.0.23 candidate
+
+Reviewed and updated README, CHANGELOG, documentation index, current status, user guide, production acceptance, functional matrix and sharing service README for the confirmed publication baseline and receipt-history correction. Repository AGENTS reviewed unchanged; no historical evidence or license terms removed. Remaining documentation audit and live-domain checks are open.
+
 ## v1.0.21 — production completion candidate (16 December 2026)
 
 Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.

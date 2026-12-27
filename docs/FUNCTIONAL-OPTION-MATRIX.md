@@ -1,5 +1,11 @@
 # Snapvere — functional option matrix
 
+## v1.0.23 — short-link receipt history
+
+| Existing option | Implementation | Platform | Regression evidence | Acceptance |
+|---|---|---|---|---|
+| Remember/remove tab-local code | `services/sharing/share-history.js` | Browser session storage | `services/sharing/share-history.test.mjs` (4/4 Node tests) | Focused tests passed; live browser/hosting pending |
+
 ## v1.0.19 — registered deletion integrity and saved batch workspace preservation
 
 At predecessor `82a7cc88d59bccf442abd198d904623cb81e4aa9`, [Unified CI #1986](https://github.com/bren-wp/Snapvere/actions/runs/49439099789) had six successful jobs at inspection: frontend, locked RustSec, isolated Wayland and PipeWire, and the Linux upload/Windows download probe. The latter verified identical archive SHA-256 `7bf67ea538b1131cd2f8ab096fc23a1f12c5d84a5fa01ba562bdbd4d844d53d3` and all 4096 deterministic payload bytes. No DEP0169 occurred in the three retrieved completed frontend and artifact transport logs. Native build jobs were not yet complete at that inspection.

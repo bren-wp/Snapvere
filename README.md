@@ -10,11 +10,11 @@
 
 Capture screenshots, record your screen, annotate images and keep everything organized — without registration, sign-in or a subscription.
 
-[**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Published release](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17)
+[**Download Snapvere**](https://snapvere.com/download/) · [Official website](https://snapvere.com/) · [Published release](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22)
 
 **Windows · Linux · Local workspace · Dark interface**
 
-**Published repository edition: [v1.0.17](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.17).** The Tauri/Rust and separate WinUI/.NET editions are not interchangeable. [Repository downloads](https://snapvere.com/download/tauri/) · [User guide](docs/USER-GUIDE.md).
+**Published repository edition: [v1.0.22](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22).** The Tauri/Rust and separate WinUI/.NET editions are not interchangeable. [Repository downloads](https://snapvere.com/download/tauri/) · [User guide](docs/USER-GUIDE.md).
 
 </div>
 

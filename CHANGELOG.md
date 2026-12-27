@@ -1,6 +1,11 @@
 # Snapvere by Brendigo — Release history
 
-## Unreleased — v1.0.22 production completion candidate
+## Unreleased — v1.0.23 production completion candidate
+
+- Short-link tab history mutations now fail closed when session storage cannot be read or contains malformed/non-array or oversized data; invalid new receipts cannot replace an existing revoke code. Explicit clear remains available. The focused Node 24.24.0 suite passes 4/4; the two new regressions fail on the original code. No new dependencies, server/API changes, account features, permissions or desktop database modifications. Candidate CI, actual browser/hosting and native acceptance remain pending.
+- Synchronize the five desktop version manifests and lockfiles without changing dependencies.
+
+## v1.0.22 — published baseline (candidate-time evidence follows)
 
 - The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
 

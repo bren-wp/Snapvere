@@ -1,5 +1,11 @@
 # Snapvere — Production acceptance (in progress)
 
+## v1.0.23 candidate — release gate blocked
+
+Published [v1.0.22](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22) was confirmed on 27 December 2026 with nine listed assets; exact predecessor `ad182f4a097ca827ffdcbe21cd75483218e640c7` passed [Unified CI #2025](https://github.com/bren-wp/Snapvere/actions/runs/50568920191). Presence and CI do not establish independently verified bytes, physical or visual acceptance. v1.0.23 is an unpublished development candidate.
+
+Short-link tab history mutations now fail closed when session storage cannot be read or contains malformed/non-array or oversized data; invalid new receipts cannot replace an existing revoke code. Explicit clear remains available. The focused Node 24.24.0 suite passes 4/4; the two new regressions fail on the original code. No new dependencies, server/API changes, account features, permissions or desktop database modifications. Candidate CI, actual browser/hosting and native acceptance remain pending.
+
 ## v1.0.21 — production completion candidate (16 December 2026)
 
 Native monitor selection and post-capture revalidation now reject ambiguous native monitor identifiers without substituting another display. A regression covers reordered, missing, duplicate and unrelated monitor identifiers. Export restart reconciliation pages by SQLite rowid and retains malformed evidence without blocking unrelated valid results; stage admission checks a bounded size, lowercase SHA-256 and nonempty identity. The 34-item two-page regression exercises malformed records and preservation. An isolated SQLite smoke test reached 32 valid candidates and retained both malformed records, all 34 journal rows preserved. Native compilation and actual Windows/Linux recovery and capture tests remain pending (Rust toolchain unavailable locally). No schema migration, automatic replay or deletion introduced.
