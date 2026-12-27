@@ -3,7 +3,8 @@
 ## Unreleased — v1.0.23 production completion candidate
 
 - Short-link tab history mutations now fail closed when session storage cannot be read or contains malformed/non-array or oversized data; invalid new receipts cannot replace an existing revoke code. Explicit clear remains available. The focused Node 24.24.0 suite passes 4/4; the two new regressions fail on the original code. No new dependencies, server/API changes, account features, permissions or desktop database modifications. Candidate CI, actual browser/hosting and native acceptance remain pending.
-- Synchronize the five desktop version manifests and lockfiles without changing dependencies.
+- Synchronize the five desktop version manifests and lockfiles for v1.0.23.
+- Security candidate: Zbus 6.9.0 (RUSTSEC-2026-0724) and field-offset 0.3.8 replace affected/yanked locked releases; strict Cargo/RustSec and native CI verification pending.
 
 ## v1.0.22 — published baseline (candidate-time evidence follows)
 
