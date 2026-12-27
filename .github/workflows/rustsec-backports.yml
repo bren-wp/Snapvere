@@ -52,13 +52,7 @@ jobs:
             exit 1
           fi
           # The production resolver result is committed; never rewrite it in CI.
-          if ! cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"; then
-            # Diagnose the resolver delta only within this detached worktree.
-            # The original locked check remains a hard failure; no changes are pushed.
-            cargo metadata --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"
-            git diff --no-ext-diff -- Cargo.lock
-            exit 1
-          fi
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/candidate-metadata.json"
           python - <<'PY'
           import json, os, tomllib
           from pathlib import Path
