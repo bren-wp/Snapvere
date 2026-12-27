@@ -1,7 +1,7 @@
 # Snapvere by Brendigo
 [package]
 name = "snapvere"
-version = "1.0.22"
+version = "1.0.23"
 license-file = "../../../LICENSE"
 publish = false
 description = "Snapvere — brzi, privatni screenshot i screen-recording alat"
@@ -123,4 +123,4 @@ tauri-plugin-single-instance = { path = "../../../vendor/rustsec-backports/tauri
 tauri-plugin-opener = { path = "../../../vendor/rustsec-backports/tauri-plugin-opener-2.7.3" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-zbus = "=6.3.0"
+zbus = "=6.9.0"

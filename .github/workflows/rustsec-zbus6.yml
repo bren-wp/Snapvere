@@ -57,7 +57,8 @@ jobs:
           import json, os, tomllib
           from pathlib import Path
           packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
-          assert [p["version"] for p in packages if p["name"] == "zbus"] == ["6.3.0"]
+          assert [p["version"] for p in packages if p["name"] == "zbus"] == ["6.9.0"]
+          assert [p["version"] for p in packages if p["name"] == "field-offset"] == ["0.3.8"]
           assert not ({p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr", "zbus_names", "zvariant", "zvariant_derive"})
           metadata = json.loads((Path(os.environ["RUNNER_TEMP"]) / "zbus6-metadata.json").read_text())
           for name in ("tauri-plugin-single-instance", "tauri-plugin-opener"):

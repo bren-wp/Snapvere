@@ -1,6 +1,18 @@
 # Snapvere — current release, feature and acceptance register
 
-## Active stabilization — v1.0.22 candidate
+## Active stabilization — v1.0.23 candidate (27 December 2026)
+
+Published [v1.0.22](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22) was confirmed on 27 December 2026 with nine listed assets; exact predecessor `ad182f4a097ca827ffdcbe21cd75483218e640c7` passed [Unified CI #2025](https://github.com/bren-wp/Snapvere/actions/runs/50568920191). Presence and CI do not establish independently verified bytes, physical or visual acceptance. v1.0.23 is an unpublished development candidate.
+
+Short-link tab history mutations now fail closed when session storage cannot be read or contains malformed/non-array or oversized data; invalid new receipts cannot replace an existing revoke code. Explicit clear remains available. The focused Node 24.24.0 suite passes 4/4; the two new regressions fail on the original code. No new dependencies, server/API changes, account features, permissions or desktop database modifications. Candidate CI, actual browser/hosting and native acceptance remain pending.
+
+The five desktop manifests/lockfiles identify v1.0.23.
+
+Unified CI [#2026](https://github.com/bren-wp/Snapvere/actions/runs/52172424040/job/161330419438) at `864668472bf16b96cce40b0ee87b4ba17d7eeb2b` failed the strict audit: [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) affects Zbus 6.3.0, and field-offset 0.3.6 was yanked. Candidate advances to registry Zbus 6.9.0 and field-offset 0.3.8, with only required D-Bus dependency-family updates and the new Windows target support entries. Both versions are non-yanked in the crates.io index; their registry checksums are pinned. The initial static lock candidate failed locked resolution. The detached [Cargo resolver diagnostic](https://github.com/bren-wp/Snapvere/actions/runs/52173976570/job/161335451136) supplied the exact delta: add registry zoter 0.3.0 and its Zbus edge. The committed reconciliation matches the CI-generated Git blob prefix `6c4dc4c` (full local blob `6c4dc4cc5127a6308acfeaf6c443a2d4a1120442`, SHA-256 `fba8fba102cc17c28936436649570445c8a0405ce88b6492705975de4ef3dfab`). The temporary diagnostic is removed; exact-head locked Cargo resolution, strict RustSec audit and native D-Bus/Windows/Linux regression tests remain mandatory. No audit suppression, application permission, data migration, UI or user-data change.
+
+The entries below are historical candidate-time snapshots.
+
+## Historical stabilization — v1.0.22 candidate
 
 The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
 

@@ -1,6 +1,6 @@
 # Snapvere by Brendigo — user guide
 
-This guide covers the Windows/Linux Tauri/Rust repository edition. The published release observed on 20 December 2026 is [v1.0.21](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.21). Use the explicit release page for downloads; v1.0.22 is an unreleased development candidate. See [current status](CURRENT-STATUS.md) for development and platform limitations.
+This guide covers the Windows/Linux Tauri/Rust repository edition. The published release observed on 27 December 2026 is [v1.0.22](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22). Use the explicit release page for downloads; v1.0.23 is an unreleased development candidate. See [current status](CURRENT-STATUS.md) for development and platform limitations.
 
 ## Install and start
 

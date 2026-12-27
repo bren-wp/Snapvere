@@ -1,6 +1,12 @@
 # Snapvere documentation
 
-## v1.0.22 — active development candidate
+## v1.0.23 — active development candidate
+
+Published [v1.0.22](https://github.com/bren-wp/Snapvere/releases/tag/v1.0.22) was confirmed on 27 December 2026 with nine listed assets; exact predecessor `ad182f4a097ca827ffdcbe21cd75483218e640c7` passed [Unified CI #2025](https://github.com/bren-wp/Snapvere/actions/runs/50568920191). Presence and CI do not establish independently verified bytes, physical or visual acceptance. v1.0.23 is an unpublished development candidate.
+
+See [current status](CURRENT-STATUS.md) for active acceptance gaps; the entries below are historical snapshots.
+
+## v1.0.22 — historical candidate snapshot
 
 The five desktop version manifests and lockfiles now identify v1.0.22 without dependency changes. Minimum-length video review and timeline clips tolerate only floating-point rounding at the 100 ms boundary, retaining original range and duration checks. The focused Node regression passed locally for short and long timecodes, append, preview and rejection of shorter ranges. Full frontend, native, visual and package acceptance remain pending.
 

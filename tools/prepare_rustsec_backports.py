@@ -313,11 +313,11 @@ def patch_manifest(crate: Path, single: bool) -> None:
         raise ValueError("Unexpected plugin Zbus manifest")
     features = ["default-rt", "service"] if single else ["default-rt"]
     targets[0]["dependencies"]["zbus"] = {
-        "version": "=6.3.0", "default-features": False, "features": features
+        "version": "=6.9.0", "default-features": False, "features": features
     }
     source, count = re.subn(
         r'(?m)^(\[target\.[^\n]+\.dependencies\.zbus\]\n)version = "5\.9"$',
-        lambda m: m[1] + 'version = "=6.3.0"\ndefault-features = false\nfeatures = '
+        lambda m: m[1] + 'version = "=6.9.0"\ndefault-features = false\nfeatures = '
         + repr(features).replace("'", '"'),
         original,
     )
@@ -379,8 +379,16 @@ def verify_lock(root: Path) -> None:
         if len(matches) != 1 or matches[0]["version"] != version or "source" in matches[0] or "checksum" in matches[0]:
             raise ValueError(f"Unexpected patched lock identity: {name}")
     forbidden = {p["name"] for p in packages} & {"chrono", "proc-macro-error", "proc-macro-error-attr", "proc-macro-error2", "proc-macro-error-attr2", "zbus_names", "zvariant", "zvariant_derive", "zvariant_utils"}
-    if [p["version"] for p in packages if p["name"] == "zbus"] != ["6.3.0"]:
-        raise ValueError("Expected exactly Zbus 6.3.0")
+    # Registry identities of the two security-audit remediation targets.
+    for name, version, checksum in (
+        ("zbus", "6.9.0", "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"),
+        ("field-offset", "0.3.8", "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"),
+    ):
+        matches = [p for p in packages if p["name"] == name]
+        if len(matches) != 1 or (
+            matches[0].get("version"), matches[0].get("source"), matches[0].get("checksum")
+        ) != (version, "registry+https://github.com/rust-lang/crates.io-index", checksum):
+            raise ValueError(f"Unexpected security remediation lock identity: {name}")
     if forbidden:
         raise ValueError(f"Retired dependencies in production lock: {forbidden}")
 
